@@ -266,7 +266,7 @@ test('loop: policy block on the tool denies before the vault resolves', async ()
   const s = setup([[toolUse('t1', 'box_shell', { command: '{{vault:gh}}' })], [text('ok')]])
   try {
     s.add({ useWithoutAsking: true })
-    s.ctx.settings.put({ toolPolicy: { box_shell: 'block' } } as never)
+    s.ctx.settings.put({ toolPolicy: { box_shell: 'block' } } as never, 'owner')
     await s.ctx.loop.sendPrompt({ agentId: s.agent.id, messageId: 'm1', text: 'go' })
     await s.ctx.loop.idle(s.agent.id)
     assert.deepEqual(s.fb.commands, [])

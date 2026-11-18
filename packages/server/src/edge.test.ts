@@ -35,7 +35,7 @@ test('tool_search: empty or missing query is an error result, not a crash; no ma
   const claude = new FakeClaude([[toolUse('a', 'tool_search', {})], [toolUse('b', 'tool_search', { query: 'zzzqqq' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude)
   const id = ctx.agents.ensureMain().id
-  ctx.settings.put({ model: 'openai:gpt-5' })
+  ctx.settings.put({ model: 'openai:gpt-5' }, 'owner')
   await go(ctx, id, 'm1')
   const out = (t: string) => { const b = ctx.tx.toolCall(t)?.body; return b?.kind === 'tool_call' ? b : undefined }
   assert.ok(out('a')?.status === 'error' || /query/i.test(out('a')?.output ?? ''))
@@ -49,16 +49,16 @@ test('local search: loading survives a blocked-after-load policy and a disabled 
   const { ctx, cleanup } = makeCtx(claude)
   addMac(ctx)
   const id = ctx.agents.ensureMain().id
-  ctx.settings.put({ model: 'openai:gpt-5' })
+  ctx.settings.put({ model: 'openai:gpt-5' }, 'owner')
   await go(ctx, id, 'm1')
   assert.ok(names(claude.calls[1]!).includes('host_read_file'))
-  ctx.settings.put({ toolPolicy: { host_read_file: 'block' } }) // blocked after it was loaded
+  ctx.settings.put({ toolPolicy: { host_read_file: 'block' } }, 'owner') // blocked after it was loaded
   await go(ctx, id, 'm2')
   assert.ok(!names(claude.calls[2]!).includes('host_read_file'))
   assert.ok(names(claude.calls[2]!).includes('tool_search'))
   // another Bot never sees this session's loaded list
   const b = ctx.agents.create({ name: 'B', kind: 'bot' } as never)
-  ctx.settings.put({ toolPolicy: {} })
+  ctx.settings.put({ toolPolicy: {} }, 'owner')
   await go(ctx, b.id, 'm3')
   assert.ok(!names(claude.calls[3]!).includes('host_read_file'))
   cleanup()
@@ -68,7 +68,7 @@ test('local search: heartbeat allowlist keeps non-listed tools unfindable; searc
   const claude = new FakeClaude([[text('a')]])
   const { ctx, cleanup } = makeCtx(claude)
   const id = ctx.agents.ensureMain().id
-  ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'local' } })
+  ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'local' } }, 'owner')
   ctx.agents.update(id, { plugins: ['core'] })
   const { buildSnapshot } = await import('./snapshot.js')
   const all = buildSnapshot(ctx, ctx.agents.get(id)!, { provider: 'openai', session: 's' })
@@ -87,9 +87,9 @@ test('settings migration: legacy data without context, partial context, and "on"
   kvSet(ctx.db, 'settings', JSON.stringify({ context: { ownWakeLines: 10 } }))
   assert.deepEqual(ctx.settings.get().context, { ...DEFAULT_CONTEXT, ownWakeLines: 10 })
   // an old client PUTs 'on' back: accepted as native, not a 400
-  assert.equal(ctx.settings.put({ loop: { toolSearch: 'on' } }).loop.toolSearch, 'native')
+  assert.equal(ctx.settings.put({ loop: { toolSearch: 'on' } }, 'owner').loop.toolSearch, 'native')
   // whole-Settings round trip from the new client
-  assert.doesNotThrow(() => ctx.settings.put(ctx.settings.get()))
+  assert.doesNotThrow(() => ctx.settings.put(ctx.settings.get(), 'owner'))
   cleanup()
 })
 
@@ -116,7 +116,7 @@ test('override survives a Bot restart and wins over a later global change; clear
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const id = ctx.agents.ensureMain().id
   ctx.agents.update(id, { context: { clearKeep: 2, ownWakeLines: 9 } })
-  ctx.settings.put({ context: { clearKeep: 30 } })
+  ctx.settings.put({ context: { clearKeep: 30 } }, 'owner')
   assert.equal(ctx.settings.contextFor(ctx.agents.get(id)).clearKeep, 2)
   ctx.agents.update(id, { context: { ownWakeLines: 9 } })
   assert.equal(ctx.settings.contextFor(ctx.agents.get(id)).clearKeep, 30)

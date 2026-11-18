@@ -13,7 +13,7 @@ test('voiceAckMs: default 1200, old flat write and plugins write both read back'
     assert.equal(ack(), 900)
     kvSet(ctx.db, 'settings', JSON.stringify({ plugins: { voice: { voiceAckMs: 300 } } }))
     assert.equal(ack(), 300)
-    ctx.settings.put({ plugins: { voice: { voiceAckMs: 2000 } } })
+    ctx.settings.put({ plugins: { voice: { voiceAckMs: 2000 } } }, 'owner')
     assert.equal(ack(), 2000)
     assert.equal(ctx.settings.get().voiceAckMs, 2000) // flat key mirrored for older clients
   } finally { cleanup() }

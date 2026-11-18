@@ -26,6 +26,7 @@ import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
+import { clashOf, ownerHolds, releaseOnEnd, reserve } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
@@ -484,6 +485,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   l.unwatch?.()
   denyWaiting(ctx, s)
   delete s.step
+  if (state === 'stopped' || state === 'failed') releaseOnEnd(ctx, s, state) // the hold ends with the session
   if (state === 'failed' && error) {
     s.error = error
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
@@ -807,7 +809,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
       cwd = made.path
       branch = made.branch
       madeWt = made.path
-      ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised })
+      ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised, cwd, forge: repo.forge })
     } else {
       const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
       const hit = (await worktrees(repo.path)).find((w) => real(w.path) === real(wt === 'none' ? repo.path : wt))
@@ -823,7 +825,10 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
-  await startSession(ctx, rec)
+  const why = clashOf(ctx, o.agentId, cwd, o.resume) // no await between this check, the claim and the record being stored
+  if (why) throw new HttpError(409, `Not started: ${why}.`)
+  const release = reserve(cwd)
+  try { await startSession(ctx, rec) } finally { release() }
   note(ctx, rec, shipNote(ship))
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   return sessions(ctx).get(rec.id) ?? rec
@@ -866,6 +871,21 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
 }
 
+/** The owner types into a session they hold (POST /sessions/:id/send). `steer` interrupts the running turn; otherwise it queues behind it. A session whose process closed is resumed with the text. 409 unless the owner holds it. */
+export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean): Promise<{ queued: boolean }> {
+  const s = need(ctx, id)
+  if (!ownerHolds(s)) throw new HttpError(409, `The owner does not hold "${s.title}". Take control first.`)
+  if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+  if (!livesOf(ctx).has(id)) {
+    const r = await resume(ctx, id, text)
+    if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Send again once memory is free.`)
+    return { queued: false }
+  }
+  const busy = s.state === 'running' || s.state === 'waiting'
+  await steer(ctx, id, text, steerNow ? 'now' : 'next')
+  return { queued: busy && !steerNow }
+}
+
 /** Internal: Stop all (haltSessions) and the stop path use it. No tool or route exposes it. */
 export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): Promise<void> {
   const s = need(ctx, id)
@@ -887,6 +907,7 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   if (!l) {
     if (s.state !== 'queued') return
     s.endedAt = clock.now()
+    releaseOnEnd(ctx, s, 'stopped')
     setState(ctx, s, 'stopped')
     return void measure(ctx, s, true)
   }

@@ -12,7 +12,7 @@ const probe = (extra: Partial<PluginManifest>) => ({ id: 'probe', name: 'p', ico
 test('engineCold: false when nothing is cold or the plugin is absent; true when a plugin says so; a throw is not cold', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.settings.put({ capabilities: { retrieval: 'keyword' } })
+    ctx.settings.put({ capabilities: { retrieval: 'keyword' } }, 'owner')
     assert.equal(engineCold(ctx), false, 'keyword engine: nothing to warm')
     ctx.plugins.register(probe({ engineCold: () => { throw new Error('boom') } }))
     assert.equal(engineCold(ctx), false)

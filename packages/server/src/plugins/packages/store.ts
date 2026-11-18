@@ -153,7 +153,7 @@ export const manifestOf = (ctx: Ctx, row: Installed): PluginManifest => ({
 
 const setOff = (ctx: Ctx, id: string, off: boolean) => {
   const cur = ctx.settings.get().disabledPlugins
-  if (cur.includes(id) !== off) rawCtx(ctx).settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) }) // kernel write; setOff is also reached by the ungated package install route
+  if (cur.includes(id) !== off) rawCtx(ctx).settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) }, 'owner') // kernel write; setOff is also reached by the ungated package install route
 }
 export { setOff }
 
