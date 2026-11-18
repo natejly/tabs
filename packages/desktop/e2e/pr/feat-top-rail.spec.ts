@@ -1,4 +1,4 @@
-import { expect, setMainSize, test } from '../fixtures'
+import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { dismissAddress, openStagePanel, showChat } from '../stage'
@@ -8,8 +8,6 @@ import { devOn } from '../devMode'
 // Fixture pages only (blank browser pages), mocked model.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/top-rail'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
-// The worker's window can still have the size an earlier spec left (or a restored one) when this file starts: the small/large branches below read the project's size, so set it.
-test.beforeEach(async ({ page, env, size }) => { await setMainSize(env.app, page, size.width, size.height).catch(() => {}) })
 async function newPage(page: Page): Promise<void> {
   const field = page.getByPlaceholder(/^Search or type an address/)
   await press(page, `${MOD}+t`)
