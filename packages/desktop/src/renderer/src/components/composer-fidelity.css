@@ -6,16 +6,16 @@
 .composer.composer textarea:focus, .composer.composer textarea:focus-visible { outline: none; box-shadow: none; }
 .composer .composer-row { gap: 8px; }
 .composer.composer textarea, .composer.composer textarea:hover:not(:disabled) { min-height: 32px; padding: 4px 0 4px 2px; font-size: 15px; line-height: 24px; }
-.composer.composer .btn.btn.icon { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; }
-.composer .btn.ghost.icon { color: var(--text-3); }
-.composer .btn.ghost.icon:hover:not(:disabled) { color: var(--text); }
+.composer.composer .btn.btn.icon, .composer.composer .ui-btn.ui-btn.icon { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.composer .btn.ghost.icon, .composer .ui-btn.ghost.icon { color: var(--text-3); }
+.composer .btn.ghost.icon:hover:not(:disabled), .composer .ui-btn.ghost.icon:hover:not(:disabled) { color: var(--text); }
 /* Send: Bot color with ink on it. Voice (empty box): the ink-filled wave. */
-.composer .btn.primary.icon.send { background: var(--bot); border-color: var(--bot); color: var(--bot-contrast); }
-.composer .btn.primary.icon.send:hover:not(:disabled) { background: var(--bot); border-color: var(--bot); filter: brightness(1.08); }
-.composer .btn.primary.icon.send.voice { background: var(--glass-rail-bg); border-color: var(--glass-rail-bg); color: var(--text); }
-.composer .btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(1.25); }
-[data-theme='light'] .composer .btn.primary.icon.send.voice { border-color: var(--border-strong); }
-[data-theme='light'] .composer .btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(0.97); }
+.composer .btn.primary.icon.send, .composer .ui-btn.primary.icon.send { background: var(--bot); border-color: var(--bot); color: var(--bot-contrast); }
+.composer .btn.primary.icon.send:hover:not(:disabled), .composer .ui-btn.primary.icon.send:hover:not(:disabled) { background: var(--bot); border-color: var(--bot); filter: brightness(1.08); }
+.composer .btn.primary.icon.send.voice, .composer .ui-btn.primary.icon.send.voice { background: var(--glass-rail-bg); border-color: var(--glass-rail-bg); color: var(--text); }
+.composer .btn.primary.icon.send.voice:hover:not(:disabled), .composer .ui-btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(1.25); }
+[data-theme='light'] .composer .btn.primary.icon.send.voice, [data-theme='light'] .composer .ui-btn.primary.icon.send.voice { border-color: var(--border-strong); }
+[data-theme='light'] .composer .btn.primary.icon.send.voice:hover:not(:disabled), [data-theme='light'] .composer .ui-btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(0.97); }
 .voice-mic .boat-live { left: 14px; bottom: 9px; }
 
 /* Meta row: right-aligned, 28px items, 13px/500, 4px apart; effort dimmer than the model; warning colors stay on the mode label. */

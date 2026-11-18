@@ -10,7 +10,7 @@ import { MOCK_MEETING, MOCK_SEGMENTS } from './lib/mock'
 import { prefs } from './lib/prefs'
 import { recorder, setOverlayVisible } from './lib/recorder'
 import { bannerText, pollUpcoming, POLL_MS } from './lib/upcoming'
-import { Banner } from '../../ui'
+import { Banner, Button } from '../../ui'
 import { useRecorder } from './hooks'
 import { StartMeetingDialog } from './StartMeetingDialog'
 
@@ -81,7 +81,7 @@ export function MeetingHost() {
       {pick && idle && !r.dialog && (
         <Banner onDismiss={() => { dismissed.add(pick.id); setPick(null) }}>
           {bannerText(pick, Date.now())}{' '}
-          <button className="btn sm primary" onClick={() => { dismissed.add(pick.id); setPick(null); recorder.openDialog({ title: pick.title, calendarEventId: pick.id, attendees: pick.attendees }) }}>Take notes</button>
+          <Button onClick={() => { dismissed.add(pick.id); setPick(null); recorder.openDialog({ title: pick.title, calendarEventId: pick.id, attendees: pick.attendees }) }} variant="primary" size="sm">Take notes</Button>
         </Banner>
       )}
       {r.dialog && <StartMeetingDialog init={r.dialog} />}

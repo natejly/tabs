@@ -4,6 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { openPanel } from '../lib/stage'
 import { Icon } from './icons'
+import { Button } from '../ui'
 
 const k = (n: number) => `${n < 10_000 ? (n / 1000).toFixed(1) : Math.round(n / 1000)}k`
 
@@ -53,7 +54,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
             ))}
           </ul>
           <div className="ctx-cached">Cached: {data.cachedPct}%</div>
-          {level === 'bad' && <button type="button" className="btn sm primary" onClick={() => { setOpen(false); onNewChat() }}><Icon name="newchat" /> Start fresh</button>}
+          {level === 'bad' && <Button type="button" onClick={() => { setOpen(false); onNewChat() }} variant="primary" size="sm"><Icon name="newchat" /> Start fresh</Button>}
           <p className="ctx-note">Older tool results are cleared and long chats are compacted automatically.</p>
         </div>
       )}

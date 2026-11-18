@@ -21,7 +21,7 @@ import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { StarterCards } from './StarterCards'
-import { Avatar, Banner, ChatIdentity, CrewAvatar, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, ChatIdentity, CrewAvatar, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
@@ -342,10 +342,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
   const toggle = (
     <Tip label={`${detailsOpen ? 'Hide' : 'Show'} details`}>
-      <button type="button" data-shortcut="details" className={`btn ghost icon${detailsOpen ? ' on' : ''}`} aria-label={detailsOpen ? 'Hide details' : 'Show details'}
-        aria-pressed={detailsOpen} onClick={toggleDetails}>
+      <Button type="button" data-shortcut="details" aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}`}>
         <Icon name="panel" />
-      </button>
+      </Button>
     </Tip>
   )
   const menu = agent && !crew && !readOnly ? <ChatMenu agentId={agentId} sessionId={sessionId} onFresh={startFresh} /> : null
@@ -367,8 +366,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
         <div className="transcript-col" ref={col}>
-          {earlierHidden && <button className="btn sm ghost center load-earlier" data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }}>Show earlier messages</button>}
-          {hasMore && !earlierHidden && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
+          {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">Show earlier messages</Button>}
+          {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">Load earlier messages</Button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {empty && <StarterCards onPick={(s) => emit('prefill', s)} face={crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={48} /> : agent ? <BotCrewmate agent={agent} mood="idle" size={48} track /> : undefined} />}
@@ -421,7 +420,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
       </div>
-      {showJump && <button className="btn icon chat-jump" onClick={jump} aria-label="Jump to latest"><span style={{ display: 'flex', transform: 'rotate(90deg)' }}><Icon name="chevron" /></span></button>}
+      {showJump && <Button onClick={jump} aria-label="Jump to latest" className="icon chat-jump"><span style={{ display: 'flex', transform: 'rotate(90deg)' }}><Icon name="chevron" /></span></Button>}
       </div>
 
       {totals && totals.turns > 0 && (

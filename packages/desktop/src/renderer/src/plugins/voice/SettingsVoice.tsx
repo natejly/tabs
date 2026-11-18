@@ -9,7 +9,7 @@ import { useVoiceSettings, vd } from './voiceApi'
 import { ModelPicker } from '../../components/ModelPicker'
 import { TranscriberFields } from '../../components/TranscriberFields'
 import { LocalFallbackHint } from '../../components/LocalFallbacks'
-import { Switch } from '../../ui'
+import { Switch, Button } from '../../ui'
 import { useApp } from '../../context'
 import { SettingRow, rowShown } from '../../pages/settingRow'
 import { ShortcutField } from '../../pages/ShortcutField'
@@ -75,7 +75,7 @@ export function VoiceSection() {
               </optgroup>
               {hasKey && <optgroup label="Natural (OpenAI)">{info!.openaiVoices.map((v) => <option key={v} value={OPENAI + v}>{v}</option>)}</optgroup>}
             </select>
-            <button className="btn sm" onClick={() => void speak('Hello, this is how I sound.', vs)}>Play sample</button>
+            <Button onClick={() => void speak('Hello, this is how I sound.', vs)} size="sm">Play sample</Button>
           </>
         )}
       </SettingRow>
@@ -148,7 +148,7 @@ export function VoiceAdvanced() {
       <TranscriberFields setting="voice.transcriber" info={info} setInfo={setInfo} refresh={refresh} hideSelect />
       {info && !info.dictation.available && (
         <SettingRow setting="voice.setup-key" label="Dictation setup" desc="Needs an OpenAI key, or a local model. Keys live under Models.">
-          <button className="btn sm" onClick={() => navigate('settings:models')}>Open Providers</button>
+          <Button onClick={() => navigate('settings:models')} size="sm">Open Providers</Button>
         </SettingRow>
       )}
       <SettingRow setting="voice.shortcut" label="Open voice shortcut" desc="Used when fn cannot be captured.">
@@ -158,7 +158,7 @@ export function VoiceAdvanced() {
         {(id) => (
           <>
             <ShortcutField id={id} ariaLabel="Push-to-talk shortcut" value={vs.pttShortcut} defaultValue={DEFAULT_VOICE_SETTINGS.pttShortcut} onChange={(s) => save({ pttShortcut: s })} />
-            {pttMode !== 'fn' && <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>}
+            {pttMode !== 'fn' && <Button type="button" onClick={() => void vd().openInputSettings?.()} size="sm">Input Monitoring</Button>}
           </>
         )}
       </SettingRow>

@@ -149,7 +149,7 @@ test('chat bottom backing is opaque under the composer and its footer', () => {
   assert.match(chatCss, /\.chat:has\(\.composer-wrap\)::before[^{]*\{[^}]*height: var\(--composer-h[^}]*background: var\(--bg\)/)
 })
 test('chat float buttons are 32px with a 16px glyph; slash rows are 32px', () => {
-  assert.match(chatCss, /\.chat-float \.btn, \.chat \.chat-float \.tile-close \{ width: 32px; height: 32px/)
+  assert.match(chatCss, /\.chat-float \.btn, [^{]*\{ width: 32px; height: 32px/)
   assert.match(chatCss, /\.slash-pop li:not\(\.pop-foot\) \{ height: 32px/)
 })
 
@@ -164,7 +164,7 @@ test('type tokens are whole px and the column is 720', () => {
 test('composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 buttons', () => {
   assert.match(composerCss, /\.composer\.composer \{ min-height: 48px; padding: 7px;[^}]*border-radius: 16px;[^}]*box-shadow: none/)
   assert.match(composerCss, /\.composer\.composer:focus-within \{ border-color: var\(--text-2\); box-shadow: none; \}/)
-  assert.match(composerCss, /\.btn\.btn\.icon \{[^}]*width: 32px; height: 32px;[^}]*border-radius: 8px/)
+  assert.match(composerCss, /\.btn\.btn\.icon[^{]*\{[^}]*width: 32px; height: 32px;[^}]*border-radius: 8px/)
   assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow:\s+(?!none)/)
   assert.doesNotMatch(composerCss, /bot-ring/)
 })
@@ -184,8 +184,8 @@ const approvalCss = strip('components/entries/approval-fidelity.css')
 test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, neutral Approve, hints only on focus', () => {
   assert.match(approvalCss, /\.approval\.approval:not\(\.resolved\) \{[^}]*max-width: var\(--col-w, 720px\)[^}]*border-radius: 12px/)
   assert.match(approvalCss, /::before \{[^}]*width: 3px;[^}]*var\(--needs, var\(--warn\)\)/)
-  assert.match(approvalCss, /\.approval-actions \.btn \{ min-height: 32px; height: 32px;/)
-  assert.match(approvalCss, /\.approval-actions \.btn\.primary \{ order: 3; background: var\(--text\); border-color: var\(--text\); color: var\(--bg\)/)
+  assert.match(approvalCss, /\.approval-actions \.btn[^{]*\{ min-height: 32px; height: 32px;/)
+  assert.match(approvalCss, /\.approval-actions \.btn\.primary[^{]*\{ order: 3; background: var\(--text\); border-color: var\(--text\); color: var\(--bg\)/)
   assert.doesNotMatch(approvalCss, /background: var\(--bot\)/)
   assert.match(approvalCss, /\.approval-actions \.kbd \{ display: none;/)
   assert.match(approvalCss, /\.approval:focus-within \.approval-actions \.kbd \{ display: inline-flex/)

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, voiceInfo, errText } from '../api'
 import { useAppOptional } from '../context'
 import { emit } from '../lib/bus'
-import { Banner } from '../ui'
+import { Banner, Button } from '../ui'
 import { NO_KEY_NOTE } from './onboarding/cards'
 
 const DISMISSED = 'boathouse.localFallbacksDismissed'
@@ -50,7 +50,7 @@ export function LocalFallbackHint({ feature }: { feature: LocalFallback['feature
   return (
     <p className="hint row gap wrap" role="status">
       <span>{f.note}</span>
-      <button type="button" className="btn sm" onClick={openModels}>Add API key</button>
+      <Button type="button" onClick={openModels} size="sm">Add API key</Button>
     </p>
   )
 }
@@ -64,7 +64,7 @@ export function LocalFallbackBanner() {
   return (
     <Banner onDismiss={dismiss}>
       {NO_KEY_NOTE}{' '}
-      <button type="button" className="btn sm" onClick={openModels}>Add API key</button>
+      <Button type="button" onClick={openModels} size="sm">Add API key</Button>
     </Banner>
   )
 }

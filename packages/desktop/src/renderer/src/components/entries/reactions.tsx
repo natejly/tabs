@@ -5,6 +5,7 @@ import { api } from '../../api'
 import { emit, reportChatError } from '../../lib/bus'
 import { answerText, quoteOf } from '../../lib/replies'
 import { Icon } from '../icons'
+import { Button } from '../../ui'
 
 /** What Chat shares with the bubbles: loaded entries (quote lookup) and which streaming replies get a stop button. */
 export const ChatEntries = createContext<{ entries: Entry[] }>({ entries: [] })
@@ -113,7 +114,7 @@ export function SelectionQuote({ agentId }: { agentId: string }) {
   if (!sel) return null
   // Portaled: a fixed button inside the scrolling transcript sits under that scroller, so the click never lands.
   return createPortal(
-    <button type="button" className="btn sm selection-quote" style={{ left: sel.x, top: sel.y - 34 }} onMouseDown={(e) => e.preventDefault()} onClick={() => { emit('quote-text', { agentId, text: sel.text }); window.getSelection()?.removeAllRanges(); setSel(null) }}>Add to chat</button>,
+    <Button type="button" style={{ left: sel.x, top: sel.y - 34 }} onMouseDown={(e) => e.preventDefault()} onClick={() => { emit('quote-text', { agentId, text: sel.text }); window.getSelection()?.removeAllRanges(); setSel(null) }} size="sm" className="selection-quote">Add to chat</Button>,
     document.body,
   )
 }

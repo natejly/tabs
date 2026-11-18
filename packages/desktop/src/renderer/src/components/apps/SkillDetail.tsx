@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Avatar, SkeletonList, Switch } from '../../ui'
+import { Avatar, SkeletonList, Switch, Button } from '../../ui'
 import { Markdown } from '../Markdown'
 import { AppIcon } from './AppIcon'
 import { Back } from './AppDetail'
@@ -44,8 +44,8 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
         <AppIcon icon="sparkle" name={name} size={52} />
         <div className="grow"><h1 className="page-title">{name}</h1><p className="hint">{s?.description}</p></div>
         <div className="page-actions">
-          {s?.source.startsWith('pkg:') ? <button className="btn danger" disabled title="Remove the package in Settings">Remove</button> : confirming ? <><button className="btn danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
-            : <button className="btn danger" disabled={busy} onClick={remove}>Remove</button>}
+          {s?.source.startsWith('pkg:') ? <Button disabled title="Remove the package in Settings" variant="danger">Remove</Button> : confirming ? <><Button disabled={busy} onClick={remove} variant="danger">Confirm remove</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></>
+            : <Button disabled={busy} onClick={remove} variant="danger">Remove</Button>}
         </div>
       </div>
       {s?.source.startsWith('pkg:') && <p className="hint">From the package {s.source.slice(4)}. Remove the package in Settings &gt; Apps.</p>}
@@ -57,7 +57,7 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
             <div className="card app-review" role="group" aria-label="Review changes">
               <strong>This skill changed since you installed it</strong>
               <p className="hint">It is turned off until you read it below and accept the changes.</p>
-              <div><button className="btn primary" disabled={busy} onClick={() => act(async () => { await api.acceptSkillChanges(name); await load() })}>Accept changes</button></div>
+              <div><Button disabled={busy} onClick={() => act(async () => { await api.acceptSkillChanges(name); await load() })} variant="primary">Accept changes</Button></div>
             </div>
           )}
           <Sec title="Used by">

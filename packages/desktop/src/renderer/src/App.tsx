@@ -17,7 +17,7 @@ import { botColorOf, botStyle } from './lib/botColor'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
 import { Icon } from './components/icons'
-import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, PageFallback } from './ui'
+import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, PageFallback, Button } from './ui'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -43,9 +43,9 @@ function RailReveal() {
   const needs = agents.filter((a) => a.status === 'waiting').length
   return (
     <Tip label={`Show sidebar · ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}\\`} side="bottom">
-      <button type="button" className="rail-reveal btn ghost icon" aria-label={needs ? `Show sidebar, ${needs} ${needs === 1 ? 'Bot needs' : 'Bots need'} you` : 'Show sidebar'} onClick={() => toggleRail(true)}>
+      <Button type="button" aria-label={needs ? `Show sidebar, ${needs} ${needs === 1 ? 'Bot needs' : 'Bots need'} you` : 'Show sidebar'} onClick={() => toggleRail(true)} variant="ghost" className="rail-reveal icon">
         <Icon name="panel" />{needs > 0 && <span className="rail-reveal-dot" />}
-      </button>
+      </Button>
     </Tip>
   )
 }
@@ -80,7 +80,7 @@ function Shell() {
             <EmptyState
               icon={<MarkOnWater size={72} />}
               title="No Bots"
-              action={<button className="btn primary" onClick={() => setEditor({})}>Create a Bot</button>}
+              action={<Button onClick={() => setEditor({})} variant="primary">Create a Bot</Button>}
             />
           ))}
         {view === 'library' && <Suspense fallback={<PageFallback />}><Library /></Suspense>}

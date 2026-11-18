@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { SettingRow } from '../pages/settingRow'
 import type { Save } from '../pages/common'
-import { Field } from '../ui'
+import { Field, Button } from '../ui'
 import { groupModels, modelName } from './ModelSelect'
 import { ModelPicker } from './ModelPicker'
 
@@ -45,7 +45,7 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
   })
   return (
     <SettingRow setting="models.model-details" label="Model details" desc="Correct the context window, image support, reasoning and price Boathouse assumes for a model.">
-      <button type="button" className="btn sm" aria-label="Edit model details" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Edit'}</button>
+      <Button type="button" aria-label="Edit model details" aria-expanded={open} onClick={() => setOpen(!open)} size="sm">{open ? 'Hide' : 'Edit'}</Button>
       {open && (
         <div className="stack gap" style={{ marginTop: 'var(--s-3)' }}>
           {list && <ModelPicker label="Model to describe" value={model} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={setModel} />}
@@ -56,8 +56,8 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
           <Field label="Price in (USD per 1M tokens)">{(id) => <input id={id} inputMode="decimal" value={pin} placeholder="Unknown" onChange={(e) => setPin(e.target.value)} />}</Field>
           <Field label="Price out (USD per 1M tokens)">{(id) => <input id={id} inputMode="decimal" value={pout} placeholder="Unknown" onChange={(e) => setPout(e.target.value)} />}</Field>
           <div className="row gap">
-            <button type="button" className="btn sm primary" disabled={busy} onClick={submit}>Save</button>
-            <button type="button" className="btn sm ghost" disabled={busy || !settings.modelOverrides?.[model]} onClick={() => write(null)}>Reset</button>
+            <Button type="button" disabled={busy} onClick={submit} variant="primary" size="sm">Save</Button>
+            <Button type="button" disabled={busy || !settings.modelOverrides?.[model]} onClick={() => write(null)} variant="ghost" size="sm">Reset</Button>
           </div>
         </div>
       )}

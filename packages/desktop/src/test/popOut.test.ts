@@ -19,7 +19,7 @@ test('pop-out is offered for documents, canvases, files, attachments and ui only
 
 test('doc card actions row carries a plain Pop out button', () => {
   const html = renderToStaticMarkup(createElement(DocCard, { name: 'Plan', label: 'Doc', icon: 'file', thumb: null, onOpen() {}, actions: createElement(PopOutButton, { item }) }))
-  assert.match(html, /<button type="button" class="btn sm ghost">Pop out<\/button>/)
+  assert.match(html, /<button type="button" class="ui-btn ghost sm"><span class="ui-btn-label">Pop out<\/span><\/button>/)
 })
 
 test('every surface wires Pop out: cards, library menu and tiles, and every viewer through the one shell header', () => {
@@ -136,7 +136,7 @@ test('re-dock: closes the pop-out, then the main window is shown and told to ope
   assert.match(idx, /wc\.send\('desktop:dock', item\)/)
   assert.match(src('preload/index.ts'), /onDock: \(cb\) => sub\('desktop:dock'/)
   assert.match(src('renderer/src/context.tsx'), /window\.desktop\.onDock\?\.\(\(item\) => besideRef\.current\(item\)\)/)
-  assert.match(src('renderer/src/components/PopOut.tsx'), />Dock<\/button>/)
+  assert.match(src('renderer/src/components/PopOut.tsx'), />Dock<\/Button>/)
 })
 
 test('pop-out channel set covers every desktop method the viewer tree calls and no privileged ones', async () => {

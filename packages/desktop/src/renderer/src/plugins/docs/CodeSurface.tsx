@@ -6,6 +6,7 @@ import { loadHighlight } from '../../components/Markdown'
 import { CONFLICT_MSG, clearDrafts, editState, findDraft, langOf, lineRange, putDraft } from '../../lib/fileReview'
 import { AskChange } from './AskChange'
 import { MergeDiff } from './ReviewChanges'
+import { Button } from '../../ui'
 
 type Range = { from: number; to: number }
 const store = (): Storage | undefined => { try { return window.localStorage } catch { return undefined } }
@@ -130,7 +131,7 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
       <span className={`hint tnum${dirty ? ' unsaved' : ''}`} role="status" aria-live="polite">
         {status === 'saving' ? 'Saving…' : typeof status === 'object' ? status.err : dirty ? (restored ? 'Unsaved (restored)' : 'Unsaved') : `Saved v${base}`}
       </span>
-      <button type="button" className="btn sm primary" disabled={!dirty || status === 'saving' || !!theirs} title="Save (Cmd+S)" onClick={() => void save()}>Save</button>
+      <Button type="button" disabled={!dirty || status === 'saving' || !!theirs} title="Save (Cmd+S)" onClick={() => void save()} variant="primary" size="sm">Save</Button>
     </>
   )
   return (
@@ -140,8 +141,8 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
         <div className="editor-conflict" role="alert">
           <div className="row gap">
             <strong className="grow">{CONFLICT_MSG}</strong>
-            <button type="button" className="btn sm" onClick={takeTheirs}>Take the Bot's</button>
-            <button type="button" className="btn sm primary" onClick={keepMine}>Keep mine</button>
+            <Button type="button" onClick={takeTheirs} size="sm">Take the Bot's</Button>
+            <Button type="button" onClick={keepMine} variant="primary" size="sm">Keep mine</Button>
           </div>
           <MergeDiff theirs={theirs.text} mine={text} />
           <span className="hint">− is the Bot's version (v{theirs.version}), + is yours. Keep mine saves yours on top of it.</span>

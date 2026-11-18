@@ -5,6 +5,7 @@ import type { SettingsBlock } from '../../pages/common'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
 import { insightApi, type InsightJob } from './api'
+import { Button } from '../../ui'
 
 const when = (t?: number) => (t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never run')
 
@@ -27,9 +28,9 @@ function JobRow({ job, reload, fail }: { job: InsightJob; reload(): void; fail(e
   return (
     <SettingRow label={job.name} desc={`${job.botName} · ${when(job.lastRunAt)} · ${recent}${job.note ? ` · ${job.note}` : ''}`}>
       <div className="row gap-1">
-        <button className="btn sm" disabled={busy} onClick={() => act(insightApi.runJob(job.id).then(() => { select(job.botId); navigate('chat') }))}>Run</button>
-        <button className="btn sm ghost" disabled={busy} onClick={() => setRenaming(job.name)}>Rename</button>
-        <button className="btn sm ghost danger" disabled={busy} onClick={() => (armed ? act(insightApi.deleteJob(job.id)) : (setArmed(true), setTimeout(() => setArmed(false), 4000)))}>{armed ? 'Confirm delete' : 'Delete'}</button>
+        <Button disabled={busy} onClick={() => act(insightApi.runJob(job.id).then(() => { select(job.botId); navigate('chat') }))} size="sm">Run</Button>
+        <Button disabled={busy} onClick={() => setRenaming(job.name)} variant="ghost" size="sm">Rename</Button>
+        <Button disabled={busy} onClick={() => (armed ? act(insightApi.deleteJob(job.id)) : (setArmed(true), setTimeout(() => setArmed(false), 4000)))} variant="danger" size="sm">{armed ? 'Confirm delete' : 'Delete'}</Button>
       </div>
     </SettingRow>
   )

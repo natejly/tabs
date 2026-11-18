@@ -6,6 +6,7 @@ import { useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { actionPrompt } from './lib/liveSay'
 import { clock } from './lib/text'
+import { Button } from '../../ui'
 
 const empty = (v: MeetingNotesView) => !v.summary && !v.decisions.length && !v.actions.length && !v.questions.length
 
@@ -48,7 +49,7 @@ export function NotesView({ m, view, onBack }: { m: Meeting; view: MeetingNotesV
             {view.actions.map((a, i) => (
               <div key={i} className="lm-item row">
                 <span className="grow">{a.text}{a.done ? ' (done)' : ''}<span className="hint"> {[a.owner, a.due].filter(Boolean).join(' · ')}</span></span>
-                {!a.done && <button className="btn sm" disabled={asked.has(i)} onClick={() => void ask(i)}>{asked.has(i) ? `Asked ${name}` : `Ask ${name} to do this`}</button>}
+                {!a.done && <Button disabled={asked.has(i)} onClick={() => void ask(i)} size="sm">{asked.has(i) ? `Asked ${name}` : `Ask ${name} to do this`}</Button>}
               </div>
             ))}
           </section>
@@ -61,10 +62,10 @@ export function NotesView({ m, view, onBack }: { m: Meeting; view: MeetingNotesV
       )}
       <footer className="mt-foot">
         {saved
-          ? <button className="btn primary" onClick={() => openFile(saved.fileId, `${m.title} (brief).md`)}>Saved to Library: open</button>
-          : <button className="btn primary" disabled={busy || empty(view)} aria-busy={busy} onClick={() => void save()}>Save to Library</button>}
-        <button className="btn" onClick={() => openFile(view.fileId, `${m.title}.md`)}>Open full notes</button>
-        <button className="btn" onClick={onBack}>Back to the transcript</button>
+          ? <Button onClick={() => openFile(saved.fileId, `${m.title} (brief).md`)} variant="primary">Saved to Library: open</Button>
+          : <Button disabled={busy || empty(view)} loading={busy} onClick={() => void save()} variant="primary">Save to Library</Button>}
+        <Button onClick={() => openFile(view.fileId, `${m.title}.md`)}>Open full notes</Button>
+        <Button onClick={onBack}>Back to the transcript</Button>
       </footer>
     </div>
   )

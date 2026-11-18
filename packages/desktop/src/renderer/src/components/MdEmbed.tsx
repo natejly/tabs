@@ -8,6 +8,7 @@ import { imgSize, isEmbedSrc, remoteImg, resolveEmbed, type EmbedRef } from '../
 import { isHtmlName } from '../lib/uploads'
 import { Icon } from './icons'
 import { ResizableEmbed } from './ResizableEmbed'
+import { Button } from '../ui'
 
 /** Opt-in for `Markdown`: html canvases render inline. `html` set = static export (embed html by name, fixed-height frames). */
 export type Embeds = { agentId?: string; ownerKind?: 'crew'; html?: Record<string, string> }
@@ -57,7 +58,7 @@ function EmbedFrame({ title, frame, item, agentId }: { title: string; frame: Src
       <ResizableEmbed id={item?.id} autoHeight={h}>
         <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} {...frame} />
       </ResizableEmbed>
-      {item && <button type="button" className="btn ghost sm md-embed-open" onClick={(e) => { e.stopPropagation(); openBeside({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId) }}>Open</button>}
+      {item && <Button type="button" onClick={(e) => { e.stopPropagation(); openBeside({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId) }} variant="ghost" size="sm" className="md-embed-open">Open</Button>}
     </span>
   )
 }
