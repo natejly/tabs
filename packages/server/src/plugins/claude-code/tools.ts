@@ -197,8 +197,10 @@ export const codeTools: ToolDef[] = [
       if (act === 'give') return `Give coding session ${String(i.about ?? i.session)} to the owner`
       if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}`
       if (act === 'finish') return `Finish coding session ${String(i.about ?? i.session)}: commit, push its task branch and open the pull request when allowed`
-      const label = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
-      return `Start ${label} in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(typeof i.model === 'string' && i.model ? i.model : label)}` : ''}${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
+      const base = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
+      const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined // the configured agent and the command that will run, not just "Other agent"
+      const label = named ? `${named.name} (runs: ${named.runs})` : base
+      return `Start ${label} in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? (typeof i.model === 'string' && i.model ? i.model : label))}` : ''}${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
     },
     detail: (i) => { const { shipPreview: _p, action, ...rest } = i; return action === 'start' ? `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() : String(i.prompt ?? '') },
     approved(i) { if (i.action === 'start') { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },

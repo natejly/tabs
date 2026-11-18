@@ -6,7 +6,7 @@ import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
 import { killGroup } from '../opencode/cli.js'
 import type { PluginManifest } from '../types.js'
-import { bindCtx, findBinary, isRecordedProcess, findBinaryAsync, newId, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
+import { bindCtx, findBinary, isRecordedProcess, findBinaryAsync, newId, pickAgent, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
 import { acpQuery } from './query.js'
 import { browse } from './registry.js'
 
@@ -21,6 +21,7 @@ registerEngine({
     if (!on.length) throw new HttpError(409, 'No other agent is set up. Add one in Settings > Models > Other agents, or change the coding engine.')
     if (!on.some((a) => findBinary(a.command))) throw new HttpError(409, `${on[0]!.label} is not installed on this Mac. Install it yourself, or change the coding engine. Boathouse never installs agents.`)
   },
+  describe: (ctx, model) => { const a = pickAgent(readAgents(ctx), model); return 'error' in a ? undefined : { name: a.label, runs: a.line ?? [a.command, ...a.args].join(' ') } },
   attendedOnly: true, // an agent's own sign-in may be a subscription: owner-started turns only, including later messages to a running or resumed session
   query: acpQuery,
   kill: killGroup,
