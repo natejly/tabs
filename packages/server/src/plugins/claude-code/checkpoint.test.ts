@@ -5,21 +5,21 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { diffTurn, list, prune, snapshot, startCheckpoints, undoTurn } from './checkpoint.js'
-import { addEvent, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
+import { applyMove, beginTurn, canCheckpoint, diffTurn, endTurn, previewMove, prune, redoOf, refs, startCheckpoints, takeUndoNote, turnsOf, undoGuard, type Opts } from './checkpoint.js'
 import { commitsSince, diffCommit, git, GitRefused, gitIndexed } from './git.js'
+import { addEvent, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
 const opts = { skip: gitOk ? false : 'git is not installed' }
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' })
+const O: Opts = { isLive: () => false, isShared: () => false }
 
-/** A repo with one commit, and a session worktree under .claude/worktrees. */
 function fixture() {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bh-ck-')))
   g(repo, 'init', '-q', '-b', 'main')
   fs.writeFileSync(path.join(repo, 'a.txt'), 'a1\n'); fs.writeFileSync(path.join(repo, 'b.txt'), 'b1\n'); fs.mkdirSync(path.join(repo, 'sub')); fs.writeFileSync(path.join(repo, 'sub/c.txt'), 'c1\n')
-  fs.writeFileSync(path.join(repo, '.gitignore'), 'ignored.log\n')
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'ignored.log\n.env\n')
   g(repo, 'add', '-A'); g(repo, 'commit', '-q', '-m', 'init')
   const wt = path.join(repo, '.claude', 'worktrees', 'task')
   g(repo, 'worktree', 'add', '-q', '-b', 'task', wt, 'main')
@@ -27,51 +27,146 @@ function fixture() {
 }
 const w = (wt: string, f: string, t: string) => { fs.mkdirSync(path.dirname(path.join(wt, f)), { recursive: true }); fs.writeFileSync(path.join(wt, f), t) }
 const r = (wt: string, f: string) => fs.readFileSync(path.join(wt, f), 'utf8')
+const undo = (wt: string, sid: string, n: number) => applyMove(wt, sid, 'undo', n, O)
+const turn = async (wt: string, sid: string, edit: () => void) => { await beginTurn(wt, sid); edit(); await endTurn(wt, sid) }
 
-test('checkpoints leave the index, HEAD, branches and stash alone; a turn diff and undo cover modified, deleted and new files', opts, async () => {
+test('RT1: undo reverts only the turn: owner edits between turns survive, edits after the turn refuse, Redo reverses it', opts, async () => {
   const { repo, wt } = fixture()
   w(wt, 'b.txt', 'b-staged\n'); g(wt, 'add', 'b.txt') // the owner's own staged change
-  const before = { status: g(wt, 'status', '--porcelain'), cached: g(wt, 'diff', '--cached'), head: g(wt, 'rev-parse', 'HEAD'), branches: g(repo, 'branch', '--list'), stash: g(repo, 'stash', 'list') }
-  const c0 = await snapshot(wt, 's1')
-  assert.equal(c0.turn, 0)
-  w(wt, 'a.txt', 'a2\n'); fs.rmSync(path.join(wt, 'sub/c.txt')); w(wt, 'new/d.txt', 'd1\n'); w(wt, 'ignored.log', 'x')
-  const c1 = await snapshot(wt, 's1')
-  assert.equal(c1.turn, 1)
-  assert.deepEqual((await list(wt, 's1')).map((c) => c.turn), [0, 1])
-  assert.match(g(repo, 'for-each-ref', 'refs/boathouse/checkpoints/s1/'), /refs\/boathouse\/checkpoints\/s1\/0/)
-  // the user's state is exactly as it was apart from the files the "turn" wrote
-  assert.equal(g(wt, 'diff', '--cached'), before.cached)
-  assert.equal(g(wt, 'rev-parse', 'HEAD'), before.head)
-  assert.equal(g(repo, 'branch', '--list'), before.branches)
-  assert.equal(g(repo, 'stash', 'list'), before.stash)
-  assert.match(g(wt, 'status', '--porcelain'), /^M  b\.txt/m) // still staged, untouched
-  // turn diff: modified, deleted, added; the ignored file is in no snapshot
-  const files = await diffTurn(wt, 's1', 1)
-  assert.deepEqual(files.map((f) => `${f.status} ${f.path}`).sort(), ['A new/d.txt', 'D sub/c.txt', 'M a.txt'])
-  assert.match(files.find((f) => f.path === 'a.txt')!.patch!, /\+a2/)
-  await assert.rejects(diffTurn(wt, 's1', 5))
-  // undo restores everything to checkpoint 0 and drops checkpoint 1
-  const touched = await undoTurn(wt, 's1', 1)
-  assert.deepEqual(touched.sort(), ['a.txt', 'new/d.txt', 'sub/c.txt'])
-  assert.equal(r(wt, 'a.txt'), 'a1\n'); assert.equal(r(wt, 'sub/c.txt'), 'c1\n'); assert.equal(r(wt, 'b.txt'), 'b-staged\n')
-  assert.ok(!fs.existsSync(path.join(wt, 'new')), 'the new file and its empty folder are gone')
-  assert.ok(fs.existsSync(path.join(wt, 'ignored.log')), 'ignored files are never touched')
-  assert.deepEqual((await list(wt, 's1')).map((c) => c.turn), [0])
-  assert.equal(g(wt, 'diff', '--cached'), before.cached)
-  assert.equal(g(wt, 'rev-parse', 'HEAD'), before.head)
-  // a later snapshot reuses the freed number
-  assert.equal((await snapshot(wt, 's1')).turn, 1)
+  const before = { cached: g(wt, 'diff', '--cached'), head: g(wt, 'rev-parse', 'HEAD'), branches: g(repo, 'branch', '--list'), stash: g(repo, 'stash', 'list') }
+  await turn(wt, 's1', () => w(wt, 'a.txt', 'a2\n'))
+  w(wt, 'b.txt', 'b-owner-edit\n') // between turns
+  await turn(wt, 's1', () => { w(wt, 'a.txt', 'a3\n'); fs.rmSync(path.join(wt, 'sub/c.txt')); w(wt, 'new/d.txt', 'd1\n'); w(wt, 'ignored.log', 'x') })
+  const t = turnsOf(await refs(wt, 's1'))
+  assert.deepEqual(t.map((x) => [x.turn, !!x.pre, !!x.end]), [[1, true, true], [2, true, true]])
+  assert.equal(g(wt, 'diff', '--cached'), before.cached) // the temp index never touched the real one
+  assert.deepEqual((await diffTurn(wt, 's1', 2)).map((f) => `${f.status} ${f.path}`).sort(), ['A new/d.txt', 'D sub/c.txt', 'M a.txt'])
+  await assert.rejects(undo(wt, 's1', 1), /latest/)
+  // an edit after the turn ended: the whole undo refuses and nothing moves
+  w(wt, 'a.txt', 'a3-owner\n')
+  await assert.rejects(undo(wt, 's1', 2), /a\.txt \(changed since\)/)
+  assert.equal(r(wt, 'sub/c.txt'.replace('sub/c.txt', 'a.txt')), 'a3-owner\n'); assert.ok(!fs.existsSync(path.join(wt, 'sub/c.txt')))
+  w(wt, 'a.txt', 'a3\n')
+  const pl = await previewMove(wt, 's1', 'undo', 2, O) // the dry run names the files and writes none
+  assert.deepEqual([pl.restore.sort(), pl.remove], [['a.txt', 'sub/c.txt'], ['new/d.txt']])
+  assert.ok(!fs.existsSync(path.join(wt, 'a.txt.bak')) && r(wt, 'a.txt') === 'a3\n')
+  const res = await undo(wt, 's1', 2)
+  assert.deepEqual(res.restore.sort(), ['a.txt', 'sub/c.txt']); assert.deepEqual(res.remove, ['new/d.txt'])
+  assert.equal(r(wt, 'a.txt'), 'a2\n'); assert.equal(r(wt, 'sub/c.txt'), 'c1\n'); assert.equal(r(wt, 'b.txt'), 'b-owner-edit\n', 'the owner edit between turns survives')
+  assert.ok(!fs.existsSync(path.join(wt, 'new')) && fs.existsSync(path.join(wt, 'ignored.log')))
+  assert.equal(g(wt, 'rev-parse', 'HEAD'), before.head); assert.equal(g(repo, 'branch', '--list'), before.branches); assert.equal(g(repo, 'stash', 'list'), before.stash)
+  const rs = await refs(wt, 's1')
+  assert.ok(rs.some((x) => x.leaf.startsWith('undo-')) && redoOf(rs), 'a backup ref and a redo target exist')
+  await applyMove(wt, 's1', 'redo', undefined, O)
+  assert.equal(r(wt, 'a.txt'), 'a3\n'); assert.equal(r(wt, 'sub/c.txt'.replace('sub/c.txt', 'new/d.txt')), 'd1\n'); assert.ok(!fs.existsSync(path.join(wt, 'sub/c.txt'))); assert.equal(r(wt, 'b.txt'), 'b-owner-edit\n')
+  assert.equal(redoOf(await refs(wt, 's1')), undefined)
+  await undo(wt, 's1', 2) // and it can be undone again
+  assert.equal(r(wt, 'a.txt'), 'a2\n')
+  await assert.rejects(undo(wt, 's1', 0), /No checkpoints/)
 })
 
-test('undo refuses once the session committed, and never reaches outside the worktree', opts, async () => {
+test('RT1b: undo refuses once the session committed', opts, async () => {
   const { wt } = fixture()
-  await snapshot(wt, 's2')
-  w(wt, 'a.txt', 'a2\n'); g(wt, 'commit', '-qam', 'work')
-  await snapshot(wt, 's2')
-  await assert.rejects(undoTurn(wt, 's2', 1), /committed/)
+  await beginTurn(wt, 's2'); w(wt, 'a.txt', 'a2\n'); g(wt, 'commit', '-qam', 'work'); await endTurn(wt, 's2')
+  await assert.rejects(undo(wt, 's2', 1), /committed/)
   assert.equal(r(wt, 'a.txt'), 'a2\n')
-  assert.deepEqual((await list(wt, 's2')).map((c) => c.turn), [0, 1])
-  await assert.rejects(undoTurn(wt, 's2', 0), /No checkpoint/)
+})
+
+test('RT2: a turn that edits .gitignore never makes undo delete a formerly ignored file or overwrite a newly ignored one', opts, async () => {
+  const { wt } = fixture()
+  w(wt, '.env', 'SECRET=1\n') // ignored under the current .gitignore
+  w(wt, 'notes.txt', 'my notes\n') // untracked, not ignored yet
+  await turn(wt, 'g1', () => {
+    w(wt, '.gitignore', 'ignored.log\n') // un-ignores .env: it shows up in the end snapshot
+    w(wt, '.gitignore', 'ignored.log\nnotes.txt\n') // newly ignores notes.txt: gone from the end snapshot
+    w(wt, 'notes.txt', 'edited by the agent\n')
+  })
+  const pl = await previewMove(wt, 'g1', 'undo', 1, O)
+  assert.ok(pl.skipped.some((s) => s.path === 'notes.txt'), 'notes.txt is ignored under the current .gitignore: left alone')
+  await undo(wt, 'g1', 1)
+  assert.equal(r(wt, 'notes.txt'), 'edited by the agent\n', 'not overwritten')
+  assert.equal(r(wt, '.env'), 'SECRET=1\n', 'not deleted')
+  assert.equal(r(wt, '.gitignore'), 'ignored.log\n.env\n')
+})
+
+test('RT3: a session on an existing worktree (madeWt empty) gets no checkpoints and no undo; a made one does', opts, async () => {
+  const { repo, wt } = fixture()
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', path: repo, label: 'R', base: 'main' }] })
+    const base = { agentId: ctx.agents.ensureMain().id, repoId: 'r1', cwd: wt, branch: 'task', title: 't', prompt: 'p', source: 'user' as const, state: 'queued' as const, live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1 }
+    assert.equal(canCheckpoint(ctx, { ...base, id: 'x', madeWt: '' } as Rec), false)
+    assert.equal(canCheckpoint(ctx, { ...base, id: 'x', madeWt: wt } as Rec), true)
+    // the hook takes none for the existing one
+    const off = startCheckpoints(ctx)
+    sessions(ctx).put({ ...base, id: 'exist', madeWt: '' } as Rec)
+    addEvent(ctx, 'exist', { kind: 'status', state: 'running' } as never); addEvent(ctx, 'exist', { kind: 'status', state: 'idle' } as never)
+    await new Promise((res) => setTimeout(res, 1200))
+    off()
+    assert.deepEqual(await refs(wt, 'exist'), [])
+  } finally { cleanup() }
+})
+
+test('RT4: a nested repo or submodule is skipped with a note; undo does not stop halfway', opts, async () => {
+  const { wt } = fixture()
+  fs.mkdirSync(path.join(wt, 'lib')); g(path.join(wt, 'lib'), 'init', '-q', '-b', 'main'); w(wt, 'lib/x.txt', 'x1\n'); g(path.join(wt, 'lib'), 'add', '-A'); g(path.join(wt, 'lib'), 'commit', '-q', '-m', 'i')
+  await turn(wt, 'n1', () => { w(wt, 'a.txt', 'a2\n'); w(wt, 'lib/x.txt', 'x2\n'); w(wt, 'lib/y.txt', 'y\n'); w(wt, 'sub/d.txt', 'd\n') })
+  const pl = await previewMove(wt, 'n1', 'undo', 1, O)
+  assert.ok(pl.notes.some((n) => /Submodule/.test(n)))
+  const res = await undo(wt, 'n1', 1)
+  assert.deepEqual(res.restore, ['a.txt']); assert.deepEqual(res.remove, ['sub/d.txt'])
+  assert.equal(r(wt, 'lib/x.txt'), 'x2\n', 'the nested repo is untouched')
+  assert.equal(r(wt, 'a.txt'), 'a1\n')
+  // a file where a folder must go: refused up front, nothing written
+  await beginTurn(wt, 'n2'); fs.rmSync(path.join(wt, 'b.txt')); fs.rmSync(path.join(wt, 'sub/c.txt')); w(wt, 'a.txt', 'a9\n'); await endTurn(wt, 'n2')
+  fs.rmSync(path.join(wt, 'sub'), { recursive: true }); w(wt, 'sub', 'now a file\n')
+  await assert.rejects(undo(wt, 'n2', 1), /Nothing was changed.*sub\/c\.txt/)
+  assert.equal(r(wt, 'a.txt'), 'a9\n'); assert.ok(!fs.existsSync(path.join(wt, 'b.txt')))
+})
+
+test('RT5: files the agent staged do not come back after undo; entries someone else staged refuse', opts, async () => {
+  const { wt } = fixture()
+  await turn(wt, 'st1', () => { w(wt, 'a.txt', 'a2\n'); g(wt, 'add', 'a.txt'); w(wt, 'new.txt', 'n\n'); g(wt, 'add', 'new.txt') })
+  await undo(wt, 'st1', 1)
+  assert.equal(g(wt, 'diff', '--cached'), '', 'nothing is left staged')
+  assert.equal(r(wt, 'a.txt'), 'a1\n'); assert.ok(!fs.existsSync(path.join(wt, 'new.txt')))
+  await turn(wt, 'st2', () => w(wt, 'b.txt', 'b2\n'))
+  w(wt, 'b.txt', 'b-other\n'); g(wt, 'add', 'b.txt'); w(wt, 'b.txt', 'b2\n') // the owner staged something else, then put the file back to the turn's content
+  await assert.rejects(undo(wt, 'st2', 1), /staged by you/)
+  assert.equal(r(wt, 'b.txt'), 'b2\n')
+})
+
+test('RT6: no turn can begin while an undo runs, and a live session is rechecked inside the lock', opts, async () => {
+  const { wt } = fixture()
+  await turn(wt, 'u1', () => w(wt, 'a.txt', 'a2\n'))
+  const p = undo(wt, 'u1', 1)
+  assert.throws(() => undoGuard('u1'), /undo is running/)
+  await p
+  undoGuard('u1') // cleared
+  await turn(wt, 'u1', () => w(wt, 'a.txt', 'a3\n'))
+  await assert.rejects(applyMove(wt, 'u1', 'undo', 2, { ...O, isLive: () => true }), /Stop the session/)
+  undoGuard('u1')
+  assert.equal(r(wt, 'a.txt'), 'a3\n')
+  await assert.rejects(applyMove(wt, 'u1', 'undo', 2, { ...O, isShared: () => true }), /Another session/)
+  assert.equal(takeUndoNote('u1'), undefined)
+})
+
+test('RT7: prune from the repo after the worktree is gone; big untracked files skipped; a missed end does not shift numbering', opts, async () => {
+  const { repo, wt } = fixture()
+  fs.writeFileSync(path.join(wt, 'big.bin'), Buffer.alloc(6 * 1024 * 1024, 1))
+  await turn(wt, 'p1', () => w(wt, 'a.txt', 'a2\n'))
+  assert.ok(!(await diffTurn(wt, 'p1', 1)).some((f) => f.path === 'big.bin'), 'the 6 MB untracked file is in no snapshot')
+  assert.equal(g(repo, 'ls-tree', '-r', '--name-only', (await refs(wt, 'p1'))[0]!.sha).includes('big.bin'), false)
+  await endTurn(wt, 'p1') // no open turn: no ref, no shift
+  assert.equal((await refs(wt, 'p1')).length, 2)
+  await beginTurn(wt, 'p1') // turn 2 begins and its end is lost...
+  await beginTurn(wt, 'p1') // ...the next begin closes it and numbers 3
+  assert.deepEqual(turnsOf(await refs(wt, 'p1')).map((t) => [t.turn, !!t.end]), [[1, true], [2, true], [3, false]])
+  await undo(wt, 'p1', 2).catch(() => {})
+  g(repo, 'worktree', 'remove', '--force', wt)
+  await prune(repo, 'p1')
+  assert.deepEqual(await refs(repo, 'p1'), [], 'checkpoint and backup refs are all gone')
+  assert.equal(g(repo, 'for-each-ref', 'refs/boathouse').trim(), '')
 })
 
 test('the commits list and a single commit diff', opts, async () => {
@@ -83,44 +178,37 @@ test('the commits list and a single commit diff', opts, async () => {
   assert.deepEqual((await diffCommit(wt, cs[0]!.sha)).map((f) => `${f.status} ${f.path}`), ['A z.txt'])
 })
 
-test('prune deletes the session refs and only those', opts, async () => {
-  const { repo, wt } = fixture()
-  await snapshot(wt, 'p1'); await snapshot(wt, 'p1'); await snapshot(wt, 'p2')
-  await prune(repo, 'p1')
-  assert.deepEqual((await list(repo, 'p1')), [])
-  assert.equal((await list(repo, 'p2')).length, 1)
-  assert.equal(g(repo, 'branch', '--list').includes('main'), true)
-})
-
-test('the index-writing and ref-writing shapes cannot name a real index or a real branch', opts, async () => {
+test('the index-writing, ref-writing and push shapes stay closed', opts, async () => {
   const { wt } = fixture()
-  await assert.rejects(gitIndexed(wt, 'relative-index', ['add', '-A']), GitRefused)
-  await assert.rejects(gitIndexed(wt, '/tmp/x', ['add', '.']), GitRefused)
-  await assert.rejects(git(wt, ['add', '-A']), GitRefused)
+  await assert.rejects(gitIndexed(wt, 'relative-index', ['add', '-u']), GitRefused)
+  await assert.rejects(gitIndexed(wt, '/tmp/x', ['add', '-A']), GitRefused)
+  await assert.rejects(gitIndexed(wt, '/tmp/x', ['add', '--', '-x']), GitRefused)
+  await assert.rejects(git(wt, ['add', '-u']), GitRefused)
   await assert.rejects(git(wt, ['update-ref', 'refs/heads/main', 'HEAD']), GitRefused)
   await assert.rejects(git(wt, ['update-ref', '-d', 'refs/heads/task']), GitRefused)
+  await assert.rejects(git(wt, ['reset', '--hard', 'HEAD']), GitRefused)
+  for (const a of [['push', '--all'], ['push', '--mirror'], ['push', 'origin', 'refs/boathouse/checkpoints/x/1-pre']]) await assert.rejects(git(wt, a), GitRefused)
 })
 
-test('session state changes take the checkpoints: baseline at the first turn, one per turn end, none for the main checkout', opts, async () => {
+test('session state changes take the checkpoints: first status running or waiting, one pair per turn, none for the main checkout', opts, async () => {
   const { repo, wt } = fixture()
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const off = startCheckpoints(ctx)
   try {
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', path: repo, label: 'R', base: 'main' }] })
-    const base: Omit<Rec, "id" | "cwd"> = { agentId: ctx.agents.ensureMain().id, repoId: 'r1', title: 't', prompt: 'p', source: 'user' as const, state: 'queued' as const, live: true, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1 }
-    sessions(ctx).put({ ...base, id: 'ev1', cwd: wt }); sessions(ctx).put({ ...base, id: 'main1', cwd: repo })
+    const base: Omit<Rec, 'id' | 'cwd'> = { agentId: ctx.agents.ensureMain().id, repoId: 'r1', branch: 'task', title: 't', prompt: 'p', source: 'user', state: 'queued', live: true, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1 }
+    sessions(ctx).put({ ...base, id: 'ev1', cwd: wt, madeWt: wt }); sessions(ctx).put({ ...base, id: 'main1', cwd: repo, madeWt: '' })
     const state = (id: string, st: string) => addEvent(ctx, id, { kind: 'status', state: st } as never)
-    const settle = () => new Promise((r) => setTimeout(r, 1500))
-    for (const id of ['ev1', 'main1']) state(id, 'running')
+    const settle = () => new Promise((res) => setTimeout(res, 1500))
+    state('ev1', 'waiting'); state('main1', 'running') // a first status of waiting begins a turn too
     await settle()
     w(wt, 'a.txt', 'a2\n')
-    state('ev1', 'waiting'); state('ev1', 'running') // an approval wait is not a boundary
+    state('ev1', 'running') // waiting -> running is not a boundary
     state('ev1', 'idle'); state('main1', 'idle')
     await settle()
-    state('ev1', 'running') // a second turn begins: no new baseline
-    await settle()
-    assert.deepEqual((await list(wt, 'ev1')).map((c) => c.turn), [0, 1])
-    assert.deepEqual(await list(repo, 'main1'), [])
+    state('ev1', 'running'); await settle() // turn 2 begins
+    assert.deepEqual(turnsOf(await refs(wt, 'ev1')).map((t) => [t.turn, !!t.pre, !!t.end]), [[1, true, true], [2, true, false]])
+    assert.deepEqual(await refs(repo, 'main1'), [])
     assert.match((await diffTurn(wt, 'ev1', 1))[0]!.patch!, /\+a2/)
   } finally { off(); cleanup() }
 })

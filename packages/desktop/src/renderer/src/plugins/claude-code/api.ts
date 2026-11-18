@@ -19,11 +19,15 @@ export const codeApi = {
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
   /** The task's changes against its base, per file with a capped patch. 409 with a plain reason when the folder is gone. */
   diff: (id: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff`),
-  /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it has none of its own. */
-  checkpoints: (id: string) => req<{ turns: { turn: number; at: number }[] }>('GET', `${B}/sessions/${id}/checkpoints`),
+  /** Diff v2 (owner only). The recorded turns of a session worktree; 409 when it is not one Boathouse made. */
+  checkpoints: (id: string) => req<{ turns: { turn: number; at: number }[]; latest: number | null; redo: { at: number } | null }>('GET', `${B}/sessions/${id}/checkpoints`),
   turnDiff: (id: string, turn: number) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/turn/${turn}`),
   commits: (id: string) => req<{ commits: { sha: string; at: string; subject: string }[] }>('GET', `${B}/sessions/${id}/commits`),
   commitDiff: (id: string, sha: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff/commit/${sha}`),
-  /** Put the files back to how they were before `turn` (and any later turn). */
-  undoTurn: (id: string, turn: number) => req<{ files: string[] }>('POST', `${B}/sessions/${id}/undo-turn`, { turn }),
+  /** Dry run of Undo (or Redo): exactly which files would change. Writes nothing. */
+  undoPlan: (id: string, kind: 'undo' | 'redo', turn?: number) => req<UndoPlan>('GET', `${B}/sessions/${id}/undo-plan?kind=${kind}${turn ? `&turn=${turn}` : ''}`),
+  /** Put back what `turn` changed (only that turn's files). Refuses whole when anything changed since. */
+  undoTurn: (id: string, turn: number) => req<UndoPlan>('POST', `${B}/sessions/${id}/undo-turn`, { turn }),
+  redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
 }
+export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path: string; reason: string }[]; conflicts?: { path: string; reason: string }[]; notes: string[] }
