@@ -30,7 +30,7 @@ const ERRORS_TO_PAUSE = 5
 export const RETRY_MS = 60_000
 
 /** What the scheduler stores: the public routine plus server-only fields that never leave the server. */
-export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; isolated?: boolean; /** Plugin id whose `routineFeed` supplies each run's data. */ feed?: string }
+export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; isolated?: boolean; /** Plugin id whose `routineFeed` supplies each run's data. */ feed?: string; /** Plumbing the owner did not make (a background job's check-in): runs normally, never listed, searched or announced. */ internal?: boolean }
 
 export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('cron'), cron: z.string().min(1).max(100) }),
@@ -83,7 +83,7 @@ export function needsOf(ctx: Ctx, r: Stored): string | undefined {
 
 /** The API view of a routine: no digest, no sealed secret, no counters. */
 export function pub(ctx: Ctx, r: Stored): Routine {
-  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, isolated: _i, feed: _f, ...rest } = r
+  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, isolated: _i, feed: _f, internal: _n, ...rest } = r
   const needs = needsOf(ctx, r)
   return { ...rest, ...(r.trigger.kind === 'webhook' ? { webhookUrlHint: `/hooks/${r.id}` } : {}), ...(needs ? { needs } : {}) }
 }
@@ -109,9 +109,14 @@ export function reminderFrom(r: Pick<Routine, 'name' | 'prompt' | 'until'>): str
 }
 
 /** Fill the new fields on old documents and give reminder-type routines their stored text. Idempotent. */
+/** The signature scheduleCheckin (feel.ts) gave check-ins before the `internal` flag existed: a one-shot named "Check: ..." whose prompt starts `Background job "..." (task <id>). Tell the owner only if`. */
+export const isOldCheckin = (r: Pick<Stored, 'name' | 'prompt' | 'trigger'>): boolean =>
+  r.trigger?.kind === 'once' && r.name.startsWith('Check: ') && /^Background job ".*" \(task [^)\s]+\)\. Tell the owner only if/s.test(r.prompt)
+
 export function migrateRoutines(ctx: Ctx): void {
   const coll = new Coll<Stored>(ctx.db, 'routines')
   for (const r of coll.list()) {
+    if (!r.internal && isOldCheckin(r)) { coll.put({ ...r, internal: true }); continue } // one-time mark; the flag is the only thing read afterwards
     const reminder = r.reminder ?? reminderFrom(r)
     if (r.trigger && r.state && r.until !== undefined && r.lastResult !== undefined && reminder === r.reminder) continue
     const state = r.state ?? (r.paused ? 'paused' : 'active')

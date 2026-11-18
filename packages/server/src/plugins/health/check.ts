@@ -65,7 +65,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
     out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: pick an API-key model as the Background model (Settings › Models), or turn the job off.` })
   }
   // Resume leaves Stop-all pauses in place on purpose (E29); this only reminds, it never resumes. While halted the owner knows.
-  const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => r.paused && r.pausedBy === 'halt')
+  const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => !r.internal && r.paused && r.pausedBy === 'halt')
   if (stopped.length) {
     const names = stopped.slice(0, 3).map((r) => r.name).join(', ') + (stopped.length > 3 ? ', ...' : '')
     // First: the inbox summary is capped, and this is the one with a button.
@@ -78,7 +78,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
 function unattendedJobs(ctx: Ctx): { part: string; agentId: string; label: string }[] {
   const out: { part: string; agentId: string; label: string }[] = []
   for (const a of ctx.agents.list()) if (a.kind === 'bot' && proactivityOf(a).heartbeat.enabled && !wakeRuns(ctx, a.id, 'heartbeat')) out.push({ part: `heartbeat:${a.id}`, agentId: a.id, label: `${a.name} heartbeat` })
-  for (const r of ctx.scheduler.list()) if (r.state === 'active' && !r.paused && !r.reminder && !wakeRuns(ctx, r.agentId, 'routine')) out.push({ part: `routine:${r.id}`, agentId: r.agentId, label: r.name })
+  for (const r of ctx.scheduler.list()) if (!r.internal && r.state === 'active' && !r.paused && !r.reminder && !wakeRuns(ctx, r.agentId, 'routine')) out.push({ part: `routine:${r.id}`, agentId: r.agentId, label: r.name })
   return out
 }
 

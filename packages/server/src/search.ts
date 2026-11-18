@@ -113,6 +113,7 @@ export async function searchAll(ctx: Ctx, raw: string, o: { semantic?: boolean }
   const rs: SearchHit[] = []
   for (const r of ctx.scheduler.list()) {
     if (rs.length >= PER) break
+    if (r.internal) continue
     if (has(`${r.name}\n${r.prompt}`, words)) rs.push({ kind: 'routine', id: r.id, title: r.name, agentId: r.agentId, detail: has(r.name, words) ? undefined : snippet(r.prompt, word) })
   }
   lists.push(rs)
