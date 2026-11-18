@@ -105,7 +105,7 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
         {bot && <span className="bw-cursor-face"><Avatar agent={bot} size={12} /></span>}
       </div>}
       {caption && <div className="bw-cap" data-testid="act-caption" aria-hidden="true" style={cap}><span className="bw-cap-dot" />{caption}</div>}
-      {hint && !caption && <div className="bw-hint">You&apos;re watching. Take over to click.</div>}
+      {hint && !(driving && full) && <div className="bw-hint">You&apos;re watching. Take over to click.</div>}
       {driving && full && <div className="bw-pill" data-testid="stop-pill" role="group" aria-label={`${name} is driving`}>
         {bot && <Avatar agent={bot} size={16} />}
         <span className="bw-pill-t">{name} is driving</span>
