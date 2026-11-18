@@ -229,7 +229,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .chat-stage[data-side='left'] .fc { left: auto; right: var(--s-3); }
 .fc-card, .fc-bar { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-2); }
 .fc-card { padding: var(--s-2) var(--s-3); display: flex; flex-direction: column; gap: var(--s-1); }
-.fc-text { font-size: 14px; line-height: 20px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.fc-text { font-size: 14px; line-height: 20px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .fc-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-1); }
 .fc-bar { display: flex; align-items: flex-end; gap: var(--s-2); padding: var(--s-2); }
 .fc-bar textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; padding: var(--s-2); max-height: 120px; }
@@ -237,3 +237,5 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .fc-send { flex: none; width: 32px; height: 32px; padding: 0; }
 .chat-stage[data-full] .stage-toast { left: auto; right: var(--s-3); }
 .chat-stage[data-full][data-side='left'] .stage-toast { right: auto; left: var(--s-3); }
+
+.cs-status { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
