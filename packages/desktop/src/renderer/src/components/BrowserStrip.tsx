@@ -34,7 +34,7 @@ export function useStripTabs(bots: ReadonlySet<string>): { tabs: StageItem[]; ac
 
 const BS_MIME = 'application/x-boathouse-tab'
 /** The icon of a panel tab. */
-export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar', Subagents: 'sparkle' }
+export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
 function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: boolean; onDropTab(from: string, before: string): void; onClose(): void; onMenu(el: HTMLElement): void }) {
@@ -71,7 +71,7 @@ function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: bo
         </div>
       )}
       {!bar && <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={title} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
-        <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'computer' || item.kind === 'newtab' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name={PANE_ICON.Subagents!} size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
+        <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'computer' || item.kind === 'newtab' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{title}</span>{site && <span className="bs-site truncate">{site}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>}

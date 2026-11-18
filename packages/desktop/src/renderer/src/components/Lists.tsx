@@ -3,10 +3,11 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { subagentRows } from '../lib/subagents'
+import { subagentCards, subagentState, subagentStep } from '../lib/subagents'
 import { visibleTasks } from '../lib/tasks'
 import { splitRoutines } from '../plugins/routines/routineSplit'
 import { Icon } from './icons'
+import { BotCrewmate } from './crewmate/BotCrewmate'
 import { maskUrl, webhookUrl } from '../lib/routines'
 import { RoutineCard } from '../plugins/routines/RoutineCard'
 import { elapsed } from './Workers'
@@ -43,29 +44,40 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
   )
 }
 
-/** Status, the task, and elapsed time. A click opens the read-only conversation. Hidden when empty. */
-export function SubagentList({ tasks, now, onOpen }: { tasks: Task[]; now: number; onOpen(t: Task): void }) {
-  const rows = subagentRows(tasks, 0)
+const STATE_LABEL = { running: 'Running', done: 'Done', failed: 'Failed' }
+
+/** This chat's subagents as cards: running first, then the latest finished. A click opens the read-only conversation. Hidden when empty. */
+export function SubagentCards({ tasks, now, sessionId, onOpen, onStop }: { tasks: Task[]; now: number; sessionId?: string; onOpen(t: Task): void; onStop?(t: Task): void }) {
+  const [all, setAll] = useState(false)
   const { list } = useProviders()
+  const { rows, hidden } = subagentCards(tasks.filter((t) => t.kind === 'subagent'), sessionId, all)
   if (rows.length === 0) return null
   return (
-    <section className="pane-section">
+    <section className="pane-section" aria-label="Subagents">
       <h3 className="pane-title">Subagents</h3>
-      <ul className="list compact task-list">
+      <div className="stack gap-3">
         {rows.map((t) => {
-          const end = t.status === 'running' ? now : (t.endedAt ?? now)
+          const state = subagentState(t)
+          const step = subagentStep(t)
+          const model = t.model ? modelLine(list, t.model).split(' · ')[0] : ''
           return (
-            <li key={t.id} className="item-col task-row">
-              <button type="button" className="task-head row gap" onClick={() => onOpen(t)}>
+            <div key={t.id} className="session-card" data-testid="subagent-card" data-state={state}>
+              <Button variant="ghost" className="pane-row" aria-label={`${t.title}, ${STATE_LABEL[state]}`} onClick={() => onOpen(t)}>
+                <BotCrewmate agent={{ id: t.id, name: t.title }} mood={state === 'running' ? 'working' : 'idle'} size={22} />
                 <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-                {t.model && <span className="hint truncate" title={modelLine(list, t.model)}>{modelLine(list, t.model).split(' · ')[0]}</span>}
-                <span className={`badge ${t.status}`}>{t.status}</span>
-                <span className="hint tnum">{elapsed(t.startedAt, end)}</span>
-              </button>
-            </li>
+                {model && <span className="hint truncate" title={modelLine(list, t.model!)}>{model}</span>}
+              </Button>
+              <div className="row gap">
+                {state === 'running' ? <span className="spinner sm" role="img" aria-label="Running" /> : <span className={`badge ${state}`}>{STATE_LABEL[state]}</span>}
+                <span className="hint tnum grow">{state === 'running' ? elapsed(t.startedAt, now) : formatRelative(t.endedAt ?? t.startedAt, now)}</span>
+                {state === 'running' && onStop && <Button size="sm" onClick={() => onStop(t)}>Stop</Button>}
+              </div>
+              {step && <div className="hint truncate" data-testid="subagent-step" title={step}>{step}</div>}
+            </div>
           )
         })}
-      </ul>
+      </div>
+      {(hidden > 0 || all) && <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all (${hidden} more)`}</Button>}
     </section>
   )
 }
