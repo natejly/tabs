@@ -36,8 +36,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       keyOf.set(wc.id, key); wcOf.set(key, wc)
       const rm = () => { keyOf.delete(wc.id); wcOf.delete(key); shim.forget(wc) }
       ;(wc as unknown as Electron.WebContents).once('destroyed', rm)
-      // DevTools never opens on a Bot tab (one debugger per page: it would also detach the Bot's).
-      ;(wc as unknown as Electron.WebContents).on('devtools-opened', () => (wc as unknown as Electron.WebContents).closeDevTools())
+      // The owner may open DevTools on a Bot tab (right-click, Inspect): Chromium allows several CDP clients and the Bot's debugger stays attached (verified in e2e/pr/feat-browser-menu.spec.ts).
       return wc
     },
     closeTab(_agentId, wc) { const key = keyOf.get(wc.id); if (key) { win().webContents.send('botweb:close', { key }); keyOf.delete(wc.id); wcOf.delete(key) } },
