@@ -67,7 +67,6 @@ export function describe(name: string, input: unknown): string {
       case 'wait_for': return 'Waiting for the page'
     }
   }
-  if (name === 'browse') return 'Browsing the web'
   if (name === 'web_fetch' && h) return `Reading ${h}`
   if (name === 'computer') {
     const a = String(i.action ?? '')

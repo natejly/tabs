@@ -11,7 +11,6 @@ import { createCrew } from './plugins/crew/store.js'
 import { Cast } from './plugins/crew/testcast.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
 import type { PluginManifest } from './plugins/types.js'
-import { pairExtensionToken } from './plugins/capture/index.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string, extra: { initiator?: 'task' } = {}) =>
   ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg, ...extra })
@@ -318,7 +317,6 @@ test('loop: a spoken chit-chat turn runs on the fast model for that turn only; s
 test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers); a tool call escalates to the Bot model; the heard note rides the interrupted follow-up', async () => {
   const claude = new FakeClaude([[text('Hi!')], [text('Sure.')], [text('Let me look.'), toolUse('tu_f', 'memory_recall', { query: 'x' })], [text('Done.')]])
   const { ctx, cleanup } = makeCtx(claude)
-  pairExtensionToken(ctx) // chromectl's not-paired context line would otherwise join the blocks these tests count
   try {
     const main = ctx.agents.ensureMain()
     const sp = async (id: string, msg: string, voice: { model: 'auto' | 'same' | 'fast'; heard?: string }) => { await ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text: msg, voice }); await ctx.loop.idle(main.id) }
