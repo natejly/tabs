@@ -130,7 +130,7 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   const sel = root.locator('[aria-selected="true"]')
   await expect(root).toBeVisible()
   await expect(field).toBeFocused()
-  await expect(field).toHaveAttribute('placeholder', 'Search or type an address')
+  await expect(field).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
 
   // Empty: Library, then Computer (no Chrome import in the fixture: no Favorites or Recent). Sentence case, no uppercase transform.
   await expect(root.locator('.ntp-head h3', { hasText: 'Library' })).toBeVisible()

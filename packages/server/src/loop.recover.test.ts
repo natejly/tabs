@@ -8,7 +8,7 @@ const NUDGE = /Your last step failed/
 async function run(script: ConstructorParameters<typeof FakeClaude>[0], persistence?: 'low' | 'normal' | 'high') {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude)
-  if (persistence) ctx.settings.put({ loop: { ...ctx.settings.get().loop, persistence } } as never)
+  if (persistence) ctx.settings.put({ loop: { ...ctx.settings.get().loop, persistence } } as never, 'owner')
   const main = ctx.agents.ensureMain()
   await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'remember it' })
   await ctx.loop.idle(main.id)

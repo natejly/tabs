@@ -642,7 +642,7 @@ export class Approvals {
     if (expect !== undefined && rec.actionHash && expect !== rec.actionHash) throw new HttpError(409, CARD_STALE)
     if (rec.status !== 'pending' && rec.status !== 'expired') throw new HttpError(409, 'Only pending or expired approvals can become rules')
     const { allowInstructions } = this.ctx.settings.get().autoReview
-    if (!allowInstructions.includes(rec.rule)) this.ctx.settings.put({ autoReview: { allowInstructions: [...allowInstructions, rec.rule] } })
+    if (!allowInstructions.includes(rec.rule)) this.ctx.settings.put({ autoReview: { allowInstructions: [...allowInstructions, rec.rule] } }, 'owner')
     if (rec.status === 'pending') this.finish(approvalId, 'denied', 'Turned into an allow rule; the action did not run', 'user')
     this.ctx.audit.log('approval_rule', rec.agentId, { approvalId, rule: rec.rule })
     return { rule: rec.rule }

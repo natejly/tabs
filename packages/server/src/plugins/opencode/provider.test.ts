@@ -146,7 +146,7 @@ test('through the real loop: a gated tool the model calls waits for the owner\'s
   const counts: Record<string, number> = {}
   const client = createOpenCodeClient({ enabled: () => true })
   const m = makeCtx(client, undefined, [gp(counts)])
-  m.ctx.settings.put({ model: 'opencode:fake/fake-1' })
+  m.ctx.settings.put({ model: 'opencode:fake/fake-1' }, 'owner')
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'gp'] })
   try {

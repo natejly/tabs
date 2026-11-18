@@ -1,6 +1,7 @@
 import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { sessions, type Rec } from './store.js'
+import { visibleTo } from './control.js'
+import type { Rec } from './store.js'
 
 /** The owner's words for how a session should run, mapped to values the engines know. Nothing here throws: a word we do not know falls back to the default with one line saying so. */
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -70,7 +71,7 @@ export function readIntent(i: { engine?: string; model?: string; effort?: string
 
 /** A follow-up names its session in words: an id, or any part of its title, repo, branch or engine. With no words it is the one live session, else (none live) the latest one. */
 export function pickSession(ctx: Ctx, agentId: string, words: string | undefined, o: { live?: boolean } = {}): { s: Rec } | { ask: string } {
-  const all = sessions(ctx).list(agentId).filter((s) => !s.discardedAt).sort((a, b) => b.createdAt - a.createdAt)
+  const all = visibleTo(ctx, agentId).filter((s) => !s.discardedAt).sort((a, b) => b.createdAt - a.createdAt)
   const w = words?.trim()
   const one = (xs: Rec[]): { s: Rec } | undefined => (xs.length === 1 ? { s: xs[0]! } : undefined)
   const list = (xs: Rec[]): string => xs.slice(0, 6).map((s) => `${s.id} "${s.title}" (${s.repoId}, ${engineLabel(s)}, ${s.state})`).join('; ')

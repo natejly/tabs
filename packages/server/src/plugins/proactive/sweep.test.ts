@@ -21,7 +21,7 @@ const mail = (id: string, o: Partial<Signal> = {}): Signal =>
 
 const run = async (fn: (c: { ctx: Ctx; set(s: Signal[]): void; cal(s: Signal[]): void; main: string }) => Promise<void>, script: ConstructorParameters<typeof FakeClaude>[0] = []) => {
   const { ctx, cleanup } = makeCtx(new FakeClaude(script))
-  ctx.settings.put({ timezone: 'UTC' })
+  ctx.settings.put({ timezone: 'UTC' }, 'owner')
   const real = { ...sources }
   let signals: Signal[] = [], cals: Signal[] = []
   sources.gmail = async () => signals

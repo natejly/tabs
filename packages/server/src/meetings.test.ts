@@ -527,17 +527,17 @@ test('slots: unpinned, the meetings transcriber is whatever the transcriber slot
   const prov: import('./plugins/types.js').PluginManifest = { id: 'faket', name: 'F', icon: 'x', version: '1', description: 'f', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, provides: [{ slot: 'transcriber', id: 'fake', label: 'Fake', impl: fake }] }
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [prov], { transcriber: 'fake' })
   assert.equal((await getTranscriber(ctx)!.transcribe({ bytes: Buffer.from('a'), mime: 'audio/webm' }, {})).text, 'from the slot')
-  ctx.settings.put({ capabilities: { transcriber: 'nope' } })
+  ctx.settings.put({ capabilities: { transcriber: 'nope' } }, 'owner')
   assert.equal(getTranscriber(ctx), undefined) // fails closed: never another provider
   cleanup()
 })
 
 test('off in Settings > Plugins: every /api/meetings route is 404, back on when cleared', async () => {
   const s = setup()
-  s.ctx.settings.put({ disabledPlugins: ['meetings'] })
+  s.ctx.settings.put({ disabledPlugins: ['meetings'] }, 'owner')
   assert.equal((await s.req('')).status, 404)
   assert.equal((await s.req('/setup')).status, 404)
-  s.ctx.settings.put({ disabledPlugins: [] })
+  s.ctx.settings.put({ disabledPlugins: [] }, 'owner')
   assert.equal((await s.req('')).status, 200)
   assert.equal((await s.req('/setup')).status, 200)
   s.cleanup()
