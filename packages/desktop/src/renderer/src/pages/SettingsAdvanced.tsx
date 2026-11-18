@@ -77,7 +77,7 @@ export function ProvidersSec() {
   const { devMode } = useApp()
   const { list, reload } = useProviders()
   const empty = !!list && modelOptions(list).length === 0
-  const keys = list?.filter((p) => p.id !== 'local' && p.id !== 'claude-cli') ?? []
+  const keys = list?.filter((p) => p.id !== 'local' && p.id !== 'claude-cli' && p.id !== 'opencode') ?? []
   return (
     <Sec title="Connect" setting="models.providers">
       {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Connect a plan or add a key below.</Banner>}

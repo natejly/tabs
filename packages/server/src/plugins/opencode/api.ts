@@ -8,6 +8,7 @@ export class OcError extends Error {
 export interface OcApi {
   get<T = any>(path: string, dir?: string): Promise<T>
   post<T = any>(path: string, body?: unknown): Promise<T>
+  put<T = any>(path: string, body: unknown, dir?: string): Promise<T>
   del<T = any>(path: string, dir?: string): Promise<T>
   /** The server-wide event stream; ends when the connection drops or `signal` aborts. */
   events(signal: AbortSignal): AsyncGenerator<OcEvent>
@@ -31,6 +32,7 @@ export function ocApi(base: string, password: string): OcApi {
   return {
     get: (p, dir) => call('GET', p, undefined, dir),
     post: (p, b) => call('POST', p, b ?? {}),
+    put: (p, b, dir) => call('PUT', p, b, dir),
     del: (p, dir) => call('DELETE', p, undefined, dir),
     async *events(signal) {
       const r = await fetch(`${base}/api/event`, { headers: { authorization: auth }, signal })

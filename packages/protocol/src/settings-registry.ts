@@ -156,6 +156,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.plan-fallback', 'If my ChatGPT plan runs out', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['When my ChatGPT plan runs out, use my API key', 'Never use my API key while signed in', 'Plan fallback', 'ChatGPT plan only'] }),
   e('models.coding-engine', 'Coding engine', 'models', { kw: ['opencode', 'claude code', 'coding', 'default engine', 'sessions'] }),
   e('models.opencode', 'OpenCode', 'models', { kw: ['opencode', 'cli', 'sign in', 'auth login', 'version', 'coding'] }),
+  e('models.opencode-bots', 'Use OpenCode models for Bots', 'models', { cond: true, kw: ['opencode', 'models', 'bots', 'chat', 'sign in', 'provider'] }),
   e('models.per-bot-coding-engine', 'Bot coding engine', 'bot/model', { scope: 'bot', kw: ['opencode', 'claude code', 'coding engine'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
