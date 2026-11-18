@@ -29,7 +29,8 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await expect(rail.locator('[data-pin="details"]')).toBeVisible() // Details is pinned; nothing else is open
   await layoutBtn.click({ trial: true }) // actionability: nothing covers it
   await shot('empty')
-  await layoutBtn.click(); await layoutBtn.click() // split -> full -> chat only
+  if (vp.width > 1000) await layoutBtn.click() // split -> full
+  await layoutBtn.click() // full -> chat only (a narrow window has no split: the Stage takes the window, so it is already full)
   await expect(stage).toHaveAttribute('data-stage', 'off')
 
   // ⌘T: the Open box. The three rows, no Chrome import yet so nothing under them and no error.
@@ -89,7 +90,8 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await expect(page.locator('.top-rail .bs-tab').first()).toBeVisible()
 
   // ⌘I hides and shows the panel; items stay open. ⌘W closes the current item, then the Stage hides when none are left; the chat stays.
-  await page.locator('.cs-chat').click({ position: { x: 4, y: 120 } }) // focus on the app, not a page: ⌘I is the app's, never a page's (italic)
+  if (vp.width > 1000) await page.locator('.cs-chat').click({ position: { x: 4, y: 120 } }) // focus on the app, not a page: ⌘I is the app's, never a page's (italic)
+  else await page.locator('.tr-chat').click({ position: { x: 2, y: 20 } }) // 900px: the Stage has the window and the chat is hidden, so the rail's empty edge is the app
   await page.keyboard.press(`${MOD}+i`)
   await expect(stage).toHaveAttribute('data-stage', 'off')
   await page.keyboard.press(`${MOD}+i`)

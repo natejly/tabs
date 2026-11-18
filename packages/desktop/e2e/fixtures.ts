@@ -1,6 +1,6 @@
 import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import type { ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url'
 import { isMainUrl } from './mainWindow'
 import { spawnServer } from './serverProc'
 import { writeFakeScript } from '../../../scripts/genui-bench/golden'
+
+/** OpenCode, when installed, runs in every spec's server against its own isolated HOME (never the owner's config or sign-in). Set here, not in the OpenCode spec, because a worker's server starts with the first spec that runs: a seam set later never reached it, and the OpenCode spec saw the real binary signed out. That spec writes its fake provider's config into this HOME. */
+export const OPENCODE_BIN = ['/opt/homebrew/bin/opencode', '/usr/local/bin/opencode'].find(existsSync)
+export const OPENCODE_HOME = mkdtempSync(join(tmpdir(), 'oc-e2e-'))
+if (OPENCODE_BIN) { process.env.BOATHOUSE_OPENCODE_BIN = OPENCODE_BIN; process.env.BOATHOUSE_OPENCODE_HOME = OPENCODE_HOME }
 
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark'; keys: boolean }
 const here = dirname(fileURLToPath(import.meta.url))

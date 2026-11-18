@@ -60,6 +60,8 @@ test('disclosures animate and hide when closed, the caret is solid, rows swap th
   const lead = head.locator('.lead-chev'), dot = head.locator('.tool-dot')
   await expect(lead).toHaveCSS('opacity', '0')
   await expect(dot).toHaveCSS('opacity', '1')
+  await head.scrollIntoViewIfNeeded()
+  await settle() // 900x600: the transcript is still scrolling to its end, and a row that moves out from under the pointer drops the hover
   await head.hover()
   await expect(lead).toHaveCSS('opacity', '1')
   await expect(dot).toHaveCSS('opacity', '0')
