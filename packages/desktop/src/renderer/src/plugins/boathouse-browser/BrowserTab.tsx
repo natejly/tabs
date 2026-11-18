@@ -1,7 +1,7 @@
 import { containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval } from '@boathouse/protocol'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
 import { api, errText, req } from '../../api'
-import { actionOf, pendingFor, draftEdits, draftOf, refLabels, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
+import { actionOf, pendingForTab, draftEdits, draftOf, refLabels, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
 import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
 import { useCloseItem } from '../../components/useCloseItem'
 import { Icon } from '../../components/icons'
@@ -22,8 +22,8 @@ import './browsertab.css'
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
 /** The oldest approval this Bot has waiting, plus the transcript entry that carries its plain-words detail and any draft (never invented here). */
-function useApprovalBar(agentId: string) {
-  const pend = pendingFor(usePendingApprovals(), agentId)
+function useApprovalBar(agentId: string, tab: string | undefined, acted: boolean) {
+  const pend = pendingForTab(usePendingApprovals(), agentId, tab, acted) // the one waiting on this tab (an approval that names no tab belongs to the tab the Bot last acted on)
   const [pres, setPres] = useState<Record<string, Approval | undefined>>({})
   const [labels, setLabels] = useState<Record<string, string>>({}) // element names from the Bot's latest read of the page
   const id = pend?.approvalId
@@ -126,7 +126,6 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
     opened.current = true
     req('POST', `/api/boathouse-browser/${encodeURIComponent(agentId)}/open`, { url: openUrl }).catch((e) => toast(errText(e)))
   }, [openUrl, enabled, agentId, toast])
-  const appr = useApprovalBar(agentId)
   const { done } = useBrowserStates()
   const close = useCloseItem()
   const [tell, setTell] = useState('')
@@ -157,6 +156,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   useEffect(() => () => { if (pageKey) setBotWebHover(pageKey, false) }, [pageKey])
   const working = bot?.status === 'working' || bot?.status === 'thinking'
   const acted = !entry || entry.wc === undefined || !state?.tabId || `t${entry.wc}` === state.tabId // the tab the Bot last acted on
+  const appr = useApprovalBar(agentId, relayTab, acted)
   const lines = useMemo(() => foldSteps(state?.steps ?? []), [state?.steps])
   const drawer = steps
 
@@ -213,7 +213,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const addrP = addrParts(url)
   const chip = state ? allowChip(state) : null
   const canBack = state?.desktop ? !!page?.canBack : !!state?.canBack, canFwd = state?.desktop ? !!page?.canForward : !!state?.canForward
-  const needs = !!appr.pend && acted // the Bot waits on you in this tab
+  const needs = !!appr.pend // the Bot waits on you in this tab
   const driving = working && !held && acted
   const isDone = !!tabId && !!done[tabId] && !held && !working && !needs
   const face = bot ? <Avatar agent={bot} size={20} /> : null
