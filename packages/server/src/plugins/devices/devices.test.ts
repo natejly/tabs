@@ -5,13 +5,13 @@ import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
-import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
 import type { Entry } from '@boathouse/protocol'
 import { net } from '../notify/push.js'
 import { WebSocket } from 'ws'
 import { termRegister } from '../claude-code/term.js'
 import { upgradeListener } from '../../upgrade.js'
-import devices, { mintLocalDevice, REFRESH_GRACE_MS, TOKEN_TTL_MS } from './index.js'
+import devices, { REFRESH_GRACE_MS, TOKEN_TTL_MS } from './index.js'
 import { Pairing } from './pairing.js'
 import { phoneClick, pingReason } from './rules.js'
 
@@ -389,7 +389,7 @@ const within = <T>(p: Promise<T>, ms: number, what: string) => Promise.race([p, 
 test('devices: idle expiry (explicit and legacy rows), audited once, pair response carries expiresAt', async () => {
   const s = await liveServer()
   try {
-    const { deviceToken } = mintLocalDevice(s.ctx, 'd-exp', 'Phone', 'ios')!
+    const { deviceToken } = mintTestDevice(s.ctx, 'd-exp', 'Phone', 'ios')
     const get = () => fetch(s.base + '/api/agents', { headers: s.dev(deviceToken) })
     assert.equal((await get()).status, 200)
     const me = (await (await fetch(s.base + '/api/devices/me', { headers: s.dev(deviceToken) })).json()) as { deviceId: string; label: string; expiresAt: number }
@@ -419,7 +419,7 @@ test('devices: idle expiry (explicit and legacy rows), audited once, pair respon
 test('devices: refresh rotates the token; the old one lives for the grace window; owner gets 400', async () => {
   const s = await liveServer()
   try {
-    const { deviceToken: old } = mintLocalDevice(s.ctx, 'd-ref', 'Phone', 'ios')!
+    const { deviceToken: old } = mintTestDevice(s.ctx, 'd-ref', 'Phone', 'ios')!
     assert.equal((await fetch(s.base + '/api/devices/me/refresh', { method: 'POST', headers: s.owner })).status, 400)
     const r = await fetch(s.base + '/api/devices/me/refresh', { method: 'POST', headers: s.dev(old) })
     assert.equal(r.status, 200)
@@ -447,7 +447,7 @@ test('devices: revoke ends live sessions now (SSE, websocket, /uc/watch), not at
   process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '60000'
   const s = await liveServer()
   try {
-    const { deviceToken } = mintLocalDevice(s.ctx, 'd-live', 'Phone', 'darwin')!
+    const { deviceToken } = mintTestDevice(s.ctx, 'd-live', 'Phone', 'darwin')!
     // SSE
     const ev = await fetch(s.base + '/events', { headers: s.dev(deviceToken) })
     assert.equal(ev.status, 200)
@@ -478,8 +478,8 @@ test('devices: a paired phone can revoke other devices, never the host', async (
   process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '60000'
   const s = await liveServer()
   try {
-    const a = mintLocalDevice(s.ctx, 'd-a', 'Phone A', 'ios')!.deviceToken
-    const b = mintLocalDevice(s.ctx, 'd-b', 'Phone B', 'ios')!.deviceToken
+    const a = mintTestDevice(s.ctx, 'd-a', 'Phone A', 'ios')!.deviceToken
+    const b = mintTestDevice(s.ctx, 'd-b', 'Phone B', 'ios')!.deviceToken
     const evB = await fetch(s.base + '/events', { headers: s.dev(b) })
     assert.equal(evB.status, 200)
     const rb = evB.body!.getReader()
@@ -505,7 +505,7 @@ test('devices: a paired phone can revoke other devices, never the host', async (
     assert.equal((s.rows.get('d-b') as any).revokedAt, undefined)
     s.rows.put({ ...rowA, expiresAt: Date.now() + TOKEN_TTL_MS })
     // revoked caller cannot revoke
-    const c = mintLocalDevice(s.ctx, 'd-c', 'Phone C', 'ios')!.deviceToken
+    const c = mintTestDevice(s.ctx, 'd-c', 'Phone C', 'ios')!.deviceToken
     assert.equal((await fetch(s.base + '/api/devices/d-c', { method: 'DELETE', headers: s.owner })).status, 200)
     assert.equal((await del('d-b', c)).status, 401)
     assert.equal((s.rows.get('d-b') as any).revokedAt, undefined)
@@ -523,9 +523,9 @@ test('devices: a paired phone can revoke other devices, never the host', async (
 test('devices: revoking a phone rotates the ntfy topic; a computer does not', async () => {
   const s = await liveServer()
   try {
-    mintLocalDevice(s.ctx, 'p1', 'Phone 1', 'ios')
-    const { deviceToken: p2 } = mintLocalDevice(s.ctx, 'p2', 'Phone 2', 'ios')!
-    mintLocalDevice(s.ctx, 'mac2', 'Mac 2', 'darwin')
+    mintTestDevice(s.ctx, 'p1', 'Phone 1', 'ios')
+    const { deviceToken: p2 } = mintTestDevice(s.ctx, 'p2', 'Phone 2', 'ios')!
+    mintTestDevice(s.ctx, 'mac2', 'Mac 2', 'darwin')
     const topic = async () => ((await (await fetch(s.base + '/api/devices/phone', { headers: s.owner })).json()) as { topic: string }).topic
     const t0 = await topic()
     assert.equal(await topic(), t0) // stable until a phone is revoked
@@ -547,4 +547,8 @@ test('devices: revoking a phone rotates the ntfy topic; a computer does not', as
 
 test('devices: Stop all has nothing to stop (phone pings are not agent work)', () => {
   assert.equal(devices.halt!({} as never), 0)
+})
+
+test('mintLocalDevice is gone: a device row only comes from pairing', async () => {
+  assert.equal('mintLocalDevice' in (await import('./index.js')), false)
 })

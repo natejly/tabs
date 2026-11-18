@@ -142,7 +142,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/claude-code/sessions/:id/give', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Give, true)
-    return c.json({ control: ownerGive(ctx, get(c.req.param('id')), b.botId) } satisfies CodeGiveRes)
+    return c.json({ control: ownerGive(ctx, get(c.req.param('id')), b.botId, (c.get('principal' as never) as { kind: string } | undefined)?.kind === 'owner' ? 'owner' : 'phone') } satisfies CodeGiveRes)
   })
   app.post('/api/claude-code/sessions/:id/send', async (c) => {
     const no = ownerOrPhone(c); if (no) return no

@@ -356,7 +356,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       try {
         const store = ctx.slots.get('memory', { agent: ctx.agents.get(bot) })
         const have = await store.list({ agentId: bot, scope: 'bot' })
-        if (!have.some((l) => l.text === line)) await store.note(bot, line, { scope: 'bot', source: 'owner' })
+        if (!have.some((l) => l.text === line)) await store.note(bot, line, { scope: 'bot', source: pc(c).get('principal').kind === 'owner' ? 'owner' : 'device' })
       } catch (err) { if (!(err instanceof SlotError)) log.error('feedback', '[feedback] memory skipped', { extra: errMsg(err) }) }
     }
     return c.json({ entry: updated })
