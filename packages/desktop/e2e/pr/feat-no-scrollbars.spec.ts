@@ -22,7 +22,7 @@ test('web page and chat transcript scroll without visible scrollbars', async ({ 
   test.skip(test.info().project.name !== 'large-dark', 'large-dark only')
   mkdirSync(SHOTS, { recursive: true })
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
   await gotoUrl(page, `http://127.0.0.1:${port}/`)
   const wv = page.locator('webview').first()

@@ -22,7 +22,7 @@ async function openPage(page: import('@playwright/test').Page, url = base + '/',
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(avoid ? `.rail .rail-bot:not([data-id="${avoid}"])` : '.rail .rail-bot').first().click() // the Bot that will ask is never the one open (its toast hides then)
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await gotoUrl(page, url) // a blank page opens the Open box by itself
   await expect(page.locator('.bs-tab', { hasText: 'Lisbon' })).toBeVisible()
 }
