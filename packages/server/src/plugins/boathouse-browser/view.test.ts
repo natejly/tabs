@@ -7,7 +7,7 @@ import { stepsFor } from './steps.js'
 import { browserTool } from './tool.js'
 import { control, disposeView, feedFor, viewing, viewState } from './view.js'
 import { disposePeek, peekFor } from './peek.js'
-import { stepText } from '../chromectl/browsing.js'
+import { stepText } from './browsing.js'
 import boathouseBrowser from './index.js'
 
 const cleanups: (() => unknown)[] = []

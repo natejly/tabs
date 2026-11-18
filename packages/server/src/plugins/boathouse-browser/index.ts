@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { ownerOnly } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { clearGrants } from '../chromectl/policy.js'
+import { clearGrants } from './policy.js'
 import { findBrowser } from './binary.js'
 import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, releaseAll, take } from './control.js'
 import * as B from './session.js'
@@ -18,11 +18,12 @@ const ready = () => { try { findBrowser(); return { state: 'ready' as const } } 
 
 const boathouseBrowser: PluginManifest = {
   id: B.ID, name: 'Boathouse browser', icon: 'globe', version: '1.0.0',
-  description: "The Bot's own Chrome on this Mac, with its own profile. You can watch it and take over.",
-  capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'host_shell', 'gate'], // host_shell: chromectl/tool.js -> pair.ts -> devices/index.ts reads ctx.bridge (as chromectl declares); no host_* tool surface, so the gate is unchanged
+  description: "The Bot's own browser: tabs in this app that you can watch and take over, with their own cookies.",
+  capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'gate'],
   tools: [browserTool], hot: [], outbound: [],
-  // Off by default. Page content is untrusted; the site allowlist and the `browser` approval surface are the gate (same as `chrome`).
-  defaultEnabled: false, suggestable: false, listed: true,
+  // The only way a Bot browses (the Chrome extension is gone). Page content is untrusted; the site allowlist and the `browser` approval surface are the gate.
+  defaultEnabled: true, suggestable: false, listed: true,
+  guide: "boathouse_browser browses in your own tabs inside the app, with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). On a sign-in wall call handoff; do not type credentials.",
   untrusted: [NAME],
   status: ready,
   provides: [{ slot: 'browser', id: 'host', label: "Boathouse browser (this Mac's Chrome, own profile)", impl: B.hostBrowser, status: ready }],
@@ -32,6 +33,10 @@ const boathouseBrowser: PluginManifest = {
     { key: 'idleMinutes', kind: 'select', label: 'Close after idle (minutes)', options: opt('5', '15', '60', '240'), default: '15' },
     { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
   ] },
+  // Once per Bot: the Chrome extension tool is gone, so a Bot that had it browses here instead. A later disable sticks (the old id is gone from its list).
+  migrate: (ctx) => {
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('chromectl')) ctx.agents.update(a.id, { plugins: [...new Set([...a.plugins.filter((i) => i !== 'chromectl'), B.ID])] })
+  },
   start(ctx) {
     const t = setInterval(() => B.browsersOf(ctx).sweep(B.limits(ctx).idleMs, (id) => busyHeld(ctx, id)), 60_000)
     t.unref()

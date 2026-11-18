@@ -14,7 +14,7 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 | `packages/desktop` | `@boathouse/desktop` | Electron app: main process, preload, React renderer (electron-vite), Swift helpers in `native/`, Playwright e2e in `e2e/`, packaging config. |
 | `packages/siwc` | `@siwc/local` | ChatGPT sign-in (OAuth) and Responses client used by the `chatgpt` plugin. Typecheck only. |
 | `ios/` | | SwiftUI app (`Boathouse.xcodeproj`) and the `BoathouseKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
-| `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension and a macOS Quick Action installer. |
+| `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension (deprecated, no longer used for browsing; see docs/internal-browser-only.md) and a macOS Quick Action installer. |
 | `mobile-ref/` | | Currently one reference screenshot. Not built. |
 | `scripts/` | | `package.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
 

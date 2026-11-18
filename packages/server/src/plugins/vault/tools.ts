@@ -50,7 +50,7 @@ const vaultFill: ToolDef = {
     const field = fieldKey(s, typeof i.field === 'string' ? i.field : undefined)
     if (s.source === 'op' && field !== 'value') throw new Error('A 1Password entry has one value')
     let cdp: CdpClient | null
-    try { cdp = await ctx.slots.get('browser', { agent: t.agent }).cdp(id) } catch { throw new Error("This Bot has no browser (it needs a computer)") }
+    try { cdp = await ctx.slots.get('browser', { agent: { ...t.agent, capabilities: { ...t.agent.capabilities, browser: 'box' } } }).cdp(id) } catch { throw new Error("This Bot has no browser (it needs a computer)") }
     if (!cdp) throw new Error('The browser is not running. Open it with the computer tool first.')
     try {
       const { host, sid } = await pageOf(cdp)

@@ -2,14 +2,14 @@ import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { cap } from '../../util.js'
-import { guard } from '../chromectl/guard.js'
-import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from '../chromectl/policy.js'
-import { label as chromeLabel, nameOf, presentChrome } from '../chromectl/tool.js'
+import { guard } from './guard.js'
+import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
+import { label as chromeLabel, nameOf, presentBrowser } from './present.js'
 import { push } from '../notify/push.js'
 import { blocks, botActed, claim, epochOf, handoffPending, noteHandoffTab, release, tabKey, controlFor } from './control.js'
 import { stepsFor } from './steps.js'
 import { viewing } from './view.js'
-import { stepText } from '../chromectl/browsing.js'
+import { stepText } from './browsing.js'
 import { checkUrl } from './net.js'
 import { isRelayLost } from './relay.js'
 import * as B from './session.js'
@@ -147,7 +147,7 @@ export const browserTool: ToolDef = {
   summary: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   detail: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   present: async (_ctx, i, o) => {
-    const p = presentChrome(i, o)
+    const p = presentBrowser(i, o)
     return { ...p, title: "Use the Bot's browser?", fields: p.fields?.map((f) => (f.label === 'Action' ? { ...f, value: label(i) } : f)), warning: note(i) }
   },
   tabKey: (i) => (typeof i._tab === 'string' ? i._tab : undefined),

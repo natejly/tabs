@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { Browsing } from '../chromectl/browsing.js'
+import { Browsing } from './browsing.js'
 
 /** The Bot's recent browser steps in plain words (the Browser tab's timeline). Own instance: never the Chrome extension's. */
 const per = new CtxWeakMap<Browsing>()

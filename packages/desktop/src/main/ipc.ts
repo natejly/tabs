@@ -1,7 +1,6 @@
 import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
-import { extensionFolder } from './extensionFolder'
 import { openInEditor } from './openInEditor'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
@@ -71,7 +70,6 @@ export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => O
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
-  try { extensionFolder() } catch (e) { console.error('[desktop] extension folder:', e) } // refresh the stable copy Chrome points at; never block startup
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
@@ -211,7 +209,6 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     return true
   })
   handle('desktop:openInEditor', (file) => openInEditor(file, { exists: existsSync, openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f) }))
-  handle('desktop:showExtensionFolder', () => { const dir = extensionFolder(); shell.showItemInFolder(path.join(dir, 'manifest.json')); return dir })
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
@@ -223,7 +220,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     await shell.openExternal(url)
   })
   // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no preload, so a page cannot reach it.
-  handle('desktop:openInChrome', (url, botId, paired) => openInChrome(url, botId, paired === true, process.platform, chromeLauncher((u) => shell.openExternal(u))))
+  handle('desktop:openInChrome', (url) => openInChrome(url, process.platform, chromeLauncher((u) => shell.openExternal(u))))
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
