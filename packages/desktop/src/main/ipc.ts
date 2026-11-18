@@ -3,6 +3,7 @@ import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
 import { extensionFolder } from './extensionFolder'
 import { openInEditor } from './openInEditor'
+import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
@@ -220,6 +221,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!url) throw new Error('Unsupported pane')
     await shell.openExternal(url)
   })
+  // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no preload, so a page cannot reach it.
+  handle('desktop:openInChrome', (url, botId, paired) => openInChrome(url, botId, paired === true, process.platform, chromeLauncher((u) => shell.openExternal(u))))
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })

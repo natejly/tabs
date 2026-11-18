@@ -1787,6 +1787,8 @@ export interface DesktopApi {
   setRemoteServer(s: ServerConnection | null): Promise<void>
   testRemoteServer(s: ServerConnection): Promise<{ ok: boolean; error?: string; warning?: string }>
   openExternal(url: string): Promise<void>
+  /** Owner tabs only: opens the page in Chrome; with the extension paired, its side panel then opens on this Bot's chat. */
+  openInChrome?(url: string, botId: string, paired: boolean): Promise<'chrome' | 'default' | 'bad-url'>
   /** Browser tabs (main/web.ts). Popups and swallowed shortcuts arrive as events; logins move main <-> server only, so no cookie value reaches the page code. */
   web?: {
     onOpen(cb: (e: { guestId: number; url: string }) => void): () => void
