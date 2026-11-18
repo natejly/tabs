@@ -1,3 +1,4 @@
+import { engineLabel } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../api'
 import { codeApi } from '../plugins/claude-code/api'
@@ -5,6 +6,7 @@ import { terminalsApi, type CodingTerminal } from '../plugins/coding/api'
 import { usePanelOpen, usePoll } from '../plugins/coding/hooks'
 import { TermView } from '../plugins/coding/TermView'
 import type { TabViewProps } from '../lib/tabKinds'
+import { stageDispatch } from '../lib/stage'
 import { Banner, Button, EmptyState, Spinner } from '../ui'
 
 const STATE_WORD: Record<string, string> = { queued: 'Queued', running: 'Running', waiting: 'Needs you', idle: 'Idle', stopped: 'Stopped', failed: 'Failed', ended: 'Ended' }
@@ -23,6 +25,8 @@ export function CodeTab({ tab }: TabViewProps) {
   const entry = terms.data?.find((t) => t.id === id)
   const live = bare ? !!entry?.live : !!run.data?.live
   const interactive = !!entry?.interactive
+  const hint = run.data ? `${engineLabel(run.data)} · ${run.data.repoId}` : undefined // the tab is named by the task; where it runs is the tooltip
+  useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
   const [taken, setTaken] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { if (taken && !(live && interactive)) setTaken(false) }, [taken, live, interactive]) // the session ended or lost its pty: back to watching (never silently typing again when it returns)
@@ -39,7 +43,7 @@ export function CodeTab({ tab }: TabViewProps) {
     <div className="code-tab" data-testid="code-tab" data-taken={taken || undefined}>
       <div className="code-tab-head">
         <span className={`cs-dot ${state}`} aria-hidden="true" />
-        <span className="grow truncate code-tab-title">{tab.title}</span>
+        <span className="grow truncate code-tab-title" title={hint}>{tab.title}</span>
         <span className="hint">{STATE_WORD[state] ?? state}</span>
         {live && interactive && (taken
           ? <Button size="sm" onClick={() => setTaken(false)}>Done</Button>
