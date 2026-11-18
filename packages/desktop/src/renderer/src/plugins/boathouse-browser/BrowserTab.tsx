@@ -12,11 +12,11 @@ import { emit } from '../../lib/bus'
 import { addrParts, allowChip, typedUrl } from '../../lib/browserTab'
 import { foldSteps, wantsFromStep } from '../../lib/browserTabs'
 import { useBrowserFeed } from '../../lib/browserFeed'
-import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebHover, useBotWeb } from '../../lib/botWeb'
+import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebHover, setBotWebPrompt, useBotWeb } from '../../lib/botWeb'
 import { LayerPortal } from '../../components/BotWebHost'
 import { openAppNext } from '../../lib/tour'
 import { useEvents } from '../../useEvents'
-import { Avatar, Tip } from '../../ui'
+import { Avatar, Button, Tip } from '../../ui'
 import './browsertab.css'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
@@ -136,13 +136,16 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const [addr, setAddr] = useState<string | null>(null)
   const img = useRef<HTMLImageElement>(null)
   const stage = useRef<HTMLDivElement>(null)
-  const held = !!state?.held
   // In the desktop app the Bot's page is a real webview (BotWebHost) in its own session, drawn over a slot: this page's stage is that slot, so the owner sees the live page here
   // (no screencast: the webview is the page). View-only (inert) until Take over.
   const { entries, pages } = useBotWeb()
   const mine = entries.filter((e) => e.agentId === agentId)
   const entry = fixedKey ? mine.find((e) => e.key === fixedKey) : state?.desktop ? (mine.find((e) => e.wc !== undefined && `t${e.wc}` === state.tabId) ?? mine.at(-1)) : undefined // the tab the Bot last acted on, else its newest
   const pageKey = entry?.key
+  // Control is per tab: this page is held when its own relay id is in the Bot's held list (a hold with no tab known reads as the tab the Bot last acted on).
+  const relayTab = entry?.wc !== undefined ? `t${entry.wc}` : undefined
+  const held = relayTab ? !!state?.heldTabs?.includes(relayTab) || (!!state?.held && state.tabId === relayTab) : !!state?.held
+  const ctl = useCallback((on: boolean) => send({ t: 'control', on, ...(relayTab ? { tab: relayTab } : {}) }), [send, relayTab])
   const page = pageKey ? pages[pageKey] : undefined
   useEffect(() => {
     const el = stage.current
@@ -180,8 +183,13 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
     el.addEventListener('wheel', h, { passive: false })
     return () => el.removeEventListener('wheel', h)
   }, [held, toPage, send, frame?.w])
+  // A click or key on a page the Bot is driving does not reach it: an anchored prompt asks first (Take over / Keep watching).
+  const askAt = (x: number, y: number) => { if (pageKey) setBotWebPrompt(pageKey, { x, y }) }
   const key = (e: RKeyboardEvent) => {
-    if (!held) return
+    if (!held) {
+      if (driving && e.type === 'keydown' && e.key !== 'Escape' && e.key !== 'Tab' && !e.metaKey && !e.ctrlKey) { const r = stage.current?.getBoundingClientRect(); if (r) askAt(r.width / 2 - 140, r.height / 2) }
+      return
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return // the paste event carries the text
     e.preventDefault()
     send(keyMsg({ type: e.type, key: e.key, keyCode: e.keyCode, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey }))
@@ -190,7 +198,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   // Stop ends the run and the page becomes yours: the same hold Take over starts.
   // The hold goes on once the run has really ended: the run's own teardown would release an earlier one.
   const [taking, setTaking] = useState(false)
-  useEffect(() => { if (taking && !working) { send({ t: 'control', on: true }); setTaking(false) } }, [taking, working, send])
+  useEffect(() => { if (taking && !working) { ctl(true); setTaking(false) } }, [taking, working, ctl])
   const stop = () => { api.interrupt(agentId).then(() => setTaking(true)).catch((e) => toast(errText(e))) }
   const nav = (op: 'back' | 'forward' | 'reload') => { const c = pageKey ? botWebCtl(pageKey) : undefined; if (c) c[op](); else send({ t: 'nav', op }) }
 
@@ -225,7 +233,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
         <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label="Control">
           {held ? <>
             <span className="bt-ctl-t">You have control</span>
-            <button type="button" className="bt-btn" onClick={() => send({ t: 'control', on: false })}>Give back</button>
+            <button type="button" className="bt-btn" onClick={() => ctl(false)}>Give back</button>
           </> : isDone ? <>
             <span className="bt-done" role="img" aria-label="Done"><Icon name="check" size={10} /></span>
             <span className="bt-ctl-t">Done</span><span className="bt-muted">·</span>
@@ -234,7 +242,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
           </> : <>
             {needs ? <span className="bt-needs-dot" aria-hidden="true" /> : face}
             <span className="bt-ctl-t">{needs || state?.handoff ? `${name} needs you${needs ? '' : ' here'}` : driving ? `${name} is driving` : `${name}’s tab`}</span>
-            <button type="button" className="bt-btn" disabled={!state?.running || !live} onClick={() => send({ t: 'control', on: true })}>Take over</button>
+            <button type="button" className="bt-btn" disabled={!state?.running || !live} onClick={() => ctl(true)}>Take over</button>
             {(driving || needs) && <Tip label={`Stop ${name}`}><button type="button" className="bt-icon" aria-label={`Stop ${name}`} onClick={stop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" fill="currentColor" /></svg></button></Tip>}
           </>}
         </div>
@@ -242,10 +250,15 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
         <Tip label="About this browser"><button type="button" className={`bt-icon${info ? ' on' : ''}`} aria-label="About this browser" aria-expanded={info} onClick={() => setInfo((v) => !v)}><Icon name="info" size={16} /></button></Tip>
         {info && <AboutPop name={name} chip={chip} anchor={bar.current} desktop={!!state?.desktop} onClose={() => setInfo(false)} />}
       </div>
+      {held && <div className="bt-held" role="group" aria-label="Your turn" data-testid="held-bar">
+        <span className="bt-held-t truncate">{state?.handoff ? `${name} needs you here. Finish, then hand the page back.` : `Your turn. ${name} is waiting.`}</span>
+        <Button size="sm" variant="primary" onClick={() => ctl(false)}>Done, hand back</Button>
+      </div>}
       {needs && appr.pend && <ApprovalBar name={name} pend={appr.pend} body={appr.body} labels={appr.labels} step={(state?.steps.find((s) => s.state === 'current') ?? state?.steps.at(-1))?.text} site={addrP.host || undefined} />}
       <div className="bt-body">
         <div className="bt-main">
-          <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key} aria-label={held ? 'Page: you are driving' : 'Page: view only'}
+          <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key}
+            onPointerDown={(e) => { if (!held && driving && pageKey) { const r = e.currentTarget.getBoundingClientRect(); askAt(e.clientX - r.left, e.clientY - r.top) } }} aria-label={held ? 'Page: you are driving' : 'Page: view only'}
             onPointerEnter={() => pageKey && setBotWebHover(pageKey, true)} onPointerLeave={() => pageKey && setBotWebHover(pageKey, false)}
             onPaste={(e) => { if (!held) return; const t = e.clipboardData.getData('text/plain'); if (t) { e.preventDefault(); send({ t: 'text', text: t }) } }}>
             {!state?.desktop && state?.running && frame
