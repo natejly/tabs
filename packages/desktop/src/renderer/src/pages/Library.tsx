@@ -1,11 +1,12 @@
 import type { Agent, LibraryItem, LibraryPage } from '@boathouse/protocol'
 import { isWidgetUrl, LIBRARY_ACCEPT, LIBRARY_CATEGORIES, LIBRARY_CATEGORY_LABEL, libraryCategory, type LibraryCategory } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api } from '../api'
+import { api, errText } from '../api'
 import { BotPicker } from '../components/BotPicker'
 import { FileMenu } from '../components/FileMenu'
 import { thumbUrl } from '../components/FileThumb'
 import { QuickLook } from '../components/QuickLook'
+import { TrashList, type TrashRow } from '../components/TrashList'
 import { Icon } from '../components/icons'
 import { useFileDrop } from '../components/useFileDrop'
 import { stageDispatch } from '../lib/stage'
@@ -13,6 +14,8 @@ import { useApp } from '../context'
 import { requestAttach } from '../lib/bus'
 import { botStyleOf } from '../lib/botColor'
 import { uploadTarget } from '../lib/drop'
+import { trashFile } from '../lib/trashActions'
+import { showError } from '../lib/toast'
 import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
 import { badgeOf, baseName, panelItemOf, sourceLine } from '../lib/library'
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
@@ -21,7 +24,7 @@ import { ErrorBanner } from './common'
 
 const key = qlKey
 const PAGE = 60
-type Bot = 'all' | 'deleted' | (string & {}) // a Bot id, or one of the two groups
+type Bot = 'all' | 'deleted' | 'trash' | (string & {}) // a Bot id, or one of the groups
 type Cat = 'all' | LibraryCategory
 
 /** Delay (ms) of the first eight tiles on the first load: the steps shrink, so it reads as a wave and the whole entrance ends inside ~300ms. Later tiles arrive with the last. */
@@ -32,7 +35,7 @@ const THUMB_CATS = new Set<LibraryCategory>(['images', 'documents', 'code', 'spr
 const bars = (seed: string) => { let h = 7; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Array.from({ length: 28 }, (_, k) => { h = (h * 1103515245 + 12345) >>> 0; return 14 + Math.round(Math.abs(Math.sin(k / 3 + (h % 7))) * 70) }) }
 
 /** One file: its real first page, picture or text snippet (masonry tiles take the preview's own shape), else an extension badge; the name and source sit under it. */
-function Card({ i, bot, delay, fresh, onQuick, onBeside, onChanged }: { i: LibraryItem; bot?: string; /** Just uploaded: outlined for a moment. */ fresh?: boolean; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file beside chat. */ onBeside(i: LibraryItem): void; onChanged(): void }) {
+function Card({ i, bot, delay, fresh, onQuick, onBeside, onChanged, onTrash }: { /** Delete / Backspace on the focused tile (files only). */ onTrash?(i: LibraryItem, el: HTMLElement): void; i: LibraryItem; bot?: string; /** Just uploaded: outlined for a moment. */ fresh?: boolean; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file beside chat. */ onBeside(i: LibraryItem): void; onChanged(): void }) {
   const name = baseName(i.title)
   const cat = libraryCategory(i)
   const wantsThumb = !!i.open && THUMB_CATS.has(cat) && !/\.(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/i.test(i.title) // audio has no picture: it gets the waveform tile
@@ -62,7 +65,10 @@ function Card({ i, bot, delay, fresh, onQuick, onBeside, onChanged }: { i: Libra
       const r = e.currentTarget.getBoundingClientRect()
       onQuick(i, { x: r.left + r.width / 2, y: r.top + r.height / 2 })
     },
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === ' ') { e.preventDefault(); onQuick(i, null) } },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key === ' ') { e.preventDefault(); onQuick(i, null) }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && i.open?.type === 'file' && onTrash) { e.preventDefault(); onTrash(i, e.currentTarget) }
+    },
     onKeyUp: (e: React.KeyboardEvent) => { if (e.key === ' ') e.preventDefault() },
   }
   const src = sourceLine(i, bot)
@@ -88,6 +94,21 @@ function Card({ i, bot, delay, fresh, onQuick, onBeside, onChanged }: { i: Libra
       {i.open ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind, pinned: i.pinned }} onChanged={onChanged}>{card}</FileMenu> : card}
     </li>
   )
+}
+
+/** Every Bot's Trash in one list: Restore or Delete forever. */
+function TrashPane({ bots }: { bots: Agent[] }) {
+  const { subscribeCanvas } = useApp()
+  const [rows, setRows] = useState<TrashRow[] | null>(null)
+  const ids = bots.map((a) => a.id).join()
+  const load = useCallback(() => {
+    void Promise.all(bots.map((a) => api.trash(a.id).then((t) => t.map((i): TrashRow => ({ ...i, owner: a.name, agentId: a.id }))).catch(() => [] as TrashRow[])))
+      .then((r) => setRows(r.flat().sort((x, y) => y.deletedAt - x.deletedAt)))
+  }, [ids]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [load])
+  useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
+  const run = (p: Promise<unknown>) => void p.then(load).catch((e) => showError(errText(e)))
+  return <TrashList items={rows} onRestore={(t) => t.agentId && run(api.restoreTrash(t.agentId, t.tid))} onForever={(t) => run(Promise.all((t ? [t] : rows ?? []).map((x) => x.agentId && api.emptyTrash(x.agentId, x.tid))))} />
 }
 
 /** One Bot in the rail: select it, "+" adds files, and files dropped on the row go to that Bot. */
@@ -124,7 +145,7 @@ export function Library() {
   useEffect(() => { setLimit(PAGE) }, [term, bot, cat])
   const load = useCallback(() => {
     const mine = ++seq.current // a slow answer to an older filter must not overwrite a newer one
-    api.library({ q: term || undefined, limit, category: cat === 'all' ? undefined : cat, ...(bot === 'deleted' ? { deleted: true } : bot === 'all' ? {} : { agentId: bot }) })
+    api.library({ q: term || undefined, limit, category: cat === 'all' ? undefined : cat, ...(bot === 'deleted' ? { deleted: true } : bot === 'all' || bot === 'trash' ? {} : { agentId: bot }) })
       .then((p) => { if (mine === seq.current) { setErr(null); setPage(p) } })
       .catch((e) => { if (mine === seq.current) { setErr(e); setPage((p) => p ?? { items: [], total: 0 }) } })
   }, [term, limit, cat, bot])
@@ -165,6 +186,13 @@ export function Library() {
   const counts = page?.counts
   const shown = LIBRARY_CATEGORIES.filter((c) => (counts?.[c] ?? 0) > 0) // zero-count chips are noise
   useEffect(() => { if (counts && cat !== 'all' && !counts[cat]) setCat('all') }, [counts, cat])
+  /** Delete / Backspace on a tile: the file goes to Trash (the toast has Undo) and focus moves to the next tile. */
+  const trashTile = (i: LibraryItem, el: HTMLElement) => {
+    if (i.open?.type !== 'file') return
+    const li = el.closest('li')
+    ;(li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector<HTMLElement>('[data-lib-key]')?.focus()
+    void trashFile({ id: i.open.id, agentId: i.agentId }).then(load).catch((e) => setErr(e))
+  }
   const label = (a: string) => bots.find((x) => x.id === a)?.name
 
   return (
@@ -178,10 +206,12 @@ export function Library() {
               <BotRow key={a.id} a={a} current={bot === a.id} onSelect={() => setBot(a.id)} onAdd={() => choose(a.id)} />
             ))}
             {!!page?.deleted && <li><button type="button" className="lib-row" data-nav-item="" aria-current={bot === 'deleted' ? 'page' : undefined} onClick={() => setBot('deleted')}><Icon name="trash" size={16} /><span className="truncate grow">Deleted agents</span></button></li>}
+            <li><Button type="button" variant="ghost" className="lib-row" style={{ width: '100%', justifyContent: 'flex-start' }} data-nav-item="" aria-current={bot === 'trash' ? 'page' : undefined} onClick={() => setBot('trash')}><Icon name="trash" size={16} /><span className="truncate grow">Trash</span></Button></li>
           </ul>
           <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label="Choose files to add" onChange={(e) => { const id = upTo.current; if (id && e.target.files?.length) enqueueUploads(id, Array.from(e.target.files)); e.target.value = '' }} />
         </nav>
         <main className="lib-main" aria-label="Library" {...dropZone.handlers}>
+          {bot === 'trash' ? <div className="lib-scroll"><TrashPane bots={bots} /></div> : <>
           <div className="lib-bar">
             {shown.length > 0 ? <div className="lib-chips" role="group" aria-label="Category">
               {(['all', ...shown] as const).map((c) => (
@@ -199,11 +229,12 @@ export function Library() {
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
             {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 ? (
               <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
-                {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={beside} onChanged={load} />)}
+                {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={beside} onTrash={trashTile} onChanged={load} />)}
               </ul>
             ) : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} />}
             {page && page.total > page.items.length && <Button type="button" onClick={() => setLimit((l) => l + PAGE)} size="sm" className="lib-more">Show more ({page.total - page.items.length} left)</Button>}
           </div>
+          </>}
         </main>
         {pending && <BotPicker bots={bots} title="Add to which Bot's library?" onClose={() => setPending(null)} onPick={(id) => { const f = pending.files; setPending(null); if (f) enqueueUploads(id, f); else choose(id) }} />}
         {ql && at >= 0 && <QuickLook list={list} index={at} bots={bots} at={ql.at} onStep={step} onClose={() => setQl(null)} onBeside={beside} onAsk={ask} onChanged={load} />}
