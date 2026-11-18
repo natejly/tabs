@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
+import { on } from '../../../lib/bus'
 import { openItem, stageDispatch } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { Banner, Button, Skeleton, Tip } from '../../../ui'
@@ -36,8 +37,11 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
 export function CodeSessionTab({ tab }: TabViewProps) {
   usePanelOpen()
   const id = tab.ref
-  const { agents, openHref, selectedId } = useApp()
-  const run = usePoll(() => codeApi.session(id), 1500, id)
+  const { agents, openHref, selectedId, offline } = useApp()
+  // Live updates come from the event stream (`codecontrol`, coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
+  const run = usePoll(() => codeApi.session(id), offline ? 1500 : 10_000, id)
+  const [tick, setTick] = useState(0)
+  useEffect(() => on('code:update', (d) => { const x = d as { sessionId?: string; agentId?: string } | undefined; if (!x?.sessionId || x.sessionId === id) { void run.reload(); setTick((t) => t + 1) } }), [id]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
   const s = run.data
   const [events, setEvents] = useState<CodeEvent[]>([])
   const after = useRef(0)
@@ -60,8 +64,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       setQueued((q) => queueAfter(q, { turnsEnded: b.filter((x) => x.kind === 'result').length, live }))
     }).catch(() => {})
     return () => { dead = true }
-  }, [id, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
+  }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   useEffect(() => { if (!live) setQueued(0) }, [live])
+  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
   const hint = s ? `${engineLabel(s)} · ${s.repoId}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
 

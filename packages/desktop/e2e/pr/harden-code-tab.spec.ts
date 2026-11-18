@@ -37,7 +37,8 @@ test('code tab: a hung pty socket falls back to polling once per page, and closi
   const text = await tab.locator('.xterm-rows').innerText()
   expect(text.split('UNIQUE-MARKER').length - 1).toBe(1)
 
-  await page.getByRole('button', { name: /^Close Terminal/ }).click() // the split pane's own X (the terminal is a Stage item of its own now)
+  await page.getByRole('button', { name: /^Close tab refactor/ }).click() // the session tab
+  await page.getByRole('button', { name: /^Close tab Terminal/ }).click() // the Terminal view is a Stage item of its own now
   await expect(page.locator('.xterm')).toHaveCount(0)
   const polls = () => page.evaluate(() => (window as unknown as { __polls: number }).__polls)
   const at = await polls()

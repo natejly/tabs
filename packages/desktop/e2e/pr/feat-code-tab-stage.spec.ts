@@ -1,130 +1,95 @@
-import { expect, test } from '../fixtures'
-import type { Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, openBotChat, test } from '../fixtures'
+import { showChat } from '../stage'
 
-// The coding session tab. Sessions, events, control routes, approvals and diff are STUBBED at fetch (no real agent CLI); the take/give/send routes
-// belong to the server PR and may 404 on a real server, so the stub answers them here.
+// Real server, fake engine (BOATHOUSE_FAKE_PROVIDER): the take/give/send routes, the codecontrol event, transcript events and approvals are the production ones.
+// The only stub is the last test, which makes the control routes 404 to check the read-only path.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-tab'
-
-async function load(page: Page, env: { throwaway: string; url: string; token: string }) {
-  const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
-  const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
-  await page.addInitScript(({ agentId, sessionId }) => {
-    const w = window as any
-    w.__st = { holder: 'bot', waiting: true, resolved: [], sent: [] }
-    const orig = window.fetch.bind(window)
-    const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
-    const now = Date.now()
-    const session = () => ({
-      id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Add greeting', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-sonnet-4', branch: 'cc/add-greeting', sdkSessionId: 'sdk-1',
-      state: w.__st.waiting ? 'waiting' : 'running', live: true, step: 'Editing', files: ['src/hello.ts'], costUsd: 0.42, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 60_000, startedAt: now - 60_000,
-      control: w.__st.holder === 'owner' ? { holder: 'owner', since: now } : undefined, result: { at: now, base: 'origin/main' },
-      ...(w.__st.waiting ? { waiting: { kind: 'approval', approvalId: 'a1', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'pnpm test', canAlways: true } } : {}),
-    })
-    const events = [
-      { seq: 1, at: now, kind: 'text', text: 'I will add a greeting helper.' },
-      { seq: 2, at: now, kind: 'tool_use', id: 'u1', name: 'Edit', input: { file_path: 'src/hello.ts' } },
-      { seq: 3, at: now, kind: 'tool_result', toolUseId: 'u1', tail: '', isError: false },
-      { seq: 4, at: now, kind: 'tool_use', id: 'u2', name: 'Bash', input: { command: 'pnpm test --filter greeting' } },
-      { seq: 5, at: now, kind: 'tool_result', toolUseId: 'u2', tail: 'exit 1', isError: true },
-    ]
-    const pending = () => [{ approvalId: 'a1', agentId, botId: agentId, toolName: 'claude_code.Bash', surface: 'box_shell', title: 'Claude Code: Bash', summary: 'Run pnpm test', createdAt: now, href: '', inline: false, actionHash: 'a'.repeat(64) }]
-    const data = { sessionId: 's1', title: 'Add greeting', repo: 'repo', branch: 'cc/add-greeting', state: 'waiting', live: true, phase: 'needs_you', waiting: { kind: 'approval', approvalId: 'a1', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'pnpm test', canAlways: true }, files: [], filesCount: 0, costUsd: 0.42, turns: 2, startedAt: now - 60_000 }
-    window.fetch = async (input, init) => {
-      const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
-      const p = u.pathname
-      if (p === `/api/agents/${agentId}/transcript`) return json({ entries: [{ seq: 1, updatedSeq: 1, entryId: 'ct-1', agentId, sessionId, createdAt: now, body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding "Add greeting"', data } }] })
-      if (p === '/api/claude-code/sessions') return json([session()])
-      if (p === '/api/claude-code/config') return json({ repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true })
-      if (p === '/api/claude-code/sessions/s1') return json(session())
-      if (p === '/api/claude-code/sessions/s1/events') return json(events.filter((e) => e.seq > Number(u.searchParams.get('after') ?? 0)))
-      if (p === '/api/claude-code/sessions/s1/take') { w.__st.holder = 'owner'; return json({ control: { holder: 'owner', since: Date.now() } }) }
-      if (p === '/api/claude-code/sessions/s1/give') { w.__st.holder = 'bot'; return json({ control: { holder: 'bot', botId: agentId, since: Date.now() } }) }
-      if (p === '/api/claude-code/sessions/s1/send') { w.__st.sent.push(JSON.parse(String(init?.body ?? '{}'))); return json({ ok: true, queued: true }) }
-      if (p === '/api/claude-code/sessions/s1/diff') return json({ base: 'origin/main', files: [{ path: 'src/hello.ts', status: 'M', patch: '@@ -1 +1,2 @@\n-a\n+b\n+export const greet = () => "hi"\n' }] })
-      if (p === '/api/claude-code/sessions/s1/term') return json({ text: '', next: 0, reset: false, source: 'log' })
-      if (p === '/api/approvals' && (!init?.method || init.method === 'GET')) return json(w.__st.waiting ? pending() : [])
-      if (p === '/api/approvals/a1/resolve') { w.__st.resolved.push(JSON.parse(String(init?.body ?? '{}'))); w.__st.waiting = false; return json({ ok: true }) }
-      return orig(input, init)
-    }
-  }, { agentId: env.throwaway, sessionId })
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await page.locator('.wg').filter({ hasText: 'Add greeting' }).getByRole('button', { name: 'Open', exact: true }).click()
-  const tab = page.getByTestId('code-session')
-  await expect(tab).toBeVisible()
-  return tab
+const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-tab-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
+const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
 }
 
-test('coding tab: transcript, inline approval, driving switch, diff split, no horizontal overflow', async ({ page, env }, info) => {
-  const tab = await load(page, env)
-  const st = () => page.evaluate(() => (window as any).__st)
+test('coding tab on the real routes: take over, send and steer, approve in the tab clears the chat card, hand back', async ({ page, env }, info) => {
+  test.setTimeout(150_000)
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${n}-${info.project.name}.png` })
+  const repo = mkRepo('tab-repo')
+  await call(env, 'POST', '/api/claude-code/repos', { path: repo })
+  await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autonomy: 'careful', skipPermissions: false, autoMode: false }) // Ask first: the fake tool call raises a card
+  writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-tab', tool: 'code', input: { action: 'start', repo: 'tab-repo', prompt: 'Add a farewell file', title: 'Add farewell', worktree: 'none' } } }))
+  await openBotChat(page, 'Throwaway')
+  await showChat(page)
+  const box = page.locator('.composer textarea')
+  await box.fill('zz-tab'); await box.press('Enter')
+  const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
+  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Add farewell') }, { timeout: 30_000 }).toBe(true)
+  const s = (await sessions()).find((x) => x.title === 'Add farewell')
+  const holder = async () => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).control?.holder
+  const tab = page.getByTestId('code-session')
+  const card = page.locator('.wg').filter({ hasText: 'Add farewell' })
+  await expect(tab).toBeVisible({ timeout: 20_000 })
 
-  // header + transcript
-  await expect(tab.locator('.ct-title')).toHaveText('Add greeting')
+  // The Bot drives: header says so, the composer is a placeholder, and the header holds the only Take over.
+  await expect(tab.locator('.ct-title')).toHaveText('Add farewell')
   await expect(tab).toContainText('Claude Code')
-  await expect(tab).toContainText('claude-sonnet-4')
-  await expect(tab).toContainText('cc/add-greeting')
-  await expect(tab).toContainText('$0.42')
-  await expect(tab.locator('.ct-text')).toContainText('I will add a greeting helper.')
-  await expect(tab.locator('.ct-tool')).toHaveCount(2)
-  await expect(tab.locator('.ct-tool.error')).toContainText('pnpm test --filter greeting')
-  await expect(tab.locator('.ct-tool').first().locator('summary')).toHaveCount(0) // an edit with no output has no body to repeat the path
-  await tab.locator('.ct-tool.error summary').click()
-  await expect(tab.locator('.ct-tool.error .ct-tail')).toHaveText('exit 1')
-  // one actions row: Stop and the hide toggle sit on the same line as Diff
-  const ys = await Promise.all(['Diff', 'Stop', 'Hide tool calls'].map(async (n) => (await tab.getByRole('button', { name: n, exact: true }).boundingBox())!.y))
-  expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(4)
-  // the chat card and the tab read the same state
-  await expect(page.locator('.wg').filter({ hasText: 'Add greeting' }).locator('.wg-chip')).toHaveText('Needs you')
-  await expect(tab.getByTestId('ct-needs')).toContainText('Needs you')
-
-  // bot holds control: Take over offered, composer cannot send
-  await expect(tab.getByTestId('ct-control')).toContainText('is driving')
+  await expect(tab.getByTestId('ct-control')).toContainText('Throwaway is driving')
   await expect(tab.getByLabel('Message to the session')).toBeDisabled()
-  await expect(tab.getByLabel('Message to the session')).toHaveAttribute('placeholder', /is driving\. Take over to message it\./)
-  await expect(tab.getByRole('button', { name: 'Take over' })).toHaveCount(1) // the header switch is the only control
-  await expect(tab.getByTestId('ct-needs')).toBeVisible()
+  await expect(tab.getByRole('button', { name: 'Take over' })).toHaveCount(1)
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
+  await shot('bot-driving')
 
-  // inline approval answers the same approvalId
-  const card = tab.locator('.approval.pending')
-  await expect(card).toBeVisible()
-  await expect(card.getByRole('button', { name: 'Details' })).toHaveCount(0) // the command is already the summary: nothing to disclose
-  await shot('needs-you')
-  await card.getByRole('button', { name: /^Approve/ }).click()
-  await expect.poll(async () => (await st()).resolved.length).toBe(1)
-  await expect(tab.getByTestId('ct-needs')).toHaveCount(0)
-
-  // hide tool calls
-  await tab.getByRole('button', { name: 'Hide tool calls' }).click()
-  await expect(tab.locator('.ct-tool')).toHaveCount(0)
-  await expect(tab.locator('.ct-folded')).toContainText('2 tool calls hidden')
-  await tab.getByRole('button', { name: 'Hide tool calls' }).click()
-
-  // take over, then send (queued) and hand back
-  await tab.getByTestId('ct-control').getByRole('button', { name: 'Take over' }).click()
+  // Take over makes the composer active (server holds it too).
+  await tab.getByRole('button', { name: 'Take over' }).click()
   await expect(tab.getByTestId('ct-control')).toContainText("You're driving")
-  await expect(tab.getByRole('button', { name: /^Hand to / })).toBeVisible()
-  const box = tab.getByLabel('Message to the session')
-  await expect(box).toBeEnabled()
-  await box.fill('also add a test')
+  await expect(tab.getByLabel('Message to the session')).toBeEnabled()
+  expect(await holder()).toBe('owner')
+
+  // Send (queued behind the running turn) and steer both reach the engine.
+  const msg = tab.getByLabel('Message to the session')
+  await msg.fill('hello engine')
   await tab.getByRole('button', { name: 'Queue' }).click()
-  await expect.poll(async () => (await st()).sent).toEqual([{ text: 'also add a test' }])
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: hello engine', { timeout: 15_000 })
   await expect(tab.getByTestId('ct-queue')).toHaveText('1 queued')
+  await msg.fill('steer now')
+  await msg.press('ControlOrMeta+Enter')
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: steer now', { timeout: 15_000 })
   await shot('you-driving')
 
-  // diff opens through the Stage split, beside the transcript
+  // An approval the session raises: shown in the tab, answered there, and the chat card clears.
+  await msg.fill('this needs approval')
+  await tab.getByRole('button', { name: 'Queue' }).click()
+  await expect(tab.getByTestId('ct-needs')).toBeVisible({ timeout: 20_000 })
+  await expect(card.locator('.wg-chip')).toHaveText('Needs you')
+  const ask = tab.locator('.approval.pending')
+  await expect(ask).toBeVisible()
+  await shot('needs-you')
+  await ask.getByRole('button', { name: /^Approve/ }).click()
+  await expect(tab.getByTestId('ct-needs')).toHaveCount(0, { timeout: 15_000 })
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake tool allowed', { timeout: 15_000 })
+  await expect(card.locator('.wg-chip')).not.toHaveText('Needs you', { timeout: 15_000 })
+  await expect(card.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+
+  // Diff opens as a Stage split beside the transcript (a worktree-less session has no base: the view says so).
   await tab.getByRole('button', { name: 'Diff', exact: true }).click()
-  await expect(page.getByTestId('code-view-diff')).toContainText('src/hello.ts')
-  await expect(tab).toBeVisible() // both on show
+  await expect(page.getByTestId('code-view-diff')).toBeVisible()
+  await expect(tab).toBeVisible()
   await shot('diff-split')
 
-  // hand back
+  // Hand to the Bot: the composer goes back to the placeholder.
   await tab.getByRole('button', { name: /^Hand to / }).click()
-  await expect(tab.getByTestId('ct-control')).toContainText('is driving')
+  await expect(tab.getByTestId('ct-control')).toContainText('Throwaway is driving')
+  await expect(tab.getByLabel('Message to the session')).toBeDisabled()
+  expect(await holder()).toBe('bot')
 
-  // no horizontal overflow, also when squeezed to 320px
+  // One actions row and no horizontal overflow, also squeezed to 320px.
+  const ys = await Promise.all(['Diff', 'Stop', 'Hide tool calls'].map(async (n) => (await tab.getByRole('button', { name: n, exact: true }).boundingBox())!.y))
+  expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(4)
   const overflow = () => tab.evaluate((el) => { const bad: string[] = []; el.querySelectorAll('*').forEach((n) => { const e = n as HTMLElement; if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'visible' && e.clientWidth > 0) bad.push(`${e.className}:${e.scrollWidth}>${e.clientWidth}`) }); return { root: el.scrollWidth - el.clientWidth, bad } })
   expect((await overflow()).root).toBeLessThanOrEqual(0)
   await tab.evaluate((el) => { el.style.width = '320px'; el.style.flex = 'none' })
@@ -132,4 +97,38 @@ test('coding tab: transcript, inline approval, driving switch, diff split, no ho
   expect(o.root).toBeLessThanOrEqual(0)
   expect(o.bad).toEqual([])
   await shot('narrow')
+  for (const x of await sessions()) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
+})
+
+// The one stubbed test: a server without the control routes (404) leaves the tab read-only with a plain banner.
+test('coding tab: control routes missing (404) keep it read-only', async ({ page, env }, info) => {
+  const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
+  const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+  await page.addInitScript(({ agentId, sessionId }) => {
+    const orig = window.fetch.bind(window)
+    const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
+    const now = Date.now()
+    const session = { id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Old server', prompt: 'p', source: 'agent', engine: 'claude-code', state: 'running', live: true, files: [], costUsd: 0, turns: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 1000, startedAt: now - 1000 }
+    const data = { sessionId: 's1', title: 'Old server', repo: 'repo', state: 'running', live: true, phase: 'running', files: [], filesCount: 0, costUsd: 0, turns: 1, startedAt: now - 1000 }
+    window.fetch = async (input, init) => {
+      const p = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href).pathname
+      if (p === `/api/agents/${agentId}/transcript`) return json({ entries: [{ seq: 1, updatedSeq: 1, entryId: 'ro-1', agentId, sessionId, createdAt: now, body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding "Old server"', data } }] })
+      if (p === '/api/claude-code/sessions') return json([session])
+      if (p === '/api/claude-code/sessions/s1') return json(session)
+      if (p === '/api/claude-code/sessions/s1/events') return json([])
+      if (/\/sessions\/s1\/(take|give|send)$/.test(p)) return json({ error: 'Not found' }, 404)
+      return orig(input, init)
+    }
+  }, { agentId: env.throwaway, sessionId })
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await showChat(page)
+  await page.locator('.wg').filter({ hasText: 'Old server' }).getByRole('button', { name: 'Open', exact: true }).click()
+  const tab = page.getByTestId('code-session')
+  await tab.getByRole('button', { name: 'Take over' }).click()
+  await expect(tab).toContainText("can't hand control over yet")
+  await expect(tab.getByRole('button', { name: 'Take over' })).toBeDisabled()
+  await expect(tab.getByLabel('Message to the session')).toBeDisabled()
 })
