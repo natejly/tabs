@@ -89,10 +89,10 @@ html[data-input='key'] :is(.chat, .page, .modal-backdrop, .palette) { animation:
 /* 2. Pointer-opened popovers scale out of their trigger. Entry only (they unmount on close); a transition, so a quick re-open retargets. */
 .thread-menu { transform-origin: top left; }
 .bar-pop { transform-origin: top right; }
-.mp-pop, .ctx-pop, .approval-more > .bar-pop { transform-origin: bottom right; }
-html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
+.ctx-pop, .approval-more > .bar-pop { transform-origin: bottom right; }
+html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
 @starting-style {
-  html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { opacity: 0; scale: 0.96; }
+  html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { opacity: 0; scale: 0.96; }
 }
 
 
@@ -122,7 +122,7 @@ html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { tran
 .greet-list > li:nth-child(n + 5) .greet-opt { animation-delay: 196ms; }
 
 @media (prefers-reduced-motion: reduce) {
-  @starting-style { html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { scale: none; } }
+  @starting-style { html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { scale: none; } }
   .approval.settled .approval-line { animation-name: fade; }
   .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation-name: fade; animation-delay: 0ms; }
   .lib-card:has(.lib-card-main:active), .lib-chip:active, .lib-row:active, .mp-trigger:active { scale: none; }

@@ -26,10 +26,10 @@ test('top scrim, composer backing, chrome sizes and slash rows', async ({ page, 
 
   // slash menu: /clear first, 32px rows, at most 360 wide
   await page.locator('.composer textarea').fill('/')
-  const pop = page.locator('.slash-pop')
+  const pop = page.locator('.slash-list')
   await expect(pop).toBeVisible()
-  await expect(pop.locator('li').first()).toContainText('/clear')
-  expect((await pop.locator('li').first().boundingBox())!.height).toBe(32)
+  await expect(pop.locator('[role=option]').first()).toContainText('/clear')
+  expect((await pop.locator('[role=option]').first().boundingBox())!.height).toBe(32)
   expect((await pop.boundingBox())!.width).toBeLessThanOrEqual(360)
   await page.locator('.composer textarea').fill('')
 

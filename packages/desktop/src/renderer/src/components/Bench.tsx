@@ -1,8 +1,8 @@
 import type { Agent } from '@boathouse/protocol'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { archiveSummary, plural, unusedDays } from '../lib/crew'
-import { Avatar, Modal, Button } from '../ui'
+import { Avatar, Modal, Button, Popover } from '../ui'
 
 /** Popover beside the Bench tile: every unused or archived Bot with Archive, Merge into… and Bring back. */
 export function BenchPanel({ items, now, onOpen, onArchive, onMerge, onBringBack, onClose }: {
@@ -14,30 +14,19 @@ export function BenchPanel({ items, now, onOpen, onArchive, onMerge, onBringBack
   onBringBack(a: Agent): void
   onClose(): void
 }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
-  useLayoutEffect(() => {
-    const r = document.querySelector('.rail [data-id="bench"]')?.getBoundingClientRect()
-    setAt(r ? { x: r.right + 10, y: Math.max(8, Math.min(r.top, window.innerHeight - 340)) } : { x: 80, y: 80 })
-  }, [])
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', k)
-    return () => document.removeEventListener('keydown', k)
-  }, [onClose])
-  if (!at) return null
+  const [tile] = useState(() => ({ current: document.querySelector<HTMLElement>('.rail [data-id="bench"]') })) // the rail's Bench tile, found once
   return (
-    <>
-      <div className="rail-pop-backdrop" onMouseDown={onClose} />
-      <div className="bench-panel" style={{ left: at.x, top: at.y }} role="dialog" aria-label="Bench">
+    <Popover anchor={tile.current ? tile : { x: 80, y: 80 }} onClose={onClose} side="right" align="start" offset={10} role="dialog" label="Bench" focus="panel" className="bench-card">
+      <div className="bench-panel">
         <div className="bench-head">Bench <span className="hint">Unused for 30 days, or archived. Using a Bot brings it back.</span></div>
         <ul className="bench-list">
           {items.map(({ agent: a, archived }) => (
             <li key={a.id} className="bench-row">
-              <button className="bench-open" onClick={() => { onClose(); onOpen(a) }} title={`Open ${a.name}`}>
+              <Button variant="ghost" className="bench-open" onClick={() => { onClose(); onOpen(a) }} title={`Open ${a.name}`}>
                 <Avatar agent={a} size={28} />
                 <span className="bench-name truncate">{a.name}</span>
                 <span className="hint">{archived ? 'Archived' : `Unused ${plural(unusedDays(a, now), 'day')}`}</span>
-              </button>
+              </Button>
               <span className="bench-actions">
                 {!archived && <Button onClick={() => onArchive(a)} variant="ghost" size="sm">Archive</Button>}
                 <Button onClick={() => onMerge(a)} variant="ghost" size="sm">Merge into…</Button>
@@ -47,7 +36,7 @@ export function BenchPanel({ items, now, onOpen, onArchive, onMerge, onBringBack
           ))}
         </ul>
       </div>
-    </>
+    </Popover>
   )
 }
 

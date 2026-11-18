@@ -82,8 +82,7 @@
 @container (max-width: 760px) { .chat .chat-jump { right: auto; left: 50%; translate: -50% 0; } }
 
 /* ---- slash menu (F22): 32px rows, 360px wide ---- */
-.chat .slash-pop { max-width: 360px; align-self: flex-start; }
-.chat .slash-pop li:not(.pop-foot) { height: 32px; box-sizing: border-box; padding-block: 0; align-items: center; }
+.slash-opts > [role='option'] { height: 32px; box-sizing: border-box; padding-block: 0; align-items: center; }
 
 /* the transcript's bottom room follows the composer once a draft grows it past 168px (Composer sets --composer-h), so a card pinned above the composer stays clear of it */
 .chat .transcript.transcript { padding-bottom: max(168px, calc(var(--composer-h, 0px) + 24px)); scroll-padding-bottom: max(168px, calc(var(--composer-h, 0px) + 24px)); }

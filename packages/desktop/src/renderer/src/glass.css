@@ -22,7 +22,7 @@
   border: 1px solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
 }
-.palette, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .selection-quote, .thread-menu, .mp-pop, .cc-menu {
+.palette, .bar-pop, .ctx-pop, .thread-menu, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .selection-quote, .thread-menu, .cc-menu {
   background: var(--overlay-bg);
   border: 1px solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
@@ -38,10 +38,10 @@
 
 /* Concentric corners: outer radius minus the padding between it and the child. */
 .palette { border-radius: var(--radius-xl); }
-.bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename { border-radius: var(--radius-lg); }
+.bar-pop, .ctx-pop, .thread-menu, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest { border-radius: var(--radius-lg); }
 .quick-card { border-radius: var(--radius-xl); }
 .palette-list li { border-radius: calc(var(--radius-xl) - var(--s-2)); }
-.slash-pop li, .bot-picker li, .cmp-suggest li, .bar-pop button, .thread-opt { border-radius: calc(var(--radius-lg) - var(--s-2)); } /* menu 16, inset 8, item 8 */
+.bot-picker li, .cmp-suggest li, .bar-pop button, .thread-opt { border-radius: calc(var(--radius-lg) - var(--s-2)); } /* menu 16, inset 8, item 8 */
 .composer { border-radius: var(--radius-xl); box-shadow: none; border-color: var(--control-border); /* the input's boundary stays >= 3:1 (WCAG 1.4.11) */ }
 .composer-model select { border-radius: var(--r-inner); }
 .viewer-head.float { border-radius: var(--radius-full); }
@@ -121,7 +121,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
     --glass-blur: 0px;
     --glass-saturate: 1;
   }
-  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .bar-pop, .slash-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop, .chat-float .ui-btn {
+  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .bar-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .quick-card, .selection-quote, .modal-backdrop, .chat-float .ui-btn {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }
