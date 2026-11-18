@@ -50,6 +50,7 @@ export function Tooltip({ label, side = 'bottom', shortcut, delay = 400, childre
   const place = usePlacement(tip, anchor, { active: open, side: side as Side, align: 'center', offset: 8 })
   const p = children.props as Record<string, ((e: never) => void) | undefined>
   const described = (children.props as { 'aria-describedby'?: string })['aria-describedby']
+  if (label === undefined || label === null || label === false || label === '') return children // no text, no tooltip (a conditional label)
   return (
     <>
       {cloneElement(children as ReactElement<Record<string, unknown>>, {

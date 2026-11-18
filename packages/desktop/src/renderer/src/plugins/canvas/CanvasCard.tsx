@@ -36,7 +36,7 @@ export function CanvasCard({ id, title, version, onOpen, history }: { id: string
         {version && <span className="tnum">v{version}</span>}
         {history}
         <PopOutButton item={{ type: 'canvas', id, title, version }} />
-        <Button aria-label="Open in panel" title="Open in panel" onClick={onOpen} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
+        <Button aria-label="Open in panel" tip="Open in panel" onClick={onOpen} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
       </div>
       {version && <CanvasBody id={id} title={title} version={version} />}
     </div>

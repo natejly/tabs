@@ -77,12 +77,12 @@ export function ReviewChanges({ file, range, botName, busy, err, onKeep, onRever
           <strong>{who} changed this file</strong>
           <span className="hint tnum fr-sub">v{range.from} to v{range.to}{range.changes > 1 ? ` (${range.changes} changes)` : ''}{before !== null && ` · +${stats.added} −${stats.removed}`}</span>
         </div>
-        <Button type="button" disabled={busy} onClick={onKeep} title="Keep the Bot's version and mark it Reviewed" variant="primary" size="sm">Keep</Button>
-        <Button type="button" disabled={busy} onClick={onRevert} title={`Go back to v${range.from}`} size="sm">Revert</Button>
+        <Button type="button" disabled={busy} onClick={onKeep} tip="Keep the Bot's version and mark it Reviewed" variant="primary" size="sm">Keep</Button>
+        <Button type="button" disabled={busy} onClick={onRevert} tip={`Go back to v${range.from}`} size="sm">Revert</Button>
         <span className="grow" />
         {wide && <Segmented label="Diff layout" value={layout} options={[{ value: 'unified', label: 'Unified' }, { value: 'side', label: 'Side by side' }]} onChange={setLayout} />}
-        <Button type="button" aria-pressed={full} title={full ? 'Show only the changes' : 'Show every line of the file'} onClick={() => setFull((f) => !f)} variant="ghost" size="sm">{full ? 'Changes' : 'All lines'}</Button>
-        <Button type="button" onClick={onShowFile} title="Leave the diff and read the file" variant="ghost" size="sm">File</Button>
+        <Button type="button" aria-pressed={full} tip={full ? 'Show only the changes' : 'Show every line of the file'} onClick={() => setFull((f) => !f)} variant="ghost" size="sm">{full ? 'Changes' : 'All lines'}</Button>
+        <Button type="button" onClick={onShowFile} tip="Leave the diff and read the file" variant="ghost" size="sm">File</Button>
       </div>
       {(err || loadErr) && <p className="error-text pad" role="alert">{err ?? loadErr}</p>}
       {before === null && !loadErr ? <p className="hint pad">Loading changes…</p>

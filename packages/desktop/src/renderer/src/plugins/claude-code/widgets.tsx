@@ -109,7 +109,7 @@ const PickRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
       {d.result && <Row><Meta>Started in {d.result.repo}</Meta></Row>}
       {open && (
         <Actions>
-          {d.choices.map((c) => <Button key={c.path} type="button" title={c.path} onClick={() => void act('pick', { path: c.path })} size="sm">{c.label}</Button>)}
+          {d.choices.map((c) => <Button key={c.path} type="button" tip={c.path} onClick={() => void act('pick', { path: c.path })} size="sm">{c.label}</Button>)}
           <Button type="button" onClick={() => void choose()} variant="primary" size="sm">Choose folder…</Button>
         </Actions>
       )}

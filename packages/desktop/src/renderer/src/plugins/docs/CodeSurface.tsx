@@ -131,7 +131,7 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
       <span className={`hint tnum${dirty ? ' unsaved' : ''}`} role="status" aria-live="polite">
         {status === 'saving' ? 'Saving…' : typeof status === 'object' ? status.err : dirty ? (restored ? 'Unsaved (restored)' : 'Unsaved') : `Saved v${base}`}
       </span>
-      <Button type="button" disabled={!dirty || status === 'saving' || !!theirs} title="Save (Cmd+S)" onClick={() => void save()} variant="primary" size="sm">Save</Button>
+      <Button type="button" disabled={!dirty || status === 'saving' || !!theirs} tip="Save (Cmd+S)" onClick={() => void save()} variant="primary" size="sm">Save</Button>
     </>
   )
   return (
