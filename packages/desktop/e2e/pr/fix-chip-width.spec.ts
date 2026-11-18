@@ -55,8 +55,7 @@ test('every tab kind keeps its label out of the × slot: new tab, file, subagent
   const rail = page.locator('.top-rail')
   // a subagent tab and a job-log (code) tab
   await openStagePanel(page, 'Details')
-  await page.getByRole('button', { name: /Subagents/ }).first().click()
-  await page.locator('.stage-panel').getByRole('button', { name: new RegExp(long.slice(0, 20)) }).first().click()
+  await page.locator('.stage-panel').getByTestId('subagent-card').filter({ hasText: long.slice(0, 20) }).first().getByRole('button', { name: new RegExp(long.slice(0, 20)) }).click() // subagents are cards in Details (no separate Subagents row)
   await expect(rail.locator('.bs-tab[data-kind="subagent"]')).toHaveCount(1)
   await openStagePanel(page, 'Computer')
   await page.locator('[data-session="cw-sh"]').click()
