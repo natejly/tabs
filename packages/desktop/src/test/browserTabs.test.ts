@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeOf, foldSteps, lit, moveTab, pickActive, presentTense, wantsFromStep, rememberActive, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
+import { groupTabs, activeOf, foldSteps, lit, moveTab, pickActive, presentTense, wantsFromStep, rememberActive, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
 import type { StageItem } from '../renderer/src/lib/stage'
 
 const it = (id: string, kind: string, botId: string): StageItem => ({ id, kind, botId, ref: id, title: id })
@@ -51,4 +51,9 @@ test('steps fold repeats and read in the present tense', () => {
   assert.equal(foldSteps([s('1', 'x', 'error'), s('2', 'x', 'error')]).length, 2)
   assert.equal(presentTense('Clicked Add to cart'), 'Clicking Add to cart'); assert.equal(presentTense('Opened a.com in a new tab'), 'Opening a.com in a new tab'); assert.equal(presentTense('Typing into the page'), 'Typing into the page')
   assert.equal(wantsFromStep('Clicked Add to cart'), 'click Add to cart'); assert.equal(wantsFromStep('Typing into the page'), 'type into the page'); assert.equal(wantsFromStep('Reading a.com'), null)
+})
+
+test('the strip groups your tabs first, then the chat\'s Bot pages, each keeping its order', () => {
+  const tabs = [it('p1', 'botweb', 'a'), it('w1', 'web', 'a'), it('p2', 'botweb', 'a'), it('f', 'file', 'a'), it('w2', 'web', 'a')]
+  assert.deepEqual(groupTabs(tabs).map((i) => i.id), ['w1', 'f', 'w2', 'p1', 'p2'])
 })
