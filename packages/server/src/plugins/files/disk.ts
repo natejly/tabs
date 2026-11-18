@@ -340,6 +340,23 @@ export class FileStore {
     if (!f) throw new Error('No such file')
     return this.put({ ...f, path: cleanRel(to), name: baseName(cleanRel(to)) })
   }
+  /** Remove a folder's empty folders, deepest first, once its files are gone (Trash). Never follows a link; a folder that still holds anything stays. */
+  pruneFolder(ref: OwnerRef, rel: string): void {
+    const o = this.peek(ref)
+    if (!o) return
+    const top = resolveIn(o.files, `${cleanRel(rel)}/x`, false).abs
+    const walk = (dir: string, depth: number) => {
+      let ds: fs.Dirent[] = []
+      try { ds = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+      if (depth < 9) for (const d of ds) if (d.isDirectory() && !d.isSymbolicLink()) walk(path.join(dir, d.name), depth + 1)
+      try { fs.rmdirSync(dir) } catch { /* not empty */ }
+    }
+    const dir = path.dirname(top)
+    if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return // its last file already took it along
+    assertUnder(o.files, dir)
+    walk(dir, 0)
+    rmEmptyDirs(o.files, path.dirname(dir))
+  }
   makeFolder(ref: OwnerRef, rel: string): string {
     const o = this.owner(ref)
     const r = resolveIn(o.files, `${cleanRel(rel)}/x`, true) // creates the parents
