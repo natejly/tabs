@@ -152,7 +152,7 @@ test('chat bottom backing is opaque under the composer and its footer', () => {
 })
 test('chat float buttons are 32px with a 16px glyph; slash rows are 32px', () => {
   assert.match(chatCss, /\.chat-float \.btn, [^{]*\{ width: 32px; height: 32px/)
-  assert.match(chatCss, /\.slash-pop li:not\(\.pop-foot\) \{ height: 32px/)
+  assert.match(chatCss, /\.slash-opts > \[role='option'\] \{ height: 32px/)
 })
 
 // PR fix/bubbles-composer: composer, bubbles, column and type (measured by e2e/pr/fix-bubbles-composer.spec.ts).

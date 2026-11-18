@@ -33,24 +33,24 @@ export function CodingSessions({ agentId }: { agentId: string }) {
   const all = [
     ...rows.map((r) => ({ id: r.id, live: r.live, at: r.at, node: (
       <li key={r.id} className="item-col pane-tile">
-        <button type="button" className="pane-row" data-session={r.id} onClick={(e) => openSession(r, agentId, e.metaKey || e.ctrlKey)}>
+        <Button variant="ghost" className="pane-row" data-session={r.id} onClick={(e) => openSession(r, agentId, e.metaKey || e.ctrlKey)}>
           <span className={`cs-dot ${r.state}`} aria-hidden="true" />
           <span className="grow truncate item-title" title={r.title}>{r.title}</span>
           {r.engine && <span className="hint" data-engine={r.engine}>{r.engine}</span>}
           <span className="hint">{r.step && r.live ? r.step : STATE_WORD[r.state] ?? r.state}</span>
           {r.files > 0 && <span className="hint">{r.files} {r.files === 1 ? 'file' : 'files'}</span>}
           <span className="hint">{formatRelative(r.at, now)}</span>
-        </button>
+        </Button>
       </li>) })),
     ...shells.map((t) => ({ id: t.id, live: t.status === 'running', at: t.startedAt, node: (
       <li key={t.id} className="item-col pane-tile">
         <div className="row gap">
-          <button type="button" className="pane-row grow" data-session={t.id} onClick={(e) => openItem(itemFor({ type: 'code', id: `task:${t.id}`, title: `Log · ${t.title}` }, agentId), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
+          <Button variant="ghost" className="pane-row grow" data-session={t.id} onClick={(e) => openItem(itemFor({ type: 'code', id: `task:${t.id}`, title: `Log · ${t.title}` }, agentId), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
             <span className={`cs-dot ${t.status === 'running' ? 'running' : t.status === 'failed' ? 'failed' : 'ended'}`} aria-hidden="true" />
             <span className="grow truncate item-title" title={t.title}>{t.title}</span>
             <span className="hint">{t.status === 'running' ? 'Running' : t.status === 'done' ? 'Ended' : t.status}</span>
             <span className="hint">{formatRelative(t.startedAt, now)}</span>
-          </button>
+          </Button>
           {t.status === 'running' && <Button type="button" onClick={() => api.cancelTask(t.id).catch(setErr)} size="sm">Cancel</Button>}
         </div>
       </li>) })),
