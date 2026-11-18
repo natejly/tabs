@@ -122,3 +122,42 @@ test('no page nests a bordered card or dashed empty box inside a group', async (
     expect(bad, `${id}: nested bordered boxes`).toEqual([])
   }
 })
+
+// Regression guard (#1048 review): flattening a group must never hide a row's control.
+const visible = (l: import('@playwright/test').Locator) => l.evaluate((e) => { const b = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && b.width > 0 && b.height > 0 })
+
+test('Models: Main model, Background model, Coding engine and the Connect actions keep their controls', async ({ page }) => {
+  await devOn(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Models')
+  for (const label of ['Main model', 'Background model', 'Coding engine']) {
+    const row = page.locator('.set-row').filter({ has: page.locator('.set-row-label', { hasText: new RegExp(`^${label}$`) }) })
+    const sel = row.locator('select, [role="combobox"]').first()
+    await expect(sel, `${label} has a control`).toBeVisible()
+    expect(await visible(sel), `${label} control has size`).toBe(true)
+    expect((await sel.boundingBox())!.width, `${label} control width`).toBeGreaterThan(80)
+  }
+  const connect = page.locator('.provider-routes')
+  await expect(connect.getByRole('button', { name: 'Check again' }).first(), 'Claude plan Check again').toBeVisible()
+  await expect(connect.getByRole('button', { name: /Sign in with ChatGPT/ }), 'ChatGPT Connect').toBeVisible()
+  await expect(connect.getByRole('button', { name: 'Add another provider' }), 'API keys action').toBeVisible()
+  await expect(connect.locator('.key-row').first(), 'API key rows load').toBeVisible()
+  await expect(connect.getByRole('button', { name: 'Replace' }).first(), 'API key row action').toBeVisible()
+})
+
+test('every page: each select, input and switch in a row is displayed and has size', async ({ page }) => {
+  test.setTimeout(150_000)
+  await devOn(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  for (const id of PAGES) {
+    await openSettingsPage(page, id)
+    await page.locator('.settings-page > .sec').first().waitFor()
+    await page.waitForTimeout(1500) // providers, models and plugin rows load after the page
+    const bad = await page.evaluate(() => [...document.querySelectorAll('.settings-page .set-row :is(select, input:not([type="hidden"]), textarea, [role="switch"], [role="combobox"]), .settings-page .field :is(select, input:not([type="hidden"]), textarea)')]
+      .filter((e) => { const s = getComputedStyle(e), b = e.getBoundingClientRect(); const own = e.closest('.sr-only, [hidden], details:not([open])'); return !own && (s.display === 'none' || (b.width === 0 && b.height === 0 && !(e as HTMLInputElement).matches('.ui-hit input, [type="checkbox"], [type="radio"]'))) })
+      .map((e) => `${e.tagName}[${e.getAttribute('aria-label') ?? e.id ?? ''}]`))
+    expect(bad, `${id}: hidden or zero-size controls`).toEqual([])
+    const empty = await page.evaluate(() => [...document.querySelectorAll('.settings-page .set-row-control')].filter((c) => (c as HTMLElement).offsetParent && c.children.length === 0 && !(c.textContent ?? '').trim()).map((c) => (c.closest('.set-row')?.querySelector('.set-row-label')?.textContent ?? '?')))
+    expect(empty, `${id}: rows whose control column is empty`).toEqual([])
+  }
+})
