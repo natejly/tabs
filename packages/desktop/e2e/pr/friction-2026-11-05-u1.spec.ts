@@ -31,7 +31,7 @@ test('computer.delivered (old stored type) is a card: the row opens the file in 
   for (const b of [/Save .* as/, /Reveal/]) await expect(card.getByRole('button', { name: b })).toHaveCount(1)
   await expect(page.getByText('fallback delivered u1')).toHaveCount(0)
 
-  const panel = page.getByRole('group', { name: / (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) }) // the file opens as a workbench tab pane; only rendered once something is open
+  const panel = page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file opens as a workbench tab pane; only rendered once something is open
   await expect(panel).toHaveCount(0)
   await card.locator('.wg-df-open').click()
   await expect(panel).toBeVisible()

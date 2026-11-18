@@ -5,16 +5,16 @@ export async function openLibraryFile(page: Page, bot: string, name: string): Pr
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { has: page.locator('span.truncate', { hasText: new RegExp(`^${bot}$`) }) }).click() // the row's accessible name also carries the avatar's status
   await page.getByRole('main', { name: 'Library' }).locator('.lib-card', { hasText: name }).getByRole('button').first().dblclick()
-  const pane = page.getByRole('group', { name: new RegExp(`^${bot} (file|tile)$`) }).filter({ has: page.locator(`input[aria-label="File name"][title="${name}"]`) }) // earlier tabs' panes stay mounted: pick this file's
-  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveValue(name)
+  // A viewer in a Stage tab has no name in its header (the tab has it); earlier tabs' panes stay mounted but parked (.kept): pick the live one.
+  const pane = page.getByRole('group', { name: new RegExp(`^${bot} (file|tile)$`) }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last()
+  await expect(pane.locator('.viewer-head')).toBeVisible()
   return pane
 }
 
-/** The same, then Expand: the viewer fills the window (the `.fullview` overlay, one Esc leaves it); returns the overlay. */
+/** The same, then the top bar's full screen: the Stage fills the window (there is no Expand in a tab's viewer); returns the pane. Narrow windows are full already. */
 export async function openLibraryFileFull(page: Page, bot: string, name: string): Promise<Locator> {
   const pane = await openLibraryFile(page, bot, name)
-  await pane.getByRole('button', { name: 'Expand', exact: true }).click()
-  const full = page.locator('.fullview')
-  await full.waitFor()
-  return full
+  const toggle = page.getByTestId('fullscreen')
+  if ((await toggle.count()) && (await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
+  return pane
 }

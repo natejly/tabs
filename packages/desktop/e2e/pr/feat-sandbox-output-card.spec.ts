@@ -48,13 +48,13 @@ test('python_run output card: one row per file, a row opens it in the side pane,
   await page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-expanded.png` })
 
   // keyboard: the row button takes focus and Enter opens the file
-  const panel = page.getByRole('group', { name: / (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) }) // the file opens as a workbench tab pane (the Bot panel's .side-panel is gone)
+  const panel = page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file opens as a workbench tab pane (the Bot panel's .side-panel is gone)
   await expect(panel).toHaveCount(0)
   await card.locator('.wg-df-open').nth(2).focus()
   await page.keyboard.press('Enter')
   await expect(panel).toBeVisible()
   await expect(panel).toContainText('file 3')
-  await panel.getByRole('button', { name: 'Close', exact: true }).click() // the viewer tab covers the chat: close it to get the card back
+  await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close // the viewer tab covers the chat: close it to get the card back
   await expect(panel).toHaveCount(0)
   // the secondary actions are on the row and reachable by Tab from its open button
   await card.locator('.wg-df-open').nth(1).focus()
@@ -72,5 +72,5 @@ test('an old stored computer.delivered card renders the same component', async (
   const card = page.locator('.wg-card', { hasText: 'Delivered' })
   await expect(card.locator('.wg-name')).toHaveText('old.md')
   await card.locator('.wg-df-open').click()
-  await expect(page.getByRole('group', { name: / (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) })).toContainText('file 1')
+  await expect(page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last()).toContainText('file 1')
 })

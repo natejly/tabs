@@ -69,7 +69,7 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   await input.fill('/plan')
   await expect(box.getByRole('option').first()).toContainText('plan.md')
   await page.keyboard.press('Enter')
-  await cur(/^plan\.md,/)
+  await cur(/^plan\.md$/)
   const withFile = await nOpen()
   expect(withFile).toBe(count + 1)
 
@@ -96,7 +96,7 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   await openBox()
   await input.fill('/plan')
   await page.keyboard.press('Enter')
-  await cur(/^plan\.md,/)
+  await cur(/^plan\.md$/)
   await expect.poll(nOpen).toBe(withPreview)
 
   // ⌥↵ opens in the background: the focused tab stays
@@ -104,7 +104,7 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   await input.fill('/draft')
   await page.keyboard.press('Alt+Enter')
   await expect.poll(nOpen).toBe(withPreview + 1)
-  await cur(/^plan\.md,/)
+  await cur(/^plan\.md$/)
 
   // ⇧↵ opens beside
   await openBox()
@@ -114,7 +114,7 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   await page.keyboard.press('Shift+Enter')
   await expect(page.locator('.stage-item.split')).toHaveCount(2) // beside: two items share the Stage, at 900px too (the chat is what steps aside)
   await expect(page.locator('.stage-item.split[data-kind="file"]')).toHaveCount(2)
-  await cur(/^draft\.txt,/)
+  await cur(/^draft\.txt$/)
   await shot('05-split')
 
   // Tab changes the target: Canvases has nothing for "plan"
