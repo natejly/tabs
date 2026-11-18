@@ -69,7 +69,7 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
         <Row>
           <button type="button" className="cc-link" onClick={run.open_pr}>PR #{m.pr.number}</button>
           <Meta>{m.pr.state}{m.pr.draft ? ' · draft' : ''}</Meta>
-          {m.pr.checks !== 'none' && <Chip tone={m.pr.checks === 'passed' ? 'ok' : m.pr.checks === 'failed' ? 'bad' : 'warn'}>checks {m.pr.checks}</Chip>}
+          {m.pr.checks !== 'none' && <Chip tone={m.pr.checks === 'passed' ? 'ok' : m.pr.checks === 'failed' ? 'bad' : 'warn'}>{m.pr.checks === 'unknown' ? 'checks not read' : `checks ${m.pr.checks}`}</Chip>}
         </Row>
       )}
       {m.prNote && <div className="cc-note">{m.prNote}</div>}
