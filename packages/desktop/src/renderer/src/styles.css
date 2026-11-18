@@ -1355,6 +1355,9 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 [data-ui-layer].slash-list { padding: 0; width: max-content; min-width: 208px; max-width: min(360px, calc(100vw - 2 * var(--s-4))); max-height: 260px; }
 .slash-opts { padding: var(--s-1); }
 .slash-opts > [role='option'] { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-1); cursor: pointer; }
+.slash-opts > [role='option'] > .mono, .slash-opts > [role='option'] > .truncate:not(.hint) { flex: 0 0 22ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one fixed command column, arguments on the same line */
+.slash-opts > [role='option'] > .hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slash-opts > [role='option'] > .pop-lead + .truncate:not(.hint) { flex: 0 1 auto; }
 .slash-opts > [role='option'].sel { background: var(--surface-hover); }
 .slash-hint { pointer-events: none; /* a floating note: never swallow a click meant for the card or text under it */ padding: var(--s-1) var(--s-3); align-self: flex-start; background: var(--bg); border-radius: var(--radius-sm); /* opaque: the strip is transparent and scrolled text would print through */ }
 
@@ -2745,3 +2748,5 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .reaction-emoji[aria-pressed='true'] { background: var(--ui-sel); }
 .reaction-emoji:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 .favicon-tile { display: inline-grid; place-items: center; flex: none; border-radius: 4px; font-weight: 600; line-height: 1; }
+
+[data-ui-layer][aria-label='Permission mode'] { max-width: min(360px, calc(100vw - 32px)); } /* descriptions wrap instead of running to the window edge */
