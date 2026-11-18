@@ -14,6 +14,7 @@ import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { isHanded, webUrlOf } from '../lib/webTab'
 import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
 import { useWebBar } from '../lib/webBar'
+import { tabSite } from '../../../shared/siteName'
 import { Favicon } from './Favicon'
 import { LayerPortal } from './BotWebHost'
 import { Icon, type IconName } from './icons'
@@ -51,8 +52,7 @@ function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: bo
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   const title = tabTitle(item)
   const bar = useWebBar(on && item.kind === 'web' ? item.id : null)
-  const host = (() => { try { return new URL(url ?? '').host.replace(/^www\./, '') } catch { return '' } })()
-  const rest = (() => { try { const u = new URL(url ?? ''); return `${u.pathname === '/' ? '' : u.pathname}${u.search}` } catch { return '' } })()
+  const site = url ? tabSite(url) : ''
   return (
     <div className={`bs-tab bot-scope${on ? ' on' : ''}${bar ? ' field' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }}
@@ -65,14 +65,13 @@ function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: bo
           <span className="sr-only">{title}</span>
           <span className="bs-ico web-fav">{url ? <Favicon url={url} size={16} /> : <Icon name="search" size={16} />}</span>
           <Button variant="ghost" size="sm" className="bs-addr truncate" aria-label={bar.url ? `Address: ${bar.url}` : 'Address'} title={bar.url || undefined} onClick={bar.act.openAddr}>
-            {bar.url ? <><strong>{host}</strong><span className="bs-path">{rest}</span></> : <span className="bs-path">Search or type an address</span>}
+            {bar.url ? <strong>{site || tabSite(bar.url)}</strong> : <span className="bs-path">Search or type an address</span>}
           </Button>
-          <Button variant="ghost" size="sm" icon={bar.loading ? 'x' : 'routines'} aria-label={bar.loading ? 'Stop' : 'Reload'} tip={bar.loading ? 'Stop' : 'Reload'} onClick={bar.loading ? bar.act.stop : bar.act.reload} />
         </div>
       )}
       {!bar && <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={title} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'computer' || item.kind === 'newtab' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name={PANE_ICON.Subagents!} size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
-        <span className="bs-title truncate">{title}</span>
+        <span className="bs-title truncate">{title}</span>{site && <span className="bs-site truncate">{site}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>}
       <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>
