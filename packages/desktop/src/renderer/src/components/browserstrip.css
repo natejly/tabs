@@ -27,6 +27,9 @@
 .bs-dot { position: absolute; right: -5px; top: -5px; width: 8px; height: 8px; box-sizing: content-box; border: 2px solid var(--surface); border-radius: var(--radius-full); display: grid; place-items: center; }
 .bs-tab.on .bs-dot { border-color: var(--bg); }
 .bs-dot.needs { background: var(--warn); }
+.bs-dot.driving { background: var(--bot); animation: bs-pulse 1.6s ease-in-out infinite; }
+.bs-dot.yours { background: var(--text); }
+@media (prefers-reduced-motion: reduce) { .bs-dot.driving { animation: none; } }
 .bs-dot.done { width: 12px; height: 12px; right: -7px; top: -7px; background: var(--ok); color: #0b0b10; }
 .bs-under.needs { background: var(--warn); }
 .bs-ud { position: absolute; right: 8px; top: 12px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--info); transition: opacity var(--dur-hover) var(--ease); }
