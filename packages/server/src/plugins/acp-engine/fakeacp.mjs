@@ -68,7 +68,7 @@ async function prompt(id, text) {
     log({ permission: 'read', path: rd[1], outcome: r.outcome })
     update({ sessionUpdate: 'tool_call_update', toolCallId: 'tc-read', status: r.outcome?.optionId === 'ao' ? 'completed' : 'failed' })
   } else if (/\bHANG\b/.test(text)) {
-    update({ sessionUpdate: 'tool_call', toolCallId: 'tc-hang', title: 'Thinking hard', kind: 'other', status: 'in_progress' })
+    update({ sessionUpdate: 'tool_call', toolCallId: 'tc-hang', title: 'Thinking hard', kind: 'think', status: 'in_progress' })
     await new Promise((res) => { t.cancel = res })
     if (process.env.FAKE_ACP_STUBBORN === '1') return await new Promise(() => undefined) // never answers: only a kill ends it
     return end('cancelled')
