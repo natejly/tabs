@@ -28,8 +28,9 @@ test('a crew room is the Bot chat with several speakers and no options UI', asyn
   const room = page.getByRole('region', { name: 'Crew Rowers' })
   await expect(room).toBeVisible()
   // the header is the DM's: name, member faces, count
-  await expect(room.locator('.chat-bar .chat-id')).toContainText('Rowers')
-  await expect(room.locator('.chat-bar .chat-id')).toContainText('2 Bots')
+  const pill = page.getByTestId('chat-identity') // the pill moved into the top rail (#920)
+  await expect(pill).toContainText('Rowers')
+  await expect(pill).toContainText('2 Bots')
   await expect(room.locator('.composer textarea')).toHaveAttribute('placeholder', /^Message Rowers…$/)
 
   await room.locator('.composer textarea').fill('hello room')
@@ -51,7 +52,7 @@ test('a crew room is the Bot chat with several speakers and no options UI', asyn
   await expect(room.getByText(/ · /).filter({ hasText: /Acknowledge|→/ })).toHaveCount(0)
 
   // the one place for members, rename and delete: the header
-  await room.locator('.chat-bar .chat-id').click()
+  await pill.click()
   await page.getByRole('menuitem', { name: 'Crew settings' }).click()
   const dlg = page.getByRole('dialog', { name: 'Crew settings' })
   await expect(dlg).toBeVisible()

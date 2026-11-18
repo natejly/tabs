@@ -9,9 +9,7 @@ const SHOTS = process.env.COMPOSER_NARROW_SHOTS
 /** The Details panel on the Stage; below 1000 px chat and Stage never share the window, so there is no narrow chat column to measure. */
 async function showPanel(page: Page) {
   test.skip((await page.evaluate(() => innerWidth)) < 1000, 'chat and Stage show one at a time at 900px')
-  const toggle = page.getByRole('button', { name: /^(Show|Hide) details$/ })
-  await expect(toggle).toBeVisible()
-  return openStagePanel(page, 'Details')
+  return openStagePanel(page, 'Details') // ⌘I plus the pinned Details icon in the top rail (#920)
 }
 
 async function openPanel(page: Page) {
@@ -67,7 +65,7 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
   await expect(area).toHaveAttribute('placeholder', /Message/)
   await expect(area).toHaveValue('')
   // the picker is one button under the field: its label must show whole, inside the wrap
-  const picker = page.getByRole('group', { name: 'Model and plan' }).getByRole('button', { name: /^Model: / })
+  const picker = page.locator('.composer-meta').getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
   await expect(picker).toBeVisible()
   expect(await picker.locator('.mp-name').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'default model label shows whole') // +1: scrollWidth rounds up.toBe(true)
   const wrap = await boxOf(page.locator('.composer-wrap'))
@@ -121,7 +119,7 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
   expect(a.width).toBeGreaterThan(120)
   const composer = page.locator('.composer')
   expect((await boxOf(composer)).height, 'long name keeps two rows').toBeLessThan(130)
-  const picker = page.getByRole('group', { name: 'Model and plan' }).getByRole('button', { name: /^Model: / })
+  const picker = page.locator('.composer-meta').getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
   const wrap = await boxOf(page.locator('.composer-wrap'))
   const pb = await boxOf(picker)
   expect(pb.height, 'the picker stays one line').toBeLessThan(48)

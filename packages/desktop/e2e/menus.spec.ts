@@ -59,7 +59,7 @@ async function checkMenu(page: Page, menu: Locator, what: string) {
 }
 
 test.describe('right-click menus', () => {
-  test('Bot menu near the bottom edge: every item and every Move to entry visible, last one clickable', async ({ page, env }) => {
+  test('Bot menu near the bottom edge: every item and every Crews entry visible, last one clickable', async ({ page, env }) => {
   await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only; the fixture resets Dev mode per test
   await expect(page.getByText('Dev mode on')).toBeVisible()
     const tile = page.locator('.rail-scroll .rail-bot').last()
@@ -67,14 +67,14 @@ test.describe('right-click menus', () => {
     await tile.click({ button: 'right' })
     const menu = page.getByRole('menu').first()
     await checkMenu(page, menu, 'Bot menu')
-    await menu.getByRole('menuitem', { name: /Move to/ }).click()
-    const sub = page.getByRole('menu', { name: /Move to/ }) // submenus are their own popover
+    await menu.getByRole('menuitem', { name: /^Crews/ }).click() // Move to became the Crews submenu (crews are group chats now)
+    const sub = page.getByRole('menu', { name: /Crews/ }) // submenus are their own popover
     await expect(sub).toBeVisible()
-    await checkMenu(page, menu, 'Bot menu with Move to open')
+    await checkMenu(page, menu, 'Bot menu with Crews open')
     const subItems = sub.getByRole('menuitemcheckbox')
     const last = subItems.last()
     await last.scrollIntoViewIfNeeded()
-    await expectInside(last, page, 'last Move to entry inside the window')
+    await expectInside(last, page, 'last Crews entry inside the window')
     await last.click()
     await expect(page.getByRole('menu')).toHaveCount(0)
   })
@@ -213,9 +213,8 @@ test.describe('select-like controls', () => {
     }
   })
 
-  test('context popover (composer footer, Dev mode) stays inside the window', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setDevMode(true))
-    await page.reload()
+  test('context popover (composer footer) stays inside the window', async ({ page }) => {
+    // Dev mode opens the Context panel in the Stage instead of the popover (#920), so this runs with Dev mode off.
     await page.locator('.rail').waitFor()
     await page.locator('.rail-bot').first().click()
     const box = page.locator('.composer textarea')
