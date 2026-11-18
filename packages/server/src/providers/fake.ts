@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import type { BetaMessage, ClaudeClient, Msg } from '../claude.js'
+import { NeedsUnattendedModel, type BetaMessage, type ClaudeClient, type Msg } from '../claude.js'
 
 const lastUserText = (ms: Msg[]): string => {
   const m = [...ms].reverse().find((x) => x.role === 'user')
@@ -29,8 +29,12 @@ const msg = (req: { model: string }, content: unknown[], stop_reason: string, ou
 
 /** Offline stand-in for the model (BOATHOUSE_FAKE_PROVIDER=1, used by the e2e harness): echoes the last user text in a few streamed chunks. */
 export function createFakeClaude(): ClaudeClient {
+  // Stands in for the Claude plan client's gate: claude-cli models run owner chats only, like the real one (claude-plan/client.ts).
+  const runs = (model: string, source: string) => !(model.startsWith('claude-cli:') && !['user', 'task', 'triage'].includes(source))
   return {
+    runsUnattended: runs,
     async stream(req, h) {
+      if (!runs(req.model, req.source ?? 'user')) throw new NeedsUnattendedModel('Your Claude plan only runs chats you are watching, so it cannot do background work.')
       const script = loadScript()
       if (script.length) {
         // A scripted run of rounds: the prompt is the last user message that is not a tool result.
