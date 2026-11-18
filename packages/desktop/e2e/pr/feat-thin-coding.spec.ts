@@ -148,7 +148,7 @@ test('the card shows only its current phase: one chip word, the right sections a
   // Needs you, question or terminal prompt: one Answer.
   for (const [k, t] of [['question', 'Pick a base branch'], ['terminal', 'Trust the folder']] as const) {
     await expect(chip(t)).toHaveText('Needs you')
-    await expect(wg(page, t).locator('.wg-actions > button')).toHaveText(['Answer'])
+    await expect(wg(page, t).locator('.wg-actions > button')).toHaveText(['Answer', 'Open'])
     await expect(btn(t, 'Approve')).toHaveCount(0)
     await shot(k, t)
   }
@@ -279,10 +279,10 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
   await more(wg(page, 'Refactor the paging code'))
   await wg(page, 'Refactor the paging code').getByRole('button', { name: 'Log', exact: true }).click()
   await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Log · Refactor the paging code/)
-  await expect(page.locator('.stage-item[data-kind="viewer"]:not(.kept)').getByTestId('code-term')).toBeVisible()
-  await expect.poll(() => page.locator('.stage-item[data-kind="viewer"]:not(.kept) .xterm').count()).toBeGreaterThan(0)
+  await expect(page.locator('.stage-item[data-kind="code"]:not(.kept)').getByTestId('code-term')).toBeVisible()
+  await expect.poll(() => page.locator('.stage-item[data-kind="code"]:not(.kept) .xterm').count()).toBeGreaterThan(0)
   await page.waitForTimeout(600)
-  await snap(page.locator('.stage-item[data-kind="viewer"]:not(.kept)'), 'viewer-log', theme, size)
+  await snap(page.locator('.stage-item[data-kind="code"]:not(.kept)'), 'viewer-log', theme, size)
 
   // A terminal prompt's Answer goes to the Log; a PR card's overflow Diff opens that task's diff.
   await showChat(page)

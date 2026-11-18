@@ -79,12 +79,12 @@ test('Computer group: the screen first, then sessions with running first and new
   assert.deepEqual(m.all.map((r) => r.group), ['Open', 'Open', 'Open', 'Open', ...m.computer.map(() => 'Computer')]) // arrows run on through it
 })
 
-test('no box and no sessions: no Computer group; a session opens as a viewer item through itemFor', () => {
+test('no box and no sessions: no Computer group; a session opens as a code tab through itemFor', () => {
   assert.equal(boxModel('', src({ computer: { screens: [], sessions: [] } })).computer.length, 0)
   const m = boxModel('checkout', src({ computer }))
   const row = m.results.find((r) => r.id === 'session-run')!
   assert.deepEqual(row.act, { do: 'item', item: sessionItem({ id: 'run', botId: 'a', title: 'Fix checkout' }) })
-  assert.equal(sessionItem({ id: 'run', botId: 'a', title: 'x' }).ref, 'code:run')
+  assert.equal(sessionItem({ id: 'run', botId: 'a', title: 'x' }).ref, 'run')
 })
 
 test('typeahead filters every group: by title, by type word; order is Go, Files, Pages open, Computer, History', () => {
