@@ -12,7 +12,7 @@ const STATE_WORD: Record<string, string> = { queued: 'Queued', running: 'Running
 
 /** A session's log as a tab: Claude Code runs open their own log, terminal sessions the scrollback. Already open: that tab comes forward. ⌘-click opens it beside. */
 export const openSession = (r: SessionRow, agentId: string, beside = false): void =>
-  openItem(itemFor({ type: 'code', id: r.kind === 'terminal' ? `term:${r.id}` : r.id, title: `Log · ${r.title}` }, agentId), beside ? { beside: true } : {})
+  openItem(itemFor({ type: 'code', id: r.kind === 'terminal' ? `term:${r.id}` : r.id, title: r.title }, agentId), beside ? { beside: true } : {})
 
 /**
  * The coding and terminal sessions of a Bot in one list (the lower half of the Computer tab): running ones first, then newest. The list is the pinned tab; a session
@@ -45,7 +45,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
     ...shells.map((t) => ({ id: t.id, live: t.status === 'running', at: t.startedAt, node: (
       <li key={t.id} className="item-col pane-tile">
         <div className="row gap">
-          <Button variant="ghost" className="pane-row grow" data-session={t.id} onClick={(e) => openItem(itemFor({ type: 'code', id: `task:${t.id}`, title: `Log · ${t.title}` }, agentId), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
+          <Button variant="ghost" className="pane-row grow" data-session={t.id} onClick={(e) => openItem(itemFor({ type: 'code', id: `task:${t.id}`, title: t.title }, agentId), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
             <span className={`cs-dot ${t.status === 'running' ? 'running' : t.status === 'failed' ? 'failed' : 'ended'}`} aria-hidden="true" />
             <span className="grow truncate item-title" title={t.title}>{t.title}</span>
             <span className="hint">{t.status === 'running' ? 'Running' : t.status === 'done' ? 'Ended' : t.status}</span>
