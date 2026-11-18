@@ -1,9 +1,10 @@
 import type { CodeDiffFile } from '@boathouse/protocol'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { errText } from '../../api'
 import { Banner, Button, Dialog, Segmented, Select, Skeleton } from '../../ui'
+import { Combobox } from '../../ui/index'
 import { usePoll } from '../coding/hooks'
-import { codeApi } from './api'
+import { codeApi, type UndoPlan } from './api'
 import { parsePatch, statusWord } from './diffModel'
 
 function FileDiff({ f, open }: { f: CodeDiffFile; open: boolean }) {
@@ -41,39 +42,71 @@ function View({ load, k, empty }: { load: () => Promise<Loaded>; k: string; empt
 
 const when = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
+type Opt = { value: string; label: string }
+/** A Select, or a searchable Combobox from 9 options up. */
+const Pick = ({ label, value, options, onChange }: { label: string; value: string; options: Opt[]; onChange: (v: string) => void }) =>
+  options.length >= 9 ? <Combobox label={label} value={value} options={options} onChange={onChange} /> : <Select label={label} value={value} options={options} onChange={onChange} />
+
+const List = ({ title, items }: { title: string; items: string[] }) => items.length === 0 ? null : (
+  <div><p className="hint">{title}</p><ul className="cd-list">{items.slice(0, 30).map((f) => <li key={f} className="cd-path">{f}</li>)}{items.length > 30 && <li className="hint">and {items.length - 30} more</li>}</ul></div>
+)
+
+/** The honest confirm: a dry run lists the exact files before anything is written. */
+function UndoDialog({ id, kind, turn, onClose, onDone }: { id: string; kind: 'undo' | 'redo'; turn: number; onClose: () => void; onDone: () => void }) {
+  const [plan, setPlan] = useState<UndoPlan | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { codeApi.undoPlan(id, kind, turn).then(setPlan, (e) => setErr(errText(e))) }, [id, kind, turn])
+  const go = async () => {
+    setBusy(true); setErr(null)
+    try { await (kind === 'undo' ? codeApi.undoTurn(id, turn) : codeApi.redoTurn(id)); onDone() } catch (e) { setErr(errText(e)); setBusy(false) }
+  }
+  const word = kind === 'undo' ? `Undo turn ${turn}` : 'Redo the undone turn'
+  const blocked = (plan?.conflicts?.length ?? 0) > 0
+  const nothing = plan && !blocked && plan.restore.length + plan.remove.length === 0
+  return (
+    <Dialog title={`${word}?`} size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant={kind === 'undo' ? 'danger' : 'primary'} loading={busy} disabled={!plan || blocked || !!nothing} onClick={() => void go()}>{word}</Button></>}>
+      {err && <Banner kind="error">{err}</Banner>}
+      {!plan && !err && <Skeleton lines={3} />}
+      {plan && (
+        <div className="cd-undo">
+          {blocked ? <p>Nothing can be changed yet. These files are different from what this turn left, so undoing would lose your work:</p>
+            : nothing ? <p>There is nothing to change: the files already match.</p>
+            : <p>{kind === 'undo' ? `Only the files turn ${turn} changed are touched. Your other changes stay.` : 'The files go back to how they were before the undo.'} A copy of everything is saved first, so this can be reversed with {kind === 'undo' ? 'Redo' : 'Undo'}. Commits are not undone.</p>}
+          <List title="Blocked" items={(plan.conflicts ?? []).map((c) => `${c.path} (${c.reason})`)} />
+          <List title="Restored to before the turn" items={plan.restore} />
+          <List title="Deleted (the turn created them)" items={plan.remove} />
+          <List title="Left alone" items={plan.skipped.map((c) => `${c.path} (${c.reason})`)} />
+          {plan.notes.map((n) => <p key={n} className="hint">{n}</p>)}
+        </div>
+      )}
+    </Dialog>
+  )
+}
+
 /** Turn mode: loaded only when opened, so Branch alone makes the same one request as before. */
 function TurnPane({ id, turn, setTurn }: { id: string; turn: number | null; setTurn: (n: number | null) => void }) {
-  const [confirm, setConfirm] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [undoErr, setUndoErr] = useState<string | null>(null)
-  const [rev, setRev] = useState(0) // bumped after an undo so the list and the diff reload
+  const [dlg, setDlg] = useState<'undo' | 'redo' | null>(null)
+  const [rev, setRev] = useState(0) // bumped after an undo or redo so the list and the diff reload
   const cps = usePoll(() => codeApi.checkpoints(id), null, `${id}:${rev}`)
-  // Turn n is the change from checkpoint n-1 to n, so checkpoint 0 is a baseline and not a turn.
-  const turns = useMemo(() => (cps.data?.turns ?? []).filter((t) => t.turn >= 1).sort((a, b) => b.turn - a.turn), [cps.data])
+  const turns = useMemo(() => [...(cps.data?.turns ?? [])].sort((a, b) => b.turn - a.turn), [cps.data])
   const sel = turn !== null && turns.some((t) => t.turn === turn) ? turn : turns[0]?.turn ?? null
-  const undo = async () => {
-    if (sel === null) return
-    setBusy(true); setUndoErr(null)
-    try { await codeApi.undoTurn(id, sel); setConfirm(false); setTurn(null); setRev((r) => r + 1) } catch (e) { setConfirm(false); setUndoErr(errText(e)) } finally { setBusy(false) }
-  }
+  const latest = cps.data?.latest ?? null
+  const redo = !!cps.data?.redo
   return (
     <>
       {turns.length > 0 && sel !== null && (
         <div className="cd-bar">
-          <Select label="Turn" value={String(sel)} options={turns.map((t) => ({ value: String(t.turn), label: `Turn ${t.turn} · ${when(t.at)}` }))} onChange={(v) => setTurn(Number(v))} />
-          <Button size="sm" variant="secondary" icon="reply" onClick={() => setConfirm(true)}>Undo turn {sel}</Button>
+          <Pick label="Turn" value={String(sel)} options={turns.map((t) => ({ value: String(t.turn), label: `Turn ${t.turn} · ${when(t.at)}` }))} onChange={(v) => setTurn(Number(v))} />
+          {redo ? <Button size="sm" variant="secondary" icon="reply" onClick={() => setDlg('redo')}>Redo</Button>
+            : sel === latest && <Button size="sm" variant="secondary" icon="reply" onClick={() => setDlg('undo')}>Undo turn {sel}</Button>}
         </div>
       )}
-      {undoErr && <Banner kind="error" onDismiss={() => setUndoErr(null)}>{undoErr}</Banner>}
       {cps.err ? <Banner kind="error" onRetry={() => void cps.reload()}>{cps.err}</Banner>
         : !cps.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">No turns recorded yet. A turn is recorded each time the session finishes one.</p>
         : <View k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
-      {confirm && sel !== null && (
-        <Dialog title={`Undo turn ${sel}?`} size="sm" onClose={() => setConfirm(false)} footer={<><Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button><Button variant="danger" loading={busy} onClick={() => void undo()}>Undo turn {sel}</Button></>}>
-          Files in the session folder go back to how they were before turn {sel}{sel === turns[0]?.turn ? '' : ', and every later turn is undone with it'}. New files it made are removed. This does not undo commits.
-        </Dialog>
-      )}
+      {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : latest ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}
     </>
   )
 }
@@ -84,7 +117,7 @@ function CommitsPane({ id, commit, setCommit }: { id: string; commit: string | n
   const sel = commit && commits.some((c) => c.sha === commit) ? commit : commits[0]?.sha ?? null
   return (
     <>
-      {sel !== null && <div className="cd-bar"><Select label="Commit" value={sel} options={commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} ${c.subject}`.slice(0, 80) }))} onChange={setCommit} /></div>}
+      {sel !== null && <div className="cd-bar"><Pick label="Commit" value={sel} options={commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 7)} ${c.subject}`.slice(0, 80) }))} onChange={setCommit} /></div>}
       {cms.err ? <Banner kind="error" onRetry={() => void cms.reload()}>{cms.err}</Banner>
         : !cms.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">No commits on this branch yet.</p>

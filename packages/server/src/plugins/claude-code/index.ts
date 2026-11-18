@@ -1,4 +1,3 @@
-import fs from 'node:fs'
 import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
@@ -118,7 +117,7 @@ const plugin: PluginManifest = {
       if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
-      if (repo && s.cwd.includes('/worktrees/') && fs.existsSync(repo.path)) await prune(repo.path, s.id)
+      if (repo && ownWorktree(s, repo.path)) await prune(repo.path, s.id) // from the repo, even when the folder is already gone
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
     }

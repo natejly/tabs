@@ -2010,6 +2010,8 @@ button.bchip { cursor: pointer; }
 .cd { overflow-y: auto; }
 .cd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
 .cd-bar > * { min-width: 0; }
+.cd-undo { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; max-height: 50vh; overflow-y: auto; }
+.cd-list { margin: 0; padding-left: var(--s-4); }
 .cd-files { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .cd-file { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); min-width: 0; }
 .cd-file > summary { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); cursor: pointer; font-size: var(--fs-1); }
