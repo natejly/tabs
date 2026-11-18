@@ -12,6 +12,7 @@ import { rowState, rowWords, type RowState } from '../lib/rowStatus'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
 import { dropOn, nudge, pin, railBubble, railModel, railMood, rowZone, unlistedBots, unpin, type DropTarget, type Zone } from '../lib/rail'
+import { nextRailStep, railHidden, setRailHidden } from '../lib/railHidden'
 import { RAIL_AV, RAIL_FOLDER_AV } from '../lib/railBots'
 import { CALLS } from '../lib/bean'
 import './rail-bots.css'
@@ -404,14 +405,18 @@ export function Sidebar() {
 
   const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
   const wide = rail.size >= RAIL_SNAP
-  // ⌘B: wide <-> icon rail; the wide width comes back. (The icon rail stays: it holds the window controls.)
+  // ⌘B: wide -> icon rail -> hidden -> wide; the wide width comes back.
   // Persisted: collapsed, the stored rail width is the icon rail, so a reload would otherwise forget the wide one.
   const lastWide = useRef(0)
   if (!lastWide.current) { try { lastWide.current = savedSize(localStorage.getItem('boathouse.railWide'), WIDE_W, RAIL_SNAP) } catch { lastWide.current = WIDE_W } }
   if (wide && lastWide.current !== rail.size) { lastWide.current = rail.size; try { localStorage.setItem('boathouse.railWide', String(rail.size)) } catch { /* private mode etc. */ } }
   const railRef = useRef(rail)
   railRef.current = rail
-  useEffect(() => on('toggle-sidebar', () => { const r = railRef.current; r.set(r.size >= RAIL_SNAP ? r.min : lastWide.current) }), [])
+  useEffect(() => on('toggle-sidebar', () => {
+    const r = railRef.current, step = nextRailStep(railHidden(), r.size >= RAIL_SNAP)
+    if (step === 'hidden') setRailHidden(true)
+    else { setRailHidden(false); r.set(step === 'icons' ? r.min : lastWide.current) }
+  }), [])
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
