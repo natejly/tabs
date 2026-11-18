@@ -66,8 +66,8 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
     for (const v of Array.from(document.querySelectorAll<HTMLElement & { executeJavaScript(c: string): Promise<number[]> }>('webview.bw-view'))) {
       const r = v.getBoundingClientRect()
       if (v.style.opacity === '0' || !(r.width > 0)) continue // parked: full size, invisible
-      const slots = Array.from(document.querySelectorAll<HTMLElement>('.stage-item:not(.kept) .bt-stage'))
-      const s = slots.map((x) => x.getBoundingClientRect()).find((x) => x.width > 0)
+      const slot = document.querySelector<HTMLElement>(`.stage-item[data-tab="botweb:${v.dataset.key}"]:not(.kept) .bt-stage`) // each page against its own pane (two when split)
+      const s = slot?.getBoundingClientRect()
       let guest: number[] = []
       try { guest = await v.executeJavaScript('[innerWidth, innerHeight]') } catch { /* not ready */ }
       out.push({ key: v.dataset.key ?? '', view: [r.left, r.top, r.width, r.height].map(Math.round), slot: s ? [s.left, s.top, s.width, s.height].map(Math.round) : [], guest, dpr: devicePixelRatio })
@@ -131,7 +131,7 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   await exact('layer scrolled'); await shot('layer-scrolled')
 
   // Split: two items side by side (open page two beside via Shift on its chip).
-  await tab('Bot Two').click({ modifiers: ['Shift'] }).catch(() => {})
+  await tab('Bot Two').click({ modifiers: ['ControlOrMeta'] }) // ⌘-click opens beside: two panes, each with a pane header above its page
   await exact('split'); await shot('split')
 
   // Focus page (Stage fills the window).
