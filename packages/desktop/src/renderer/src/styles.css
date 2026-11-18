@@ -619,9 +619,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
 .transcript-col > .empty-state { padding-top: 10vh; }
 .chat { container-type: inline-size; --chat-col: var(--col-w); } /* the pane is the container: column cap and side inset follow the PANE width (split panes, side panel), never the window */
-.chat .transcript, .chat .composer-wrap, .chat .steer-plan { --chat-pad: var(--s-4); }
-@container (min-width: 560px) { .chat .transcript, .chat .composer-wrap, .chat .steer-plan { --chat-pad: var(--s-6); } }
-@container (min-width: 900px) { .chat .transcript, .chat .composer-wrap, .chat .steer-plan { --chat-pad: var(--s-8); } }
+.chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-4); }
+@container (min-width: 560px) { .chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-6); } }
+@container (min-width: 900px) { .chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-8); } }
 .chat .transcript { padding-inline: var(--chat-pad); }
 .chat .composer-wrap { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(var(--chat-col) + 2 * var(--chat-pad)); padding-inline: var(--chat-pad); } /* border-box: width = min(1040, pane - 2 x pad) of content, never wider than the pane */
 .load-earlier { color: var(--text-3); }

@@ -5,7 +5,7 @@ import { pluginDecisionWidgets } from '../plugins/registry'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
-  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'event_line',
+  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'event_line', 'plan',
 ])
 
 /** Read and search tools: one collapsed line in the chat, never a card. */
@@ -28,7 +28,7 @@ export function visibleEntry(e: Entry, dev: boolean): boolean {
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration
   if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
-  if (b.kind === 'plan' || (b.kind === 'tool_call' && b.name === 'todo_write')) return false // the checklist lives in the side panel
+  if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call') return dev // reads, searches, and other tool lines stay in Dev mode

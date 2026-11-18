@@ -26,8 +26,8 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   ]
   for (const b of hidden) { assert.equal(visibleEntry(e(b), false), false, b.kind); assert.equal(visibleEntry(e(b), true), true, b.kind) }
   const plan = e({ kind: 'plan', todos: [{ content: 'Ship', status: 'pending' }] })
-  assert.equal(visibleEntry(plan, false), false)
-  assert.equal(visibleEntry(plan, true), false)
+  assert.equal(visibleEntry(plan, false), true) // the plan card is a one-line record in the transcript
+  assert.equal(visibleEntry(plan, true), true)
   const todo = e({ kind: 'tool_call', toolUseId: 't', name: 'todo_write', input: {}, status: 'done', startedAt: 1 })
   assert.equal(visibleEntry(todo, true), false)
   for (const b of shown) assert.equal(visibleEntry(e(b), false), true, b.kind)

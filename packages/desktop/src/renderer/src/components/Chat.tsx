@@ -361,7 +361,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const body = (
     <>
       {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
-      {agent && !crew && <PluginPanels slot="chat-top" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} /> /* a plan from before the Start fresh divider stays hidden with the messages it belongs to */}
       <div className="transcript-wrap">
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
@@ -432,7 +431,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       )}
       {!readOnly && (
         <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
-          above={<><ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
+          above={<>{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
           onNewChat={startFresh}
           onPane={(tab) => openPanel(agentId, tab)} />
       )}
