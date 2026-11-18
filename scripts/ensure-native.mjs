@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const isAbiMismatch = (stderr) => /NODE_MODULE_VERSION|ERR_DLOPEN_FAILED/.test(stderr || '')
-// nvmrc is "20.16.0" or "v20"; only the major must match (package engines is the strict range).
+// nvmrc is "22.23.5" or "v22"; only the major must match (package engines is the strict range).
 export const nodeMatches = (version, nvmrc) => String(version).replace(/^v/, '').split('.')[0] === String(nvmrc).trim().replace(/^v/, '').split('.')[0]
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')

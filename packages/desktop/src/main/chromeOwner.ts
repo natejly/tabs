@@ -1,4 +1,4 @@
-import { app, safeStorage, session, webContents, type BrowserWindow } from 'electron'
+import { app, session, webContents, type BrowserWindow } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { registrableDomain, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
@@ -6,6 +6,7 @@ import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
 import { cookieToDetails, emptyStore, favoritesOf, fillScript, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
 import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
+import { sealer } from './seal'
 import type { IpcHandle } from './ipc'
 
 /**
@@ -16,24 +17,30 @@ import type { IpcHandle } from './ipc'
 const ISOLATED_WORLD = 1117
 const file = () => join(app.getPath('userData'), 'chrome-import.bin')
 let cache: OwnerStore | null = null
-const load = (): OwnerStore => {
-  if (cache) return cache
-  try { cache = existsSync(file()) ? { ...emptyStore(), ...(JSON.parse(safeStorage.decryptString(readFileSync(file()))) as Partial<OwnerStore>) } : emptyStore() } catch { cache = emptyStore() }
-  return cache
-}
-const save = (s: OwnerStore): void => { cache = s; writeFileAtomic(file(), safeStorage.encryptString(JSON.stringify(s))) }
+let sealOk = false
+/** The seal is async now, so the store is read once, on first use (never at launch: nothing touches the Keychain until the owner browses or imports). IPC handlers wait for it; `visited` skips visits until it is loaded. */
+let ready: Promise<void> | undefined
+const ensure = (): Promise<void> => (ready ??= (async () => {
+  sealOk = await sealer.available().catch(() => false)
+  try { cache = existsSync(file()) ? { ...emptyStore(), ...(JSON.parse(await sealer.open(readFileSync(file()))) as Partial<OwnerStore>) } : emptyStore() } catch { cache = emptyStore() }
+})())
+const load = (): OwnerStore => cache ?? (cache = emptyStore())
+const save = async (s: OwnerStore): Promise<void> => { cache = s; writeFileAtomic(file(), await sealer.seal(JSON.stringify(s))) }
 let timer: NodeJS.Timeout | null = null
-const flush = (): void => { if (timer) { clearTimeout(timer); timer = null; if (cache) save(cache) } }
-app.on('before-quit', flush)
+const flush = (): Promise<void> => { if (!timer) return Promise.resolve(); clearTimeout(timer); timer = null; return cache ? save(cache).catch(() => {}) : Promise.resolve() }
+let quitting = false
+// Sealing is async: hold the quit until a pending history write has landed, then quit again.
+app.on('before-quit', (e) => { if (!timer || quitting) return; e.preventDefault(); quitting = true; void flush().finally(() => app.quit()) })
 /** One visit of the owner's own Browser tab (called by main/web.ts). Kept on this Mac, sealed; saved a few seconds later so a busy page does not rewrite the file on every navigation. */
 export function visited(url: string, title: string): void {
-  if (!safeStorage.isEncryptionAvailable()) return
+  void ensure()
+  if (!sealOk || !cache) return
   const s = load()
   if (!recordVisit(s.history, url, title, Date.now())) return
   if (!timer) timer = setTimeout(flush, 5_000)
 }
 export function visitTitle(url: string, title: string): void {
-  if (!safeStorage.isEncryptionAvailable()) return
+  if (!sealOk || !cache) return
   setVisitTitle(load().history, url, title)
 }
 const webSession = () => session.fromPartition(WEB_PARTITION)
@@ -53,13 +60,14 @@ async function removeCookies(s: OwnerStore): Promise<void> {
 const e2eRoot = resolveChromeRoot()
 const fakeKeychain = process.env.BOATHOUSE_E2E === '1' // a fixture read never asks the real Keychain
 
-export function registerChromeOwner(handle: IpcHandle, getWindow: () => BrowserWindow | null): void {
+export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => BrowserWindow | null): void {
+  const handle: IpcHandle = (channel, fn) => rawHandle(channel, async (...a) => { await ensure(); return fn(...a) })
   handle('chromeOwner:profiles', () => readProfiles(e2eRoot))
   handle('chromeOwner:status', () => ({ ...counts(load()), importedAt: load().importedAt }))
   handle('chromeOwner:run', async (profile: unknown, want: Partial<OwnerWant>) => {
     const w: OwnerWant = { cookies: !!want?.cookies, passwords: !!want?.passwords, bookmarks: !!want?.bookmarks, history: !!want?.history }
     if (!Object.values(w).some(Boolean)) return { ok: false, error: 'Choose something to import.' }
-    if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
+    if (!sealOk) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
     try {
       const read = await readChrome(String(profile), w, { ...(e2eRoot ? { root: e2eRoot } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password' } : {}) }, (step) => getWindow()?.webContents.send('chromeOwner:progress', step))
       const s = load()
@@ -76,18 +84,18 @@ export function registerChromeOwner(handle: IpcHandle, getWindow: () => BrowserW
       if (w.bookmarks) s.bookmarks = read.bookmarks
       if (w.history) s.history = [...s.history.filter((h) => !h.imported), ...read.history]
       s.importedAt = Date.now()
-      save(s)
+      await save(s)
       const n = counts(s)
       console.log(`[desktop] chrome import: ${importSummary(n, w)}`) // counts only
       return { ok: true, counts: n, skipped: read.skippedCookies }
     } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
   })
-  handle('chromeOwner:removeAll', async () => { const s = load(); await removeCookies(s); save({ ...emptyStore(), history: s.history.filter((h) => !h.imported) }) }) // recorded visits are the owner's own browsing, not imported
-  handle('chromeOwner:clearHistory', () => { const s = load(); s.history = []; save(s) })
+  handle('chromeOwner:removeAll', async () => { const s = load(); await removeCookies(s); await save({ ...emptyStore(), history: s.history.filter((h) => !h.imported) }) }) // recorded visits are the owner's own browsing, not imported
+  handle('chromeOwner:clearHistory', async () => { const s = load(); s.history = []; await save(s) })
   handle('chromeOwner:suggest', (t: unknown) => suggest(load(), String(t ?? '').slice(0, 300), Date.now()))
   handle('chromeOwner:pwList', () => load().logins.map(loginInfo))
-  handle('chromeOwner:pwRemove', (id: unknown) => { const s = load(); s.logins = s.logins.filter((l) => l.id !== id); save(s) })
-  handle('chromeOwner:pwRemoveAll', () => { const s = load(); s.logins = []; save(s) })
+  handle('chromeOwner:pwRemove', async (id: unknown) => { const s = load(); s.logins = s.logins.filter((l) => l.id !== id); await save(s) })
+  handle('chromeOwner:pwRemoveAll', async () => { const s = load(); s.logins = []; await save(s) })
   handle('chromeOwner:afList', (g: unknown) => { const wc = guest(g); return wc ? load().logins.filter((l) => loginMatches(l, wc.getURL())).map(loginInfo) : [] })
   handle('chromeOwner:afFill', async (g: unknown, id: unknown) => {
     const wc = guest(g)

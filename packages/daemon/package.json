@@ -11,5 +11,5 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": { "@boathouse/protocol": "workspace:*" },
-  "devDependencies": { "@types/node": "^20", "tsx": "^4", "typescript": "^5.6.0" }
+  "devDependencies": { "@types/node": "^22", "tsx": "^4", "typescript": "^5.6.0" }
 }
