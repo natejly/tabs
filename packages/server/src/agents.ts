@@ -40,7 +40,7 @@ export class Agents {
   defaultPlugins: () => string[] = () => LEGACY_PLUGINS
   constructor(private db: DB, private hub: Hub, private tx: Transcript) {
     this.coll = new Coll<Agent>(db, 'agents')
-    for (const a of this.coll.list()) if (a.skipPermissions) { delete a.skipPermissions; if (a.autonomy === 'high') delete a.autonomy; this.coll.put(a) } // skip permissions resets to Normal on restart
+    for (const a of this.coll.list()) if (a.skipPermissions) { delete a.skipPermissions; a.autonomy = 'careful'; a.autoMode = false; this.coll.put(a) } // Skip resets on restart to exactly what picking Ask first by hand stores (autoBase stays, so the next new chat is as before)
   }
 
   list = (): Agent[] => this.coll.list()
@@ -114,7 +114,7 @@ export class Agents {
     if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
     // An old client flipping Skip/Auto alone keeps the chat level honest: Skip is 'high', anything else drops the override.
-    if (patch.autonomy !== undefined) next.autonomy = patch.autonomy
+    if (patch.autonomy !== undefined) { if (next.autoBase === undefined) next.autoBase = a.autoMode !== false; next.autonomy = patch.autonomy }
     else if (patch.skipPermissions !== undefined || patch.autoMode !== undefined) next.skipPermissions ? (next.autonomy = 'high') : delete next.autonomy
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
@@ -194,7 +194,8 @@ export class Agents {
     delete a.planMode // plan mode never carries into a new chat
     delete a.skipPermissions
     delete a.autonomy
-    a.autoMode = a.autoMode !== false // Auto is the default for every new chat; an explicit Normal stays
+    a.autoMode = a.autoBase ?? a.autoMode !== false // a per-chat pick (Ask, Act, Skip) flips the flag as a side effect: the Bot's own value comes back; an explicit Normal stays
+    delete a.autoBase
   }
   /** Start fresh: the same per-chat modes reset as for a new chat, on the same session. */
   resetModes(id: string): Agent {
