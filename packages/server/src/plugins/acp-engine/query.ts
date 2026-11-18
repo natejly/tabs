@@ -1,0 +1,232 @@
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { chatStep, type PermissionStep } from '@boathouse/protocol'
+import { ConfigError } from '../../claude.js'
+import type { Ctx } from '../../ctx.js'
+import { errMsg } from '../../util.js'
+import { childEnv } from '../claude-code/term.js'
+import type { Rec } from '../claude-code/store.js'
+import { Chan } from '../opencode/query.js'
+import { findBinary, NOT_INSTALLED, pickAgent, readAgents } from './agents.js'
+import { gateCalls, pickOption, resultText, toolUse, type AcpTool, type GateCall } from './perm.js'
+import { Rpc, RpcError, startAgent, type Agent, type AgentRequest, type Notification } from './rpc.js'
+
+/** The agent a session runs, as the engine needs it. `env` is for tests only: owners configure a command, never an environment. */
+export interface AcpAgentConfig { label: string; command: string; args: string[]; env?: Record<string, string> }
+
+export const ATTENDED_ONLY = 'Other agents sign in on their own and may bill a subscription, so they only run in chats you are in. Pick another coding engine for background work.'
+export const TEST_HOME = 'BOATHOUSE_ACP_HOME'
+export const CANCEL_GRACE_MS = 5000
+
+/** Test seam: how the agent is found and started, and which approval step the chat is on. */
+export const deps = {
+  /** The configured agent this session runs (rec.model names it; unset = the first enabled one). Throws a plain message when there is none, it is off or it is not installed. */
+  resolve: (ctx: Ctx, rec: Rec): AcpAgentConfig => {
+    const a = pickAgent(readAgents(ctx), rec.model)
+    if ('error' in a) throw new ConfigError(a.error)
+    const bin = findBinary(a.command)
+    if (!bin) throw new ConfigError(NOT_INSTALLED(a.label))
+    return { label: a.label, command: bin, args: a.args }
+  },
+  /** Ask first / Review / Act for this Bot's chat. An engine that cannot tell asks as strictly as possible. */
+  step: (ctx: Ctx, rec: Rec): PermissionStep => { try { return chatStep(ctx.agents.get(rec.agentId), ctx.settings.get().autonomy) } catch { return 'ask' } },
+  start: startAgent,
+  cancelGraceMs: CANCEL_GRACE_MS,
+}
+
+/** The agent's environment: the session's scrubbed env (no API keys, tokens or Boathouse vars), plus the config's own. A test home gives it a throwaway HOME and XDG dirs so it never reads the owner's config or login. */
+export function agentEnv(base: Record<string, string | undefined>, extra: Record<string, string> = {}): Record<string, string> {
+  const e: Record<string, string | undefined> = { ...childEnv(base), ...extra }
+  const h = process.env[TEST_HOME]
+  if (h) {
+    const d = (n: string): string => (fs.mkdirSync(path.join(h, n), { recursive: true }), path.join(h, n))
+    Object.assign(e, { HOME: d('home'), XDG_CONFIG_HOME: d('config'), XDG_DATA_HOME: d('data'), XDG_STATE_HOME: d('state'), XDG_CACHE_HOME: d('cache'), CODEX_HOME: d('codex') })
+  }
+  return Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => kv[1] !== undefined))
+}
+
+const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
+const isAuth = (e: unknown): boolean => e instanceof RpcError && e.code === -32000 // ACP auth_required
+const CANCELLED = { outcome: { outcome: 'cancelled' } }
+const sleep = (ms: number): Promise<'timeout'> => new Promise((r) => { const t = setTimeout(() => r('timeout'), ms); t.unref() })
+
+/**
+ * Any ACP agent as an SDK-shaped query: one agent process per session, `session/update` turned into the messages the runner reads, every `session/request_permission` sent to
+ * `options.canUseTool` (the gate) and answered with the agent's own allow_once / reject_once option, never an "always" one.
+ * Client capabilities are declared empty: no fs, no terminal, so the agent uses its own and the only thing it can ask us for is permission.
+ */
+export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query {
+  const out = new Chan<SDKMessage>()
+  const cwd = options.cwd ?? rec.cwd
+  const asks = new Set<AbortController>()
+  const tools = new Map<string, AcpTool>() // merged tool_call + tool_call_update by id
+  const approved = new Map<string, string>()
+  let agent: Agent | undefined
+  let rpc: Rpc | undefined
+  let sid = ''
+  let closed = false
+  let prompting: Promise<unknown> | undefined
+  let interrupting = false
+  let replaying = false
+  let turnAt = Date.now()
+  let buf = ''
+  let lastText = ''
+  let label = 'The agent'
+  let authMsg = ''
+
+  const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: sid, ...m } as unknown as SDKMessage)
+  const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'acp', content: [block], stop_reason: null, usage: {} } })
+  const toolResult = (id: string, content: string, isError: boolean): void => msg({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } })
+  const flush = (): void => { if (buf.trim()) { lastText = buf; assistant({ type: 'text', text: buf }) } buf = '' }
+  const result = (o: { subtype: string; error?: string; empty?: boolean }): void => {
+    flush()
+    msg({ type: 'result', subtype: o.subtype, is_error: false, ...(o.error ? { errors: [o.error] } : {}), result: lastText, num_turns: o.empty ? 0 : 1, total_cost_usd: 0, duration_ms: Date.now() - turnAt, modelUsage: {}, usage: {} }) // cost is the agent's own business: ACP reports none in v1
+    lastText = ''
+  }
+  const teardown = (): void => { for (const c of asks) c.abort(); agent?.kill() }
+  const fail = (e: unknown): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() }
+
+  async function gate(g: GateCall, id: string): Promise<boolean> {
+    const ctl = new AbortController()
+    asks.add(ctl)
+    try { return ((await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: string }).behavior === 'allow' } catch { return false } finally { asks.delete(ctl) }
+  }
+  async function allowAll(calls: GateCall[], id: string): Promise<boolean> {
+    const key = JSON.stringify(calls)
+    if (approved.get(id) === key) return true
+    for (const g of calls) if (!(await gate(g, id))) return false
+    if (closed || interrupting) return false
+    approved.set(id, key)
+    return true
+  }
+
+  async function onRequest(r: AgentRequest): Promise<unknown> {
+    // Only permission is ours to answer. fs/* and terminal/* were not offered; elicitation and everything else is refused (method not found), never guessed.
+    if (r.method !== 'session/request_permission') throw new RpcError(-32601, `Boathouse does not handle ${r.method}`)
+    const p = r.params
+    if (p.sessionId !== sid || !p.toolCall?.toolCallId) return CANCELLED
+    const tc: AcpTool = { ...tools.get(p.toolCall.toolCallId), ...p.toolCall }
+    tools.set(tc.toolCallId, tc)
+    if (closed || interrupting) return CANCELLED // ACP: every pending request is answered `cancelled` once the turn is cancelled
+    const ok = await allowAll(gateCalls(cwd, tc), tc.toolCallId)
+    if (closed || interrupting) return CANCELLED
+    const opt = pickOption(p.options, ok)
+    if (!opt) { if (ok) options.stderr?.('The agent offered no allow-once option; answered cancelled (Boathouse never picks "always")\n'); return CANCELLED }
+    return { outcome: { outcome: 'selected', optionId: opt.optionId } }
+  }
+
+  /** Kinds that change something or reach out. In Ask first, a call of one of these that starts running with no approval from us means the agent skipped `session/request_permission`: its own rules allowed it. (Review and Act let calls run without a card by design, so there is nothing to catch.) */
+  const MUTATING = new Set(['execute', 'edit', 'delete', 'move', 'fetch'])
+  /** Too late to stop that call, but not too late to stop the next: end the session and say which agent behaviour broke the guarantee. */
+  function unapproved(t: AcpTool): void {
+    if (closed || deps.step(ctx, rec) !== 'ask' || !MUTATING.has(t.kind ?? '') || (t.status !== 'in_progress' && t.status !== 'completed') || approved.has(t.toolCallId)) return
+    fail(new Error(`${label} ran a ${t.kind} call ("${(t.title ?? t.toolCallId).slice(0, 80)}") without asking Boathouse first (its own settings allowed it), so the session was stopped. Clear the agent's saved approvals or use another coding engine.`))
+  }
+
+  function onNote({ method, params: d }: Notification): void {
+    if (method !== 'session/update' || d.sessionId !== sid || replaying) return
+    const u = d.update ?? {}
+    switch (u.sessionUpdate) {
+      case 'agent_message_chunk': if (u.content?.type === 'text') buf += String(u.content.text ?? ''); break
+      case 'tool_call': {
+        flush()
+        const t: AcpTool = { ...tools.get(u.toolCallId), ...u }
+        tools.set(u.toolCallId, t)
+        for (const x of toolUse(cwd, t)) assistant({ type: 'tool_use', ...x })
+        unapproved(t)
+        break
+      }
+      case 'tool_call_update': {
+        const t: AcpTool = { ...tools.get(u.toolCallId), ...u }
+        tools.set(u.toolCallId, t)
+        unapproved(t)
+        if (t.status === 'completed' || t.status === 'failed') for (const x of toolUse(cwd, t)) toolResult(x.id, resultText(t) || (t.status === 'failed' ? 'Failed' : 'Done'), t.status === 'failed')
+        break
+      }
+      case 'plan': {
+        flush()
+        const id = randomUUID()
+        const todos = (Array.isArray(u.entries) ? u.entries : []).map((e: { content?: string; status?: string }) => ({ content: String(e.content ?? ''), activeForm: String(e.content ?? ''), status: e.status === 'in_progress' || e.status === 'completed' ? e.status : 'pending' }))
+        assistant({ type: 'tool_use', id, name: 'TodoWrite', input: { todos } })
+        toolResult(id, 'Plan updated', false)
+        break
+      }
+    }
+  }
+
+  async function runTurn(body: string): Promise<void> {
+    turnAt = Date.now()
+    interrupting = false
+    try {
+      const r = await rpc!.request<{ stopReason?: string; usage?: Record<string, number> }>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: body }] }, 0)
+      const u = r.usage
+      if (u) rec.tokens = { input: u.inputTokens ?? 0, output: u.outputTokens ?? 0, cacheRead: u.cachedReadTokens ?? 0, cacheWrite: u.cachedWriteTokens ?? 0 }
+      switch (r.stopReason) {
+        case 'end_turn': result({ subtype: 'success' }); break
+        case 'cancelled': result({ subtype: 'error_during_execution', empty: true }); break // the owner's own interrupt: the runner reads it as one
+        case 'refusal': result({ subtype: 'error_during_execution', error: 'The agent declined to continue.' }); break
+        default: result({ subtype: 'error_during_execution', error: `The agent stopped early (${r.stopReason ?? 'unknown'}).` })
+      }
+    } catch (e) {
+      if (closed) return
+      throw isAuth(e) ? new Error(authMsg || `${label} isn't signed in. Run its login in Terminal, then try again.`) : e
+    }
+  }
+
+  async function boot(): Promise<void> {
+    if (rec.source !== 'user') throw new ConfigError(ATTENDED_ONLY) // an agent's own sign-in may be a subscription: chats the owner is in only
+    const cfg = deps.resolve(ctx, rec)
+    label = cfg.label
+    agent = deps.start(cfg.command, cfg.args, cwd, agentEnv(options.env ?? process.env, cfg.env), { onStderr: options.stderr })
+    rec.pid = agent.pid
+    if (closed) return void agent.kill()
+    void agent.exited.then((code) => { rpc?.failAll(new Error('agent exited')); fail(new Error(code === null && !rec.pid ? `Could not start ${cfg.label}` : `The ACP agent exited unexpectedly (status ${code})`)) })
+    rpc = new Rpc(agent)
+    rpc.onNotification = onNote
+    rpc.onRequest = onRequest
+    const init = await rpc.request<{ protocolVersion?: number; agentCapabilities?: Record<string, any>; authMethods?: { id?: string; name?: string }[] }>('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'boathouse', title: 'Boathouse', version: '1' } }, 20_000)
+    if (init.protocolVersion !== 1) throw new Error(`The agent speaks ACP v${String(init.protocolVersion)}; Boathouse speaks v1.`)
+    const caps = init.agentCapabilities ?? {}
+    const base = { cwd, mcpServers: [] as unknown[] } // the owner's MCP servers are not passed: tool calls must reach our own gate, not a second path
+    const methods = (init.authMethods ?? []).map((m) => String(m.name || m.id || '').slice(0, 60)).filter(Boolean).slice(0, 3).join(', ')
+    authMsg = `${label} isn't signed in. Run its login in Terminal${methods ? ` (${methods})` : ''}, then try again. Boathouse never signs agents in for you.`
+    const wrap = (e: unknown): never => { throw isAuth(e) ? new Error(authMsg) : e }
+    let created: { sessionId: string }
+    if (options.resume) {
+      const gone = (e: unknown): never => { throw e instanceof RpcError && e.code !== -32000 ? new Error('That agent session no longer exists. Start a new session.') : e }
+      if (caps.sessionCapabilities?.resume) created = { sessionId: options.resume, ...(await rpc.request<object>('session/resume', { sessionId: options.resume, ...base }).catch(gone).catch(wrap)) }
+      else if (caps.loadSession) { replaying = true; created = { sessionId: options.resume, ...(await rpc.request<object>('session/load', { sessionId: options.resume, ...base }).catch(gone).catch(wrap)) }; replaying = false }
+      else throw new Error('This agent cannot resume a session. Start a new session.')
+    } else created = await rpc.request('session/new', base).catch(wrap)
+    sid = created.sessionId
+    msg({ type: 'system', subtype: 'init', model: label, cwd, tools: [], mcp_servers: [], apiKeySource: 'none', permissionMode: 'default' })
+    for await (const m of prompt) {
+      if (closed) return
+      prompting = runTurn(text(m.message.content)) // one prompt at a time (ACP agents refuse a second): the iterator queues the rest
+      await prompting
+      prompting = undefined
+    }
+  }
+
+  async function interrupt(): Promise<void> {
+    if (!rpc || !sid || !prompting || interrupting) return
+    interrupting = true
+    for (const c of asks) c.abort() // pending permission asks answer `cancelled`, as ACP requires
+    rpc.notify('session/cancel', { sessionId: sid })
+    const done = prompting.then(() => 'done', () => 'done')
+    if ((await Promise.race([done, sleep(deps.cancelGraceMs)])) === 'timeout') fail(new Error('The agent ignored the cancel and was stopped.')) // cooperative first, then the process group
+  }
+  function close(): void {
+    if (closed) return
+    closed = true
+    if (rpc && sid) rpc.notify('session/cancel', { sessionId: sid }) // courtesy: the kill below does not wait for it
+    teardown()
+    out.close()
+  }
+
+  options.abortController?.signal.addEventListener('abort', close)
+  void boot().catch((e) => fail(e))
+  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close } as unknown as Query
+}

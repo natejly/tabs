@@ -17,6 +17,7 @@ import chromeimport from './chromeimport/index.js'
 import claudeCode from './claude-code/index.js'
 import openCode from './opencode/index.js'
 import codexCli from './codex-cli/index.js'
+import acpEngine from './acp-engine/index.js'
 import claudePlan from './claude-plan/index.js'
 import code from './code/index.js'
 import computer from './computer/index.js'
@@ -62,7 +63,7 @@ import { resolveKey } from '../providers/keys.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, openCode, codexCli, briefings, capture, boathouseBrowser, backup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, python, botthreads, missions, usage]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, openCode, codexCli, acpEngine, briefings, capture, boathouseBrowser, backup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, python, botthreads, missions, usage]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
