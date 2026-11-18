@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type ToolParam, type TurnRequest } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type ToolParam, type TurnRequest } from '../../claude.js'
 import { log } from '../../log.js'
 import { ProviderError, StreamStall } from '../../providers/wire.js'
 import type { Tokens } from '../../usage.js'
@@ -28,6 +28,7 @@ const AGENT = 'boathouse-bot'
 const OFF = 'Turn on OpenCode models in Settings → Models first.'
 /** Only chats the owner is sitting at (same set as the Claude plan backend). Everything else is refused. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])
+const UNATTENDED = 'OpenCode models only run chats you are watching, so they cannot do background work.'
 const MAX_LIVE = 4
 const IDLE_MS = 10 * 60_000
 const OUTSTANDING_MS = 6 * 3_600_000
@@ -485,7 +486,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
 
   const gate = (source: string | undefined): void => {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (!source || !ATTENDED.has(source)) throw new ConfigError('OpenCode models only run attended chats; pick an API-key model for background work.')
+    if (!source || !ATTENDED.has(source)) throw new NeedsUnattendedModel(UNATTENDED)
   }
 
   // ---- review: one generation on a shared, tool-less server. OpenCode takes no JSON schema, so the schema rides in the prompt and the answer is checked here.
@@ -516,7 +517,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
 
   async function review(req: ReviewRequest): Promise<unknown> {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (req.source === 'routine' || req.source === 'heartbeat') throw new ConfigError('OpenCode models only run attended chats; pick an API-key model for background work.')
+    if (req.source === 'routine' || req.source === 'heartbeat') throw new NeedsUnattendedModel(UNATTENDED)
     const ref = ocRef(req.model)
     if (!ref) throw new ConfigError(`"${req.model}" is not an OpenCode model.`)
     const stopper = new AbortController()
