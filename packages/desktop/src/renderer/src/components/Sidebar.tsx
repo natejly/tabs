@@ -5,6 +5,7 @@ import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
 import { emit, on } from '../lib/bus'
+import { showError, showToast } from '../lib/toast'
 import { openPanel } from '../lib/stage'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { rowState, rowWords, type RowState } from '../lib/rowStatus'
@@ -110,8 +111,7 @@ function defaultWidth(): number { try { return localStorage.getItem('rail-expand
 export function Sidebar() {
   const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, refreshRoutines, devMode, failedChats } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
+  const say = (m: string) => showToast(m, { ms: 6000 })
   useEffect(() => on('new-crew', () => setNaming([])), [])
   const [settingsId, setSettingsId] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -174,7 +174,7 @@ export function Sidebar() {
   /** Opens the Details pane. Switching chats remounts Chat, which consumes the request on mount; emitting then would hand it to the outgoing chat. */
   const showDetails = (id: string) => openPanel(id, 'Details') // that Bot's or crew's own panel, not whichever chat is open
   const bringBack = (a: Agent) => {
-    api.archiveAgent(a.id, false).then(() => { setToast(`Brought back ${a.name}.`); void refreshAgents() }).catch((e) => setToast(errText(e)))
+    api.archiveAgent(a.id, false).then(() => { say(`Brought back ${a.name}.`); void refreshAgents() }).catch((e) => showError(errText(e)))
   }
 
   const unhide = (a: Agent) => api.updateAgent(a.id, { hidden: false }).then(() => { select(a.id) }).catch(notifyError)
@@ -383,7 +383,7 @@ export function Sidebar() {
       label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
       onSelect: () => {
         api.deleteCrew(c.id).then((r) => {
-          if (r.movedFiles) setToast(`Ungrouped ${c.name}. ${r.movedFiles} file${r.movedFiles === 1 ? '' : 's'} moved to ${r.movedTo?.name ?? 'the main Bot'}.`)
+          if (r.movedFiles) say(`Ungrouped ${c.name}. ${r.movedFiles} file${r.movedFiles === 1 ? '' : 's'} moved to ${r.movedTo?.name ?? 'the main Bot'}.`)
           if (selectedId === c.id) navigate('chat')
           resync()
         }).catch(resync)
@@ -510,7 +510,6 @@ export function Sidebar() {
           : <Tile id="more" shortcut="new" label="Search" tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
         {navBtn(FOOT[1]!)}
       </div>
-      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : crewMenu(menu)} />}
       {renamingCrew && (
         <NamePop anchor={renamingCrew.id} label="Crew name" initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
@@ -524,9 +523,9 @@ export function Sidebar() {
           onMerge={(a) => { setBenchOpen(false); setDialog({ kind: 'merge', agent: a }) }}
           onBringBack={(a) => { setBenchOpen(false); bringBack(a) }} />
       )}
-      {dialog?.kind === 'archive' && <ArchiveDialog agent={dialog.agent} onClose={() => setDialog(null)} onDone={(m) => { setToast(m); void refreshAgents() }} />}
+      {dialog?.kind === 'archive' && <ArchiveDialog agent={dialog.agent} onClose={() => setDialog(null)} onDone={(m) => { say(m); void refreshAgents() }} />}
       {dialog?.kind === 'merge' && (
-        <MergeDialog agent={dialog.agent} others={allBots.filter((b) => b.id !== dialog.agent.id && !b.archived)} onClose={() => setDialog(null)} onDone={(m) => { setToast(m); resync() }} />
+        <MergeDialog agent={dialog.agent} others={allBots.filter((b) => b.id !== dialog.agent.id && !b.archived)} onClose={() => setDialog(null)} onDone={(m) => { say(m); resync() }} />
       )}
     </nav>
   )

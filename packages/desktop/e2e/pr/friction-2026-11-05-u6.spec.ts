@@ -201,7 +201,7 @@ test('Enter while an upload runs says so, keeps the draft, and never auto-sends'
   const held = new Promise<void>((r) => { release = r })
   await page.route('**/api/attachments', async (route) => { if (route.request().method() !== 'POST') return route.continue(); await held; await route.continue() })
   const box = page.locator('.composer textarea')
-  const toast = page.locator('.composer .toast, .toast-region .toast').filter({ hasText: 'Still uploading. Press Enter when it finishes' })
+  const toast = page.locator('[data-sileo-toast]').filter({ hasText: 'Still uploading. Press Enter when it finishes' })
   const users = page.locator('.transcript .bubble.user')
   await page.locator('.composer input[type="file"]').setInputFiles({ name: 'slow.md', mimeType: 'text/markdown', buffer: Buffer.from('# slow') })
   await expect(page.locator('.attachment.doc[aria-busy="true"]')).toBeVisible()

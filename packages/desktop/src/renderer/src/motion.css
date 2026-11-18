@@ -19,9 +19,8 @@
 
   --press-sink: 1px;
 
-  /* Playful-motion durations. Pointer-opened surfaces, the toast, a card's reveal, a Library tile. */
+  /* Playful-motion durations. Pointer-opened surfaces, a card's reveal, a Library tile. */
   --dur-pop: 160ms;
-  --dur-toast: 220ms;
   --dur-reveal: 240ms;
   --dur-tile: 180ms;
 
@@ -36,7 +35,7 @@
     --dur-press: 0.01ms; --dur-hover: 0.01ms; --dur-snap: 0.01ms; --dur-spring: 0.01ms; --dur-window: 0.01ms;
     --dur-btn-press: 0.01ms; --dur-btn-release: 0.01ms; --dur-btn-launch: 0.01ms;
     --press-sink: 0px;
-    --dur-pop: 120ms; --dur-toast: 120ms; --dur-reveal: 120ms; --dur-tile: 120ms; /* gentler, not zero: the fades stay */
+    --dur-pop: 120ms; --dur-reveal: 120ms; --dur-tile: 120ms; /* gentler, not zero: the fades stay */
   }
 }
 
@@ -96,10 +95,6 @@ html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { tran
   html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { opacity: 0; scale: 0.96; }
 }
 
-/* 3. Toast: slides up from its own edge and leaves the same way. A transition, so a second toast reverses it from where it is. */
-.toast { animation: none; transition: opacity var(--dur-toast) var(--ease-out), translate var(--dur-toast) var(--ease-out); }
-@starting-style { .toast { opacity: 0; translate: 0 100%; } }
-.toast.leaving { opacity: 0; translate: 0 100%; }
 
 /* 4. An approval the owner just answered: the "✓ Approved" line settles in with a small overshoot. History opened later has no .settled, so it stays still. */
 @keyframes tick-pop { from { opacity: 0; scale: 0.94; } }
@@ -128,8 +123,6 @@ html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { tran
 
 @media (prefers-reduced-motion: reduce) {
   @starting-style { html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { scale: none; } }
-  @starting-style { .toast { translate: none; } }
-  .toast.leaving { translate: none; }
   .approval.settled .approval-line { animation-name: fade; }
   .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation-name: fade; animation-delay: 0ms; }
   .lib-card:has(.lib-card-main:active), .lib-chip:active, .lib-row:active, .mp-trigger:active { scale: none; }
