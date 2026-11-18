@@ -74,6 +74,7 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
   /** Approves the Bot's own start card (a write tool) if its mode asks for it, until the session exists; the session's cards are answered by the test. */
   const started = async (title: string) => {
     for (let i = 0; i < 90 && !(await sessions()).some((x) => x.title === title); i++) {
+      await showChat(page).catch(() => undefined) // a narrow window shows the Stage over the chat
       const b = page.getByRole('button', { name: 'Approve', exact: true }).first()
       if (await b.isVisible().catch(() => false)) await b.click().catch(() => undefined)
       await page.waitForTimeout(500)
@@ -115,11 +116,19 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
   // A long command: Stop ends the session and the command with it.
   await send('cu-run-long')
   await started('Cursor long')
-  for (const tool of ['mcp__cursor__start_session', 'Bash']) {
-    await expect.poll(async () => (await sessions()).find((s) => s.title === 'Cursor long')?.waiting?.toolName, { timeout: 60_000 }).toBe(tool)
-    await showChat(page)
-    await page.getByRole('group', { name: /^Coding "Cursor long"/ }).getByRole('button', { name: 'Approve', exact: true }).click()
+  // Answer this session's cards (the start card, then the command) as they show; the start card may already be answered by `started`'s own click.
+  const seenTools = new Set<string>()
+  for (let i = 0; i < 120 && !existsSync(pidFile); i++) {
+    const w = (await sessions()).find((x) => x.title === 'Cursor long')?.waiting?.toolName
+    if (w) {
+      seenTools.add(w)
+      await showChat(page)
+      await page.getByRole('group', { name: /^Coding "Cursor long"/ }).getByRole('button', { name: 'Approve', exact: true }).click({ timeout: 3000 }).catch(() => undefined)
+    }
+    await page.waitForTimeout(500)
   }
+  if (!seenTools.has('Bash')) console.log('SESSIONS', JSON.stringify((await sessions()).map((x) => ({ t: x.title, s: x.state, w: x.waiting?.toolName, e: x.error, l: x.live }))), [...seenTools])
+  expect(seenTools.has('Bash')).toBe(true)
   await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim() !== '', { timeout: 30_000 }).toBe(true)
   const cmd = Number(readFileSync(pidFile, 'utf8').trim())
   const long = (await sessions()).find((s) => s.title === 'Cursor long')!
