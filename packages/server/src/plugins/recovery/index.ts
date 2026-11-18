@@ -1,4 +1,5 @@
 import type { Agent, RecoveryItem } from '@boathouse/protocol'
+import { denyNonOwner } from '../../auth.js'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
@@ -132,12 +133,14 @@ const recovery: PluginManifest = {
     app.get('/api/recovery', (c) => c.json(body(ctx)))
     app.get('/api/recovery/settings', (c) => c.json({ autoResume: autoResumeOf(ctx) }))
     app.put('/api/recovery/settings', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const b = (await c.req.json().catch(() => ({}))) as { autoResume?: unknown }
       if (b.autoResume !== 'ask' && b.autoResume !== 'auto') throw new HttpError(400, 'autoResume must be "ask" or "auto"')
       settings(ctx).put({ id: 'main', autoResume: b.autoResume })
       return c.json({ autoResume: b.autoResume })
     })
     app.post('/api/recovery/resume-all', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const results: { id: string; ok: boolean; error?: string }[] = []
       for (const i of itemsOf(ctx)) {
         try { await resumeEntry(ctx, st().j, i.id, { resumedBy: 'owner' }); results.push({ id: i.id, ok: true }) } catch (e) { results.push({ id: i.id, ok: false, error: errMsg(e) }) }
@@ -146,6 +149,7 @@ const recovery: PluginManifest = {
       return c.json({ results })
     })
     app.post('/api/recovery/:id/resume', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const b = (await c.req.json().catch(() => ({}))) as { confirm?: boolean }
       const e = await resumeEntry(ctx, st().j, c.req.param('id'), { confirm: b.confirm === true, resumedBy: 'owner' }).finally(() => flush(ctx))
       return c.json({ ok: true, item: toItem(ctx, e) })

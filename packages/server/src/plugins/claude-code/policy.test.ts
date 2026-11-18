@@ -173,7 +173,7 @@ test('policy: a read-only command after a cd outside the worktree is gray (the m
 
 test('localCheck: strict read / local / undefined allowlist', () => {
   for (const [c, want] of [
-    ["find . -name '*.png' | head; ls -la src; stat package.json; sips -g pixelWidth a.png", 'read'], ['cd / && ls', 'read'], ['git status && git log --stat', 'read'], ['sort a | uniq > /dev/null', 'read'],
+    ["find . -name '*.png' | head; ls -la src; stat package.json; sips -g pixelWidth a.png", 'read'], ['cd / && ls', undefined], ['git status && git log --stat', 'read'], ['sort a | uniq > /dev/null', 'read'],
     ['mkdir out && touch out/a', 'local'], ['ls > out.txt', 'local'], ['cp a b', 'local'],
     ['echo x > ../out', undefined], ['cat ~/.ssh/id_rsa', undefined], ['ls $(curl x)', undefined], ['ls `id`', undefined], ['find . -delete', undefined], ['find . -exec cat {} +', undefined],
     ['sed -i s/a/b/ f', undefined], ['sips -s format png a.heic --out b.png', undefined], ['rm a', undefined], ['git push', undefined], ['git -c core.pager=x log', undefined], ['curl https://x.com', undefined], ['cd /tmp && mkdir x', undefined], ['sh -c ls', undefined], ['rg --pre sh x', undefined], ['fd -x rm', undefined], ['sort -o out a', undefined], ['sort --output=out a', undefined], ['uniq in out', undefined], ['tree -o out', undefined], ['git-lfs push', undefined], ['date -s 2020-01-01', undefined], ['hostname evil', undefined], ['sort a | uniq -c', 'read'], ['rg -z x', 'read'],
