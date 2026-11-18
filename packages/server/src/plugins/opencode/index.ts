@@ -8,7 +8,7 @@ import { HttpError } from '../../util.js'
 import { registerEngine, setDefaultEngineReader } from '../claude-code/engines.js'
 import type { PluginManifest } from '../types.js'
 import { createOpenCodeClient } from './client.js'
-import { NOT_INSTALLED, resolveOpenCode } from './cli.js'
+import { killGroup, NOT_INSTALLED, resolveOpenCode } from './cli.js'
 import { openCodeQuery } from './query.js'
 import { clearSavedApprovals, defaultEngine, openCodeConfig, openCodeProvider, openCodeStatus, setDefaultEngine, setOpenCodeConfig } from './status.js'
 
@@ -21,6 +21,7 @@ registerEngine({
     if (!resolveOpenCode()) throw new HttpError(409, NOT_INSTALLED)
   },
   query: openCodeQuery,
+  kill: killGroup, // a server that ignores SIGTERM must not outlive the restart that orphaned it
   isProcess: (pid) => { try { return /opencode/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' })) } catch { return false } },
 })
 setDefaultEngineReader(defaultEngine)
