@@ -481,7 +481,7 @@
       },
       {
         "name": "react",
-        "description": "React to one of the owner's messages with an emoji instead of (or beside) a text reply. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.",
+        "description": "React to one of the owner's messages with an emoji instead of a text reply. A reaction is a complete reply: send no text with it. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1259,7 +1259,7 @@
       },
       {
         "name": "react",
-        "description": "React to one of the owner's messages with an emoji instead of (or beside) a text reply. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.",
+        "description": "React to one of the owner's messages with an emoji instead of a text reply. A reaction is a complete reply: send no text with it. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.",
         "input_schema": {
           "type": "object",
           "properties": {

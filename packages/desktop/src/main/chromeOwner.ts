@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { registrableDomain, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
-import { cookieToDetails, emptyStore, favoritesOf, fillScript, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
+import { cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
 import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
 import { sealer } from './seal'
 import type { IpcHandle } from './ipc'
@@ -39,6 +39,8 @@ export function visited(url: string, title: string): void {
   if (!recordVisit(s.history, url, title, Date.now())) return
   if (!timer) timer = setTimeout(flush, 5_000)
 }
+/** Chrome's own icon for a site, if the import found one (a data: URL). */
+export const importedIcon = (origin: string): string | undefined => cache?.icons?.[origin]
 export function visitTitle(url: string, title: string): void {
   if (!sealOk || !cache) return
   setVisitTitle(load().history, url, title)
@@ -82,6 +84,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
       }
       if (w.passwords) s.logins = read.logins
       if (w.bookmarks) s.bookmarks = read.bookmarks
+      if (w.bookmarks || w.history) s.icons = { ...s.icons, ...read.icons } // Chrome's own icons, sealed with the bookmarks
       if (w.history) s.history = [...s.history.filter((h) => !h.imported), ...read.history]
       s.importedAt = Date.now()
       await save(s)
@@ -105,6 +108,36 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
       const r = await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: fillScript(l.username, l.password) }])
       return r === 'none' ? { ok: false, error: 'No sign-in fields found on this page.' } : { ok: true }
     } catch { return { ok: false, error: 'The page could not be filled.' } }
+  })
+  // The sign-in offer (owner gesture from the Browser tab, never a Bot path): does the page show a login form, and bring only this page's site from Chrome.
+  handle('chromeOwner:loginForm', async (g: unknown) => {
+    const wc = guest(g)
+    if (!wc || !siteHost(wc.getURL())) return false
+    try { return (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: LOGIN_FORM_SCRIPT }])) === true } catch { return false }
+  })
+  handle('chromeOwner:runSite', async (g: unknown, profile: unknown) => {
+    const wc = guest(g)
+    const pageUrl = wc?.getURL() ?? ''
+    if (!wc || !siteHost(pageUrl)) return { ok: false, error: 'Boathouse cannot bring a sign-in for this page.' }
+    if (!sealOk) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
+    try {
+      // ponytail: the whole cookie and password tables are read and decrypted in main, then all but this site's are dropped unread; a SQL filter would read less.
+      const read = await readChrome(String(profile), { cookies: true, passwords: true, bookmarks: false, history: false }, { ...(e2eRoot ? { root: e2eRoot } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password' } : {}) })
+      const mine = forSite(pageUrl, read.cookies, read.logins)
+      const s = load()
+      let cookies = 0
+      for (const c of mine.cookies) {
+        const d = cookieToDetails(c, Date.now() / 1000)
+        if (!d) continue
+        try { await webSession().cookies.set(d); cookies++; if (!s.cookies.some((x) => x.url === d.url && x.name === d.name)) s.cookies.push({ url: d.url, name: d.name }) } catch { /* a cookie the jar refuses is skipped */ }
+      }
+      for (const c of read.cookies) c.value = '' // no cookie value outlives the import
+      s.logins = [...s.logins.filter((l) => !mine.logins.some((m) => m.origin === l.origin && m.username === l.username)), ...mine.logins]
+      s.importedAt = Date.now()
+      await save(s)
+      console.log(`[desktop] chrome import (one site): ${importSummary({ cookies, sites: 1, passwords: mine.logins.length, bookmarks: 0, history: 0 }, { cookies: true, passwords: true, bookmarks: false, history: false })}`) // counts only
+      return { ok: true, cookies, passwords: mine.logins.length }
+    } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
   })
   handle('chromeOwner:favorites', () => favoritesOf(load()))
   handle('chromeOwner:home', () => homeSites(load()))

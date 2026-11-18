@@ -638,7 +638,7 @@ test('browser compat matrix (records only)', async ({ page, env }) => {
     await load('owner', url('owner', '/p?s=find')); await settle(600)
     const out: any = {}
     await page.evaluate(() => { const w = window as any; w.__fe = []; document.querySelectorAll('webview.web-view').forEach((v) => v.addEventListener('found-in-page', (e: any) => w.__fe.push(JSON.stringify(e.result)))) })
-    await page.locator('.web-addr-show').last().focus().catch(() => {})
+    await page.locator('.bs-field .bs-addr').last().focus().catch(() => {})
     await page.keyboard.press(`${MOD}+f`)
     out.webviewMethods = await page.evaluate(() => { const el: any = document.querySelector('webview.web-view'); return { findInContents: typeof el?.findInContents, findInPage: typeof el?.findInPage, stopFindInPage: typeof el?.stopFindInPage } })
     out.hostKeyOpensBar = await page.locator('.web-find input').first().isVisible().catch(() => false)

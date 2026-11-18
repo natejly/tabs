@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { emit } from '../lib/bus'
 import { LEVEL_ITEMS, MODE_LABEL, modeLabel, PLAN_DESC, SKIP_DESC, type ComposerMode as Mode } from '../lib/composerMode'
+import { Button } from '../ui/Button'
 import { Menu, type MenuEntry } from '../ui/Menu'
 import { Icon } from './icons'
 
@@ -21,10 +22,10 @@ export function ComposerMode({ mode, plan, mac, onMode, onPlan }: { mode: Mode; 
   const label = modeLabel(mode, plan)
   return (
     <>
-      <button ref={btn} type="button" className={`mode-label mode-chip${skip ? ' skip' : ''}${open ? ' on' : ''}`} aria-label={`Mode: ${label}`} aria-haspopup="menu" aria-expanded={open}
+      <Button ref={btn} variant="ghost" size="sm" className={`mode-label mode-chip${skip ? ' skip' : ''}${open ? ' on' : ''}`} aria-label={`Mode: ${label}`} aria-haspopup="menu" aria-expanded={open}
         title={`Permission mode (cycle Ask, Auto, Act: ${mod}M · Plan first: ${mod}P)`} onClick={() => setOpen((o) => !o)}>
         {skip && <Icon name="warn" size={14} />}<span>{label}</span>
-      </button>
+      </Button>
       {open && <Menu anchor={btn} side="top" align="start" label="Permission mode" items={items} onClose={() => setOpen(false)} />}
     </>
   )

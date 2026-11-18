@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
+import type { OCommand } from '../renderer/src/lib/omnibox'
 import { ago, boxModel, tabModel, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
 
 const site = (url: string, title = url, kind: OwnerSite['kind'] = 'visited'): OwnerSite => ({ kind, url, title, at: 1 })
@@ -9,7 +10,7 @@ const src = (o: Partial<BoxSource> = {}): BoxSource => ({ sites: [], home: none,
 
 test('nothing imported: four actions, no favorites, recents or Computer rows, no errors', () => {
   const m = boxModel('', src())
-  assert.deepEqual(m.actions.map((r) => r.label), ['New browser page', 'Open a file…', 'From Library', 'New coding session'])
+  assert.deepEqual(m.actions.map((r) => r.label), ['New browser page', 'Open a file…', 'From Library', 'Start a coding task…'])
   assert.equal(m.favorites.length + m.recent.length + m.computer.length, 0)
   assert.equal(m.all.length, 4)
 })
@@ -72,19 +73,19 @@ test('every row has a kind and a type hint', () => {
 
 test('Computer group: the screen first, then sessions with running first and newest next', () => {
   const m = boxModel('', src({ computer }))
-  assert.deepEqual(m.computer.map((r) => [r.kind, r.label]), [['computer', "Scout's computer"], ['code', 'Fix checkout'], ['terminal', 'zsh'], ['code', 'Migrate schema'], ['code', 'Fix flaky login test']])
+  assert.deepEqual(m.computer.map((r) => [r.kind, r.label]), [['computer', "Scout's screen"], ['code', 'Fix checkout'], ['terminal', 'zsh'], ['code', 'Migrate schema'], ['code', 'Fix flaky login test']])
   assert.deepEqual(m.computer.slice(1).map((r) => r.status), ['running', 'running', 'failed', 'done'])
   assert.equal(m.computer[2]!.sub, 'running')
   assert.equal(m.computer[1]!.sub, 'running · trip-planner')
   assert.deepEqual(m.all.map((r) => r.group), ['Open', 'Open', 'Open', 'Open', ...m.computer.map(() => 'Computer')]) // arrows run on through it
 })
 
-test('no box and no sessions: no Computer group; a session opens as a viewer item through itemFor', () => {
+test('no box and no sessions: no Computer group; a session opens as a code tab through itemFor', () => {
   assert.equal(boxModel('', src({ computer: { screens: [], sessions: [] } })).computer.length, 0)
   const m = boxModel('checkout', src({ computer }))
   const row = m.results.find((r) => r.id === 'session-run')!
   assert.deepEqual(row.act, { do: 'item', item: sessionItem({ id: 'run', botId: 'a', title: 'Fix checkout' }) })
-  assert.equal(sessionItem({ id: 'run', botId: 'a', title: 'x' }).ref, 'code:run')
+  assert.equal(sessionItem({ id: 'run', botId: 'a', title: 'x' }).ref, 'run')
 })
 
 test('typeahead filters every group: by title, by type word; order is Go, Files, Pages open, Computer, History', () => {
@@ -121,16 +122,16 @@ test('Tab and ⇧Tab jump between groups, wrapping', () => {
 
 const lib = (n: number) => Array.from({ length: n }, (_, i) => ({ item: { type: i % 2 ? 'canvas' as const : 'file' as const, id: `f${i}`, title: `File ${i}` }, botId: 'a', updatedAt: 1_000_000 + i * 3_600_000 }))
 
-test('New tab, empty: Favorites, Library, Open pages, Computer, Recent; empty groups are left out', () => {
+test('New tab, empty: Favorites, Library, Computer, Recent; empty groups are left out (open pages are the strip chips)', () => {
   assert.deepEqual(tabModel('', src()).sections, [])
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
   const t = tabModel('', src({ pages, computer, files: lib(6), home: { favorites: Array.from({ length: 10 }, (_, i) => site(`https://f${i}.test/`, `F${i}`, 'bookmark')), recent: [site('https://news.test/', 'News')] } }), 1_000_000 + 10 * 3_600_000)
-  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Library', 'Open pages', 'Computer', 'Recent'])
+  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Library', 'Computer', 'Recent'])
   assert.equal(t.sections[0]!.rows.length, 8) // up to 8 tiles
-  assert.deepEqual(t.sections[1]!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2']) // newest 4
-  assert.equal(t.sections[1]!.rows[0]!.sub, 'Canvas · 5 h')
+  assert.deepEqual(t.sections[1]!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2', 'File 1']) // newest 5
+  assert.equal(t.sections[1]!.rows[0]!.age, '5 h')
   assert.deepEqual(t.sections[1]!.more!.act, { do: 'library' })
-  assert.equal(t.sections[3]!.rows.at(-1)!.label, 'New coding session')
+  assert.equal(t.sections[2]!.rows.at(-1)!.label, 'Start a coding task…')
   assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
 })
 
@@ -147,4 +148,25 @@ test('New tab, typed: Go, Library, Open pages, Computer, History, Favorites', ()
 
 test('ago: minutes, hours, days', () => {
   assert.deepEqual([ago(0, 30_000), ago(0, 5 * 60_000), ago(0, 3 * 3_600_000), ago(0, 2 * 86_400_000)], ['now', '5 m', '3 h', '2 d'])
+})
+
+const cmd = (id: string, label: string, o: Partial<OCommand> = {}): OCommand => ({ id, label, run: id, ...o })
+const cmds = [cmd('new-bot', 'New bot', { create: true }), cmd('stop-all', 'Stop all Bots', { strict: true }), cmd('toggle-panel', 'Show or hide the panel'), cmd('full-screen', 'Full screen panel'), cmd('preview', 'Open preview…')]
+
+test('> lists app commands; more text narrows them; Stop all needs a deliberate prefix; Open preview is left out', () => {
+  const all = boxModel('>', src({ commands: cmds })).results
+  assert.deepEqual(all.map((r) => r.label).sort(), ['Full screen panel', 'New bot', 'Show or hide the panel', 'Stop all Bots'])
+  assert.ok(all.every((r) => r.group === 'Commands' && r.act.do === 'cmd'))
+  assert.deepEqual(boxModel('> full', src({ commands: cmds })).results.map((r) => r.label), ['Full screen panel'])
+  assert.ok(!boxModel('>st', src({ commands: cmds })).results.some((r) => r.label === 'Stop all Bots'))
+  assert.deepEqual(boxModel('>sto', src({ commands: cmds })).results.map((r) => r.label), ['Stop all Bots'])
+  assert.deepEqual(tabModel('>', src({ commands: cmds })).sections.map((x) => x.title), ['Commands'])
+})
+
+test('New tab: page starters fill the composer about the page last open, and only when there is one', () => {
+  assert.ok(!tabModel('', src()).sections.some((x) => x.id === 'starters'))
+  const s = tabModel('', src({ page: { url: 'https://a.test/x', title: 'A' } })).sections.find((x) => x.id === 'starters')!
+  assert.equal(s.rows.length, 3)
+  assert.deepEqual(s.rows[0]!.act, { do: 'prefill', text: 'Summarize this page: https://a.test/x' })
+  assert.ok(!tabModel('hello', src({ page: { url: 'https://a.test/x', title: 'A' } })).sections.some((x) => x.id === 'starters'))
 })

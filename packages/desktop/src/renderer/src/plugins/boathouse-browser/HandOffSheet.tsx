@@ -1,11 +1,11 @@
 import type { Agent } from '@boathouse/protocol'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { siteOfUrl } from '../../../../shared/webUrl'
 import { errText } from '../../api'
 import { botStyleOf } from '../../lib/botColor'
 import { handOff, type HandOffPage, type HandOffResult } from '../../lib/handOff'
 import { canShareLogin, HAND_NOTE, IDENTITY_HINT, isIdentitySite, HAND_TASK_DEFAULT, HAND_TASK_LABEL, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, SENSITIVE_REASON } from '../../lib/webTab'
-import { Avatar } from '../../ui'
+import { Avatar, Button, Popover } from '../../ui'
 import './handoff.css'
 
 /**
@@ -23,7 +23,12 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
   toast?(message: string): void
 }) {
   const bot = bots.find((b) => b.id === botId) ?? bots[0]
-  const ref = useRef<HTMLDivElement>(null)
+  const mark = useRef<HTMLSpanElement>(null)
+  const [pt, setPt] = useState<{ x: number; y: number } | null>(null) // the sheet hangs from the top right of the page it sits on
+  useLayoutEffect(() => {
+    const r = mark.current?.parentElement?.getBoundingClientRect()
+    setPt(r ? { x: r.right - 12, y: r.top + 52 } : { x: window.innerWidth - 12, y: 52 })
+  }, [])
   const ids = { task: useId(), bot: useId() }
   const [task, setTask] = useState(HAND_TASK_DEFAULT)
   const [share, setShare] = useState(() => !isIdentitySite(siteOfUrl(page.url))) // identity providers start off: one click would share the whole account
@@ -33,20 +38,10 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
   const can = canShareLogin(site)
   const identity = can && isIdentitySite(site)
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    const down = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose() }
-    document.addEventListener('keydown', key); document.addEventListener('pointerdown', down); window.addEventListener('blur', onClose) // a click in the page moves focus to the webview
-    return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', down); window.removeEventListener('blur', onClose) }
+    window.addEventListener('blur', onClose) // a click in the page moves focus to the webview; Popover handles Escape and a press outside
+    return () => window.removeEventListener('blur', onClose)
   }, [onClose])
   if (!bot) return null
-  // A dialog traps focus: Tab and Shift+Tab wrap inside the sheet (Esc and Cancel are the ways out).
-  const trap = (e: React.KeyboardEvent) => {
-    if (e.key !== 'Tab' || !ref.current) return
-    const f = [...ref.current.querySelectorAll<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')]
-    const a = document.activeElement, first = f[0], last = f.at(-1)
-    if (!first || !last) return
-    if (e.shiftKey && a === first) { e.preventDefault(); last.focus() } else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus() } else if (!ref.current.contains(a)) { e.preventDefault(); first.focus() }
-  }
   const go = async () => {
     setBusy(true); setErr('')
     try {
@@ -56,10 +51,12 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <div ref={ref} className="hos bot-scope" style={botStyleOf(bot)} role="dialog" aria-modal="true" aria-label={HAND_TITLE(bot.name)} onKeyDown={trap}>
+    <>
+    <span ref={mark} hidden />
+    {pt && <Popover anchor={pt} onClose={onClose} side="bottom" align="end" offset={0} role="dialog" label={HAND_TITLE(bot.name)} className="hos bot-scope" style={botStyleOf(bot)}>
       <div className="hos-head"><Avatar agent={bot} size={36} /><div><div className="hos-title">{HAND_TITLE(bot.name)}</div><div className="hos-page truncate">{page.title || site || page.url}</div></div></div>
       <label className="hos-field" htmlFor={ids.task}>{HAND_TASK_LABEL(bot.name)}</label>
-      <input id={ids.task} className="hos-input" value={task} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !busy) { e.preventDefault(); void go() } }} />
+      <input id={ids.task} className="hos-input" value={task} data-autofocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !busy) { e.preventDefault(); void go() } }} />
       <label className="hos-field" htmlFor={ids.bot}>Hand to</label>
       <select id={ids.bot} className="hos-input" value={bot.id} onChange={(e) => onBot(e.target.value)}>{bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
       {site && (
@@ -72,9 +69,10 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
       <p className="hos-note">{HAND_NOTE(bot.name)}</p>
       {err && <p className="hos-err" role="alert">{err}</p>}
       <div className="hos-act">
-        <button type="button" className="btn sm" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn sm hos-go" disabled={busy} aria-busy={busy} onClick={() => void go()}>Hand off</button>
+        <Button size="sm" onClick={onClose}>Cancel</Button>
+        <Button size="sm" className="hos-go" disabled={busy} loading={busy} onClick={() => void go()}>Hand off</Button>
       </div>
-    </div>
+    </Popover>}
+    </>
   )
 }
