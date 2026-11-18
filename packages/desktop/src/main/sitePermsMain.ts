@@ -89,7 +89,11 @@ export const permissionRequest = (bot: boolean) => (wc: WebContents | null, perm
   }
   const v0 = decide(bot ? 'bot' : 'owner', permission, d, getSitePermissions(), wc.getURL(), dismissals)
   if (v0.t === 'deny') return cb(false)
-  if (v0.t === 'allow' && !v0.kinds) return cb(true)
+  if (v0.t === 'allow' && !v0.kinds) {
+    // Electron draws no "Press Esc to exit" bubble for pointer lock: tell the owner's tab to (WebTab, lib/lockHint.ts).
+    if (!bot && permission === 'pointerLock' && wc.hostWebContents && !wc.hostWebContents.isDestroyed()) wc.hostWebContents.send('web:pointer-lock', { guestId: wc.id })
+    return cb(true)
+  }
   const next = (tail.get(wc) ?? Promise.resolve()).then(run, run).then(cb, () => cb(false))
   tail.set(wc, next)
 }
