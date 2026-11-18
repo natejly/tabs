@@ -6,14 +6,18 @@ import { showChat } from '../stage'
 // Diff v2: Branch / Turn / Commits modes and Undo turn. Sessions and every claude-code route are STUBBED at fetch (fake sessions, no git, no real agent).
 // Electron file:// fetches are not seen by page.route, so the stub is an init script driven by localStorage (inert unless a test sets it).
 const NOW = () => Date.now()
-const patch = (f: string, add: string, del = '') => `diff --git a/${f} b/${f}\nindex 1..2 100644\n--- a/${f}\n+++ b/${f}\n@@ -1,2 +1,2 @@\n${del ? `-${del}\n` : ''}+${add}\n keep\n`
-const BRANCH = { base: 'origin/main', files: [{ path: 'src/a.ts', status: 'M', patch: patch('src/a.ts', 'const a = 3', 'const a = 1') }, { path: 'src/b.ts', status: 'A', patch: patch('src/b.ts', 'export const b = 1') }, { path: 'src/c.ts', status: 'D', patch: patch('src/c.ts', '', 'old') }] }
+const modP = (f: string, add: string, del: string) => `diff --git a/${f} b/${f}\nindex 1..2 100644\n--- a/${f}\n+++ b/${f}\n@@ -1,2 +1,2 @@\n-${del}\n+${add}\n keep\n`
+const addP = (f: string, lines: string[]) => `diff --git a/${f} b/${f}\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/${f}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}\n`
+const delP = (f: string, lines: string[]) => `diff --git a/${f} b/${f}\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/${f}\n+++ /dev/null\n@@ -1,${lines.length} +0,0 @@\n${lines.map((l) => `-${l}`).join('\n')}\n`
+const B = { path: 'src/b.ts', status: 'A', patch: addP('src/b.ts', ['export const b = 1', 'export const c = 2']) }
+const C = { path: 'src/c.ts', status: 'D', patch: delP('src/c.ts', ['export const old = 1', 'export const gone = 2']) }
+const BRANCH = { base: 'origin/main', files: [{ path: 'src/a.ts', status: 'M', patch: modP('src/a.ts', 'const a = 3', 'const a = 1') }, B, C] }
 const TURNS: Record<number, unknown> = {
-  1: { base: 'Turn 1', files: [{ path: 'src/a.ts', status: 'M', patch: patch('src/a.ts', 'const a = 2', 'const a = 1') }] },
-  2: { base: 'Turn 2', files: [{ path: 'src/b.ts', status: 'A', patch: patch('src/b.ts', 'export const b = 1') }, { path: 'src/c.ts', status: 'D', patch: patch('src/c.ts', '', 'old') }] },
+  1: { base: 'Turn 1', files: [{ path: 'src/a.ts', status: 'M', patch: modP('src/a.ts', 'const a = 2', 'const a = 1') }] },
+  2: { base: 'Turn 2', files: [B, C] },
 }
 const COMMITS = [{ sha: 'bbbbbbb1111111', at: '2026-11-18T10:00:00Z', subject: 'Add b and drop c' }, { sha: 'aaaaaaa2222222', at: '2026-11-18T09:00:00Z', subject: 'Bump a' }]
-const COMMIT_DIFF: Record<string, unknown> = { bbbbbbb1111111: { base: 'bbbbbbb', files: [{ path: 'src/b.ts', status: 'A', patch: patch('src/b.ts', 'export const b = 1') }] }, aaaaaaa2222222: { base: 'aaaaaaa', files: [{ path: 'src/a.ts', status: 'M', patch: patch('src/a.ts', 'const a = 3', 'const a = 1') }] } }
+const COMMIT_DIFF: Record<string, unknown> = { bbbbbbb1111111: { base: 'bbbbbbb', files: [B] }, aaaaaaa2222222: { base: 'aaaaaaa', files: [{ path: 'src/a.ts', status: 'M', patch: modP('src/a.ts', 'const a = 3', 'const a = 1') }] } }
 const PLAN = { restore: ['src/c.ts'], remove: ['src/b.ts'], skipped: [{ path: '.env', reason: 'ignored by .gitignore: left alone' }], conflicts: [], notes: ["Submodule and nested repository changes aren't covered."] }
 const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin/main' }], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
 
@@ -72,6 +76,8 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(() => { try { localStorage.removeItem('e2e.diffv2') } catch { /* */ } }).catch(() => {})
 })
 
+/** Wait out the dialog's fade-in so a screenshot shows its real surface, not a half-transparent frame. */
+const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))))
 const sfx = (size: { width: number }) => (size.width < 1000 ? '-small' : '')
 const snap = async (l: Locator | Page, name: string, theme: string, size: { width: number }) => { await (l as Locator).screenshot({ path: shotPath('code-diff-v2', `${name}-${theme}${sfx(size)}.png`) }) }
 
@@ -133,8 +139,10 @@ test('the diff switches between Branch, Turn and Commits, and Undo turn asks fir
   await expect(dlg).toContainText('src/c.ts')
   await expect(dlg).toContainText('src/b.ts')
   await expect(dlg).toContainText('.env (ignored by .gitignore: left alone)')
+  await expect(dlg).toContainText('Deleted (created during the turn)')
   await expect(dlg).toContainText('can be reversed with Redo')
   await expect(dlg).toContainText("aren't covered")
+  await settled(page)
   await snap(page.locator('body'), 'undo-dialog', theme, size)
   await dlg.getByRole('button', { name: 'Cancel' }).click()
   expect(await page.evaluate(() => (window as any).__undos)).toEqual([])
@@ -145,8 +153,13 @@ test('the diff switches between Branch, Turn and Commits, and Undo turn asks fir
   // After an undo, Redo replaces Undo.
   await expect(panel.getByRole('button', { name: 'Redo', exact: true })).toBeVisible()
   await expect(panel.getByRole('button', { name: /Undo turn/ })).toHaveCount(0)
+  await expect(panel).toContainText('Turn 2 is undone')
+  await expect(panel.locator('.cd-path')).toHaveCount(0) // the undone turn's diff is not shown as current
   await snap(panel, 'redo', theme, size)
   await panel.getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Redo the undone turn?')
+  await settled(page)
+  await snap(page.locator('body'), 'redo-dialog', theme, size)
   await page.getByRole('dialog').getByRole('button', { name: 'Redo the undone turn' }).click()
   await expect.poll(() => page.evaluate(() => (window as any).__undos)).toEqual([{ kind: 'undo-turn', turn: 2 }, { kind: 'redo-turn' }])
   await expect(panel.getByRole('button', { name: 'Undo turn 2' })).toBeVisible()
