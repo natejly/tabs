@@ -4,7 +4,7 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { clearGrants } from '../chromectl/policy.js'
 import { findBrowser } from './binary.js'
-import { controlFor, handBack } from './control.js'
+import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, releaseAll, take } from './control.js'
 import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
 import { checkUrl } from './net.js'
@@ -33,19 +33,19 @@ const boathouseBrowser: PluginManifest = {
     { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
   ] },
   start(ctx) {
-    const t = setInterval(() => B.browsersOf(ctx).sweep(B.limits(ctx).idleMs, (id) => controlFor(ctx).active(id) || controlFor(ctx).handoffPending(id)), 60_000)
+    const t = setInterval(() => B.browsersOf(ctx).sweep(B.limits(ctx).idleMs, (id) => busyHeld(ctx, id)), 60_000)
     t.unref()
     return () => { clearInterval(t); B.browsersOf(ctx).closeAll(); relayOf(ctx).close() }
   },
   halt: (ctx) => { clearGrants(); return B.browsersOf(ctx).closeAll() },
   // Stop on a Bot ends its run, not the pages: in the app they are tabs the owner sees and may take over (Stop leaves the tab yours). A headless Chromium has nothing to show, so it still closes.
   haltAgent: (ctx, id) => (B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0),
-  onAgentDelete: (ctx, id) => { disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
+  onAgentDelete: (ctx, id) => { releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
   inbox: {
     async act(ctx, item, action) {
       const id = item.agentId
       if (action.id === 'done') handBack(ctx, id)
-      else if (action.id === 'cancel') controlFor(ctx).cancelHandoff(id)
+      else if (action.id === 'cancel') cancelHandoff(ctx, id)
       else throw new HttpError(400, 'Unknown action')
     },
   },
@@ -55,17 +55,18 @@ const boathouseBrowser: PluginManifest = {
     const bot = (id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }
     const live = (id: string) => { const s = B.browsersOf(ctx).sessions.get(id); if (!s) throw new HttpError(404, "That Bot's browser is not running"); return s }
     app.get('/api/boathouse-browser/status', async (c) => c.json({ browsers: await Promise.all([...B.browsersOf(ctx).sessions.values()].map(async (s) => ({
-      agentId: s.agentId, name: ctx.agents.get(s.agentId)?.name ?? '', held: controlFor(ctx).active(s.agentId), url: (await B.pages(s).catch(() => []))[0]?.url ?? '', startedAt: s.startedAt }))) }))
+      agentId: s.agentId, name: ctx.agents.get(s.agentId)?.name ?? '', held: controlFor(ctx).active(s.agentId) || heldTabs(ctx, s.agentId).length > 0, url: (await B.pages(s).catch(() => []))[0]?.url ?? '', startedAt: s.startedAt }))) }))
     // A Bot's tab asked for the camera, microphone or location (desktop main holds the request): an approval card in that Bot's chat, allow-once or deny. Anything else is a deny.
     app.post('/api/boathouse-browser/permission', async (c) => c.json({ allow: await askPermission(ctx, bot, PermissionBody.parse(await c.req.json().catch(() => ({}))), c.req.raw.signal) }))
     app.post('/api/boathouse-browser/:id/control', async (c) => {
       const id = bot(c.req.param('id')).id
-      const { on, note } = z.object({ on: z.boolean(), note: z.string().max(500).optional() }).parse(await c.req.json())
+      const { on, note, tab } = z.object({ on: z.boolean(), note: z.string().max(500).optional(), tab: z.string().max(64).optional() }).parse(await c.req.json())
       const s = live(id)
-      if (on) { controlFor(ctx).start(id); await B.bringToFront(s, (await B.tabOf(s)).targetId) } else handBack(ctx, id, note)
+      const at = tab ?? s.current // the tab the owner means; a hold with none known is Bot-wide
+      if (on) { take(ctx, id, at); await B.bringToFront(s, (await B.tabOf(s, at)).targetId) } else handBack(ctx, id, note, at)
       ctx.audit.log('browser_control', id, { agentId: id, on })
       pokeAll(ctx)
-      return c.json({ held: controlFor(ctx).active(id) })
+      return c.json({ held: holds(ctx, id, at) })
     })
     // The Browser tab's "Start browser": opens the Bot's browser (optionally on a public page the owner typed; the guard proxy still applies).
     app.post('/api/boathouse-browser/:id/open', async (c) => {
