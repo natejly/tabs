@@ -101,12 +101,14 @@ export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
   const ids = tabs.map((t) => t.id)
   return (
     <div className="bs" data-testid="browser-strip">
-      {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
+      <div className="bs-scroll" ref={list}>
+      {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs" onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
         {tabs.map((t, i) => <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}<Tab item={t} on={t.id === active} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} /></Fragment>)}
       </div>}
+      <Button variant="ghost" size="sm" icon="plus" className="bs-new" aria-label="New tab" tip="New tab" onClick={() => emit('new-tab')} />
+      </div>
       {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} />}
       {more && <MenuTrigger label="All tabs" items={tabs.map((t): MenuEntry => ({ label: tabTitle(t), icon: tabIcon(t), checked: t.id === active, onSelect: () => stageDispatch({ t: 'focus', id: t.id }) }))}>{(p) => <Button {...p} variant="ghost" size="sm" icon="chevron" className="bs-more" aria-label="All tabs" tip="All tabs" />}</MenuTrigger>}
-      <Button variant="ghost" size="sm" icon="plus" className="bs-new" aria-label="New tab" tip="New tab" onClick={() => emit('new-tab')} />
     </div>
   )
 }
