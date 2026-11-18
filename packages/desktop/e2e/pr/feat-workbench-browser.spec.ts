@@ -87,8 +87,8 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   // Closing the tab while holding hands the browser back.
   await page.locator('.bt').getByRole('button', { name: /^Take over/ }).click()
   await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0].held).toBe(true)
-  await page.mouse.move(1, 1)
-  await page.keyboard.press('ControlOrMeta+w')
+  // The tab's own close button, not ⌘W: after Take over the keyboard is in the Bot's page, which does not forward the shortcut, so the key press landed or not by timing.
+  await page.locator('.bs-tab[data-kind="botweb"] .bs-x').click()
   await expect(page.locator('.bs-tab[data-kind="botweb"]')).toHaveCount(0)
   await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0]?.held ?? false, { timeout: 15_000 }).toBe(false)
   // The omnibox offers "Open in <Bot>'s browser" for a web address once the kind is registered, and it opens this tab.
