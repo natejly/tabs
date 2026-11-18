@@ -8,7 +8,7 @@ import { errMsg } from '../../util.js'
 
 export class GitRefused extends Error {}
 /** Test seam: assert nothing was spawned for a refused form. */
-export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number }) => Promise<{ stdout: string | Buffer }> }
+export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string | Buffer }> }
 
 export const WORKTREE_NAME = /^[\w.-]{1,64}$/
 /** A task branch: WORKTREE_NAME segments, optionally under a prefix (`boathouse/x`). */
@@ -21,7 +21,7 @@ const pathArg: Pat = (a) => !!a && !a.startsWith('-') && !a.includes('\0')
 /** The only git invocations the plugin can make; anything else throws before spawning. */
 const SHAPES: Pat[][] = [
   ['status', '--porcelain'],
-  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'],
+  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'], ['rev-parse', '--git-path', 'index'],
   ['merge-base', ref, 'HEAD'],
   ['worktree', 'list', '--porcelain'],
   ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
@@ -35,13 +35,34 @@ const SHAPES: Pat[][] = [
   ['diff', '--name-status', '--no-renames', '-z', ref],
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
   ['ls-files', '--others', '--exclude-standard', '-z'],
+  // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
+  ['diff', '--name-status', '--no-renames', '-z', ref, ref], ['diff', ref, ref, '--', pathArg],
+  ['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', ref], ['rev-list', '--parents', '-n', '1', ref],
+  ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(creatordate:unix)%09%(contents:subject)', (a) => CKPT_PREFIX.test(a)],
+  ['update-ref', (a) => CKPT_REF.test(a), ref], ['update-ref', '-d', (a) => CKPT_REF.test(a)],
+  ['commit-tree', ref, '-m', (a) => /^[\w .:-]{1,200}$/.test(a)],
+  // undo planning: modes and full shas per path, what is staged, whether a path is ignored, a blob, and the index entries reset for the paths an undo restores
+  ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', ref, ref], ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z'],
+  ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], ['hash-object', '-w', '--', pathArg],
+  ['check-ignore', '--no-index', '-q', '--', pathArg], ['cat-file', 'blob', ref], ['reset', '-q', ref, '--', pathArg],
 ]
+/** `<n>-pre` is the state when turn n began (`<n>-prot` is a blob listing the untracked paths ignored or too big to snapshot then), `<n>-end` when it ended; `undo-<ms>` is the state just before an undo (the Redo target) and `undone-<ms>` the state just after; `bk-<ms>` is the backup a Redo takes before it writes. */
+export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end|prot)|(undo|undone|bk)-\d{10,15})$/
+const CKPT_PREFIX = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/$/
+/** Index-writing git, allowed ONLY against a private temp index (GIT_INDEX_FILE): the owner's real index is never named. */
+const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree'], ['checkout-index', '-f', '--', pathArg]]
+const isAddPaths = (a: string[]): boolean => a[0] === 'add' && a[1] === '--' && a.length > 2 && a.slice(2).every((x) => (pathArg as (a: string) => boolean)(x))
 const allowed = (args: string[]): boolean => SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
 
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
-export async function git(cwd: string, args: string[], { timeout = 60_000 }: { timeout?: number } = {}): Promise<string> {
+export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024 }: { timeout?: number; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024 })).stdout)
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, ...(extra ? { env: { ...process.env, ...extra } } : {}) })).stdout)
+}
+/** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
+export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
+  if (!path.isAbsolute(indexFile) || !(isAddPaths(args) || INDEX_SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!)))))) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...extra, GIT_INDEX_FILE: indexFile } })).stdout)
 }
 
 // ---- helpers (all through the allowlisted wrapper) ----
@@ -91,26 +112,50 @@ export const branchOf = async (cwd: string): Promise<string> => (await git(cwd, 
 export const mergeBase = async (cwd: string, base: string): Promise<string> => (await git(cwd, ['merge-base', base, 'HEAD'])).trim()
 
 const PATCH_MAX = 200 * 1024
-/** Changed files since the merge-base with `base` (committed or not), plus untracked files, each with a capped patch. */
-export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile[]> {
-  const mb = await mergeBase(cwd, base)
-  const files: { path: string; status: CodeDiffFile['status'] }[] = []
-  const ns = (await git(cwd, ['diff', '--name-status', '--no-renames', '-z', mb])).split('\0')
-  for (let i = 0; i + 1 < ns.length; i += 2) files.push({ status: ns[i] === 'A' || ns[i] === 'D' ? (ns[i] as 'A' | 'D') : 'M', path: ns[i + 1]! })
-  for (const e of (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
+type Entry = { path: string; status: CodeDiffFile['status'] }
+/** Each entry with its capped patch; a failing file is marked, not fatal. `patchOf` throws like git does (--no-index exits 1 when the files differ). */
+async function withPatches(files: Entry[], patchOf: (f: Entry) => Promise<string>): Promise<CodeDiffFile[]> {
   const out: CodeDiffFile[] = []
   for (const f of files) {
     let patch: string
     try {
-      patch = f.status === '?' ? await git(cwd, ['diff', '--no-index', '--', '/dev/null', f.path]) : await git(cwd, ['diff', mb, '--', f.path])
+      patch = await patchOf(f)
     } catch (e) {
       const x = e as { code?: unknown; stdout?: unknown }
-      if (f.status !== '?' || x.code !== 1) { out.push({ ...f, error: errMsg(e).slice(0, 200) }); continue } // --no-index exits 1 when the files differ
+      if (f.status !== '?' || x.code !== 1) { out.push({ ...f, error: errMsg(e).slice(0, 200) }); continue }
       patch = String(x.stdout ?? '')
     }
     out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : { ...f, patch: patch.length > PATCH_MAX ? patch.slice(0, PATCH_MAX) : patch })
   }
   return out
+}
+const parseNames = (raw: string): Entry[] => {
+  const ns = raw.split('\0'), files: Entry[] = []
+  for (let i = 0; i + 1 < ns.length; i += 2) files.push({ status: ns[i] === 'A' || ns[i] === 'D' ? (ns[i] as 'A' | 'D') : 'M', path: ns[i + 1]! })
+  return files
+}
+/** Changed files since the merge-base with `base` (committed or not), plus untracked files, each with a capped patch. */
+export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile[]> {
+  const mb = await mergeBase(cwd, base)
+  const files = parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', mb]))
+  for (const e of (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
+  return withPatches(files, (f) => (f.status === '?' ? git(cwd, ['diff', '--no-index', '--', '/dev/null', f.path]) : git(cwd, ['diff', mb, '--', f.path])))
+}
+/** Files that differ between two refs (checkpoints or commits), each with a capped patch. */
+export async function diffRange(cwd: string, from: string, to: string): Promise<CodeDiffFile[]> {
+  return withPatches(parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', from, to])), (f) => git(cwd, ['diff', from, to, '--', f.path]))
+}
+export interface CommitRow { sha: string; at: string; subject: string }
+/** Commits on the branch since the merge-base with `base`, newest first (at most 100). */
+export async function commitsSince(cwd: string, base: string): Promise<CommitRow[]> {
+  const mb = await mergeBase(cwd, base)
+  return (await git(cwd, ['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', `${mb}..HEAD`])).split('\n').filter(Boolean).map((l) => { const [sha, at, ...r] = l.split('\x1f'); return { sha: sha!, at: at!, subject: r.join('\x1f') } })
+}
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+/** One commit's own change (against its first parent; the empty tree for a root commit). */
+export async function diffCommit(cwd: string, sha: string): Promise<CodeDiffFile[]> {
+  const parent = (await git(cwd, ['rev-list', '--parents', '-n', '1', sha])).trim().split(/\s+/)[1] ?? EMPTY_TREE
+  return diffRange(cwd, parent, sha)
 }
 
 /** The base a new task branch starts from. With an `origin` remote: `origin/<branch>` after `git fetch origin <branch>`; a failed fetch (offline) keeps the local ref and sets `stale`. Never the checkout's HEAD. */

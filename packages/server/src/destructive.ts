@@ -230,3 +230,59 @@ const clobber = (argv: string[]): boolean => {
 /** Ask first only: the stricter tripwire. Any shell command that deletes or overwrites a file, even one plain file (`rm x`, `mv a b`, `echo > f`), not just the bulk/force shapes of `isDestructive`. */
 // ponytail: mv/cp/`>` cannot tell an existing target from a new one (the Mac's disk is not ours), so they all count; -n, `>>` and /dev sinks are the escapes. Not covered: interpreters (python, node, osascript), scripts, git rm, rsync, install, `>|` and `>&file` split by the tokeniser, ${VAR} and aliases.
 export const clobbersFiles = (cmd: string): boolean => overwritesByRedirect(cmd) || parse(cmd).some(clobber)
+
+// ---- `gh|glab|tea api`: reading vs writing, in every flag spelling (`-X PUT`, `-XPUT`, `--method=PUT`, `-fa=b`, `-Fa=b`, `--field=a=@f`, `--input=f`) ----
+const GET = /^get$/i
+/** Args after `api`: does any flag make it a write (non-GET method, or request fields / a request body)? */
+export const apiWriteFlags = (a: string[]): boolean =>
+  a.some((x, i) => (x === '-X' || x === '--method') && !GET.test(a[i + 1] ?? ''))
+  || a.some((x) => (/^-X./.test(x) && !/^-X(get)$/i.test(x)) || (/^--method=/.test(x) && !/^--method=get$/i.test(x)) || /^(-f|-F)./.test(x) || /^(-f|-F|--field|--raw-field|--input)$/.test(x) || /^(--field|--raw-field|--input)=/.test(x))
+const API_BARE = new Set(['--paginate', '--silent', '-i', '--include', '--slurp'])
+const API_VAL = new Set(['--jq', '-q', '--template', '-t', '--cache'])
+/**
+ * Allowlist: `api` is a pure read only with one endpoint, a GET (explicit or default) and these flags. Any other flag (-f/-F/--input, -H, --hostname, -R, a method other than GET in any spelling) is not.
+ * `a` = the args after `api`.
+ */
+export function apiReadOnly(a: string[]): boolean {
+  let endpoints = 0
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!
+    if (x === '-X' || x === '--method') { if (!GET.test(a[++i] ?? '')) return false; continue }
+    if (/^-XGET$/i.test(x) || /^--method=get$/i.test(x) || API_BARE.has(x)) continue
+    if (API_VAL.has(x)) { if (a[++i] === undefined) return false; continue }
+    if (/^--(jq|template|cache)=/.test(x)) continue
+    if (x.startsWith('-') || x.startsWith('@')) return false
+    if (++endpoints > 1) return false
+  }
+  return true
+}
+/** Flags of the forge CLIs whose next word is a value, not the subcommand (`gh pr -R o/r merge`). */
+export const FORGE_VALUE_FLAGS = new Set(['-R', '--repo', '--login', '--remote', '-H', '--hostname', '-l', '--org', '--organization', '--project', '-p'])
+/**
+ * The words after the first occurrence of a group (`pr`, `mr`, `pulls`...) with the values of known value flags skipped, so `gh pr -R o/r merge 5` reads as [merge, 5].
+ * `odd` is true when a flag that is not a known value flag sits before the first word (it might take a value we cannot tell apart from the verb).
+ */
+export function wordsAfter(a: string[], groups: string[]): { words: string[]; odd: boolean } | undefined {
+  const g = a.findIndex((x) => groups.includes(x))
+  if (g < 0) return undefined
+  const words: string[] = []
+  let odd = false
+  for (let i = g + 1; i < a.length; i++) {
+    const x = a[i]!
+    if (x.startsWith('-')) {
+      const name = x.split('=')[0]!
+      if (FORGE_VALUE_FLAGS.has(name)) { if (!x.includes('=')) i++ } else if (!words.length) odd = true
+      continue
+    }
+    words.push(x)
+  }
+  return { words, odd }
+}
+/** An API write to a merge endpoint or mutation (gh, GitLab, Gitea/Forgejo, Azure REST). `a` = args after `api` (or `rest` for az). */
+export const apiMergeWrite = (a: string[]): boolean =>
+  (apiWriteFlags(a) || a.some((x, i) => /^(-m|--method)$/.test(x) && /^(put|post|patch)$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--method=(put|post|patch)$/i.test(x)))
+  && a.some((x) => /\/(pulls|merge_requests|pullrequests)\/\d+\/(merge|rebase)\b|\/merge-upstream\b|mergePullRequest|enablePullRequestAutoMerge|merge_when_pipeline_succeeds|auto_merge|\/pullrequests\/\d+/i.test(x))
+/** `az devops invoke` with a write verb (`--http-method PATCH`): can complete a pull request or change anything the REST API can. */
+export const azInvokeWrite = (a: string[]): boolean => a.some((x, i) => (x === '--http-method' && /^(put|post|patch|delete)$/i.test(a[i + 1] ?? '')) || /^--http-method=(put|post|patch|delete)$/i.test(x))
+/** A GraphQL call whose query or body comes from a file, so the mutation cannot be inspected (`-F query=@q.graphql`, `--input q.json`). `a` = args after `api`. */
+export const graphqlFromFile = (a: string[]): boolean => a.includes('graphql') && (a.some((x) => /^--input(=|$)/.test(x)) || a.some((x, i) => (/^(-F|-f|--field|--raw-field)$/.test(x) && /(^|=)@/.test(a[i + 1] ?? '')) || /^(-F|-f).*=@|^--(field|raw-field)=.*=@/.test(x)))

@@ -7,6 +7,8 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
+import { prune } from './checkpoint.js'
+import { ownWorktree } from './ship.js'
 import { candidates } from './candidates.js'
 import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
@@ -31,7 +33,7 @@ export function safeDir(p: string): string | undefined {
 const absDir = z.string().max(1000) // safeDir is checked in the route, only for values this save changes (a folder that has since gone must not block other saves)
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
-  base: z.string().min(1).max(200), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(),
+  base: z.string().min(1).max(200), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
@@ -90,6 +92,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
 
   app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path))))
   app.post('/api/claude-code/repos', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
     const { cfg, repo } = await addRepo(ctx, b.path, b.label)
     return c.json({ ...cfg, repoId: repo.id })
@@ -139,7 +142,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/claude-code/sessions/:id/give', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Give, true)
-    return c.json({ control: ownerGive(ctx, get(c.req.param('id')), b.botId) } satisfies CodeGiveRes)
+    return c.json({ control: ownerGive(ctx, get(c.req.param('id')), b.botId, (c.get('principal' as never) as { kind: string } | undefined)?.kind === 'owner' ? 'owner' : 'phone') } satisfies CodeGiveRes)
   })
   app.post('/api/claude-code/sessions/:id/send', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
@@ -151,6 +154,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Resume, true)
     get(c.req.param('id'))
     const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
@@ -180,9 +184,11 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     return c.json(await buildReport(sessions(ctx).list(), (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
   })
-  app.delete('/api/claude-code/sessions/:id', (c) => {
+  app.delete('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
+    const rp = repoOf(ctx, s.repoId)
+    if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
