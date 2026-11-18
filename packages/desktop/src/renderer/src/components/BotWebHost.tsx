@@ -5,7 +5,7 @@ import { webLabel } from '../../../shared/webUrl'
 import { api } from '../api'
 import { useApp } from '../context'
 import { Avatar, Button } from '../ui'
-import { addBotWeb, botWebLayer, clearBotWebPresence, setBotWebPrompt, botWebSlot, hasBotWeb, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { addBotWeb, botWebLayer, clearBotWebPresence, setBotWebPrompt, botWebSlot, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
 import { feedSend, useBrowserFeed } from '../lib/browserFeed'
 import { presentTense } from '../lib/browserTabs'
@@ -45,8 +45,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
       const slot = botWebSlot(e.key)
       if (!slot || !layer || slot.closest('.kept, .stage.off')) setBox((b) => (b ? null : b)) // parked: a held page stays mounted while its item is not on show
       else {
-        const s = slot.getBoundingClientRect(), l = layer.getBoundingClientRect()
-        const b = { left: Math.round(s.left - l.left), top: Math.round(s.top - l.top), width: Math.round(s.width), height: Math.round(s.height) }
+        const b = inLayer(slot.getBoundingClientRect(), layer)
         setBox((p) => (p && p.left === b.left && p.top === b.top && p.width === b.width && p.height === b.height ? p : b))
       }
       raf = requestAnimationFrame(tick)
@@ -138,8 +137,8 @@ export function LayerPortal({ anchor, align = 'right', children }: { anchor: HTM
   const [at, setAt] = useState<{ top: number; left?: number; right?: number } | null>(null)
   useLayoutEffect(() => {
     if (!anchor || !layer) return
-    const a = anchor.getBoundingClientRect(), l = layer.getBoundingClientRect()
-    setAt({ top: Math.round(a.bottom - l.top + 4), ...(align === 'right' ? { right: Math.round(l.right - a.right) } : { left: Math.round(a.left - l.left) }) })
+    const a = inLayer(anchor.getBoundingClientRect(), layer), l = layer.offsetWidth
+    setAt({ top: a.top + a.height + 4, ...(align === 'right' ? { right: l - a.left - a.width } : { left: a.left }) })
   }, [anchor, layer, align])
   return layer && at ? createPortal(<div className="bw-pop bot-scope" style={at}>{children}</div>, layer) : null
 }
