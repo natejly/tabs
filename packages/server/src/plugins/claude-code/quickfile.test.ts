@@ -22,17 +22,17 @@ test('guardQuickFile: throws for chores, passes coding briefs and resumes', () =
   assert.doesNotThrow(() => guardQuickFile({ prompt: quick[0], resume: 'abc' }))
 })
 
-test('claude_code_start sends "Copy HW3 team spec from Downloads" to shell, still start real coding', async () => {
+test('the code tool sends "Copy HW3 team spec from Downloads" to shell, still start real coding', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  const tools = [codeTools.find((t) => t.name === 'claude_code_start')]
+  const tools = [codeTools.find((t) => t.name === 'code')]
   assert.equal(tools.length, 1)
   for (const t of tools) {
     assert.ok(t?.prepare, t?.name)
     const c = { ctx, t: { agent: { id: 'a' } } } as never
-    await assert.rejects(t.prepare!({ prompt: 'Copy HW3 team spec from Downloads' }, c), { message: QUICK_FILE_ERROR })
-    await assert.rejects(t.prepare!({ prompt: 'Copy HW3 team spec from Downloads' }, c), (e: Error) => /host_shell/.test(e.message) && /box_shell/.test(e.message))
-    const ok = { prompt: 'fix the failing test in repo X' }
-    assert.equal(await t.prepare!(ok, c), ok)
+    await assert.rejects(t.prepare!({ action: 'start', prompt: 'Copy HW3 team spec from Downloads' }, c), { message: QUICK_FILE_ERROR })
+    await assert.rejects(t.prepare!({ action: 'start', prompt: 'Copy HW3 team spec from Downloads' }, c), (e: Error) => /host_shell/.test(e.message) && /box_shell/.test(e.message))
+    const ok = { action: 'start', prompt: 'fix the failing test in repo X' }
+    await assert.rejects(t.prepare!(ok, c), (e: Error) => !/quick file/.test(e.message)) // past the quick-file guard (this ctx has no repo, so the repo question comes next)
   }
   cleanup()
 })

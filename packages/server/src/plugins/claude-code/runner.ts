@@ -34,7 +34,7 @@ import { CtxWeakMap } from '../../rawctx.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
-/** The last message kept per session, for claude_code_status (the UI gets 2 KB of it). */
+/** The last message kept per session, for code_status (the UI gets 2 KB of it). */
 const LAST = 16_384
 const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
 /** `report` measures the task off the event path (git, gh), stores the result and phase, then delivers the notice. */
@@ -127,7 +127,7 @@ function beginTurn(s: Rec, text: string): string {
   return text
 }
 const stale = (s: Rec, expected?: string): void => {
-  if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check claude_code_status and retry`)
+  if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check code_status and retry`)
 }
 
 const userMsg = (text: string, priority?: 'now' | 'next'): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
@@ -446,7 +446,7 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   if (originOf(s) === 'agent' && !s.error) {
     finish(ctx, l, 'idle', undefined, oneLine(s.lastText))
     shut(l)
-    return env.report(ctx, s, 'finished and was closed; claude_code_resume continues it')
+    return env.report(ctx, s, 'finished and was closed; code message continues it')
   }
   setState(ctx, s, 'idle')
   env.report(ctx, s, 'finished its turn')
@@ -566,7 +566,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     const input = new PushQueue<SDKUserMessage>()
     input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${eng?.hint ?? CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
-      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
+      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
@@ -691,7 +691,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs, effort: s.effort })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -778,7 +778,7 @@ const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').re
 export const defaultBranch = (title: string): string => `${slug(title)}-${uid().slice(0, 4)}`
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
@@ -812,7 +812,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
+    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   await startSession(ctx, rec)
@@ -908,7 +908,7 @@ export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx
 export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
   assertRunning(ctx)
   const s = need(ctx, id)
-  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with claude_code_steer')
+  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   const ask = admit(ctx, confirm)
   if (ask) return ask
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)

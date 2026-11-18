@@ -148,8 +148,8 @@ for (const c of SHIP_CASES) t(`ship mode branch (${c.name}): the Bot is told at 
   ...c.o, scripts: (b) => [[init(), { wait: b.gate.promise }, say('Committed on the task branch. Nothing was pushed.'), done()]],
 }, async (x, b) => {
   // the Bot's tool result carries the ship mode and why
-  const tool = codeTools.find((d) => d.name === 'claude_code_start')!
-  const out = await tool.run({ repo: 'Repo', prompt: 'Add the hello feature', title: 'Add hello' }, { ctx: x.ctx, source: 'user', signal: new AbortController().signal, t: { agent: x.ctx.agents.get(x.agentId)!, tAgentId: x.agentId, tSessionId: 's', mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }, widget: () => '' } as never)
+  const tool = codeTools.find((d) => d.name === 'code')!
+  const out = await tool.run({ action: 'start', repo: 'Repo', prompt: 'Add the hello feature', title: 'Add hello' }, { ctx: x.ctx, source: 'user', signal: new AbortController().signal, t: { agent: x.ctx.agents.get(x.agentId)!, tAgentId: x.agentId, tSessionId: 's', mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }, widget: () => '' } as never)
   assert.match(out, /Ships as a branch only \(nothing is pushed\)/)
   assert.match(out, c.why)
   assert.match(out, /you are not woken/)
@@ -244,9 +244,9 @@ const toolCtx = (x: X) => ({ ctx: x.ctx, source: 'user', signal: new AbortContro
 t('the start card says what approving it authorises, and only an approved card authorises the push and PR', {
   scripts: () => [[init(), say('a')], [init(), say('b')]],
 }, async (x) => {
-  const tool = codeTools.find((d) => d.name === 'claude_code_start')!
+  const tool = codeTools.find((d) => d.name === 'code')!
   const c = toolCtx(x) as { ctx: Ctx; t: unknown; turn: unknown; signal: AbortSignal }
-  const input = await tool.prepare!({ repo: 'Repo', prompt: 'Add the hello feature', title: 'Add hello', shipPreview: { mode: 'pr', base: 'origin/evil' } }, c as never)
+  const input = await tool.prepare!({ action: 'start', repo: 'Repo', prompt: 'Add the hello feature', title: 'Add hello', shipPreview: { mode: 'pr', base: 'origin/evil' } }, c as never)
   assert.match(String(input.branch), /^add-hello-[0-9a-f]{4}$/)
   assert.deepEqual(input.shipPreview, { mode: 'pr', base: 'origin/main' }, 'the model cannot write the preview')
   const summary = tool.summary(input)
@@ -258,14 +258,14 @@ t('the start card says what approving it authorises, and only an approved card a
   assert.equal(x.get(a).ship?.mode, 'pr')
   assert.equal(x.get(a).ship?.authorised, undefined)
   // the owner approved the card: authorised, once
-  const input2 = await tool.prepare!({ repo: 'Repo', prompt: 'Second', title: 'Second' }, c as never)
+  const input2 = await tool.prepare!({ action: 'start', repo: 'Repo', prompt: 'Second', title: 'Second' }, c as never)
   tool.approved!(input2, { ctx: x.ctx, t: c.t, turn: c.turn, always: false } as never)
   const b = /session (\S+)/.exec(await tool.run(input2, toolCtx(x)))![1]!
   assert.equal(x.get(b).ship?.authorised, true)
 })
 
 t('the start card for a repo that cannot open a PR says it pushes nothing', { remote: false, scripts: () => [] }, async (x) => {
-  const tool = codeTools.find((d) => d.name === 'claude_code_start')!
-  const input = await tool.prepare!({ repo: 'Repo', prompt: 'Add it', title: 'Add it' }, toolCtx(x))
+  const tool = codeTools.find((d) => d.name === 'code')!
+  const input = await tool.prepare!({ action: 'start', repo: 'Repo', prompt: 'Add it', title: 'Add it' }, toolCtx(x))
   assert.match(tool.summary(input), /It works on its own task branch \(add-it-[0-9a-f]{4}\) and pushes nothing: There is no origin remote\./)
 })
