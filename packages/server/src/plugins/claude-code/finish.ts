@@ -5,6 +5,7 @@ import { viewPr } from './gh.js'
 import { gather } from './facts.js'
 import { BRANCH_NAME, git } from './git.js'
 import { ownWorktree } from './ship.js'
+import { prune } from './checkpoint.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 
@@ -34,6 +35,7 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   try { await git(repo.path, ['worktree', 'remove', s.cwd]) } catch (e) { return keep(`git would not remove it (${String((e as { stderr?: unknown }).stderr ?? e).split('\n')[0]!.slice(0, 120)})`) }
   r.worktreeGone = true
   delete r.worktreeKept
+  await prune(repo.path, s.id) // its checkpoints are of no use once the folder is gone
   try { await git(repo.path, ['branch', '-d', s.branch]) } catch { note(ctx, s, `Kept branch ${s.branch}: git says it is not fully merged here`) }
   save(ctx, s, true)
 }
