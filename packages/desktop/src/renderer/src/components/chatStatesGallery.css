@@ -5,7 +5,7 @@
 .cs-bar .grow { flex: 1; }
 .cs-note { color: var(--text-2); font-size: 12px; margin: 0; }
 .cs-main { display: flex; flex-direction: column; gap: var(--s-6); padding: var(--s-6); }
-.cs-section { max-width: calc(var(--col-w) + 48px); }
+.cs-section { padding: var(--s-4); max-width: calc(var(--col-w) + 48px); }
 .cs-section > h2 { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); margin: 0 0 var(--s-2); }
 .cs-section > .cs-t.transcript { flex: none; overflow: visible; padding: var(--s-4); border: 1px dashed var(--border); border-radius: var(--radius-md); }
 .cs-section .cs-replay { margin-top: var(--s-2); }
