@@ -642,52 +642,6 @@ Searchable pick-one for 9 or more options or a long list: a 32px input that filt
 <Combobox label="Timezone" value={tz} options={zones} onChange={setTz} />
 ```
 
-### `MAX_TOASTS`
-
-At most this many toasts show; a newer one pushes the oldest out.
-
-Alias of `3`.
-
-```tsx
-MAX_TOASTS // 3
-```
-
-### `createToastStore`
-
-The toast list as a tiny store: `add` returns the id, newest first, capped at MAX_TOASTS. Pure so it is testable without a DOM.
-
-```tsx
-const s = createToastStore(); const id = s.add('Saved'); s.dismiss(id)
-```
-
-### `toast`
-
-Show a toast and return its id. Info and success close after 5 s; an error stays until dismissed and should carry a Retry action. Needs `<ToastHost />` mounted once.
-
-Signature: `toast(text: string, o?: ToastOptions)`
-
-```tsx
-toast('Chat archived', { action: { label: 'Undo', onClick: restore } })
-```
-
-### `dismissToast`
-
-Close one toast by the id `toast()` returned.
-
-Signature: `dismissToast(id: number)`
-
-```tsx
-dismissToast(id)
-```
-
-### `ToastHost`
-
-Renders the toast stack bottom-left, newest on top, up to 3. Two live regions stay mounted (polite for info and success, assertive for errors) so each toast is announced as it appears. Mounted once at the app root.
-
-```tsx
-<ToastHost />
-```
-
 ### `Tooltip`
 
 Tooltip for icon-only controls: appears after a hover delay or at once on keyboard focus, never on click, closes on Escape, scroll or blur, and names itself to the trigger with `aria-describedby`. Keep `aria-label` on the child.

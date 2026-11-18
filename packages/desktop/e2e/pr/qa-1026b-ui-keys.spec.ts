@@ -55,9 +55,9 @@ test('Mod+I toggles the details panel; Mod+B toggles the sidebar; Mod+L focuses/
 
 test('Mod+Shift+T toggles Dev mode with a toast', async ({ page }) => {
   await page.keyboard.press(`${MOD}+Shift+t`)
-  await expect(page.getByText('Dev mode on')).toBeVisible()
+  await expect(page.getByText('Dev mode on').first()).toBeVisible()
   await page.keyboard.press(`${MOD}+Shift+t`)
-  await expect(page.getByText('Dev mode off')).toBeVisible()
+  await expect(page.getByText('Dev mode off').first()).toBeVisible()
 })
 
 test('Mod+Shift+E opens Files, Mod+Shift+N creates a note', async ({ page, env }) => {
