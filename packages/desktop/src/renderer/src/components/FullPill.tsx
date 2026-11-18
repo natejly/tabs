@@ -4,7 +4,7 @@ import { usePendingApprovals } from '../lib/botApprovals'
 import { useLastReply } from '../lib/lastReply'
 import { pillLine } from '../lib/fullPill'
 import { botStyleOf } from '../lib/botColor'
-import { Avatar, CrewAvatar } from '../ui'
+import { Avatar, Button, CrewAvatar } from '../ui'
 
 /** Full screen: the chat collapses to this pill, bottom-centre over the Stage. Click (or ⌘J) opens the real chat as a floating window (Stage.tsx / stage.css `.cs-chat.strip`). */
 export function FullPill({ open, onOpen }: { open: boolean; onOpen(): void }) {
@@ -29,9 +29,9 @@ export function FullPill({ open, onOpen }: { open: boolean; onOpen(): void }) {
   const line = pillLine({ status: crew ? lead.status : agent?.status, activity: activity[lead.id], reply: reply?.text, pending })
   const waiting = pending > 0 || lead.status === 'waiting'
   return (
-    <button ref={root} type="button" className={`fp bot-scope${open ? ' open' : ''}`} style={botStyleOf(lead)} data-testid="full-pill" aria-label={`${name}: ${line.text}. Open chat`} aria-expanded={open} tabIndex={open ? -1 : 0} onClick={onOpen}>
+    <Button ref={root} variant="ghost" className={`fp bot-scope${open ? ' open' : ''}`} style={botStyleOf(lead)} data-testid="full-pill" aria-label={`${name}: ${line.text}. Open chat`} aria-expanded={open} tabIndex={open ? -1 : 0} onClick={onOpen}>
       <span className="fp-face">{crew ? <CrewAvatar members={members} size={28} /> : <Avatar agent={lead} size={28} />}{waiting && <span className="fp-count" data-testid="full-pill-count">{pending || 1}</span>}</span>
       <span className="fp-text"><span className="fp-name truncate">{name}</span><span className={`fp-line truncate${line.shimmer ? ' shimmer' : ''}`}>{line.text}</span></span>
-    </button>
+    </Button>
   )
 }
