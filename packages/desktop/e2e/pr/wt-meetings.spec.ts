@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
-import { PANE, openStagePanel } from '../stage'
+import { PANE, openStagePanel, panelNames } from '../stage'
 
 test('meetings page renders, and idle bot panel hides activity panels', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -15,9 +15,8 @@ test('meetings page renders, and idle bot panel hides activity panels', async ({
 
   await page.locator('.rail-bot').first().click()
   await openStagePanel(page, 'Details')
-  const panels = page.getByRole('group', { name: 'Panel' }) // the Stage's segments
-  await expect(panels.getByRole('button', { name: 'Details' })).toBeVisible()
-  for (const n of ['Meetings', 'Subagents', 'Coding', 'Coding sessions']) await expect(panels.getByRole('button', { name: n })).toHaveCount(0)
+  expect(await panelNames(page)).toContain('Details')
+  for (const n of ['Meetings', 'Subagents', 'Coding', 'Coding sessions']) await expect(page.locator(`.top-rail [data-pin][aria-label="${n}"]`)).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.locator(PANE).getByRole('heading', { name: 'Subagents', exact: true })).toHaveCount(0)
 })
