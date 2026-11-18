@@ -125,7 +125,7 @@ t('code start: none runs in the repo, an existing worktree path works, bad input
 
 t('a Bot sees only its own sessions; another Bot gets "No such session"', hold, async (x) => {
   const mine = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'mine', worktree: 'none' }))
-  const theirs = idOf(await x.call(x.other, 'code', { action: 'start', repo: 'r1', prompt: 'theirs', worktree: 'none' }))
+  const theirs = idOf(await x.call(x.other, 'code', { action: 'start', repo: 'r1', prompt: 'theirs', worktree: 'new', branch: 'theirs' }))
   const list = await x.call(x.agentId, 'code_status', {})
   assert.match(list, new RegExp(mine))
   assert.doesNotMatch(list, new RegExp(theirs))

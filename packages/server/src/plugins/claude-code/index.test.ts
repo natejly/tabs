@@ -32,8 +32,18 @@ test('deleting a Bot prunes its sessions\' clean worktree and merged branch, and
   } finally { fs.rmSync(repo, { recursive: true, force: true }); cleanup() }
 })
 
-test('the context is the repo name list plus the orchestration guidance (no "report back" promise: a finished session never starts a Bot turn)', async () => {
+test('the context is the repo name list (no "report back" promise: a finished session never starts a Bot turn)', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  try { assert.equal(await plugin.context!(ctx, {} as never, () => true), ORCHESTRATE) } finally { cleanup() } // no approved repos: the guidance alone
+  try { assert.equal(await plugin.context!(ctx, {} as never, () => true), undefined) } finally { cleanup() } // no approved repos: no line
 
+})
+
+test('with an approved repo the context also carries the orchestration guidance', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    setup(ctx, '/tmp/x')
+    const line = await plugin.context!(ctx, { id: ctx.agents.ensureMain().id } as never, () => true)
+    assert.match(String(line), /^Repos for code start: Repo\./)
+    assert.ok(String(line).endsWith(ORCHESTRATE))
+  } finally { cleanup() }
 })
