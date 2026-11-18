@@ -6,7 +6,7 @@ import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
-import { Banner, Combobox, Segmented, Switch, Button } from '../ui'
+import { Banner, Combobox, Segmented, Switch, Button, Tip } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
@@ -178,7 +178,7 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.accent" label="Accent" block>
         <div className="swatches" role="radiogroup" aria-label="Accent">
           {(['default', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
-            <button key={a} type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} title={a} className="swatch" style={{ '--sw': swatch(a) } as CSSProperties} onClick={() => save({ accent: a })} />
+            <Tip key={a} label={a}><button type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} className="swatch" style={{ '--sw': swatch(a) } as CSSProperties} onClick={() => save({ accent: a })} /></Tip>
           ))}
         </div>
       </SettingRow>

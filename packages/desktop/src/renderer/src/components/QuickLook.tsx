@@ -108,7 +108,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
             <span className="ql-meta">{bot && <Avatar agent={bot} size={20} />}<span className="truncate">{[bot?.name, when(i.updatedAt)].filter(Boolean).join(' · ')}</span></span>
           </div>
           <span className="ql-count tnum" aria-live="polite">{counter(index, list.length)}</span>
-          <Button type="button" aria-label="Close" title="Close (Esc)" onClick={onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={16} /></Button>
+          <Button type="button" aria-label="Close" tip="Close (Esc)" onClick={onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={16} /></Button>
         </header>
         <div className="ql-body">
           <button type="button" className="ql-nav prev" aria-label="Previous file" disabled={index <= 0} onClick={() => onStep(-1)}><span className="chev-back"><Icon name="chevron" size={16} /></span></button>
@@ -117,7 +117,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
         </div>
         <footer className="ql-actions">
           <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />Open beside chat</Button>
-          <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} title={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : 'Ask about this'}</Button>
+          <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} tip={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : 'Ask about this'}</Button>
           <span className="grow" />
           {err && <span className="error-text ql-err" role="alert">{err}</span>}
           {o.type !== 'doc' && <Button type="button" onClick={() => void saveFile(ref).catch((e) => setErr(errText(e)))} variant="ghost"><Icon name="arrowIn" size={14} />Download</Button>}

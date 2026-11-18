@@ -105,7 +105,7 @@ export function SaveButton({ agentId, get, format, lang, label = 'Save to Files'
   }
   const failed = !['idle', 'busy', 'saved'].includes(state)
   return (
-    <Button type="button" disabled={state === 'busy' || state === 'saved'} title={failed ? state : undefined} onClick={() => void save()} variant="ghost" size="sm">
+    <Button type="button" disabled={state === 'busy' || state === 'saved'} tip={failed ? state : undefined} onClick={() => void save()} variant="ghost" size="sm">
       <Icon name={state === 'saved' ? 'check' : 'file'} size={13} /> {state === 'saved' ? 'Saved' : failed ? 'Could not save' : label}
     </Button>
   )

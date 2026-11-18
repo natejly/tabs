@@ -5,7 +5,7 @@ import { api } from '../../api'
 import { emit, reportChatError } from '../../lib/bus'
 import { answerText, quoteOf } from '../../lib/replies'
 import { Icon } from '../icons'
-import { Button, Menu, Popover } from '../../ui'
+import { Button, Menu, Popover, Tip } from '../../ui'
 
 /** What Chat shares with the bubbles: loaded entries (quote lookup) and which streaming replies get a stop button. */
 export const ChatEntries = createContext<{ entries: Entry[] }>({ entries: [] })
@@ -25,7 +25,7 @@ export function QuoteLine({ replyTo }: { replyTo?: string }) {
   const { entries } = useContext(ChatEntries)
   const q = quoteOf(entries, replyTo)
   if (!q || !replyTo) return null
-  return <button type="button" className="quote-line truncate" title={q} onClick={() => scrollToEntry(replyTo)}>{q}</button>
+  return <Tip label={q}><button type="button" className="quote-line truncate" onClick={() => scrollToEntry(replyTo)}>{q}</button></Tip>
 }
 
 /** Pills under a bubble: the owner's toggle on click; the Bot's are marked and read-only. */
