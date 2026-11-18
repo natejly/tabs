@@ -38,6 +38,14 @@ export const botWebCtl = (key: string): BotWebCtl | undefined => ctls.get(key)
 let layerEl: HTMLElement | null = null
 export const setBotWebLayer = (el: HTMLElement | null): void => { layerEl = el; subs.forEach((f) => f()) }
 export const botWebLayer = (): HTMLElement | null => layerEl
+/**
+ * `r` (a viewport rect, as getBoundingClientRect gives) in the layer's own CSS pixels. Compact text size sets CSS `zoom` on <html>: rects come back in viewport pixels,
+ * but left/top/width/height written inside the zoomed root are scaled again, so a page placed from raw rects drew at 0.93 size and offset. The layer's rendered size over its layout size is that zoom.
+ */
+export function inLayer(r: DOMRect, layer: HTMLElement): { left: number; top: number; width: number; height: number } {
+  const l = layer.getBoundingClientRect(), k = layer.offsetWidth > 0 ? l.width / layer.offsetWidth : 1
+  return { left: Math.round((r.left - l.left) / k), top: Math.round((r.top - l.top) / k), width: Math.round(r.width / k), height: Math.round(r.height / k) }
+}
 /** The webview mounted: remember its guest id so a Bot's "current tab" (a relay tab id) can be matched to it. */
 export const setBotWebGuest = (key: string, wc: number): void => set({ ...state, entries: state.entries.map((x) => (x.key === key ? { ...x, wc } : x)) })
 /** The key of the page this Bot's relay tab id (`t<webContentsId>`) belongs to. */
