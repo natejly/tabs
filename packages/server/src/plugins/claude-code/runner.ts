@@ -799,7 +799,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
       const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title), rb.ref, '.claude', false)
       cwd = made.path
       branch = made.branch
-      ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised })
+      ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised, cwd, forge: repo.forge })
     } else {
       const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
       const hit = (await worktrees(repo.path)).find((w) => real(w.path) === real(wt === 'none' ? repo.path : wt))
