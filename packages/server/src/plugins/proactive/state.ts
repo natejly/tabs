@@ -3,11 +3,11 @@ import type { Candidate } from './rules.js'
 export type Status = 'open' | 'handled' | 'dismissed' | 'muted'
 export type Act = 'done' | 'dismiss' | 'mute'
 export interface Nudge extends Omit<Candidate, 'key' | 'kind' | 'source'> {
-  /** `nudge:<key>` (also the Inbox row id) or `pattern:<hash>`. */
+  /** `nudge:<key>` (also the Inbox row id). */
   id: string
   agentId: string
-  kind: Candidate['kind'] | 'pattern'
-  source: Candidate['source'] | 'app'
+  kind: Candidate['kind']
+  source: Candidate['source']
   fp: string
   status: Status
   /** Its deadline was within a day when it last surfaced or was set aside. */

@@ -30,7 +30,7 @@ timer (60s tick in proactive.start)
 | `proactive/rules.ts` | Pure classifier. Input: `Signal` (source, key, title, text, from, at, link, start/end). Output: `Candidate` (key, kind `deadline` / `waiting` / `conflict` / `confirm`, deadline?, waitingOn?, why, next, link?, threadId?). |
 | `proactive/state.ts` | Pure store logic over the `nudges` collection: `fingerprint`, `shouldSurface(prev, cand, now)`, `transition(rec, action)`, `prioritize`. |
 | `proactive/sweep.ts` | `sources` (collectors), `runSweep(ctx, now)`, `sweepDue(ctx, now)`, config get/set. |
-| `proactive/index.ts` | Wires timer, routes, `inbox.act`, `inbox.reconcile`, `turnDone` (records owner activity, pattern offers). |
+| `proactive/index.ts` | Wires timer, routes, `inbox.act`, `inbox.reconcile`, `turnDone` (records owner activity, one-time cleanup of the retired repeat-ask offer). |
 | `rules.test.ts`, `state.test.ts`, `sweep.test.ts` | Unit tests (node:test via tsx). |
 
 ## Detection rules (rules.ts)
@@ -72,10 +72,6 @@ Title: the item ("Recruiter is waiting for your references"). Summary: `why · d
 | Don't show again | `muted`, retract. |
 
 `inbox.reconcile` returns every `open` nudge so they survive restarts.
-
-## Pattern → automation offers
-
-The existing `followUp` offers a routine after a repeat ask in one turn. The sweep adds a slower signal: owner messages (last 14 days, `turnDone` with `source: 'user'`, normalized text kept in kv for 14 days) that repeat on 3+ distinct days. One offer through `ctx.suggestions.create` (one sentence, nothing scheduled until yes), recorded as a `pattern:<hash>` nudge record so it is offered once.
 
 ## Schedule
 

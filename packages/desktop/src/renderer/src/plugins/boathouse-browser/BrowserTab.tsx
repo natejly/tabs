@@ -185,7 +185,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
     return () => el.removeEventListener('wheel', h)
   }, [held, toPage, send, frame?.w])
   // A click or key on a page the Bot is driving does not reach it: an anchored prompt asks first (Take over / Keep watching).
-  const askAt = (x: number, y: number) => { if (pageKey) setBotWebPrompt(pageKey, { x, y }) }
+  const askAt = (x: number, y: number) => { const el = stage.current, k = el && el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1; if (pageKey) setBotWebPrompt(pageKey, { x: x / k, y: y / k }) } // viewport px in, the page box's own px out (compact text size zooms <html>)
   const key = (e: RKeyboardEvent) => {
     if (!held) {
       if (driving && e.type === 'keydown' && e.key !== 'Escape' && e.key !== 'Tab' && !e.metaKey && !e.ctrlKey) { const r = stage.current?.getBoundingClientRect(); if (r) askAt(r.width / 2 - 140, r.height / 2) }

@@ -2,7 +2,7 @@ import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
-import { cycleLayout, itemId, layoutOf, openPanel, stageDispatch, useStage, type Layout, type PanelName } from '../lib/stage'
+import { cycleLayout, itemId, layoutOf, openPanel, stageDispatch, toggleStage, useStage, type Layout, type PanelName } from '../lib/stage'
 import { useCodingSessions } from '../lib/codingSessions'
 import { boxExists } from '../lib/stagePanes'
 import { useBoxState } from './useBoxState'
@@ -60,7 +60,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
     ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
     ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
   ] : []
-  const openBtn = <Button variant="primary" icon="plus" className="stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}>Open</Button> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
+  const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has it
   return (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
@@ -100,6 +100,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
             <Button variant="ghost" icon={st.full ? 'collapse' : 'expand'} className={`tr-full${st.full ? ' on' : ''}`} data-testid="fullscreen" aria-label={st.full ? 'Exit full screen' : 'Full screen'} aria-pressed={st.full} tip={`${st.full ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} onClick={() => stageDispatch({ t: 'full' })} />
           )}
           <Button variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} onClick={() => cycleLayout(narrow)} />
+          {layout !== 'hidden' && <Button variant="ghost" icon="x" className="tr-close" aria-label="Close panel" tip="Close panel" shortcut={`${MOD}I`} onClick={toggleStage} />} {/* the top-right ×: same as ⌘I */}
         </div>
       </div>
     </div>

@@ -2,7 +2,7 @@ import { ONBOARDING_STEPS } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { notifyError, useApp } from '../../context'
-import { on } from '../../lib/bus'
+import { emit, on } from '../../lib/bus'
 import { BringBrowser } from './BringBrowser'
 import { Connect } from './Connect'
 import { MeetBot } from './MeetBot'
@@ -22,21 +22,21 @@ export function Onboarding() {
   const skipped = useRef<Step[]>([])
   const body = useRef<HTMLDivElement>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (at?: Step) => {
     const st = await api.onboarding()
-    skipped.current = st.wizardSkipped; setStep(st.wizardStep); setShown(true)
+    skipped.current = st.wizardSkipped; setStep(at ?? st.wizardStep); setShown(true)
   }, [])
   useEffect(() => {
     let dead = false
     api.onboarding().then((s) => { if (!dead && s.show) void load().catch(() => {}) }).catch(() => {})
     return () => { dead = true }
   }, [load])
-  useEffect(() => on('open-onboarding', () => { void load().catch(notifyError) }), [load])
+  useEffect(() => on('open-onboarding', (d) => { void load((d as { step?: Step } | undefined)?.step).catch(notifyError) }), [load])
   useEffect(() => on('resume-setup', () => { void load().catch(notifyError) }), [load])
 
   const finish = useCallback(async (text?: string) => {
     await api.completeOnboarding()
-    setShown(false)
+    setShown(false); emit('setup-closed')
     await refreshAgents().catch(() => {})
     if (main) navigate(`chat:${main.id}`)
     if (text && main) await api.sendPrompt(main.id, text).catch(notifyError)

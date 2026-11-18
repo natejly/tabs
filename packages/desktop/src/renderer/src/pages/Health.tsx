@@ -8,7 +8,7 @@ import { Switch, Button } from '../ui'
 
 const THRESHOLDS = [1, 3, 5, 10, 25, 50]
 
-/** Recent errors grouped by surface; shared by Logs (Dev mode) and the plain-mode "Needs attention" block. */
+/** Recent errors grouped by surface; shared by Logs (Dev mode). */
 function ErrorGroups({ recent }: { recent: HealthSummary['recent'] }) {
   return (
     <>
@@ -25,25 +25,6 @@ function ErrorGroups({ recent }: { recent: HealthSummary['recent'] }) {
           </div>
       ))}
     </>
-  )
-}
-
-/** General, plain mode: what went wrong lately, where health links land. Renders nothing while there is nothing to show. */
-export function NeedsAttention() {
-  const [s, setS] = useState<HealthSummary | null>(null)
-  useEffect(() => {
-    const load = () => { if (!document.hidden) api.healthSummary().then(setS).catch(() => {}) }
-    load()
-    const t = setInterval(load, 10_000)
-    return () => clearInterval(t)
-  }, [])
-  if (!s || (!s.recent.length && !s.stuckJobs.length && !s.googleInvalid?.length)) return null
-  return (
-    <Sec title="Needs attention" setting="health.attention">
-      {s.googleInvalid?.map((e) => <p key={e} className="hint">Google needs a sign-in for {e}. Reconnect it under Connections.</p>)}
-      {s.stuckJobs.map((j) => <p key={j.id} className="hint">Stuck {j.kind}: {j.title} (since {new Date(j.since).toLocaleString()})</p>)}
-      <ErrorGroups recent={s.recent} />
-    </Sec>
   )
 }
 

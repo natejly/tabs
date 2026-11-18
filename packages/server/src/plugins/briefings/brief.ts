@@ -93,7 +93,7 @@ export async function gather(ctx: Ctx, self: Routine, now: number): Promise<stri
 
   const dated = [
     ...live.filter((e) => e.start >= end && DEADLINE.test(e.title)).map((e) => ({ at: e.start, text: `${dayLabel(e.start, tz)}: ${clean(e.title, 100)}${link(e.htmlLink)}` })),
-    ...open.filter((n) => n.source !== 'gmail' && n.kind !== 'pattern' && (n.deadline == null || n.deadline < from + 8 * DAY)).map((n) => ({ at: n.deadline ?? now, text: `${n.deadline != null ? `${dayLabel(n.deadline, tz)}: ` : ''}${clean(n.title, 100)} (${clean(n.why, 80)})${link(n.link)}` })),
+    ...open.filter((n) => n.source !== 'gmail' && (n.deadline == null || n.deadline < from + 8 * DAY)).map((n) => ({ at: n.deadline ?? now, text: `${n.deadline != null ? `${dayLabel(n.deadline, tz)}: ` : ''}${clean(n.title, 100)} (${clean(n.why, 80)})${link(n.link)}` })),
   ].sort((a, b) => a.at - b.at)
   add('Coming up', more(dated.map((d) => d.text), 8))
 

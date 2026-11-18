@@ -25,9 +25,10 @@ import { Apps } from './Apps'
 import { DevCaps, Usage } from './Usage'
 import { Spending } from './SettingsSpending'
 import { ApprovalTuning, ResumeSetting, SafetyPage } from './SettingsSafety'
+import { GetStarted } from './SettingsGetStarted'
 import { SettingsSearch } from './SettingsSearch'
 import { RecentErrors } from './RecentErrors'
-import { HealthPage, NeedsAttention } from './Health'
+import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
 
@@ -128,12 +129,7 @@ export function Settings() {
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, devMode)}</Banner>}
           {cur === 'general' && (
             <>
-            <NeedsAttention />
-            <Sec title="Get started">
-              <SettingRow setting="general.setup" label="Get started" desc="Connect a model, import from Chrome and make a Bot. Opens the same steps you saw on first run.">
-                <Button onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Run setup again</Button>
-              </SettingRow>
-            </Sec>
+            <GetStarted />
             <Appearance save={save} />
             <Placed title="Menu bar pill" place="notch" />
             <Placed title="Browser" place="browser" setting="general.browser" />
