@@ -1847,9 +1847,8 @@ export class Loop {
         ctx.tx.update(entryId, { input: redactValue(input) }) // the card shows what will really happen
         outbound = rawOutbound || isOutbound(def, snap.outbound.has(u.name), input, softTaint || !!turn.chatPrior, { ctx, t, turn })
         policy = outbound === rawOutbound ? policy : policyFor(outbound)
-        // Monotone: a host_* (Mac) surface of the raw call is never dropped; otherwise the prepared surface wins, falling back to the raw one.
-        const prepared = surfaceOf(def, outbound, policy, input)
-        surface = rawSurface && onMacSurface(ctx, snap.owner.get(u.name), rawSurface) ? rawSurface : prepared ?? rawSurface
+        // Monotone: a surface the raw call already had is never swapped for another (a looser always-allow one, or a Mac one); prepare may only add a surface.
+        surface = rawSurface ?? surfaceOf(def, outbound, policy, input)
         if (surface !== rawSurface) ctx.tx.update(entryId, { surface })
         if (policy === 'block') return finish('error', `${u.name} is blocked by the owner's settings.`, true)
       }
