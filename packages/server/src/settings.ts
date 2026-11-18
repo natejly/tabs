@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
@@ -450,6 +450,11 @@ export class SettingsStore {
     if (!agent.autoMode) return false
     const s = this.get(), level = agent.autonomy ?? (s.autonomyOverride ? undefined : s.autonomy)
     return level !== 'careful'
+  }
+  /** Whether this chat shows the Ask first step (Skip is Act; a custom approval override with no chat level is none of the steps). */
+  askFirstFor(agent: Agent): boolean {
+    const s = this.get(), level = agent.autonomy ?? (s.autonomyOverride ? undefined : s.autonomy)
+    return !!level && chatStep(agent, level) === 'ask'
   }
   /** Whether the Bot decides reversible calls on its own: this chat's level, else the global one. */
   decideFor(agent: Agent): boolean { return agent.autonomy ? autonomyPatch(agent.autonomy).assistant.decide : this.get().assistant.decide }

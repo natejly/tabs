@@ -201,3 +201,10 @@ test('a pending write shows its content inline and keeps the full table in Detai
   assert.ok(h.includes('approval-preview-text') && h.includes('hello world'))
   assert.ok(h.includes('approval-details-toggle') && h.includes('pres-field'))
 })
+
+test('repeatsTitle: a summary the title already says is dropped, a different one stays', async () => {
+  const { repeatsTitle } = await import('../renderer/src/components/entries/ApprovalCardView')
+  assert.equal(repeatsTitle('Use your location on http://127.0.0.1:1', 'Bot 05 wants to use your location on http://127.0.0.1:1'), true)
+  assert.equal(repeatsTitle('Write qx.txt', "Write a file on Bot 07's computer?"), false)
+  assert.equal(repeatsTitle('', 'Anything'), false)
+})

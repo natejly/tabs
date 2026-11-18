@@ -6,7 +6,7 @@ import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
-import { Banner, Combobox, Segmented, Switch, Button, Tip } from '../ui'
+import { Banner, Combobox, Segmented, Switch, Button, Tip, modalOpen } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
@@ -59,7 +59,7 @@ const NAV_MAX = () => 320
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { patchSettings, devMode, setDevMode, page, setPage } = useApp()
+  const { patchSettings, devMode, setDevMode, page, setPage, setView } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -67,6 +67,19 @@ export function Settings() {
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
   const cur = currentSettingsPage(page, pages.map((p) => p.id))
+
+  // Keyboard users start inside Settings (on the current page's nav item) and Esc leaves it; a field, menu or dialog that wants Esc keeps it.
+  useEffect(() => {
+    document.querySelector<HTMLElement>('.set-nav [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true })
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || modalOpen()) return
+      const t = e.target as HTMLElement
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return
+      setView('chat')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per open
 
   /** Optimistic save (context applies it immediately); on failure show the error. patchSettings re-reads the server's settings when a write fails, so the page shows what was saved. No write-back of the old values: a reply lost to a reload or a dropped connection may mean the write did land, and the write-back would revert it. */
   const save: Save = async (patch) => {

@@ -24,6 +24,12 @@ const binaries = [
   ...cuaBins.filter((f) => existsSync(resolve(bin, f))).map((f) => `Contents/Resources/bin/${f}`),
 ]
 
+const env = process.env
+const notarize = Boolean((env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))
+// The one build that may drop the hardened runtime: scripts/package.mjs picked "Grain Local Signing" itself. A stray BOATHOUSE_LOCAL_SIGN in the shell or CI never turns it off
+// for a real identity (CSC_LINK, any other CSC_NAME) or a notarized build.
+const localSelfSigned = env.BOATHOUSE_LOCAL_SIGN === '1' && env.CSC_NAME === 'Grain Local Signing' && !env.CSC_LINK && !notarize
+
 export default {
   appId: 'com.natejly.boathouse',
   productName: 'Boathouse',
@@ -39,16 +45,13 @@ export default {
     target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'zip', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],
     icon: 'build/icon.icns',
     category: 'public.app-category.productivity',
-    // Off for the self-signed local identity (scripts/package.mjs sets BOATHOUSE_LOCAL_SIGN): library validation needs a Team ID, which a self-signed cert lacks, so dyld rejects Electron Framework and every helper dies. Real identities keep it.
-    hardenedRuntime: !process.env.BOATHOUSE_LOCAL_SIGN,
+    // Off only for the self-signed local identity (see localSelfSigned): library validation needs a Team ID, which a self-signed cert lacks, so dyld rejects Electron Framework and every helper dies.
+    hardenedRuntime: !localSelfSigned,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
     sign: 'build/sign.mjs', // only narrows the Computer Use helper's entitlements; otherwise electron-builder's default signer
     binaries,
-    notarize: Boolean(
-      (process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID) ||
-      (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER),
-    ),
+    notarize,
     extendInfo: {
       NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase, and for a website in a Browser tab when you allow it.',
       NSLocationUsageDescription: 'Boathouse shares your location only when you allow a website in a Browser tab to use it.',

@@ -192,6 +192,8 @@ export interface ToolDef {
   undo?(input: Record<string, unknown>, output: string, c: { ctx: Ctx; t: Target }): { label: string; tool: string; input: Record<string, unknown> } | undefined
   /** The call deletes, resets or force-pushes something: the owner is always asked, whatever the mode (a blocked surface stays blocked). */
   destructive?(input: Record<string, unknown>): boolean
+  /** Also asks the owner, but only while the chat is on Ask first: a stricter `destructive` (one plain file delete or overwrite). Auto and Act ignore it. */
+  askFirstDestructive?(input: Record<string, unknown>): boolean
   /**
    * Input fields the audit log (tool_call, approval_requested) and the approval rule record only as a character count (`<key>Chars`),
    * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.

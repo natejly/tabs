@@ -36,7 +36,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     let dead = false
     api.onboarding().then((s) => { if (!dead) setResumeSetup(!s.done) }).catch(() => {})
     api.apps().then((r) => { if (!dead) setPluginRows(r) }).catch(() => {})
-    void loadPaletteActions().then((a) => { if (!dead) setPlug(a) })
+    void loadPaletteActions().then((a) => { if (!dead) setPlug(a) }).catch(() => {})
     return () => { dead = true }
   }, [open])
   const commands = useMemo<OCommand[]>(() => {
@@ -93,7 +93,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd.startsWith('crew:')) select(cmd.slice(5))
     else if (cmd.startsWith('restore:')) {
       const b = agents.find((a) => a.id === cmd.slice(8))
-      if (b) void (b.archived ? api.archiveAgent(b.id, false) : api.updateAgent(b.id, { hidden: false })).then(() => refreshAgents()).then(() => select(b.id))
+      if (b) void (b.archived ? api.archiveAgent(b.id, false) : api.updateAgent(b.id, { hidden: false })).then(() => refreshAgents()).then(() => select(b.id)).catch(notifyError)
     }
     else if (cmd === 'resume-setup') emit('resume-setup')
     else if (cmd === 'stop-all') void stopAll().catch(notifyError)
@@ -107,9 +107,9 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd === 'talk') { if (anyBot) { select(anyBot.id); navigate('chat'); emit('talk:toggle', anyBot.id) } }
     else if (cmd.startsWith('template:')) {
       const t = BOT_TEMPLATES.find((x) => x.id === cmd.slice(9))
-      if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) })
+      if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) }).catch(notifyError)
     }
-    else if (cmd.startsWith('routine-toggle:')) { const id = cmd.slice(15); const r = routines.find((x) => x.id === id); if (r) void api.setRoutinePaused(id, r.state === 'active') }
+    else if (cmd.startsWith('routine-toggle:')) { const id = cmd.slice(15); const r = routines.find((x) => x.id === id); if (r) void api.setRoutinePaused(id, r.state === 'active').catch(notifyError) }
     else if (cmd.startsWith('plugin:')) { const a = plug.find((x) => x.id === cmd.slice(7)); if (a) void Promise.resolve(a.run({ agentId: selected?.id, select, navigate, openBeside, toast })).catch(notifyError) }
     else if (cmd === 'copy-ideas') void req<{ prompt: string }>('GET', '/api/selfimprove/prompt').then((r) => navigator.clipboard.writeText(r.prompt || 'No open improvement ideas.')).catch(() => {})
     else if (cmd === 'edit' && selected) setEditor({ agent: selected })

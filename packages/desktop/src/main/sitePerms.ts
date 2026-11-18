@@ -27,6 +27,9 @@ export function permOrigin(...urls: (string | undefined | null)[]): string | nul
   return null
 }
 
+/** Both addresses are secure web origins and the same one: a request queued behind a prompt must not run for a page the tab has since moved to. */
+export const sameOrigin = (a: string | undefined | null, b: string | undefined | null): boolean => { const x = permOrigin(a); return !!x && x === permOrigin(b) }
+
 export interface PermDetails { requestingUrl?: string; securityOrigin?: string; mediaTypes?: unknown; mediaType?: unknown; isMainFrame?: boolean }
 export type Verdict = { t: 'allow'; /** the device kinds the OS must also allow (macOS asks once) */ kinds?: SitePermKind[] } | { t: 'deny' } | { t: 'prompt'; kinds: SitePermKind[] } | { t: 'approval'; kinds: SitePermKind[] }
 
@@ -34,6 +37,7 @@ export type Verdict = { t: 'allow'; /** the device kinds the OS must also allow 
 const OWNER_FREE = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock'])
 // A Bot's page never goes fullscreen: a Bot can supply the gesture over CDP, and a webview fullscreen covers the whole app.
 const BOT_FREE = new Set<string>()
+// Accepted risk (owner decision 2026-11-18, no in-process fix): a Bot click grants the page user-activation, so document.execCommand('copy') can write the owner's clipboard without this handler ever being asked.
 const BOT_ASKED: readonly SitePermKind[] = ['camera', 'microphone', 'geolocation']
 
 /** After this many dismissals (Esc, outside click, timeout) of one origin+permission in a session, it is denied without asking until restart. */

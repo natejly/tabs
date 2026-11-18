@@ -52,6 +52,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   const handBot = bot ?? members[0]
   const moreItems: MenuEntry[] = bar ? [
     { label: 'Find in page', icon: 'search', shortcut: `${MOD}F`, onSelect: bar.act.find },
+    { label: bar.loading ? 'Stop loading' : 'Reload', icon: 'routines', shortcut: `${MOD}R`, disabled: !bar.url, onSelect: bar.loading ? bar.act.stop : bar.act.reload },
     { label: 'Open in Chrome', icon: 'globe', disabled: !bar.url, onSelect: bar.act.openInChrome },
     { label: 'Copy link', icon: 'copy', disabled: !bar.url, onSelect: bar.act.copyLink },
     { label: 'Inspect', icon: 'code', onSelect: bar.act.inspect },

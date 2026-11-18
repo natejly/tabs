@@ -29,6 +29,9 @@ export function previewOf(p: Approval['presentation']): { label: string; text: s
   return { label: f.label, text, mono: PREVIEW_MONO.test(f.label), long: text.split('\n').length > PREVIEW_LINES || text.length > 320 }
 }
 
+/** "Bot wants to use your location on X" over "Use your location on X" says one thing twice: drop the line that the title already contains. */
+export const repeatsTitle = (line: string, title: string): boolean => { const n = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return !!n(line) && n(title).includes(n(line)) }
+
 /** The summary line with its target: the recipients or the path, unless the line already says them. */
 export function summaryLine(p: Approval['presentation'], summary: string): string {
   const target = p?.fields?.find((x) => /^(to|path|recipients?)$/i.test(x.label))?.value?.trim() || (p?.items ?? []).slice(0, 3).map((i) => i.primary).filter(Boolean).join(', ')
@@ -253,6 +256,25 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
     }
   }
 
+  // Focus stays in the composer when a card arrives, so the ⌘↵ the button advertises must also work from an empty composer or the page body. The newest waiting card takes it.
+  const resolveRef = useRef(resolve)
+  resolveRef.current = resolve
+  useEffect(() => {
+    if (!pending || request) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.defaultPrevented) return
+      const t = e.target as HTMLElement
+      const inComposer = t.tagName === 'TEXTAREA' && !!t.closest('.composer') && (t as HTMLTextAreaElement).value === ''
+      if (t !== document.body && !inComposer) return
+      const waiting = document.querySelectorAll('.approval.pending')
+      if (waiting[waiting.length - 1] !== ref.current) return
+      e.preventDefault()
+      void resolveRef.current('allow-once')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pending, request])
+
   const makeRule = async () => {
     setRuleBusy(true)
     setRuleErr(null)
@@ -309,7 +331,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       </div>
       {compact ? (
         <>
-          {oneLine && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
+          {oneLine && !repeatsTitle(oneLine, title) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
           {preview && <Preview view={preview} />}
           {(pres || approval.detail || approval.intent || hasDetails) && (
             <ApprovalDetails startOpen={detailsOpen}>
@@ -371,7 +393,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           )}
           {hasMore && (
             <details ref={more} className="approval-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
-              <summary aria-label="More options"><Icon name="moreH" size={14} /></summary>
+              <summary aria-label="More options" title="More options: always allow, make a rule"><Icon name="moreH" size={14} /></summary>
               <div className="bar-pop menu">
                 {showRemember && <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember} variant="ghost">{remember}</Button>}
                 {showAlways && (
