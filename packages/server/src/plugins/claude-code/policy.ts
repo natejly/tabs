@@ -69,8 +69,9 @@ const PM_ARGFLAGS = new Set(['--filter', '-F', '-C', '--dir', '--prefix', '--cwd
 const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
 const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
 const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
-const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
+const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|GH_HOST|GH_REPO|GH_ENTERPRISE_TOKEN|GITLAB_HOST|GL_HOST|GITLAB_URI|GITLAB_TOKEN|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
+const name0 = (a: string[]): string => path.basename(a[0] ?? '')
 const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout'])
 
 const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: string[] } => {
@@ -83,18 +84,24 @@ const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: strin
 
 const CONFIG_READ = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l'])
 const CONFIG_WRITE = new Set(['--add', '--replace-all', '--unset', '--unset-all', '--edit', '-e', '--rename-section', '--remove-section', '--set', '--fixed-value'])
-const CONFIG_SENSITIVE = /^(remote\.|url\.|branch\.[^.]*\.(remote|pushremote|merge)$|core\.(sshcommand|hookspath|fsmonitor|editor|pager|askpass|gitproxy|attributesfile|excludesfile)$|alias\.|include\.|includeif\.|credential\.|diff\.external|filter\.|http\.|sequence\.editor|gpg\.|protocol\.|safe\.|init\.templatedir)|\.(pushurl|url|insteadof|pushinsteadof|command|textconv|program)$/i
+const CONFIG_SENSITIVE = /^(remote\.|url\.|branch\.[^.]*\.(remote|pushremote|merge)$|core\.(sshcommand|hookspath|fsmonitor|editor|pager|askpass|gitproxy|attributesfile|excludesfile)$|alias\.|include\.|includeif\.|credential\.|diff\.external|filter\.|merge\.[^.]+\.driver|http\.|sequence\.editor|gpg\.|protocol\.|safe\.|init\.templatedir)|\.(pushurl|url|insteadof|pushinsteadof|command|textconv|program)$/i
 /** `git config`: only reading is a read (a --get/--list flag, or one bare key with no value). Any other form asks; remote, URL, hook, ssh, pager, alias and include settings ask and go outward, as does any -f file. */
-function configRule(r: string[]): R {
+function configRule(i: PolicyInput, r: string[]): R {
   const operands: string[] = []
   let file = false
   for (let k = 0; k < r.length; k++) {
     const x = r[k]!
+    const fp = /^(-f|--file|--blob)$/.test(x) ? r[k + 1] : /^--(file|blob)=(.*)$/.exec(x)?.[2]
+    if (fp !== undefined) { // any config file goes through the secret-path rule, read or write
+      const pr = pathRule(i, fp, false)
+      if (pr.r === 'ask' || pr.r === 'deny') return pr
+    }
     if (/^(-f|--file|--blob)$/.test(x)) { file = true; k++ } else if (/^--(file|blob)=/.test(x)) file = true
     else if (/^(--type|--default)$/.test(x) || /^-t$/.test(x)) k++
     else if (!x.startsWith('-')) operands.push(x)
   }
   if (r.some((x) => CONFIG_READ.has(x))) return A('reads git config')
+  if (operands[0] === 'get' || operands[0] === 'list') return A('reads git config') // git 2.46 `git config get <key>` / `list`
   if (operands.length === 1 && !r.some((x) => CONFIG_WRITE.has(x))) return A('reads one git config key')
   return file || operands.some((x) => CONFIG_SENSITIVE.test(x)) || r.some((x) => CONFIG_SENSITIVE.test(x)) ? QO('git config changes remotes, hooks, ssh, aliases or includes') : Q('git config changes settings')
 }
@@ -111,7 +118,7 @@ function gitRule(i: PolicyInput, a: string[]): R {
     const ops = r.filter((x) => !x.startsWith('-'))
     return r.every((x) => ['-v', '--verbose', '--push', '--all'].includes(x) || !x.startsWith('-')) && (!ops.length || ops[0] === 'show' || ops[0] === 'get-url') ? A('lists remotes') : QO('git remote changes where code is sent')
   }
-  if (sub === 'config') return configRule(r)
+  if (sub === 'config') return configRule(i, r)
   if (r.some((x) => /^--(ext-diff|textconv|output|upload-pack|receive-pack|exec|open-files-in-pager|pager|no-index)\b/.test(x) || (/^-[oO]/.test(x) && ['diff', 'log', 'show', 'grep', 'format-patch'].includes(sub ?? '')))) return Q('git flag that runs a program or writes a file')
   const flags = r.filter((x) => x.startsWith('-')), args = r.filter((x) => !x.startsWith('-'))
   switch (sub) {
@@ -141,6 +148,7 @@ function gitRule(i: PolicyInput, a: string[]): R {
 }
 
 function ghRule(a: string[]): R {
+  if (a.length === 1 && a[0] === '--version') return A('gh --version')
   const [grp, act, odd] = sub2(a)
   if (!grp) return a.length ? QO('gh with a flag before the subcommand') : G('gh')
   if (grp === 'api') return apiReadOnly(a.slice(a.indexOf('api') + 1)) ? A('gh api GET') : QO('gh api write, request body or unusual flags') // an allowlist of read flags: -XPUT, --method=DELETE, -fa=b, --input=f, --hostname all ask
@@ -175,6 +183,9 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   }
   if (envs.some((x) => BAD_ENV.test(x))) return Q('sets an environment variable that can run code')
   if (!a.length) return A('no command')
+  if (name0(a) === 'export' || ((name0(a) === 'declare' || name0(a) === 'typeset') && a.slice(1).some((x) => /^-[a-zA-Z]*x/.test(x)))) { // `export PATH=.`, `declare -x GH_HOST=x`: the same variables, set for the rest of the shell
+    if (a.slice(1).some((x) => !x.startsWith('-') && BAD_ENV.test(`${x.split('=')[0]}=`))) return Q('exports an environment variable that can run code or redirect a CLI')
+  }
   const name = path.basename(a[0]!), args = a.slice(1)
   const rm = name === 'rm' ? args.filter((x) => !x.startsWith('-')) : []
   if (name === 'rm') {
