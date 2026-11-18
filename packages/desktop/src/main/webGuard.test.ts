@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, forwardsKey, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -24,7 +24,9 @@ test('attach: preferences are overwritten, preload dropped, partition pinned; a 
 test('popups: a web address opens as a tab, anything else is dropped; every permission is refused', () => {
   assert.deepEqual(webPopup('https://example.com/a'), { open: true, url: 'https://example.com/a' })
   for (const u of ['javascript:void(0)', 'file:///x', 'data:text/html,x', 'chrome://gpu', '']) assert.deepEqual(webPopup(u), { open: false }, u)
-  for (const p of ['media', 'geolocation', 'notifications', 'midi', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal', 'fullscreen', 'unknown']) assert.equal(webPermission(p), false, p)
+  for (const p of ['media', 'geolocation', 'notifications', 'midi', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal', 'unknown']) assert.equal(webPermission(p), false, p)
+  assert.equal(webPermission('fullscreen'), true); assert.equal(webPermission('fullscreen', false), true) // owner tab
+  assert.equal(webPermission('fullscreen', true), false) // a Bot's tab never
 })
 
 test('address bar: URL or search', () => {
@@ -109,4 +111,46 @@ test('page scrollbar CSS hides bars but never disables scrolling', () => {
   assert.match(NO_SCROLLBAR_CSS, /::-webkit-scrollbar[^}]*display: none/)
   assert.match(NO_SCROLLBAR_CSS, /scrollbar-width: none/)
   assert.doesNotMatch(NO_SCROLLBAR_CSS, /overflow/)
+})
+
+test('chromeUA: Electron and the app token are stripped, a plain Chrome UA stays', () => {
+  const base = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)'
+  const want = `${base} Chrome/130.0.6723.191 Safari/537.36`
+  assert.equal(chromeUA(`${base} Boathouse/0.1.0 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
+  assert.equal(chromeUA(`${base} boathouse/0.1.0 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
+  assert.equal(chromeUA(`${base} Boathouse/1.2 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
+  assert.equal(chromeUA(`${base} Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
+  assert.equal(chromeUA(want, 'Boathouse'), want) // idempotent
+  assert.equal(chromeUA(want, ''), want)
+})
+
+test('zoom keys: = + - 0 step by half a level inside 25%..500%, anything else is not a zoom key', () => {
+  assert.equal(zoomedLevel('=', 0), 0.5); assert.equal(zoomedLevel('+', 0.5), 1)
+  assert.equal(zoomedLevel('-', 0), -0.5); assert.equal(zoomedLevel('_', -0.5), -1)
+  assert.equal(zoomedLevel('0', 3), 0)
+  assert.equal(zoomedLevel('=', 8.5), 8.5); assert.equal(zoomedLevel('-', -7.5), -7.5) // clamped
+  assert.equal(zoomedLevel('=', 0.3), 1) // a level set elsewhere snaps to the half step
+  assert.ok(1.2 ** -7.5 >= 0.25 && 1.2 ** 8.5 <= 5)
+  for (const k of ['a', '1', 'Enter', 'ArrowUp', '[', '']) assert.equal(zoomedLevel(k, 0), null, k)
+})
+
+test('popups: window.open with features is a popup window, target=_blank and ⌘-click are tabs, the rest is dropped', () => {
+  assert.deepEqual(popupDecision('https://a.com/oauth', 'new-window', 'width=480,height=600'), { kind: 'popup', width: 480, height: 600 })
+  assert.deepEqual(popupDecision('https://a.com/oauth', 'new-window', 'popup'), { kind: 'popup', width: 500, height: 650 })
+  assert.deepEqual(popupDecision('https://a.com/', 'new-window', 'height=5000, Width = 50'), { kind: 'popup', width: 200, height: 1600 })
+  assert.deepEqual(popupDecision('about:blank', 'new-window', ''), { kind: 'popup', width: 500, height: 650 })
+  for (const u of ['file:///etc/hosts', 'javascript:1', 'chrome://gpu', 'data:text/html,x']) assert.deepEqual(popupDecision(u, 'new-window', ''), { kind: 'deny' }, u)
+  for (const d of ['foreground-tab', 'background-tab']) assert.deepEqual(popupDecision('https://a.com/x', d, ''), { kind: 'tab', url: 'https://a.com/x' }, d)
+  for (const u of ['about:blank', 'file:///x', 'javascript:1']) assert.deepEqual(popupDecision(u, 'foreground-tab', ''), { kind: 'deny' }, u)
+  assert.equal(popupDecision('https://a.com/', 'other', '').kind, 'tab')
+})
+
+test('popup titles show where the page is; a Bot tab attach never allows popups', () => {
+  assert.equal(popupTitle('https://accounts.google.com/o/oauth2/auth?x=1', 'Sign in'), 'accounts.google.com \u2014 Sign in')
+  assert.equal(popupTitle('http://localhost:3000/x', ''), 'localhost:3000')
+  assert.equal(popupTitle('about:blank', ''), 'Popup')
+  const bot: Record<string, unknown> = { src: 'https://a.com', partition: 'persist:bot-abc123', allowpopups: 'true' }
+  const owner: Record<string, unknown> = { src: 'https://a.com', allowpopups: 'true' }
+  guardWebAttach({}, bot as never); guardWebAttach({}, owner as never)
+  assert.equal(bot.allowpopups, undefined); assert.equal(owner.allowpopups, 'true')
 })
