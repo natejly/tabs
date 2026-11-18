@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
 import { SettingRow } from '../../pages/settingRow'
-import { Skeleton, Button } from '../../ui'
+import { providersChanged } from '../../components/ModelSelect'
+import { Button, Skeleton, Switch } from '../../ui'
 import { OPENCODE_INSTALL_URL, openCodeBadge } from './state'
 
 /** The coding engine default and what Boathouse can see of the OpenCode CLI. Boathouse never signs you in to OpenCode and never reads its login: it asks OpenCode which providers it can use. */
@@ -40,6 +41,12 @@ export function OpenCodeSettings() {
         {st?.state === 'not_installed' && <p className="hint"><ExtLink href={OPENCODE_INSTALL_URL}>Install OpenCode</ExtLink>, then run <code>opencode auth login</code> in Terminal.</p>}
         {st && st.state !== 'ready' && st.state !== 'not_installed' && st.hint && <p className="hint" role={st.state === 'error' ? 'alert' : undefined}>{st.hint}</p>}
         {st?.version && <p className="hint">OpenCode {st.version}{st.path ? ` · ${st.path}` : ''}</p>}
+        {st && (st.state === 'ready' || st.botModels) && (
+          <SettingRow label="Use OpenCode models for Bots" setting="models.opencode-bots" desc="Lets a Bot's chat run on a model from your OpenCode sign-in, in chats you are in, and it spends your OpenCode provider account.">
+            <Switch label="Use OpenCode models for Bots" checked={st.botModels} disabled={busy} onChange={(v) => void run(() => api.setOpenCodeBotModels(v), (s) => s).then(providersChanged)} />
+          </SettingRow>
+        )}
+        {st?.state === 'ready' && st.botModels && (st.models.length ? <p className="hint">{st.models.length} {st.models.length === 1 ? 'model' : 'models'} available: {st.models.slice(0, 6).map((m) => m.label).join(', ')}{st.models.length > 6 ? `, and ${st.models.length - 6} more` : ''}.</p> : <p className="hint">OpenCode lists no model that can run Boathouse's tools yet.</p>)}
         {st && st.saved ? <p className="hint">OpenCode has {st.saved} saved "always allow" {st.saved === 1 ? 'answer' : 'answers'}. They skip approvals, so Boathouse will not start OpenCode sessions next to them.</p> : null}
         {st && (
           <div className="row gap">

@@ -2,12 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { CODE_ENGINES } from '@boathouse/protocol'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
+import { setProviderClient } from '../../providers/cliclient.js'
+import { setOpenCodeProvider } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { registerEngine, setDefaultEngineReader } from '../claude-code/engines.js'
 import type { PluginManifest } from '../types.js'
+import { createOpenCodeClient } from './client.js'
 import { NOT_INSTALLED, resolveOpenCode } from './cli.js'
 import { openCodeQuery } from './query.js'
-import { clearSavedApprovals, defaultEngine, openCodeStatus, setDefaultEngine } from './status.js'
+import { clearSavedApprovals, defaultEngine, openCodeConfig, openCodeProvider, openCodeStatus, setDefaultEngine, setOpenCodeConfig } from './status.js'
 
 /** OpenCode as a coding engine for the Claude Code app's sessions (runner, cards, approvals and the Computer tab are shared). It has no tools or app page of its own: Settings > Models reads the routes. */
 registerEngine({
@@ -22,6 +25,10 @@ registerEngine({
 })
 setDefaultEngineReader(defaultEngine)
 
+/** The model backend: a Bot's own chat turns on `opencode:` models, through the owner's OpenCode sign-in. Off until switched on in Settings > Models. */
+let client: ReturnType<typeof createOpenCodeClient> | undefined
+const stop = (): number => client?.stopAll() ?? 0
+
 const openCode: PluginManifest = {
   id: 'opencode',
   name: 'OpenCode',
@@ -34,6 +41,14 @@ const openCode: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: true,
+  halt: stop,
+  start: (ctx) => {
+    client = createOpenCodeClient({ enabled: () => openCodeConfig(ctx).botModels && !ctx.plugins.isOff('opencode') })
+    setProviderClient('opencode', client)
+    setOpenCodeProvider(openCodeProvider)
+    if (openCodeConfig(ctx).botModels) void openCodeStatus(ctx).catch(() => undefined) // warm the cache so the first model picker does not wait for OpenCode to start
+    return () => { stop(); setProviderClient('opencode', undefined); setOpenCodeProvider(undefined) }
+  },
   routes: (app, ctx) => {
     app.get('/api/opencode/status', async (c) => {
       const no = denyNonOwner(c); if (no) return no
@@ -45,6 +60,15 @@ const openCode: PluginManifest = {
       if (!b.success) throw new HttpError(400, 'engine must be claude-code or opencode')
       setDefaultEngine(ctx, b.data.engine)
       return c.json(await openCodeStatus(ctx))
+    })
+    // Owner only: turning this on lets Bots spend the owner's own OpenCode sign-in.
+    app.put('/api/opencode/bot-models', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const b = z.object({ enabled: z.boolean() }).safeParse(await c.req.json().catch(() => null))
+      if (!b.success) throw new HttpError(400, 'enabled must be true or false')
+      setOpenCodeConfig(ctx, { botModels: b.data.enabled })
+      if (!b.data.enabled) stop()
+      return c.json(await openCodeStatus(ctx, b.data.enabled))
     })
     // The owner's own saved "always allow" answers inside OpenCode: removing them is the owner's call, never ours.
     app.post('/api/opencode/clear-saved-approvals', async (c) => {
