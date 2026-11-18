@@ -4,7 +4,8 @@ import { ApiError, api, errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
 import { on } from '../../../lib/bus'
-import { openItem, stageDispatch } from '../../../lib/stage'
+import { showInline } from '../../../lib/inlineAsks'
+import { openItem, shownIds, stageDispatch, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { Banner, Button, Skeleton, Tip } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
@@ -41,6 +42,19 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   // Live updates come from the event stream (`codecontrol`, coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(() => codeApi.session(id), offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
+  const root = useRef<HTMLDivElement>(null)
+  const front = shownIds(useStage()).includes(tab.id)
+  const askId = run.data?.waiting?.kind === 'approval' ? run.data.waiting.approvalId : undefined
+  useEffect(() => (front && askId ? showInline(askId) : undefined), [front, askId]) // this tab shows the ask itself while it is in front
+  useEffect(() => { // other toasts sit above this tab's composer, never over it
+    const c = root.current?.querySelector<HTMLElement>('.ct-composer')
+    if (!front || !c) return
+    const set = () => document.documentElement.style.setProperty('--stage-toast-lift', `${c.offsetHeight + 12}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(c)
+    return () => { ro.disconnect(); document.documentElement.style.removeProperty('--stage-toast-lift') }
+  }, [front, !!run.data])
   useEffect(() => on('code:update', (d) => { const x = d as { sessionId?: string; agentId?: string } | undefined; if (!x?.sessionId || x.sessionId === id) { void run.reload(); setTick((t) => t + 1) } }), [id]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
   const s = run.data
   const [events, setEvents] = useState<CodeEvent[]>([])
@@ -87,7 +101,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const views = secondaryViews
   const header = headerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
-    <div className="ct" data-testid="code-session" data-holder={ctl.mine ? 'owner' : 'bot'} data-phase={phase}>
+    <div className="ct" ref={root} data-testid="code-session" data-holder={ctl.mine ? 'owner' : 'bot'} data-phase={phase}>
       <header className="ct-head">
         <div className="ct-row">
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
