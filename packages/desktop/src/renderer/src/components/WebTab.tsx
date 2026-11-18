@@ -1,5 +1,6 @@
-import { createElement, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
+import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
 import { wantsText } from '../../../shared/sitePermLabels'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -115,6 +116,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => { if (!perm) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') dismissPerm() }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k) }, [perm, dismissPerm]) // a bar, not a popover: a click into the page must not answer it
   useEffect(() => window.desktop.web?.onPermission((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPerm({ reqId: e.reqId, origin: e.origin, kinds: e.kinds }) }), [])
   useEffect(() => window.desktop.web?.onPermissionEnd((e) => setPerm((p) => (p?.reqId === e.reqId ? null : p))), [])
+  // Electron draws no "Press Esc to exit" for pointer lock or a page's fullscreen: show ours (lib/lockHint.ts).
+  const [lh, setLh] = useReducer(lockHintStep, { fs: false, lock: false })
+  useEffect(() => window.desktop.web?.onPointerLock((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setLh('lock') }), [])
+  useEffect(() => { if (!lh.lock) return; const t = setTimeout(() => setLh('lock-end'), LOCK_HINT_MS); return () => clearTimeout(t) }, [lh.lock])
   const closeSheet = useCallback(() => setSheet(false), [])
   useDismiss(pop, popRef, closePop)
   const closeMore = useCallback(() => setMore(false), [])
@@ -167,7 +172,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['did-start-loading', () => setLoading(true)],
       // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
       ['did-stop-loading', () => { setLoading(false); sync(); if (focusedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
-      ['did-navigate', sync], ['did-navigate-in-page', sync],
+      ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
+      ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
       ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean }; if (f.isMainFrame && f.errorCode !== -3) setFail(failReason(f.errorDescription)) }],
       ['found-in-page', (e) => { const r = (e as Event & { result: { activeMatchOrdinal: number; matches: number } }).result; setFinding((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)) }],
@@ -265,6 +271,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
   return (
     <div className="wb-item web">
+      {hintOn(lh) && <div className="web-esc-hint" role="status">Press Esc to exit</div>}
       {perm && (
         <div className="web-perm-bar" role="alertdialog" aria-label="Site permission">
           <span className="web-perm-t"><Icon name="lock" size={14} /> {permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in Settings, Browser.</span></span>
