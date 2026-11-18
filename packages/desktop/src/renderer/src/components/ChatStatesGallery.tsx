@@ -125,7 +125,7 @@ export function ChatStatesGallery() {
             <Section id="tool-group-failed" title="Tool group, one failed"><Col>{group(fx.tools.failed)}</Col></Section>
             <Section id="tool-card-long-command" title="Single tool card, long command"><Col>{group(fx.tools.single)}</Col></Section>
 
- 
+
             <Section id="tool-group-failed-many" title="Tool group, two failed"><Col>{group(fx.tools.failedMany)}</Col></Section>
             <Section id="tool-group-red-bot" title="Red Bot: done group, then a failed group (the dots differ)">
               <div className="bot-scope" style={botStyle('#e5484d')}><Col>{group(fx.tools.done)}{group(fx.tools.failed)}</Col></div>
@@ -135,9 +135,10 @@ export function ChatStatesGallery() {
             <Section id="approval-approved" title="Approval, approved"><Col>{item(fx.approvals.approved)}</Col></Section>
             <Section id="approval-denied" title="Approval, denied"><Col>{item(fx.approvals.denied)}</Col></Section>
             <Section id="approval-expired" title="Approval, expired"><Col>{item(fx.approvals.expired)}</Col></Section>
- 
+
             <Section id="approval-browser-named" title="Approval, approved browser click (server form)"><Col>{item(fx.approvals.browserNamed)}</Col></Section>
             <Section id="approval-browser-legacy" title="Approval, approved browser click (saved row with a ref)"><Col>{item(fx.approvals.browserLegacy)}</Col></Section>
+            <Section id="approval-browser-legacy-chrome" title="Approval, approved Chrome click (saved row with a bare number ref)"><Col>{item(fx.approvals.browserLegacyChrome)}</Col></Section>
             <Section id="approval-placeholder" title="Approval, placeholder while the card loads"><Col><ApprovalPlaceholder /></Col></Section>
             <Section id="approval-placeholder-resolved" title="Approval, placeholder (resolved one-liner)"><Col><ApprovalPlaceholder resolved /></Col></Section>
             <Section id="approval-browser" title="Approval, browser step"><Col>{item(fx.approvals.browser)}</Col></Section>

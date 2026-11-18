@@ -3,7 +3,7 @@ import { test, expect } from '../fixtures'
 
 // fix/chat-state-truth through the dev `#chat-states` gallery: refs never reach approval copy, the done dot is neutral, a lone failure is named, the approval placeholder matches the card.
 const SHOTS = process.env.CHAT_TRUTH_SHOTS ?? 'e2e/pr/shots/fix-chat-state-truth'
-const STATES = ['approval-pending', 'approval-placeholder', 'approval-placeholder-resolved', 'approval-browser-named', 'approval-browser-legacy', 'tool-group-red-bot', 'tool-group-failed', 'tool-group-failed-many']
+const STATES = ['approval-pending', 'approval-placeholder', 'approval-placeholder-resolved', 'approval-browser-named', 'approval-browser-legacy', 'approval-browser-legacy-chrome', 'tool-group-red-bot', 'tool-group-failed', 'tool-group-failed-many']
 
 test('chat state truth: no refs, neutral done dot, named failure, stable approval height', async ({ page }, info) => {
   test.skip(!['large-dark', 'small-light'].includes(info.project.name), 'large-dark and small-light only')
@@ -19,9 +19,11 @@ test('chat state truth: no refs, neutral done dot, named failure, stable approva
   await expect(sec('approval-browser-named').locator('.approval-line')).toBeVisible()
   const approvalText = await page.locator('main .approval').allInnerTexts()
   expect(approvalText.length).toBeGreaterThan(5)
-  for (const t of approvalText) expect(t).not.toMatch(/\[e\d+\]/)
+  for (const t of approvalText) expect(t).not.toMatch(/\[e?\d+\]/)
   await expect(sec('approval-browser-named').locator('.approval-line')).toHaveText('✓ Approved: Click "Send request" on 127.0.0.1')
   await expect(sec('approval-browser-legacy').locator('.approval-line')).toHaveText('✓ Approved: Click on 127.0.0.1')
+
+  await expect(sec('approval-browser-legacy-chrome').locator('.approval-line')).toHaveText('✓ Approved: Click on example.com')
 
   // 2. Done dot is neutral on a red Bot; failed stays --bad.
   const rgb = (css: string) => page.evaluate((c) => { const d = document.createElement('i'); d.style.background = c; document.body.append(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, css)
