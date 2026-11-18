@@ -22,7 +22,7 @@ function setup(mock: Mock | 'timeout' | 'http' | 'nokey' = { verdict: 'allow' })
   })
   const calls = fake.reviews
   const m = makeCtx(fake)
-  m.ctx.settings.put({ approvalModes: { ...m.ctx.settings.get().approvalModes, box_shell: 'needs-approval', host_shell: 'needs-approval', host_write: 'needs-approval', outbound: 'needs-approval' } })
+  m.ctx.settings.put({ approvalModes: { ...m.ctx.settings.get().approvalModes, box_shell: 'needs-approval', host_shell: 'needs-approval', host_write: 'needs-approval', outbound: 'needs-approval' } }, 'owner')
   const agent = m.ctx.agents.update(m.ctx.agents.ensureMain().id, { autoMode: true })
   const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
   const gate = (o: { surface?: any; toolName?: string; input?: Record<string, unknown>; source?: Initiator; force?: boolean; floor?: any; secret?: boolean; strength?: 'touchid'; tt?: Target } = {}) => {
@@ -145,10 +145,10 @@ test('allow cache: 30 min, same chat and args only; audit rows for every verdict
 test('blocked / always-allow surfaces, unattended turns and non-Auto Bots are not classified', async () => {
   const s = setup({ verdict: 'allow' })
   try {
-    s.ctx.settings.put({ approvalModes: { ...s.ctx.settings.get().approvalModes, box_shell: 'blocked', host_shell: 'always-allow' } })
+    s.ctx.settings.put({ approvalModes: { ...s.ctx.settings.get().approvalModes, box_shell: 'blocked', host_shell: 'always-allow' } }, 'owner')
     assert.equal((await s.gate()).ok, false)
     assert.deepEqual(await s.gate({ surface: 'host_shell' }), { ok: true, authorizedBy: 'standing' })
-    s.ctx.settings.put({ approvalModes: { ...s.ctx.settings.get().approvalModes, box_shell: 'needs-approval' } })
+    s.ctx.settings.put({ approvalModes: { ...s.ctx.settings.get().approvalModes, box_shell: 'needs-approval' } }, 'owner')
     const p = s.gate({ source: 'routine' as Initiator })
     await denyPending(s)
     await p
@@ -192,7 +192,7 @@ test('classify: one call on the Background model, untrusted-data instructions, s
 test('the classifier follows the Background model setting', async () => {
   const s = setup({ verdict: 'allow' })
   try {
-    s.ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' })
+    s.ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }, 'owner')
     await classify(s.ctx, { toolName: 'box_shell', surface: 'box_shell', input: { command: 'ls' }, ownerMessages: [], agentId: s.agent.id })
     assert.equal(s.calls[0]!.model, 'openai:gpt-6-luna')
   } finally { s.done() }
@@ -218,7 +218,7 @@ test('an Auto ask on an auto-review surface is a card; the old reviewer is never
   for (const mode of ['timeout', { verdict: 'ask' }] as const) {
     const s = setup(mode)
     try {
-      s.ctx.settings.put({ autoReview: { isEnabled: true }, approvalModes: { ...s.ctx.settings.get().approvalModes, box_shell: 'auto-review' } })
+      s.ctx.settings.put({ autoReview: { isEnabled: true }, approvalModes: { ...s.ctx.settings.get().approvalModes, box_shell: 'auto-review' } }, 'owner')
       const p = s.gate()
       await denyPending(s)
       assert.equal((await p).ok, false)

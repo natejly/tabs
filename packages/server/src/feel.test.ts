@@ -171,7 +171,7 @@ test('decide: a safe command runs; a force push still asks', async () => {
   ])
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ assistant: { decide: true }, approvalModes: { box_shell: 'needs-approval' } })
+    ctx.settings.put({ assistant: { decide: true }, approvalModes: { box_shell: 'needs-approval' } }, 'owner')
     const main = ctx.agents.ensureMain()
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'list the box' })
     await ctx.loop.idle(main.id)

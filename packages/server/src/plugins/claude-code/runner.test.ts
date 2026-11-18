@@ -526,7 +526,7 @@ t('when the plugin is off nothing starts and the tick stops live sessions', [[in
   const id = await x.start()
   await stop(x.ctx, id)
   const live = await x.start()
-  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] }, 'owner')
   await assert.rejects(resume(x.ctx, id), /Claude Code is off/)
   await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'x' }), /Claude Code is off/)
   assert.equal(x.fakes.length, 2)
@@ -692,7 +692,7 @@ const overspend = (x: H, source = 'claude-code') => x.ctx.usage.record({ agentId
 const budgetRefusals = (x: H) => x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal')
 
 t('budget: a reached claude-code feature limit refuses start and resume; no SDK query, no record, audited', [[init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } })
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } }, 'owner')
   const id = await x.start()
   await idle(x, id)
   assert.equal(x.fakes.length, 1)
@@ -710,7 +710,7 @@ t('budget: a reached claude-code feature limit refuses start and resume; no SDK 
 })
 
 t('budget: the total limit refuses a start', [[init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 5, ntfy: false } })
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 5, ntfy: false } }, 'owner')
   overspend(x, 'user')
   await assert.rejects(x.start(), (e: { status?: number }) => e.status === 429)
   assert.equal(x.fakes.length, 0)
@@ -718,14 +718,14 @@ t('budget: the total limit refuses a start', [[init(), done()]], async (x) => {
 })
 
 t('budget: hardStop off or under the limit starts normally', [[init(), done()], [init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 50 }, ntfy: false } })
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 50 }, ntfy: false } }, 'owner')
   const a = await x.start()
   await idle(x, a)
   overspend(x) // ~$30 of $50: under
   const b = await x.start()
   await idle(x, b)
   overspend(x) // over
-  x.ctx.settings.put({ budget: { hardStop: false } })
+  x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
   await stop(x.ctx, a)
   await resume(x.ctx, a)
   assert.equal(x.fakes.length, 3)

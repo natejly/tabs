@@ -306,7 +306,7 @@ test('unattended approval: the card is in the Bot\'s real chat and resolves over
   await withCtx([hostShell, [text('ok')]], async ({ ctx, main }) => {
     addMac(ctx)
     ;(ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50 // no daemon polls: skip the 30 s pickup wait
-    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false })
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
     const r = mkRoutine(ctx, main)
     const run = ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
     await waitFor(() => ctx.approvals.pending().length > 0)
@@ -325,7 +325,7 @@ test('unattended approval: the card is in the Bot\'s real chat and resolves over
 test('a routine that reported and then hit an expired card ends with the report as its result', async () => {
   await withCtx([report('Found 3 invoices'), hostShell, [text('x')]], async ({ ctx, main }) => {
     addMac(ctx)
-    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false })
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
     ctx.approvals.ttlMs = 100
     const r = mkRoutine(ctx, main)
     await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
@@ -337,7 +337,7 @@ test('a routine that reported and then hit an expired card ends with the report 
 const sh = (id: string, command = 'ls ~') => [toolUse(id, 'host_shell', { command, description: 'x' })]
 const reports = (ctx: Ctx, id: string) => chat(ctx, id).filter((e) => e.body.kind === 'routine_report').map((e) => (e.body as { text: string }).text)
 const approvals = (ctx: Ctx, id: string) => chat(ctx, id).filter((e) => e.body.kind === 'approval')
-const careful = (ctx: Ctx, ttl = 100) => { addMac(ctx); (ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50; ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }); ctx.approvals.ttlMs = ttl }
+const careful = (ctx: Ctx, ttl = 100) => { addMac(ctx); (ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50; ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner'); ctx.approvals.ttlMs = ttl }
 const fire = (ctx: Ctx, id: string) => ctx.triggers.fireRoutine(id, { label: 'webhook', text: '{}' })
 
 test('an expired card repeated in the same run is denied at once: one card, run finishes, skipped is reported, no error streak', async () => {
@@ -439,7 +439,7 @@ test('A6: a once-routine that already started before a crash is marked done, not
 
 test('A7: a spent feature cap skips the routine instead of erroring it into a pause; it runs again next day', async () => {
   await withCtx(Array.from({ length: 4 }, () => [text('ok')]), async ({ ctx, main }) => {
-    ctx.settings.put({ budget: { ...ctx.settings.get().budget, hardStop: true, perFeature: { routines: 0.01 } } })
+    ctx.settings.put({ budget: { ...ctx.settings.get().budget, hardStop: true, perFeature: { routines: 0.01 } } }, 'owner')
     ctx.usage.record({ agentId: main, source: 'routine', model: 'anthropic:claude-sonnet-4-5', tokens: { input: 1_000_000, output: 100_000, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
     const r = mkRoutine(ctx, main)
     for (let i = 0; i < 6; i++) await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })

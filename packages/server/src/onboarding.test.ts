@@ -36,7 +36,7 @@ test('upgrade safety: every kind of existing data root is onboarded and never sh
     ['a Bot with messages', (c) => { c.tx.add(c.agents.ensureMain().id, 's', { kind: 'notice', text: 'hi' }) }],
     ['a second Bot', (c) => { c.agents.create({ name: 'Second' }) }],
     ['shared owner memory', (c) => { mem(c).append(OWNER, 'Name: Ada', 'owner', 0, 'x') }],
-    ['settings already saved', (c) => { c.settings.put({ theme: 'light' }) }],
+    ['settings already saved', (c) => { c.settings.put({ theme: 'light' }, 'owner') }],
     ['a Google account', (c) => { accounts(c).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, perms: FULL_PERMS, granted: scopesFor(FULL_PERMS) }) }],
     ['a paired iPhone', (c) => { c.store('devices').put({ id: 'd1', label: 'iPhone', platform: 'ios', tokenHash: 'x', createdAt: 1, lastSeenAt: 1 }) }],
     ['a row left by the old wizard, even unfinished', (c) => { c.store('onboarding').put({ id: 'state', done: false, wizardStep: 'tour', wizardStarted: true } as never) }],
@@ -60,7 +60,7 @@ test('the decision is made once: a message sent during setup does not turn a fre
   const { app, ctx, cleanup } = mk()
   assert.equal((await status(app)).show, true)
   ctx.tx.add(ctx.agents.ensureMain().id, 's', { kind: 'notice', text: 'hi' })
-  ctx.settings.put({ theme: 'light' })
+  ctx.settings.put({ theme: 'light' }, 'owner')
   assert.equal((await status(app)).show, true)
   cleanup()
 })

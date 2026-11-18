@@ -379,7 +379,7 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
     if (provider === null) delete next[slot]
     else next[slot] = provider
     if (agent) ctx.agents.update(agent.id, { capabilities: next })
-    else ctx.settings.put({ capabilities: next })
+    else ctx.settings.put({ capabilities: next }, 'owner')
     ctx.audit.log('capability_set', agent?.id, { slot, provider, ...(agent ? { agentId: agent.id } : {}) })
     return c.json(row(slot, { client: w.client }))
   })

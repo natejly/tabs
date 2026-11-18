@@ -10,7 +10,7 @@ const MIN = 60_000
 const ev = (id: string, o: Partial<Ev> = {}): Ev => ({ id, title: id, start: THU + 5 * MIN, allDay: false, declined: false, attendees: [], ...o })
 const run = async (fn: (c: { ctx: Ctx; posts: () => { text: string; why: string; plain?: boolean }[]; st: State }) => Promise<void>, patch: (c: Config) => void = () => {}) => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), new FakeBox())
-  ctx.settings.put({ timezone: 'UTC' })
+  ctx.settings.put({ timezone: 'UTC' }, 'owner')
   const real = { ...sources }
   sources.events = async () => []
   sources.mail = async () => undefined

@@ -438,7 +438,7 @@ test('disconnect cancels held sends', async () => {
 test('calendar: times are read in the owner time zone; create with attendees sends updates; update/delete never email', async () => {
   const s = mk()
   await signIn(s)
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   handler = (r) => {
     if (r.method === 'GET' && r.url.pathname.endsWith('/events'))
       return { json: { items: [{ id: 'e1', summary: 'Standup', start: { dateTime: '2026-10-21T09:00:00-04:00' }, end: { dateTime: '2026-10-21T09:15:00-04:00' }, attendees: [{ email: 'a@x.com', responseStatus: 'accepted' }], etag: 'junk' }] } }

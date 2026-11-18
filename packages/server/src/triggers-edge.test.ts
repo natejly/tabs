@@ -122,7 +122,7 @@ test('overlapping crew routine fires queue the later prompt', async () => {
 test('webhook secrets: regenerate kills the old URL; switching kind drops or mints the secret; same-kind update keeps it', async () => {
   const t = mk([[text('q')], [text('q')]])
   try {
-    t.ctx.settings.put({ allowWebhooks: true })
+    t.ctx.settings.put({ allowWebhooks: true }, 'owner')
     const r = t.ctx.scheduler.create(t.main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
     const old = secretOf(t.ctx, r.id)
     const regen = (await (await t.app.request(`/api/routines/${r.id}/webhook/regenerate`, { method: 'POST', headers: H })).json()) as { path: string }
@@ -153,7 +153,7 @@ test('webhook secrets: regenerate kills the old URL; switching kind drops or min
 test('webhook edge: empty body runs, deleted routine is 404, halted run is audited and not executed, no peer address works', async () => {
   const t = mk([[text('q')]])
   try {
-    t.ctx.settings.put({ allowWebhooks: true })
+    t.ctx.settings.put({ allowWebhooks: true }, 'owner')
     const r = t.ctx.scheduler.create(t.main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
     const k = secretOf(t.ctx, r.id)
     assert.equal((await t.app.request(`/hooks/${r.id}?k=${k}`, { method: 'POST' })).status, 202) // no body at all

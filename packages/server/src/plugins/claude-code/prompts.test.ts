@@ -183,7 +183,7 @@ t('ExitPlanMode is an owner card titled approve plan with the plan as detail and
 }, { perms: { agentDecides: true } }) // the model's default reply here is not an allow, so the owner decides
 
 const reviewer = (x: X, f: (r: { user: string }) => unknown): FakeClaude => { const c = x.claude; c.reviewer = f as never; return c }
-const lvl = (x: X, autonomy: 'careful' | 'balanced' | 'high'): void => void x.ctx.settings.put({ autonomy })
+const lvl = (x: X, autonomy: 'careful' | 'balanced' | 'high'): void => void x.ctx.settings.put({ autonomy }, 'owner')
 const owner = async (x: X, p: Promise<Verdict>, how: 'allow-once' | 'deny' = 'allow-once'): Promise<Verdict> => { await waitFor(() => !!x.rec.waiting?.approvalId); x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, how); return p }
 const approvalCard = (x: X): { model?: { decision: string; reason: string; by: string } } => x.ctx.tx.page(x.agentId, undefined, 50).find((e) => e.body.kind === 'approval')!.body as never
 const DEMO = path.join(os.tmpdir(), 'boathouse-demo')

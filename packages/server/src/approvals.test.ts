@@ -177,7 +177,7 @@ test('H5: reviewer allow on a host surface becomes ask', async () => {
   assert.equal(decide('host_read', 'auto-review', { verdict: 'block', reason: 'x' }).outcome, 'deny')
   const s = setup(() => ({ verdict: 'allow', reason: 'ok' }))
   try {
-    s.ctx.settings.put({ approvalModes: { host_shell: 'auto-review' } })
+    s.ctx.settings.put({ approvalModes: { host_shell: 'auto-review' } }, 'owner')
     void s.gate('host_shell')
     await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
     assert.equal(s.fake.reviews.length, 0) // a host surface never reaches a model: the owner is asked directly
@@ -202,7 +202,7 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
     assert.deepEqual(s.ctx.settings.get().autoReview.allowInstructions, ['Allow box_shell with command="ls"'])
 
     // owner turn: still waiting after the ttl; make-rule on a pending one denies it
-    s.ctx.settings.put({ autoReview: { allowInstructions: [] } })
+    s.ctx.settings.put({ autoReview: { allowInstructions: [] } }, 'owner')
     const p = s.gate('box_shell', new AbortController().signal, 'user')
     await waitFor(() => s.approvalEntries().length === 2)
     await new Promise((r) => setTimeout(r, 100))
@@ -629,7 +629,7 @@ test('finish() is atomic: a failing card update rolls back the record, and the w
 test('gate: Skip with an always-allow surface and a floor still raises a card, never ok', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never)
+    ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never, 'owner')
     const agent = ctx.agents.update(ctx.agents.ensureMain().id, { skipPermissions: true, autoMode: false } as never)
     const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
     const cases = [
