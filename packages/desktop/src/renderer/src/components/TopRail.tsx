@@ -80,10 +80,8 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
               return <Tip key={p.name} label={p.name} side="bottom"><button type="button" role="tab" className={`tr-tab tr-pin${on ? ' on' : ''}`} aria-selected={on} aria-label={p.name} data-pin={p.name.toLowerCase()} onClick={(e) => openPanel(owner, p.name, { beside: e.metaKey || e.ctrlKey })}><Icon name={p.icon} size={16} /></button></Tip>
             })}
             {owner && <span className="tr-div" role="separator" aria-orientation="vertical" />}
-            {bar && (<>
-              <Button variant="ghost" icon="chevron" className="tr-back" aria-label="Back" tip="Back" disabled={!bar.canBack} onClick={bar.act.back} />
-              <Button variant="ghost" icon="chevron" className="tr-fwd" aria-label="Forward" tip="Forward" disabled={!bar.canFwd} onClick={bar.act.forward} />
-            </>)}
+            <Button variant="ghost" icon="chevron" className="tr-back" aria-label="Back" tip="Back" disabled={!bar?.canBack} onClick={() => bar?.act.back()} />
+            <Button variant="ghost" icon="chevron" className="tr-fwd" aria-label="Forward" tip="Forward" disabled={!bar?.canFwd} onClick={() => bar?.act.forward()} />
             <BrowserStrip bots={bots} end={openBtn} />
           </div>
         )}
