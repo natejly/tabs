@@ -727,7 +727,23 @@ button.sysline:hover { color: var(--text-2); }
 .tool-group-head:hover { color: var(--text-2); }
 .tool-group-note { color: var(--text-3); opacity: .8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .tool-note { padding-left: var(--s-2); color: var(--text-3); font-size: var(--fs-1); }
-.tool-group-body { margin: var(--s-1) 0 0 var(--s-3); padding-left: var(--s-2); border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 1px; }
+.tool-group-body { margin: var(--s-1) 0 0 14px; padding-left: var(--s-3); border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 1px; } /* rail under the leading icon's centre (8px pad + 7) */
+@keyframes row-in { from { opacity: 0; translate: 0 4px; } }
+.collapse.open .tool-group-body > * { animation: row-in var(--dur-snap) var(--ease-out) both; }
+.collapse.open .tool-group-body > :nth-child(2) { animation-delay: 30ms; } .collapse.open .tool-group-body > :nth-child(3) { animation-delay: 60ms; } .collapse.open .tool-group-body > :nth-child(4) { animation-delay: 90ms; } .collapse.open .tool-group-body > :nth-child(5) { animation-delay: 120ms; } .collapse.open .tool-group-body > :nth-child(n+6) { animation-delay: 150ms; } /* stagger capped at 6 rows */
+/* Animated disclosure (components/entries/Collapse.tsx). Reduced motion zeroes transitions and animations globally. */
+.collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur-snap) var(--ease-out), opacity var(--dur-snap) var(--ease-out), visibility 0s linear var(--dur-snap); }
+.collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+.collapse-in { min-height: 0; overflow: hidden; }
+/* Leading icon slot: neutral icon cross-fades to the chevron on hover, focus and open. */
+.row-lead { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; }
+.row-lead > * { grid-area: 1 / 1; transition: opacity var(--dur-snap) var(--ease-out); }
+.row-lead.swap > .lead-chev { opacity: 0; }
+:is(.tool-head, .tool-group-head):is(:hover, :focus-visible, [aria-expanded='true']) .row-lead.swap > :not(.lead-chev) { opacity: 0; }
+:is(.tool-head, .tool-group-head):is(:hover, :focus-visible, [aria-expanded='true']) .row-lead.swap > .lead-chev { opacity: 1; }
+.plan-card > .collapse { margin-top: -6px; transition-property: grid-template-rows, opacity, visibility, margin-top; } /* a closed wrapper must not add a flex gap */
+.plan-card > .collapse.open { margin-top: 0; }
+.plan-card > .collapse > .collapse-in { display: flex; flex-direction: column; gap: 6px; }
 .glyph { display: inline-grid; place-content: center; }
 .glyph.ok { color: var(--ok); } .glyph.bad { color: var(--bad); } .glyph.muted { color: var(--text-3); }
 .spinner.sm { width: 12px; height: 12px; border-width: 1.5px; }
@@ -873,7 +889,7 @@ button.sysline:hover { color: var(--text-2); }
 .md th, .md td { border: 1px solid var(--border); padding: var(--s-1) var(--s-3); text-align: left; }
 .md th { background: var(--surface); font-weight: 600; }
 .md tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-hover) 45%, transparent); }
-.md.caret > :last-child:not(.codeblock):not(.md-table):not(.katex-display)::after { content: ''; display: inline-block; width: 7px; height: 1.05em; margin-left: 4px; vertical-align: text-bottom; border-radius: 1px; background: var(--text-2); animation: dot-pulse 1s ease-in-out infinite; }
+.md.caret > :last-child:not(.codeblock):not(.md-table):not(.katex-display)::after { content: ''; display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: text-bottom; border-radius: 1px; background: var(--text-2); } /* solid: the text already moves, a blink adds noise */
 
 /* empty / starters */
 
@@ -1326,7 +1342,6 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .composer { border-color: var(--control-border); }
 .tool-row.open { border: 0; }
 .tool-body pre { border: 0; background: var(--surface); }
-.tool-group-body { border-left: 0; }
 .codeblock { border: 0; }
 .codeblock-head { border: 0; }
 .bubble.user { border: 1px solid var(--border); } /* neutral raised bubble, not Bot-tinted */

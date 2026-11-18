@@ -1,7 +1,7 @@
 import { PreviewCard } from '../PreviewCard'
 import { ProviderLogo } from '../ProviderLogo'
 import type { Entry, ManifestItem, PayReason, TurnStats } from '@boathouse/protocol'
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
@@ -24,6 +24,7 @@ import { costLabel, decisionWidget, errorView, formatMs, noticeBlock, replyText,
 import { Avatar, useNow, Button, PopoverTrigger } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
+import { Collapse } from './Collapse'
 import { canRetry } from '../Workers'
 import { ApprovalCard } from './ApprovalCard'
 import { BotToolCard } from './BotCards'
@@ -80,15 +81,16 @@ function RetryTask({ id }: { id: string }) {
 
 export function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
   const [open, setOpen] = useState(false)
+  const bodyId = useId()
   const v = thinkingView(summary, streaming)
   return (
     <div className="thinking-row">
-      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((x) => !x)} disabled={!v.expandable}>
+      <button type="button" className="thinking-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((x) => !x)} disabled={!v.expandable}>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={11} /></span>
         <span className="thinking-label">{v.label}</span>
         {!open && v.preview && <span className="thinking-preview truncate">{v.preview}</span>}
       </button>
-      {open && v.expandable && <div className="thinking-body pre-wrap">{summary}</div>}
+      <Collapse open={open && v.expandable} lazy id={bodyId}><div className="thinking-body pre-wrap">{summary}</div></Collapse>
     </div>
   )
 }

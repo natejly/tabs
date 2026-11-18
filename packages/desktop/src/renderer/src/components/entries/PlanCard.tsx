@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { PlanItem } from '@boathouse/protocol'
 import { orderPlan, type PlanRow } from '../../lib/todoDag'
 import { Icon } from '../icons'
+import { Collapse } from './Collapse'
 
 const LABEL: Record<string, string> = {
   waiting: 'Waiting',
@@ -51,7 +52,7 @@ export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
       {done.length > 0 && (
         <>
           <button className="plan-done-toggle" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>{done.length} done</button>
-          {showDone && done.map(card)}
+          <Collapse open={showDone} lazy>{done.map(card)}</Collapse>
         </>
       )}
       {dev && edges.length > 0 && <pre className="plan-graph">{edges.join('\n')}</pre>}

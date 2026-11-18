@@ -42,7 +42,7 @@ const deny = (page: Page) => page.locator('.approval.pending').getByRole('button
 
 /** Open the pending card's Details until `field` shows (a just-denied card can still match for a moment). */
 const openDetails = (page: import('@playwright/test').Page, field: import('@playwright/test').Locator) => expect(async () => {
-  if (!(await field.isVisible())) await page.locator('.approval.pending .approval-details:not([open]) > summary').first().click({ timeout: 1000 })
+  if (!(await field.isVisible())) await page.locator('.approval.pending .approval-details:not(.open) > .approval-details-toggle').first().click({ timeout: 1000 })
   await expect(field).toBeVisible({ timeout: 1000 })
 }).toPass({ timeout: 30_000 })
 
@@ -58,7 +58,7 @@ test('write card: Content keeps its line breaks, clamps, and Show more reveals t
     expect((await val.boundingBox())!.height).toBeGreaterThan(lineH * 1.5)
     await deny(page)
     await say(page, 'u7 six')
-    const six = page.locator('.approval.pending .pres-field', { hasText: 'Content' }).locator('.pres-value')
+    const six = page.locator('.approval.pending .pres-field', { hasText: 'Day 6' }).locator('.pres-value') // not the just-denied card's field
     await openDetails(page, six)
     await expect(six).toHaveClass(/clamp/)
     const lh = await six.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight))
