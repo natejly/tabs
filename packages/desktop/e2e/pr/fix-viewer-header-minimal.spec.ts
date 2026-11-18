@@ -150,9 +150,10 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
     const o = (await open.boundingBox())!
     expect(o.x + o.width, `${name}: Open inside the window`).toBeLessThanOrEqual(page.viewportSize()?.width ?? 1e5)
     if ((await layout()) !== 'hidden') {
-      const edge = await rail.locator('.bs').evaluate((b) => Math.min(b.getBoundingClientRect().right, ...[...b.children].map((c) => c.getBoundingClientRect().right).filter((r) => r > 0).slice(-1))) // the strip's last control: the last tab, or the All tabs chevron when they overflow
-      expect(o.x - edge, `${name}: Open sits right after the last tab`).toBeGreaterThanOrEqual(0)
-      expect(o.x - edge, `${name}: Open sits right after the last tab`).toBeLessThanOrEqual(12)
+      // Open follows the last chip within a few px, or (chips overflowing) sits sticky at the scroller's edge.
+      const g = await rail.locator('.bs-scroll').evaluate((sc) => ({ scrollRight: sc.getBoundingClientRect().right, lastRight: [...sc.querySelectorAll('.bs-tab')].at(-1)!.getBoundingClientRect().right }))
+      const adjacent = o.x - g.lastRight >= 0 && o.x - g.lastRight <= 12, sticky = Math.abs(o.x + o.width - g.scrollRight) <= 3
+      expect(adjacent || sticky, `${name}: Open sits right after the last tab (gap ${o.x - g.lastRight}, scroller edge ${g.scrollRight - o.x - o.width})`).toBe(true)
     }
     if ((await layout()) !== 'hidden') { // the active tab is one shape with the Stage: same surface, foot on the rail's bottom edge, no border
       const on = rail.locator('.bs-tab.on')
@@ -175,7 +176,7 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
     const l = (await layout())!
     if (!seen.has(l)) { seen.add(l); await check(l) }
     if (l === 'hidden') await expect(rail.locator('.tr-layout svg path')).toHaveAttribute('d', PANEL_PATH)
-    await page.keyboard.press('ControlOrMeta+Shift+b')
+    await rail.locator('.tr-layout').click() // cycles split, full, chat only (the same as ⌘⇧B, which a focused page field would swallow)
     await page.waitForTimeout(300)
   }
   for (const l of size.width > 1000 ? ['full', 'hidden', 'split'] : ['full', 'hidden']) expect([...seen], l).toContain(l) // 900px may have no split: the Stage has the window
