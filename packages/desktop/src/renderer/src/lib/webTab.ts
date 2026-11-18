@@ -14,6 +14,7 @@ const write = (key: string, v: unknown, st?: Store): void => { try { (st ?? loca
 export const webUrlOf = (ref: string, st?: Store): string => read<Record<string, string>>(URLS, {}, st)[ref] ?? ''
 export function setWebUrl(ref: string, url: string, st?: Store): void {
   const m = read<Record<string, string>>(URLS, {}, st)
+  if (url.length > 2048) { try { const u = new URL(url); url = (u.origin + u.pathname).slice(0, 2048) } catch { url = '' } } // a 200 KB query must not fill the store and stop every later write: keep the site and path
   if (m[ref] === url) return
   m[ref] = url
   const keys = Object.keys(m)

@@ -272,3 +272,26 @@ test('sign-in offer: siteHost allows https and loopback http only; forSite keeps
   assert.deepEqual(forSite('http://example.com/', [ck('.example.com')], [lg('https://example.com')]), { cookies: [], logins: [] })
   assert.ok(!/password_value|\.value\b/.test(LOGIN_FORM_SCRIPT)) // the detector reads no field values
 })
+
+test('reader: a corrupt History or Login Data db costs that one part, not the bookmarks or the import', darwin, async () => {
+  const root = fixture()
+  writeFileSync(join(root, 'Default', 'History'), 'this is not a sqlite database')
+  writeFileSync(join(root, 'Default', 'Login Data'), 'neither is this')
+  const r = await readChrome('Default', { cookies: true, passwords: true, bookmarks: true, history: true }, { root, now: () => NOW, keychain: async () => PASSWORD })
+  assert.ok(r.bookmarks.length > 0, 'bookmarks still read')
+  assert.ok(r.cookies.length > 0, 'cookies still read')
+  assert.deepEqual([r.history.length, r.logins.length], [0, 0])
+  assert.deepEqual([...r.failed].sort(), ['history', 'passwords'], 'the parts that could not be read are named')
+})
+
+test('a stored import with the wrong shape never breaks the New tab or suggestions', async () => {
+  const { cleanStore } = await import('./chromeOwnerLogic')
+  const s = cleanStore({ importedAt: 'x', bookmarks: null, history: [{ kind: 'visited', title: 5, url: 'https://ok.example/a', at: NOW, visits: 2 }, null, 'str', { url: 7 }, { kind: 'visited', title: 'Fine', url: 'https://fine.example/', at: NOW }], logins: 'no', cookies: {}, icons: [] })
+  assert.deepEqual(s.bookmarks, [])
+  assert.deepEqual(s.logins, [])
+  assert.equal(s.importedAt, 0)
+  assert.deepEqual(s.history.map((h) => h.url), ['https://ok.example/a', 'https://fine.example/'])
+  assert.equal(typeof s.history[0]!.title, 'string')
+  assert.doesNotThrow(() => { homeSites(s); suggest(s, 'fi', NOW) })
+  assert.deepEqual(cleanStore(null).history, [])
+})
