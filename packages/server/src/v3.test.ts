@@ -49,10 +49,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'genui', 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'claude-code', 'chromectl', 'ownerprofile', 'selfimprove', 'recovery', 'python']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'genui', 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'claude-code', 'opencode', 'chromectl', 'ownerprofile', 'selfimprove', 'recovery', 'python']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'steerack', 'steerplan', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'briefings', 'capture', 'chromectl', 'boathouse-browser', 'backup', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'handoff', 'insight', 'selfimprove', 'recovery', 'claude-plan', 'python', 'botthreads', 'missions', 'usage', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'steerack', 'steerplan', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'opencode', 'briefings', 'capture', 'chromectl', 'boathouse-browser', 'backup', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'handoff', 'insight', 'selfimprove', 'recovery', 'claude-plan', 'python', 'botthreads', 'missions', 'usage', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')
@@ -336,7 +336,7 @@ for (const src of ['read_big', 'plain_big'] as const)
 
 // ---- L5 plan / L6 final step ----
 
-test('L5: todo_write updates one plan entry in place per turn', async () => {
+test('L5: todo_write updates one plan entry in place per turn, and a later turn updates a still-open plan', async () => {
   const todos = (...s: string[]) => ({ todos: s.map((status, i) => ({ content: `step ${i + 1}`, status })) })
   const script: Script = [
     [toolUse('p1', 'todo_write', todos('in_progress', 'pending', 'pending'))],
@@ -355,7 +355,10 @@ test('L5: todo_write updates one plan entry in place per turn', async () => {
     assert.ok(b.kind === 'plan' && b.todos[0].status === 'completed' && b.todos[1].status === 'in_progress')
     assert.equal(b.kind === 'plan' && b.todos.length, 3)
     await run(ctx, main.id, 'm2', 'another')
-    assert.equal(entries(ctx, main.id, 'plan').length, 2) // a new turn gets its own card
+    // #935: the plan was still open (a step in progress), so turn 2's todo_write updates that card instead of adding a second; a finished plan gets its own card (steerplan.dock.test)
+    const after = entries(ctx, main.id, 'plan')
+    assert.equal(after.length, 1)
+    assert.ok(after[0].body.kind === 'plan' && after[0].body.todos.length === 1) // the old 3-step list was replaced by turn 2's single step
     const bad = toolOut(ctx, main.id, 'p1')!
     assert.equal(bad.status, 'done')
   })

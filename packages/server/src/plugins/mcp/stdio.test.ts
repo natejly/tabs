@@ -93,12 +93,12 @@ test('creation paths: a device token, the generic connect route, a package, a Bo
   // the open connect route (devices reach it too) refuses every local-command field, owner token or not
   for (const extra of [{ command: 'node' }, { transport: 'stdio' }, { args: ['x'] }, { env: { A: 'b' } }, { stdio: { command: 'node' } }, { folders: [] }, { unsandboxed: true }])
     for (const h of [H, D]) assert.equal((await s.post('/api/apps/mcp/connect', { name: 'x', url: 'https://example.com/mcp', ...extra }, h)).status, 403, JSON.stringify(extra))
-  // no other code writes the server store: the only importers of the MCP server module are the mcp plugin itself and the package installer (whose records never carry stdio)
+  // no other code writes the server store: the only importers of the MCP server module are the mcp plugin itself, the package installer (whose records never carry stdio) and the package hook runner (reads a record, never writes)
   const src = path.resolve(here, '../..')
   const writers: string[] = []
   const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(ts|mjs)$/.test(e.name) && !/\.test\.ts$/.test(e.name) && /mcp\/servers\.js|store(<[^>]*>)?\('mcp_servers'\)/.test(fs.readFileSync(f, 'utf8'))) writers.push(path.relative(src, f)) } }
   walk(src)
-  assert.deepEqual(writers.filter((f) => !f.startsWith(`plugins${path.sep}mcp${path.sep}`)), [`plugins${path.sep}packages${path.sep}store.ts`])
+  assert.deepEqual(writers.filter((f) => !f.startsWith(`plugins${path.sep}mcp${path.sep}`)), [`plugins${path.sep}packages${path.sep}hooks.ts`, `plugins${path.sep}packages${path.sep}store.ts`]) // hooks.ts only reads a record to call its mcp_tool hook (#905)
   // a package manifest cannot declare a command, a transport, or a non-https URL
   const base = { format: 1, id: 'acme', name: 'Acme', version: '1.0.0', description: 'x', skills: [], mcp: [] as unknown[] }
   const pkg = (mcp: unknown) => validate(fromFolder({ 'boathouse-plugin.json': JSON.stringify({ ...base, mcp: [mcp] }) }))
