@@ -71,7 +71,12 @@ test('ownWorktree trusts the recorded path, with the default layout as the fallb
   assert.equal(ownWorktree(folder), true)
   assert.equal(ownWorktree({ ...folder, cwd: '/repo' }), false) // recorded elsewhere
   assert.equal(ownWorktree({ cwd: '/o/Repo-abc/fix-1', branch: 'bh/fix-1' }), false) // no record, not the default layout
-  assert.equal(ownWorktree({ cwd: '/r/.claude/worktrees/x', branch: 'x' }), true) // old record
+  assert.equal(ownWorktree({ cwd: '/r/.claude/worktrees/x', branch: 'x' }), true) // old record: exact default layout
+  assert.equal(ownWorktree({ cwd: '/r/.claude/worktrees/x', branch: 'x' }, '/r'), true)
+  assert.equal(ownWorktree({ cwd: '/r/.claude/worktrees/x', branch: 'x', madeWt: '' }), false) // a record that says it made nothing
+  assert.equal(ownWorktree({ cwd: '/tmp/x/worktrees/other', branch: 'other' }), false) // hand-made, loose path
+  assert.equal(ownWorktree({ cwd: '/r/.claude/worktrees/manual', branch: 'manual', madeWt: '' }), false)
+  assert.equal(ownWorktree({ cwd: '/r/.claude/worktrees/x', branch: 'x' }, '/elsewhere'), false)
   const ship = { mode: 'pr' as const, base: 'origin/main', authorised: true }
   assert.equal(shipAllowed({ ...folder, ship }, 'Bash', { command: 'git push -u origin bh/fix-1' }), true)
   assert.equal(editsAllowed({ ...folder, cwd: os.tmpdir(), madeWt: os.tmpdir() }, { id: 'r', label: 'r', path: '/r', base: 'b', permissionMode: 'edits' }, 'Edit', { file_path: 'a.ts' }), true)
