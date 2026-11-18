@@ -40,7 +40,7 @@ test('⌘N commands: every item reachable by ArrowDown', async ({ page }) => {
   await open(page)
   await page.locator('.palette input').fill('>')
   expect(await page.locator('.palette-list li[role=option]').count()).toBeGreaterThan(25)
-  for (const n of ['New bot', 'New crew', 'New routine', 'Template: Coding', 'Bots settings']) await expect(page.getByRole('option', { name: n, exact: true })).toBeVisible()
+  for (const n of ['New bot', 'New crew', 'New routine', 'Template: Coding', 'Models settings']) await expect(page.getByRole('option', { name: new RegExp(`^${n}( |$)`) })).toBeVisible() // the selected row's name carries its hint (Create ↵); the Bots settings page is gone (Bots edit in their own editor)
   await expect(page.getByRole('option', { name: 'Activity', exact: true })).toHaveCount(0)
   await expect(page.getByRole('option', { name: 'Usage', exact: true })).toHaveCount(0)
   await walk(page)
@@ -63,10 +63,15 @@ test('⌘N commands: ArrowUp from the top wraps to the last command, scrolled in
   await devOn(page)
   await open(page)
   await page.locator('.palette input').fill('>')
+  await expect.poll(() => page.locator('.palette-list li[role=option]').count()).toBeGreaterThan(25) // plugin actions load after the box opens and re-render the list
   await page.keyboard.press('ArrowUp')
-  const sel = page.locator('.palette-list li[aria-selected=true]')
-  await expect(sel).toHaveCount(1)
-  await expectInside(sel, page.locator('.palette-list'), 'last row scrolled into view')
+  // In the page, not via boxOf: the list re-renders as late actions land, and a row that is briefly detached has no box.
+  await expect.poll(() => page.evaluate(() => {
+    const row = document.querySelector('.palette-list li[aria-selected=true]'), list = document.querySelector('.palette-list')
+    if (!row || !list) return false
+    const a = row.getBoundingClientRect(), b = list.getBoundingClientRect()
+    return a.height > 0 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1
+  }), { message: 'last row scrolled into view' }).toBe(true)
   await page.keyboard.press('Escape')
 })
 

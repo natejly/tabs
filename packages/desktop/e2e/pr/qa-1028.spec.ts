@@ -1,9 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
 import { openLibraryFile } from '../library'
 import { openSettingsPage } from '../settingsNav'
 
+deleteBotsItCreates()
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 type Env = { url: string; token: string; fakeScript: string }
 const call = (env: Env, method: string, path: string, body?: unknown, extra: Record<string, string> = {}) =>
@@ -46,6 +47,7 @@ test.describe('approval card', () => {
       await send(page, 'qa1028 safe write')
       const card = page.locator('.approval.pending')
       await expect(card).toBeVisible({ timeout: 20_000 })
+      await card.getByRole('button', { name: 'Details', exact: true }).click() // a pending card is compact: the intent and the raw action sit inside Details
       const intent = card.locator('.approval-intent'), raw = card.locator('pre.approval-detail, .pres') // tools with a presentation show it (not the bare pre) under the intent
       await expect(intent).toContainText(/\S/)
       await expect(raw).toContainText('qa1028.txt')
@@ -75,6 +77,7 @@ test.describe('approval card', () => {
     await call(env, 'PATCH', `/api/agents/${bot}`, { plugins: [...new Set([...(made.plugins ?? []), 'computer'])] }) // a new Bot has no computer since #637; the scripted box_write_file needs it
     try {
       await askEverything(env)
+      await page.reload(); await page.locator('.rail').waitFor() // a Bot made over the API reaches the box only after a refresh
       await openBot(page, 'Chip Bot')
       await send(page, 'qa1028 chip write')
       const card = page.locator('.approval.pending')
@@ -92,7 +95,7 @@ test.describe('approval card', () => {
       await send(page, 'qa1028 chip write')
       await expect(card).toBeVisible({ timeout: 20_000 }) // revoked: asks again
       await card.getByRole('button', { name: /^Not now/ }).click()
-    } finally { restore(); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}) }
+    } finally { restore(); await page.reload().catch(() => {}); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}) } // reload first: deleting the open Bot under a live page logs a 404
   })
 })
 
@@ -133,9 +136,11 @@ test('Option+Up/Down steps through messages from an empty composer only', async 
 
 
 test.describe('dictation (mocked audio)', () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, env }) => {
+    await call(env, 'POST', '/api/agents', { name: 'Dictation Bot' }) // the seed gives Bot 03 a long title, so "Bot 03" never matched a Bot
+    await page.reload(); await page.locator('.rail').waitFor() // a Bot made over the API reaches the box only after a refresh
     await page.evaluate(() => { (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio = true })
-    await openBot(page, 'Bot 03')
+    await openBot(page, 'Dictation Bot')
     await composer(page).fill('keep me')
   })
   test.afterEach(async ({ page }) => {
@@ -167,8 +172,10 @@ test.describe('dictation (mocked audio)', () => {
 })
 
 test.describe('bubble colors', () => {
-  test('owner bubble text is readable on its fill; bot reply text reads on its paper', async ({ page }) => {
-    await openBot(page, 'Bot 04')
+  test('owner bubble text is readable on its fill; bot reply text reads on its paper', async ({ page, env }) => {
+    await call(env, 'POST', '/api/agents', { name: 'Bubble Bot' }) // the seed gives Bot 04 a unicode title
+    await page.reload(); await page.locator('.rail').waitFor()
+    await openBot(page, 'Bubble Bot')
     await send(page, 'tint check')
     // The owner bubble is a neutral raised bubble now (no Bot tint): readable text on a visible fill.
     const bubble = page.locator('.bubble.user').last()
@@ -176,7 +183,7 @@ test.describe('bubble colors', () => {
     const { bg, fg } = await bubble.evaluate((el) => { const c = getComputedStyle(el); return { bg: c.backgroundColor, fg: c.color } })
     expect(bg).not.toBe('rgba(0, 0, 0, 0)')
     const ratio = (a: string, b: string) => {
-      const lum = (c: string) => { const [r, g, bl] = c.match(/[\d.]+/g)!.map(Number).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl! }
+      const lum = (c: string) => { const k = c.startsWith('color(') ? 255 : 1 /* color-mix results compute to color(srgb 0-1 ...) */; const [r, g, bl] = c.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((v) => v * k).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl! }
       return (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
     }
     expect(ratio(fg, bg), 'owner bubble text contrast on its own fill').toBeGreaterThan(7)
@@ -184,7 +191,7 @@ test.describe('bubble colors', () => {
     await expect(reply).toBeVisible({ timeout: 20_000 })
     // Replies sit on white paper in both themes (md white paper), so in dark the text is not --text: it must read against the paper it is on.
     const [fgL, bgL] = await reply.evaluate((el) => {
-      const lum = (c: string) => { const [r, g, b] = c.match(/[\d.]+/g)!.map(Number).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
+      const lum = (c: string) => { const k = c.startsWith('color(') ? 255 : 1; const [r, g, b] = c.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((v) => v * k).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
       let bg = el as Element | null
       while (bg && /rgba\(.*, 0\)$|transparent/.test(getComputedStyle(bg).backgroundColor)) bg = bg.parentElement
       return [lum(getComputedStyle(el).color), lum(bg ? getComputedStyle(bg).backgroundColor : 'rgb(255, 255, 255)')]

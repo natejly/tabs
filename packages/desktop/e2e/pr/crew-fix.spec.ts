@@ -19,7 +19,8 @@ test('New crew dialog creates a crew and ⌘I shows its members', async ({ page 
   await dlg.getByRole('checkbox', { name: /Bot 01/ }).click()
   await dlg.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dlg).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Crew Rowers' }).getByText('1 Bot')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Crew Rowers' })).toBeVisible()
+  await expect(page.getByTestId('chat-identity')).toContainText('1 Bot') // the crew pill lives in the top rail, above the room (#920)
 
   const pane = page.locator(PANE)
   await expect(pane).toHaveCount(0)

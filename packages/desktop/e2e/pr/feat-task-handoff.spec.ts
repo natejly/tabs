@@ -42,7 +42,7 @@ test.afterEach(async ({ env }) => {
 
 const freshBot = async (env: Env, name: string) => {
   const bot = (await api(env, 'POST', '/api/agents', { name: `${name} ${Date.now()}` })) as { id: string; name: string; currentSessionId: string }
-  await expect.poll(async () => ((await api(env, 'GET', `/api/agents/${bot.id}/transcript?limit=20`)).entries ?? []).some((e: { body: { kind: string } }) => e.body.kind === 'assistant_text'), { timeout: 30_000 }).toBe(true)
+  // A new Bot no longer opens with a setup turn (onboarding rebuild), so there is nothing to wait out before the first message.
   return bot
 }
 const open = async (page: Page, name: string) => {

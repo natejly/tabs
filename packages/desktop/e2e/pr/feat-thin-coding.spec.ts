@@ -221,10 +221,10 @@ test('card actions: approve and deny post their action, Stop, Resume, steer, ref
     const last = async () => (await acts(page)).at(-1)
     const ap = wg(page, 'Fix flaky test')
     await ap.getByRole('button', { name: 'Approve', exact: true }).click()
-    await expect.poll(last).toEqual({ id: 'thin-approve', body: { action: 'approve' } })
+    await expect.poll(last).toEqual({ id: 'thin-approve', body: { action: 'approve', input: { approvalId: 'ap1' } } }) // the card answers only the ask it showed (5c331bd1)
     await expect(ap.getByRole('button', { name: 'Deny', exact: true })).toBeEnabled() // the frame re-enables after the action settles
     await ap.getByRole('button', { name: 'Deny', exact: true }).click()
-    await expect.poll(last).toEqual({ id: 'thin-approve', body: { action: 'deny' } })
+    await expect.poll(last).toEqual({ id: 'thin-approve', body: { action: 'deny', input: { approvalId: 'ap1' } } })
 
     const run = wg(page, 'Add hello route')
     const box = run.getByRole('textbox', { name: 'Tell it something' })
