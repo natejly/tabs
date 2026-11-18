@@ -69,6 +69,36 @@ test('one Mac approval in chat does not waive floors or danger hits', async () =
 })
 
 
+test('Ask first: after the chat Mac approval, a plain rm / unlink / mv / overwrite still raises a card; reads do not', async () => {
+  const ask = (command: string) => runCall('host_shell', { command }, { mac: true, allowMac: true, auto: false, settings: { autonomy: 'careful' } })
+  for (const command of ['rm notes.txt', 'unlink notes.txt', 'mv x /dev/null', 'mv a b', 'echo hi > notes.txt', 'ls && rm notes.txt', "sh -c 'rm notes.txt'"]) {
+    const r = await ask(command)
+    assert.equal(r.pending, 1, command)
+    assert.equal(r.go, false, command)
+  }
+  for (const command of ['ls -la', 'cat notes.txt', 'echo hi >> notes.txt', 'echo hi > /dev/null']) {
+    const r = await ask(command)
+    assert.equal(r.pending, 0, command)
+    assert.equal(r.go, true, command)
+  }
+})
+
+test('Act and Auto keep today: a plain overwrite after the Mac approval asks nothing more than a read does', async () => {
+  const cfg = { mac: true, allowMac: true, settings: { autonomy: 'high' } } as const
+  const act = await runCall('host_shell', { command: 'rm notes.txt' }, { ...cfg, auto: false })
+  assert.equal(act.pending, 0)
+  assert.equal(act.go, true)
+  const skip = await runCall('host_shell', { command: 'rm notes.txt' }, { ...cfg, skip: true })
+  assert.equal(skip.pending, 0)
+  const auto = { mac: true, allowMac: true, key: true, auto: true, settings: { autonomy: 'balanced' } } as const
+  for (const command of ['echo hi > notes.txt', 'mv a b']) { // Auto's own classifier decides these, as before
+    const a = await runCall('host_shell', { command }, auto)
+    const b = await runCall('host_shell', { command: 'ls' }, auto)
+    assert.equal(a.pending, b.pending, command)
+  }
+})
+
+
 test('loop gives a tool the turn id: non-empty and the same for two calls in one turn', async () => {
   const ids: (string | undefined)[] = []
   await runCall('acme_turn', {}, { auto: false, pre: [['acme_turn', {}]], plugins: [plug([{ name: 'acme_turn', run: async (_i: unknown, c: { turnId?: string }) => (ids.push(c.turnId), 'ok') }])] as never[] })
