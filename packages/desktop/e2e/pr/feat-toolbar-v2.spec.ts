@@ -49,7 +49,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await expect(rail.locator('.sw-btn')).toHaveCount(0)
   await expect(rail.getByRole('button', { name: 'Back' })).toBeVisible()
   await expect(rail.getByRole('button', { name: 'Forward' })).toBeVisible()
-  await expect(rail.getByRole('button', { name: 'Reload' })).toBeVisible()
+  await expect(rail.getByRole('button', { name: 'Reload' })).toHaveCount(0) // reload is ⌘R and in the ⋯ menu, not in the tab
   await expect(rail.getByRole('button', { name: /^Hand this page to/ })).toBeVisible()
   expect((await rail.getByRole('button', { name: /^Hand this page to/ }).boundingBox())!.width).toBeLessThanOrEqual(32) // icon only: the Bot's face
   await expect(page.locator('.web-bar')).toHaveCount(0) // no second row in the panel
@@ -57,7 +57,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   const more = rail.getByRole('button', { name: 'More' })
   await more.click()
   expect(await more.evaluate((e) => e.matches(':focus-visible'))).toBe(false) // a mouse click draws no focus rectangle
-  for (const n of ['Find in page', 'Open in Chrome', 'Copy link', 'Inspect', /Import sign-ins/]) await expect(page.getByRole('menuitem', { name: n })).toBeVisible()
+  for (const n of ['Find in page', 'Reload', 'Open in Chrome', 'Copy link', 'Inspect', /Import sign-ins/]) await expect(page.getByRole('menuitem', { name: n })).toBeVisible()
   await more.click() // close with the mouse: no focus rectangle drawn
   await expect(page.getByRole('menu')).toHaveCount(0)
   expect(await more.evaluate((e) => e.matches(':focus-visible'))).toBe(false)

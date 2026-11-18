@@ -52,7 +52,6 @@ html[data-rail-hidden] .top-rail { padding-left: 84px; } /* the traffic lights s
 .top-rail .bs-tab.on { flex: 0 1 160px; }
 .top-rail .bs-tab.field { flex: 1 1 260px; min-width: 150px; }
 .top-rail .bs-body { padding: 0 var(--s-2); gap: var(--s-2); font-size: 13px; }
-.top-rail .bs-tab:not(.on) .bs-x { display: none; }
 .bs-field { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-1); padding: 0 2px 0 var(--s-2); color: var(--text); }
 .bs-field .bs-addr { flex: 1; min-width: 0; justify-content: flex-start; font-weight: 400; font-size: 14px; padding: 0 var(--s-1); }
 .bs-field .bs-addr .ui-btn-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -60,7 +59,15 @@ html[data-rail-hidden] .top-rail { padding-left: 84px; } /* the traffic lights s
 .bs-path { color: var(--text-3); }
 .bs-field .ui-btn { height: 24px; width: auto; }
 .bs-field .ui-btn.icon { width: 24px; }
-.bs-tab.field .bs-x { right: 2px; top: 4px; }
-.bs-tab.field:not(:hover) .bs-x:not(:focus-visible) { opacity: 0; } /* a × inside the address reads as "clear": it shows only while the pointer is over the field (⌘W closes the tab) */
-.bs-tab.field .bs-field { padding-right: 24px; }
 .top-rail .bs-more svg { transform: rotate(90deg); }
+
+/* Chips: 6px between them, 8px before whatever follows the last one (the chevron, +, the right group). The × has its own 20px slot at the end of the chip, so the label truncates before it; it shows on hover or keyboard focus only. */
+.top-rail .bs-list { gap: 6px; }
+.top-rail .bs { gap: 8px; }
+.tr-stage { gap: 8px; }
+/* The × slot shrinks to nothing in a chip too narrow for it (an icon-only chip). A web chip shows the site's name, not the page's title (the title stays in the DOM and the tooltip). */
+.top-rail .bs-x { position: static; flex: 0 1 20px; min-width: 0; height: 20px; margin: 0 4px 0 0; padding: 0; overflow: hidden; opacity: 0; }
+.top-rail .bs-tab.on .bs-x { opacity: 0; }
+.top-rail .bs-tab:hover .bs-x, .top-rail .bs-tab:has(:focus-visible) .bs-x, .top-rail .bs-x:focus-visible { opacity: 1; }
+.top-rail .bs-site { display: block; flex: 1; min-width: 0; }
+.top-rail .bs-title:has(+ .bs-site) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
