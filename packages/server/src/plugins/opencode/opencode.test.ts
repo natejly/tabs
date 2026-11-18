@@ -14,7 +14,7 @@ import { ocApi } from './api.js'
 import { startServer, TEST_BIN, TEST_HOME } from './cli.js'
 import { startFakeOpenAI, writeFakeConfig, type FakeOpenAI } from './fakeopenai.js'
 import './index.js' // registers the engine
-import { mapModel, pickModel } from './models.js'
+import { mapModel, pickListed } from './models.js'
 import { claudeInput, claudeName, sessionRules, toGateCall } from './perm.js'
 
 const BIN = process.env[TEST_BIN] ?? ['/opt/homebrew/bin/opencode', '/usr/local/bin/opencode'].find((p) => fs.existsSync(p))
@@ -30,12 +30,12 @@ test('mapModel: Bot models map to OpenCode providers; unsupported ones are undef
   for (const none of ['local:llama', 'claude-cli:sonnet', 'groq-custom:x', 'sonnet', '', undefined, 'anthropic:']) assert.equal(mapModel(none), undefined, String(none))
 })
 
-test('pickModel: the Bot model when OpenCode lists it, else OpenCode\'s default', () => {
+test('pickListed: the Bot model when OpenCode lists it, else OpenCode\'s default', () => {
   const list = [{ providerID: 'anthropic', id: 'a', enabled: true }, { providerID: 'openai', id: 'b', enabled: false }]
-  assert.deepEqual(pickModel(list, { providerID: 'anthropic', id: 'a' }, { providerID: 'z', id: 'd' }), { ref: { providerID: 'anthropic', id: 'a' }, fromBot: true })
-  assert.deepEqual(pickModel(list, { providerID: 'openai', id: 'b' }, { providerID: 'z', id: 'd' }), { ref: { providerID: 'z', id: 'd' }, fromBot: false }) // disabled
-  assert.deepEqual(pickModel(list, { providerID: 'anthropic', id: 'nope' }, undefined), { fromBot: false })
-  assert.deepEqual(pickModel(list, undefined, { providerID: 'z', id: 'd' }), { ref: { providerID: 'z', id: 'd' }, fromBot: false })
+  assert.deepEqual(pickListed(list, { providerID: 'anthropic', id: 'a' }, { providerID: 'z', id: 'd' }), { ref: { providerID: 'anthropic', id: 'a' }, fromBot: true })
+  assert.deepEqual(pickListed(list, { providerID: 'openai', id: 'b' }, { providerID: 'z', id: 'd' }), { ref: { providerID: 'z', id: 'd' }, fromBot: false }) // disabled
+  assert.deepEqual(pickListed(list, { providerID: 'anthropic', id: 'nope' }, undefined), { fromBot: false })
+  assert.deepEqual(pickListed(list, undefined, { providerID: 'z', id: 'd' }), { ref: { providerID: 'z', id: 'd' }, fromBot: false })
 })
 
 test('toGateCall: every OpenCode tool becomes the Claude tool the policy already knows, with absolute paths', () => {
