@@ -125,7 +125,7 @@ t('code start: none runs in the repo, an existing worktree path works, bad input
 
 t('a Bot sees only its own sessions; another Bot gets "No such session"', hold, async (x) => {
   const mine = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'mine', worktree: 'none' }))
-  const theirs = idOf(await x.call(x.other, 'code', { action: 'start', repo: 'r1', prompt: 'theirs', worktree: 'none' }))
+  const theirs = idOf(await x.call(x.other, 'code', { action: 'start', repo: 'r1', prompt: 'theirs', worktree: 'new', branch: 'theirs' }))
   const list = await x.call(x.agentId, 'code_status', {})
   assert.match(list, new RegExp(mine))
   assert.doesNotMatch(list, new RegExp(theirs))
@@ -203,12 +203,12 @@ t('E21: start below 20% free memory is refused with no confirm path; the tool no
   assert.equal(x.fakes.length, 1)
 })
 
-t('E21: a fourth concurrent start is refused naming the cap; maxSessions in the config changes it', hold, async (x) => {
-  for (const n of [1, 2, 3]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: `cap-${n}` }), /Started session/)
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-4' }), /limit of 3 concurrent sessions/)
-  assert.equal(x.fakes.length, 3)
-  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 4 })
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-4' }), /Started session/)
+t('E21: a fifth concurrent start is refused naming the cap; maxSessions in the config changes it', () => [...hold(), [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
+  for (const n of [1, 2, 3, 4]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: `cap-${n}` }), /Started session/)
+  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5' }), /limit of 4 concurrent sessions/)
+  assert.equal(x.fakes.length, 4)
+  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 5 })
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5' }), /Started session/)
 })
 
 t('there is no HTTP route to start a session', hold, async (x) => {
@@ -239,8 +239,8 @@ t('code message on the one running session needs no id: it is delivered to it', 
 })
 
 t('several running sessions: words pick one; no words and several fit is a plain question, never a guess', hold, async (x) => {
-  const a = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'a', title: 'Fix login test', worktree: 'none' }))
-  const b = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'b', title: 'Add dark mode', worktree: 'none' }))
+  const a = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'a', title: 'Fix login test', worktree: 'new' }))
+  const b = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'b', title: 'Add dark mode', worktree: 'new' }))
   const ask = /2 sessions are running: (?=.*Fix login test)(?=.*Add dark mode).*Ask the owner in plain words/
   assert.match(String(await x.call(x.agentId, 'code', { action: 'message', prompt: 'x' }).catch((e: Error) => e.message)), ask)
   assert.match(String(await x.call(x.agentId, 'code', { action: 'stop' }).catch((e: Error) => e.message)), ask)
@@ -272,12 +272,12 @@ t('claude-code is a listed built-in plugin (Settings > Plugins) and its row foll
   const row = () => appRows(x.ctx).find((r) => r.id === 'claude-code')
   assert.equal(row()?.kind, 'builtin')
   assert.equal(row()?.enabledGlobally, true)
-  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] }, 'owner')
   assert.equal(row()?.enabledGlobally, false)
 })
 
 t('plugin off: every route is 404 and the start tool refuses', hold, async (x) => {
-  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] }, 'owner')
   for (const [p, m] of [['/summary', 'GET'], ['/sessions', 'GET'], ['/config', 'GET']] as const) assert.equal((await x.http(p, m)).status, 404, p)
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x' }), /Claude Code is off/)
   assert.equal(x.fakes.length, 0)
@@ -369,13 +369,13 @@ t('routes: mergeInto must be a checkout of the same repo (a worktree is fine)', 
 })
 
 t('budget: code start returns the limit error and never starts the SDK when the hard stop is hit', hold, async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } })
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } }, 'owner')
   x.ctx.usage.record({ agentId: x.agentId, source: 'claude-code', model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' }), /Daily claude-code spend limit reached/)
   assert.equal(x.fakes.length, 0)
   assert.equal(sessions(x.ctx).list().length, 0)
   assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 1)
-  x.ctx.settings.put({ budget: { hardStop: false } })
+  x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
   assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' }), /Started session/)
 })
 
@@ -459,8 +459,9 @@ t('code start with no repo: the Bot\'s last repo, else the only approved one, el
   const other = mkRepo()
   // a second approved repo makes "no repo" a guess: last used wins
   saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 10, repos: [...config(x.ctx).repos, { id: 'zed', label: 'Zed', path: other, base: 'main' }] })
-  assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'code', { action: 'start', prompt: 'p', worktree: 'none' })))!.repoId, 'r1')
+  assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'code', { action: 'start', prompt: 'p', worktree: 'new', branch: 'nr-1' })))!.repoId, 'r1')
   assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'zed', prompt: 'p', worktree: 'none' })))!.repoId, 'zed')
+  for (const z of sessions(x.ctx).list().filter((q) => q.repoId === 'zed')) await stop(x.ctx, z.id) // one live worker per folder
   assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'code', { action: 'start', prompt: 'p', worktree: 'none' })))!.repoId, 'zed') // now the last one
   const n = sessions(x.ctx).list().length
   assert.match(await x.call(x.other, 'code', { action: 'start', prompt: 'p', worktree: 'none' }), /Not started: Which repo.*Approved: .*Zed/) // another Bot with no history and two repos: ask
@@ -515,8 +516,8 @@ t('a hand-opened session is origin user; a stored record without origin reads as
 })
 
 t('code start matches a repo by label (any case) or path', hold, async (x) => {
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'rEPo', prompt: 'p', worktree: 'none' }), /Started session/)
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: x.repo, prompt: 'p', worktree: 'none' }), /Started session/)
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'rEPo', prompt: 'p', worktree: 'new', branch: 'lbl-1' }), /Started session/)
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: x.repo, prompt: 'p', worktree: 'new', branch: 'lbl-2' }), /Started session/)
   assert.equal(cards(x).length, 0)
 })
 
@@ -543,6 +544,7 @@ t('allow action: adds the repo, starts the stored brief, a second tap is refused
     assert.equal(sessions(x.ctx).list().length, 1)
     assert.equal(config(x.ctx).repos.length, 2)
     // approved now: the same folder starts with no card
+    await stop(x.ctx, ss[0]!.id) // ended: the same folder may be used again
     assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: dir, prompt: 'again', worktree: 'none' }), /Started session/)
   } finally { for (const d of [dir, dir2]) fs.rmSync(d, { recursive: true, force: true }) }
 })
@@ -598,7 +600,7 @@ t('a session created from a tainted turn keeps its sources, and status of it (by
   const t3 = { tainted: true, sources: new Set(['pdf']) } // a later steer from another tainted turn adds its sources
   await x.call(x.agentId, 'code', { action: 'message', session: a, prompt: 'more' }, { turn: t3 })
   assert.deepEqual(sessions(x.ctx).get(a)!.taintSources!.sort(), ['mcp:mail', 'pdf', 'web'])
-  const none = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'b', worktree: 'none' })) // clean turn: no stored sources, old-record shape
+  const none = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'b', worktree: 'new', branch: 'clean-1' })) // clean turn: no stored sources, old-record shape
   assert.equal(sessions(x.ctx).get(none)!.taintSources, undefined)
 })
 

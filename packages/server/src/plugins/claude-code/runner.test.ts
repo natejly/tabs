@@ -526,7 +526,7 @@ t('when the plugin is off nothing starts and the tick stops live sessions', [[in
   const id = await x.start()
   await stop(x.ctx, id)
   const live = await x.start()
-  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] }, 'owner')
   await assert.rejects(resume(x.ctx, id), /Claude Code is off/)
   await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'x' }), /Claude Code is off/)
   assert.equal(x.fakes.length, 2)
@@ -692,7 +692,7 @@ const overspend = (x: H, source = 'claude-code') => x.ctx.usage.record({ agentId
 const budgetRefusals = (x: H) => x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal')
 
 t('budget: a reached claude-code feature limit refuses start and resume; no SDK query, no record, audited', [[init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } })
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } }, 'owner')
   const id = await x.start()
   await idle(x, id)
   assert.equal(x.fakes.length, 1)
@@ -710,7 +710,7 @@ t('budget: a reached claude-code feature limit refuses start and resume; no SDK 
 })
 
 t('budget: the total limit refuses a start', [[init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 5, ntfy: false } })
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 5, ntfy: false } }, 'owner')
   overspend(x, 'user')
   await assert.rejects(x.start(), (e: { status?: number }) => e.status === 429)
   assert.equal(x.fakes.length, 0)
@@ -718,14 +718,14 @@ t('budget: the total limit refuses a start', [[init(), done()]], async (x) => {
 })
 
 t('budget: hardStop off or under the limit starts normally', [[init(), done()], [init(), done()]], async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 50 }, ntfy: false } })
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 50 }, ntfy: false } }, 'owner')
   const a = await x.start()
   await idle(x, a)
   overspend(x) // ~$30 of $50: under
   const b = await x.start()
   await idle(x, b)
   overspend(x) // over
-  x.ctx.settings.put({ budget: { hardStop: false } })
+  x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
   await stop(x.ctx, a)
   await resume(x.ctx, a)
   assert.equal(x.fakes.length, 3)
@@ -1199,9 +1199,9 @@ t('E17: repoShipsRules sees permissions.allow or hooks in .claude/settings*.json
   assert.ok(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'note' && e.text === REPO_RULES_WARNING))
 })
 
-t('E21: admit refuses the fourth live session naming the cap', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
-  for (let n = 0; n < 3; n++) await x.start()
-  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p4', worktree: 'none' }), /limit of 3 concurrent sessions/)
+t('E21: admit refuses the fifth live session naming the cap', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
+  for (let n = 0; n < 4; n++) await x.start()
+  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p5', worktree: 'none' }), /limit of 4 concurrent sessions/)
 })
 
 t('E19: halted refuses start, resume and steer; status and stop stay open; resuming Boathouse restores them', [[init(), { wait: new Gate().promise }]], async (x) => {

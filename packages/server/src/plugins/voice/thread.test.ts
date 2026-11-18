@@ -131,7 +131,7 @@ test('a handoff speaks no acknowledgement, on the small model', async () => {
   }, () => [text('Sent.')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ voiceAckMs: 0 })
+    ctx.settings.put({ voiceAckMs: 0 }, 'owner')
     const agent = ctx.agents.ensureMain()
     const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => { if (d.startsWith('Okay')) order.push('ack') })
     assert.deepEqual(order, ['model'])
@@ -323,7 +323,7 @@ test('spoken turns run at low effort whatever the global setting, on both the co
   const claude = new FakeClaude([() => [text('Fine.')], () => [text('Nothing on.')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ effort: 'high' })
+    ctx.settings.put({ effort: 'high' }, 'owner')
     const agent = ctx.agents.ensureMain()
     await runVoiceTurn(ctx, agent, 'how are you', () => {})
     await runVoiceTurn(ctx, agent, "what's on my calendar", () => {})

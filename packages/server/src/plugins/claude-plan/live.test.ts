@@ -102,7 +102,7 @@ function loopCase() {
   const s = setup()
   const counts: Record<string, number> = {}
   const m = makeCtx(s.client, undefined, [fixtures(counts)])
-  m.ctx.settings.put({ model: MODEL, effort: 'low' })
+  m.ctx.settings.put({ model: MODEL, effort: 'low' }, 'owner')
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'live'] })
   const ask = async (text: string) => { await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: `m${Math.random()}`, text }) }

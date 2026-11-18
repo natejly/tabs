@@ -13,7 +13,7 @@ const FLAG = 'core.sections.audited'
  */
 export function migrateSections(ctx: Ctx): void {
   const disabled = ctx.settings.get().disabledPlugins
-  if (disabled.includes('deck')) rawCtx(ctx).settings.put({ disabledPlugins: disabled.filter((i) => i !== 'deck') })
+  if (disabled.includes('deck')) rawCtx(ctx).settings.put({ disabledPlugins: disabled.filter((i) => i !== 'deck') }, 'owner')
   const hadDeck: string[] = [], newlyOn: string[] = []
   for (const a of ctx.agents.list()) {
     if (a.kind !== 'bot' || !a.plugins) continue
