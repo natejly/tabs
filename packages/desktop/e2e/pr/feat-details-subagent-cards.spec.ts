@@ -48,6 +48,7 @@ test('Details lists this chat\'s subagents as cards: running and done, live, ope
     await expect(quick.getByRole('button', { name: 'Stop' })).toHaveCount(0)
     await expect(slow.locator('svg').first()).toBeVisible() // its Crewmate
     await expect(quick.locator('svg').first()).toBeVisible()
+    await expect(pane.getByText(/Check: /)).toHaveCount(0) // each job's internal check-in routine is not an owner routine
     await expect(pane.getByRole('button', { name: /^Subagents/ })).toHaveCount(0) // the old "Subagents · N" row is gone
     if (SHOTS) {
       mkdirSync(SHOTS, { recursive: true })

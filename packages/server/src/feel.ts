@@ -450,6 +450,7 @@ export function scheduleCheckin(ctx: Ctx, agentId: string, taskId: string, title
     name: `Check: ${title}`.slice(0, 80),
     prompt: `Background job "${title}" (task ${taskId}). Tell the owner only if the state changed, you need a decision, or you are blocked. One or two sentences: done, waiting on X, or failed because Y. If nothing changed, reply NO_REPLY.`,
     trigger: { kind: 'once', at: Date.now() + CHECKIN_MS },
+    internal: true,
   })
   kvSet(ctx.db, `checkin:${taskId}`, r.id)
   return r.id
