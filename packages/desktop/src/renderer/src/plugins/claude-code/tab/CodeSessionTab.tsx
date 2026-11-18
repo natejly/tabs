@@ -1,13 +1,13 @@
-import { engineLabel, type CodeEvent, type CodeSession, type PendingApproval } from '@boathouse/protocol'
+import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, api, errText } from '../../../api'
+import { errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
-import { on } from '../../../lib/bus'
+import { emit, on } from '../../../lib/bus'
 import { showInline } from '../../../lib/inlineAsks'
 import { openItem, shownIds, stageDispatch, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
-import { Banner, Button, Skeleton, Tip } from '../../../ui'
+import { Banner, Button, EmptyState, Skeleton, Tip } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
@@ -16,18 +16,19 @@ import { usd } from '../text'
 import { tabApi } from './api'
 import { CodeComposer } from './Composer'
 import { headerActions, secondaryViews } from './index'
-import { approvalFor, controlView, needsYou, phaseOf, queueAfter } from './model'
+import { approvalView, controlView, needsYou, phaseOf, queueAfter, routeMissing } from './model'
 import { Transcript } from './Transcript'
 import './tab.css'
 
-const unsupported = (e: unknown): boolean => e instanceof ApiError && e.notImplemented
+const PAGE = 500
+const status = (e: unknown): number | undefined => (e as { status?: number } | null)?.status
 
-/** The session's pending approval as the shared approval card: same approvalId as the chat card, so the first answer wins. */
+/** The session's pending approval as the shared approval card: the gate's own entry (full command, truncation marker), same approvalId as the chat card, so the first answer wins. */
 function InlineApproval({ s }: { s: CodeSession }) {
   const w = s.waiting!
-  const { data } = usePoll<PendingApproval | null>(async () => (await api.pendingApprovals()).find((p) => p.approvalId === w.approvalId) ?? null, 2000, w.approvalId)
-  if (!data) return <p className="hint">Loading the request…</p>
-  return <ApprovalCard key={w.approvalId} approval={approvalFor(w, data)} agentId={s.agentId} />
+  const { data } = usePoll(() => tabApi.approval(s.id), 2000, w.approvalId)
+  if (!data || data.approvalId !== w.approvalId) return <p className="hint">Loading the request…</p>
+  return <ApprovalCard key={w.approvalId} approval={approvalView(data)} agentId={s.agentId} fullPreview />
 }
 
 /** Opens a secondary view (Diff, Terminal, Files) beside the transcript through the Stage split. */
@@ -39,12 +40,14 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   usePanelOpen()
   const id = tab.ref
   const { agents, openHref, selectedId, offline } = useApp()
+  const [gone, setGone] = useState(false)
   // Live updates come from the event stream (`codecontrol`, coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
-  const run = usePoll(() => codeApi.session(id), offline ? 1500 : 10_000, id)
+  const run = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const front = shownIds(useStage()).includes(tab.id)
-  const askId = run.data?.waiting?.kind === 'approval' ? run.data.waiting.approvalId : undefined
+  const s = run.data
+  const askId = s?.waiting?.kind === 'approval' ? s.waiting.approvalId : undefined
   useEffect(() => (front && askId ? showInline(askId) : undefined), [front, askId]) // this tab shows the ask itself while it is in front
   useEffect(() => { // other toasts sit above this tab's composer, never over it
     const c = root.current?.querySelector<HTMLElement>('.ct-composer')
@@ -54,9 +57,18 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     const ro = new ResizeObserver(set)
     ro.observe(c)
     return () => { ro.disconnect(); document.documentElement.style.removeProperty('--stage-toast-lift') }
-  }, [front, !!run.data])
-  useEffect(() => on('code:update', (d) => { const x = d as { sessionId?: string; agentId?: string } | undefined; if (!x?.sessionId || x.sessionId === id) { void run.reload(); setTick((t) => t + 1) } }), [id]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
-  const s = run.data
+  }, [front, !!s])
+  const agentOf = s?.agentId
+  useEffect(() => { // a stream event for this session (or, without one, this Bot) re-reads it; bursts count once
+    let t: ReturnType<typeof setTimeout> | undefined
+    const off = on('code:update', (d) => {
+      const x = d as { sessionId?: string; agentId?: string } | undefined
+      if (x?.sessionId ? x.sessionId !== id : !x?.agentId || x.agentId !== agentOf) return
+      clearTimeout(t)
+      t = setTimeout(() => { void run.reload(); setTick((n) => n + 1) }, 250)
+    })
+    return () => { off(); clearTimeout(t) }
+  }, [id, agentOf]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
   const [events, setEvents] = useState<CodeEvent[]>([])
   const after = useRef(0)
   const [queued, setQueued] = useState(0)
@@ -65,25 +77,38 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [hide, setHide] = useState(false)
   const [noControl, setNoControl] = useState(false)
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
-  useEffect(() => { after.current = 0; setEvents([]); setQueued(0) }, [id])
+  useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false) }, [id])
   const live = !!s?.live
   const lastState = s?.state
-  useEffect(() => { // incremental transcript pull riding the session poll
-    if (!s) return
-    let dead = false
-    void tabApi.events(id, after.current).then((b) => {
-      if (dead || !b.length) return
-      after.current = b[b.length - 1]!.seq
-      setEvents((e) => [...e, ...b])
-      setQueued((q) => queueAfter(q, { turnsEnded: b.filter((x) => x.kind === 'result').length, live }))
-    }).catch(() => {})
-    return () => { dead = true }
+  const pulling = useRef(false)
+  const idNow = useRef(id)
+  idNow.current = id
+  useEffect(() => { // pull every new page until one comes back short (a long transcript catches up in one go)
+    if (!s || pulling.current) return
+    pulling.current = true
+    const mine = id
+    void (async () => {
+      let turns = 0
+      const got: CodeEvent[] = []
+      for (let i = 0; i < 40 && idNow.current === mine; i++) {
+        const b = await tabApi.events(mine, after.current)
+        if (idNow.current !== mine || !b.length) break
+        after.current = b[b.length - 1]!.seq // what was read is kept, whatever else changed meanwhile (an effect re-run must not drop it)
+        got.push(...b)
+        turns += b.filter((x) => x.kind === 'result').length
+        if (b.length < PAGE) break
+      }
+      if (idNow.current !== mine || !got.length) return
+      setEvents((e) => [...e, ...got])
+      setQueued((q) => queueAfter(q, { turnsEnded: turns, live }))
+    })().catch(() => {}).finally(() => { pulling.current = false })
   }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
-  useEffect(() => { if (!live) setQueued(0) }, [live])
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
+  useEffect(() => { if (!live) setQueued(0) }, [live])
   const hint = s ? `${engineLabel(s)} · ${s.repoId}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
 
+  if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const ctl = controlView(s, botName)
   const phase = phaseOf(s)
@@ -92,13 +117,15 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>, fail: string) => {
     setBusy(true); setErr(null)
-    try { await fn(); await run.reload(); return true } catch (e) { setErr(unsupported(e) ? fail : errText(e)); if (unsupported(e)) setNoControl(true); return false } finally { setBusy(false) }
+    try { await fn(); setNoControl(false); return true } catch (e) {
+      if (routeMissing(e)) { setErr(fail); setNoControl(true) } else setErr(errText(e))
+      return false
+    } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth about who drives, also after a refusal; the views beside the tab re-read too
   }
   const toggle = () => void act(() => (ctl.action === 'take' ? tabApi.take(id) : tabApi.give(id, ctl.giveTo)), "This server can't hand control over yet, so the tab is read-only.")
   const send = (text: string, steer: boolean) => act(async () => { const r = await tabApi.send(id, text, steer); if (r.queued) setQueued((q) => q + 1) }, "This server can't take messages from here yet, so the tab is read-only.")
   const stop = () => void act(() => codeApi.stop(id), 'Stop is not available.')
   const w = s.waiting
-  const views = secondaryViews
   const header = headerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <div className="ct" ref={root} data-testid="code-session" data-holder={ctl.mine ? 'owner' : 'bot'} data-phase={phase}>
@@ -118,12 +145,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
         <div className="ct-row ct-ctl" data-testid="ct-control">
           <span className={`ct-driver${ctl.mine ? ' me' : ''}`}>{ctl.label}</span>
-          <Button size="sm" variant={ctl.mine ? 'secondary' : 'primary'} disabled={busy || noControl} onClick={toggle}>{ctl.actionLabel}</Button>
+          <Button size="sm" variant={ctl.mine ? 'secondary' : 'primary'} disabled={busy} onClick={toggle}>{ctl.actionLabel}</Button>
         </div>
         <div className="ct-row ct-actions">
-          {views.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
+          {secondaryViews.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
           {header.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
           {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
+          {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
           <span className="grow" />
           <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>
         </div>
@@ -144,7 +172,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>Answer in chat</Button>}
         </div>
       )}
-      <CodeComposer s={s} ctl={ctl} queued={queued} busy={busy} onSend={send} />
+      <CodeComposer s={s} ctl={ctl} queued={queued} busy={busy} readOnly={noControl} onSend={send} />
     </div>
   )
 }
