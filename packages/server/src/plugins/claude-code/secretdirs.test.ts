@@ -22,7 +22,7 @@ const pi = (toolName: string, toolInput: Record<string, unknown>, extra: Partial
 const bash = (command: string) => pi('Bash', { command })
 const asks = (x: PolicyInput, label = JSON.stringify(x.toolInput)) => assert.equal(classify(x).r, 'ask', label)
 
-const DIRS = ['.ssh', '.aws', '.gnupg', '.config/gh', '.config/glab-cli', '.azure', '.kube', '.docker', '.password-store', 'Library/Keychains']
+const DIRS = ['.ssh', '.aws', '.gnupg', '.config/gh', '.config/glab-cli', '.azure', '.kube', '.docker', '.password-store', 'Library/Keychains', '.cursor', '.cursor/sdk', '.codex', '.claude', '.config/opencode', '.local/share/opencode', '.gemini', '.t3']
 const spellings = (d: string): string[] => [`~/${d}`, `~/${d}/`, `~/${d}/x`, path.join(home, d), path.join(home, d, 'x'), `$HOME/${d}`, `\${HOME}/${d}/x`, `~/${d}/sub/../x`, path.join(home, 'nothing', '..', d), path.relative(wt, path.join(home, d))]
 
 test('every secret folder, in ~ and absolute spellings and with .. escapes, asks for Read, Grep, Glob and LS', () => {
@@ -90,4 +90,16 @@ test("ACP reads and searches of a secret folder reach the policy as such, with ~
   }
   asks(pi(...(([c]) => [c!.toolName, c!.input] as const)(gateCalls(wt, { toolCallId: 'a', kind: 'read', status: 'in_progress', rawInput: { path: path.join(data, 'server.json') } }))))
   assert.equal(classify(pi(...(([c]) => [c!.toolName, c!.input] as const)(read('src/a.ts')))).r, 'allow')
+})
+
+test('coding-agent sign-in folders are secret: .cursor, .codex, .claude (credentials, settings, transcripts), opencode, .gemini, .t3 and ~/.claude.json', () => {
+  for (const f of ['.cursor/sdk/auth.json', '.codex/auth.json', '.codex/config.toml', '.claude/.credentials.json', '.claude/settings.json', '.claude/projects/x/s.jsonl', '.claude.json', '.config/opencode/opencode.json', '.local/share/opencode/auth.json', '.gemini/oauth_creds.json', '.t3/userdata/secrets/x']) {
+    for (const p of [`~/${f}`, path.join(home, f), `$HOME/${f}`]) { asks(pi('Read', { file_path: p }), `Read ${p}`); asks(bash(`cat ${p}`), `cat ${p}`) }
+    asks(bash(`cat < ~/${f}`)); asks(pi('Grep', { pattern: 'token', path: path.join(home, path.dirname(f)) }))
+  }
+  // shared content under ~/.claude stays readable: skills, commands, agents, plugins
+  for (const f of ['.claude/skills/x/SKILL.md', '.claude/commands/y.md', '.claude/agents/z.md', '.claude/plugins/p/README.md']) assert.notEqual(classify(pi('Read', { file_path: path.join(home, f) })).r, 'ask', f)
+  assert.notEqual(classify(bash(`cat ${path.join(home, '.claude/skills/x/SKILL.md')}`)).r, 'ask')
+  // the worktree's own .claude folder (hooks, settings, worktrees) is the project's
+  assert.equal(classify(pi('Read', { file_path: path.join(wt, '.claude/settings.json') })).r, 'allow')
 })

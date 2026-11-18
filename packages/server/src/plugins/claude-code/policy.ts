@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Hono } from 'hono'
@@ -29,13 +30,18 @@ const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ 
 
 const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
 /** Folders under the home folder that hold credentials, keys or tokens: the folder, anything under it, and the owner's server data folder. */
-const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone']
+const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone',
+  // the coding agents' own sign-in and config folders: tokens, auth.json, .credentials.json, session transcripts
+  '.cursor', '.codex', '.claude', '.claude.json', '.config/opencode', '.local/share/opencode', '.gemini', '.t3']
+/** Parts of ~/.claude that are shared content, not sign-in: a session may read the skills, commands, agents and plugins it was given. */
+const OPEN_UNDER_CLAUDE = ['skills', 'commands', 'agents', 'plugins'].map((d) => path.join(os.homedir(), '.claude', d))
 const secretRoots = (i: PolicyInput): string[] => [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ...(i.dataRoot ? [i.dataRoot] : [])].flatMap((d) => [d, real(d)])
 const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
 /** The secret folder this path is, or is under, by its plain or its real (symlink-resolved) spelling. A path inside the task's own worktree is the worktree's, even when the data folder happens to contain it. */
 function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefined {
   const own = real(path.resolve(i.cwd))
-  const hit = under(rl, own) ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d))
+  const open = OPEN_UNDER_CLAUDE.flatMap((d) => [d, real(d)]).some((d) => under(rl, d) || under(abs, d))
+  const hit = under(rl, own) || open ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d))
   return hit ? path.basename(hit) : undefined
 }
 /** Is this path a folder above a secret one (the home folder, `/`, ~/.config)? A recursive search or archive of it would walk into the secrets. */
@@ -73,25 +79,37 @@ const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || 
 /** The folder a glob starts in: its fixed prefix (`/home/x/.ssh/**` -> `/home/x/.ssh`, `~/.ss*` -> `~`). */
 const globBase = (g: string): string => { const k = g.search(/[*?[{]/); if (k < 0) return g; const pre = g.slice(0, k); return pre.endsWith('/') ? pre.replace(/\/+$/, '') || '/' : path.dirname(pre) }
 /** Commands that walk a whole tree below their operand. */
-const isDeep = (name: string, args: string[]): boolean => ['find', 'fd', 'rg', 'tree', 'du'].includes(name) || (['grep', 'egrep', 'fgrep'].includes(name) && args.some((x) => /^-[a-zA-Z]*[rR]/.test(x) || /^--(recursive|dereference-recursive)$/.test(x))) || (name === 'ls' && args.some((x) => /^-[a-zA-Z]*R/.test(x) || x === '--recursive'))
+const isDeep = (name: string, args: string[]): boolean => ['find', 'fd', 'rg', 'tree', 'du'].includes(name) || (['grep', 'egrep', 'fgrep'].includes(name) && args.some((x) => /^-[a-zA-Z]*[rR]/.test(x) || /^--(recursive|dereference-recursive)$/.test(x))) || (name === 'ls' && args.some((x) => /^-[a-zA-Z]*R/.test(x) || x === '--recursive')) || (['grep', 'egrep', 'fgrep'].includes(name) && (args.some((x, k) => (x === '-d' || x === '--directories') && args[k + 1] === 'recurse') || args.some((x) => /^(-d|--directories=)recurse$/.test(x))))
 const ARCHIVERS = new Set(['tar', 'zip', 'ditto', '7z', '7za', 'cpio', 'gzip', 'bzip2', 'xz', 'zstd', 'pax'])
 /** Programs that read the files named as their operands: each operand goes through the path rule (secret folders, symlinks, globs), whatever else the program's own rule says. */
 const FILE_READERS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'sort', 'uniq', 'cut', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'test', '[', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'base64', 'strings', 'open', 'awk', 'gawk', 'nawk', 'mawk', 'pbcopy', 'rsync', 'cp', 'mv', 'ln', 'cd', 'pushd', ...ARCHIVERS])
 const PATTERN_FLAGS = new Set(['-e', '-f', '--regexp', '--file'])
 const GREP_VALUE_FLAGS = new Set(['-e', '-f', '-A', '-B', '-C', '-m', '-g', '-t', '-T', '-d', '-D', '-j', '-M', '--include', '--exclude', '--exclude-dir', '--include-dir', '--max-count', '--regexp', '--file', '--glob', '--type', '--type-not', '--context', '--after-context', '--before-context', '--max-depth', '--color', '--colour', '--label', '--threads', '--max-columns'])
-/** The words of a read command that name files: not flags, not their values, not a search pattern or a sed/awk/jq script (`grep -rn "~/.ssh" src` searches src for that text). */
+/** Short-flag letters that take a value (`-A 3`, `-m5`, `-g glob`): the value is not a file. */
+const SHORT_VALUE = new Set(['A', 'B', 'C', 'm', 'g', 't', 'T', 'j', 'M', 'd', 'D'])
+/** The words of a read command that name files: not flags, not their values, not a search pattern or a sed/awk/jq script (`grep -rn "~/.ssh" src` searches src for that text). A short-flag cluster with `e` or `f` (`-he.`, `-nep`, `-rf FILE`) supplies the pattern or script file itself; an `f` value is a file. */
 function readOperands(name: string, args: string[]): string[] {
   const out: string[] = []
   const grep = ['grep', 'egrep', 'fgrep', 'rg'].includes(name)
   const scripted = ['sed', 'awk', 'gawk', 'nawk', 'mawk', 'jq'].includes(name)
-  let havePattern = args.some((x) => PATTERN_FLAGS.has(x) || /^--(regexp|file)=/.test(x))
+  let havePattern = args.some((x) => PATTERN_FLAGS.has(x) || /^--(regexp|file)=/.test(x) || (grep && x === '--files'))
   for (let k = 0; k < args.length; k++) {
     const x = args[k]!
     if (name === 'find' && x.startsWith('-') && !['-H', '-L', '-P'].includes(x)) break // the paths come first
-    if (x.startsWith('-') && x !== '-') {
+    if (x.startsWith('--')) {
       const eq = x.indexOf('=')
       if (eq > 0 && !/^--(include|exclude|glob|regexp|type|color|colour)/.test(x) && /^(\/|~|\.\.?\/)/.test(x.slice(eq + 1))) out.push(x.slice(eq + 1)) // --file=/x, --path=~/x
-      if (eq < 0 && (grep || scripted) && GREP_VALUE_FLAGS.has(x)) { if (x === '-f' || x === '--file') out.push(args[k + 1] ?? ''); k++ }
+      if (eq < 0 && (grep || scripted) && GREP_VALUE_FLAGS.has(x)) { if (x === '--file') out.push(args[k + 1] ?? ''); k++ }
+      continue
+    }
+    if (x.startsWith('-') && x !== '-') {
+      if (!(grep || scripted)) continue
+      for (let c = 1; c < x.length; c++) { // a cluster is read left to right: the first letter that takes a value ends it
+        const ch = x[c]!, rest = x.slice(c + 1)
+        if (ch === 'e' && !(name === 'jq')) { havePattern = true; if (!rest) k++; break }
+        if (ch === 'f') { havePattern = true; if (rest) out.push(rest); else { out.push(args[k + 1] ?? ''); k++ } break }
+        if (SHORT_VALUE.has(ch)) { if (!rest) k++; break }
+      }
       continue
     }
     if ((grep || scripted) && !havePattern) { havePattern = true; continue } // the first word is the pattern or script
@@ -100,16 +118,89 @@ function readOperands(name: string, args: string[]): string[] {
   if (name === 'find' && !out.length) out.push('.')
   return out.filter(Boolean)
 }
-/** One operand through the path rule: a glob is judged by its fixed prefix as a tree (`~/.s*h/*` could be ~/.ssh); `deep` for a walk. */
-function opRule(i: PolicyInput, x: string, write: boolean, deep: boolean): R {
+/** Does this command follow symlinks while it walks or copies (grep -R, rg -L, find -L, tar -h, cp -L...)? */
+const follows = (name: string, args: string[]): boolean => {
+  const cluster = (c: string): boolean => args.some((x) => /^-[a-zA-Z]+$/.test(x) && x.includes(c))
+  return (name === 'grep' && (cluster('R') || args.includes('--dereference-recursive'))) || (name === 'rg' && (cluster('L') || args.includes('--follow'))) || (name === 'find' && args[0] === '-L')
+    || (name === 'tar' && (cluster('h') || args.includes('--dereference'))) || (['cp', 'du', 'ls', 'rsync'].includes(name) && (cluster('L') || args.includes('--dereference') || args.includes('--copy-links')))
+}
+/** Is there a symlink under `dir` (a few levels, not node_modules or .git) that leaves the worktree? Globs and following walks would read through it. */
+function linkLeaves(dir: string, own: string, depth: number, budget = { n: 4000 }): boolean {
+  let ents: fs.Dirent[]
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch { return false }
+  for (const e of ents) {
+    if (budget.n-- <= 0) return false // ponytail: a huge tree is only sampled; a link deeper than this budget is not found
+    if (e.name === 'node_modules' || e.name === '.git') continue
+    const p = path.join(dir, e.name)
+    if (e.isSymbolicLink()) { if (!under(real(p), own)) return true } else if (e.isDirectory() && depth > 1 && linkLeaves(p, own, depth - 1, budget)) return true
+  }
+  return false
+}
+/** A shell glob segment (`*`, `?`, `[a-c]`, `{ssh,aws}`) as a regex. */
+function segRe(seg: string): RegExp {
+  const esc = (c: string): string => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+  let re = ''
+  for (let k = 0; k < seg.length; k++) {
+    const c = seg[k]!
+    if (c === '*') re += '[^/]*'
+    else if (c === '?') re += '[^/]'
+    else if (c === '[') { const j = seg.indexOf(']', k + 2); if (j < 0) re += '\\['; else { re += `[${seg.slice(k + 1, j).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`; k = j } }
+    else if (c === '{') { const j = seg.indexOf('}', k); if (j < 0) re += '\\{'; else { re += `(?:${seg.slice(k + 1, j).split(',').map((x) => [...x].map(esc).join('')).join('|')})`; k = j } }
+    else re += esc(c)
+  }
+  return new RegExp(`^${re}$`)
+}
+/** Does a glob segment match this name (a leading dot needs a leading dot or a brace, as in the shell)? */
+const segMatches = (seg: string, name: string): boolean => (!name.startsWith('.') || seg.startsWith('.') || seg.startsWith('{')) && segRe(seg).test(name)
+/** Could this glob (judged from `base`, with the segments `rest`) reach a secret folder? Only when each segment can match the secret path's; a shorter glob reaches it only for a tree walk. */
+function globReaches(i: PolicyInput, baseAbs: string, rest: string[], deep: boolean): boolean {
+  const bases = [baseAbs, real(baseAbs)]
+  return secretRoots(i).some((d) => bases.some((b) => {
+    const rel = path.relative(b, d)
+    if (!rel || rel.startsWith('..')) return false
+    const r = rel.split(path.sep)
+    for (let j = 0; j < Math.min(r.length, rest.length); j++) if (!segMatches(rest[j]!, r[j]!)) return false
+    return rest.length >= r.length || deep
+  }))
+}
+/** Walk the glob's segments through the real folder: does a match (or what it links to) leave the worktree through a symlink? */
+function globLeak(dir: string, rest: string[], own: string, budget = { n: 4000 }): boolean {
+  const [seg, ...more] = rest
+  if (seg === undefined) return false
+  let ents: fs.Dirent[]
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch { return false }
+  for (const e of ents) {
+    if (budget.n-- <= 0) return false // ponytail: a huge folder is only sampled
+    if (!segMatches(seg, e.name)) continue
+    const p = path.join(dir, e.name)
+    if (e.isSymbolicLink()) { const r = real(p); if (!under(r, own) || (more.length && globLeak(r, more, own, budget))) return true } else if (e.isDirectory() && more.length && globLeak(p, more, own, budget)) return true
+  }
+  return false
+}
+/** One operand through the path rule. A glob is judged by where it can reach: a secret folder its segments could match, or a symlink out of the worktree among its matches; `deep` for a tree walk; `follow` for a walk that enters links. */
+function opRule(i: PolicyInput, x: string, write: boolean, deep: boolean, follow = false): R {
   const e = expand(x) // ${HOME} before the brace of a glob is looked for
   const glob = /[*?[{]/.test(e)
-  return pathRule(i, glob ? globBase(e) || '.' : e, write, deep || glob)
+  if (!glob) {
+    const r = pathRule(i, e, write, deep)
+    if (r.r === 'ask' || !follow) return r
+    const own = real(path.resolve(i.cwd)), dir = real(path.resolve(i.from ?? i.cwd, e)) // a following walk enters links already in the worktree
+    return under(dir, own) && linkLeaves(dir, own, 3) ? Q('a symlink in the worktree leads out of it') : r
+  }
+  const base = globBase(e) || '.'
+  const r = pathRule(i, base, write, false)
+  if (r.r === 'ask') return r
+  const from = i.from ?? i.cwd, baseAbs = path.resolve(from, base), rest = path.relative(baseAbs, path.resolve(from, e)).split(path.sep).filter(Boolean)
+  if (globReaches(i, baseAbs, rest, deep)) return Q('a pattern that can match a folder of secrets or credentials')
+  const own = real(path.resolve(i.cwd)), dir = real(baseAbs)
+  return under(dir, own) && globLeak(dir, rest, own) ? Q('a symlink in the worktree leads out of it') : r
 }
 /** Rules for every file operand of a command that reads or copies files. */
 function operandRules(i: PolicyInput, name: string, args: string[]): R[] {
   const deep = isDeep(name, args) || ['cd', 'pushd', 'rsync', 'cp', 'mv', 'ln'].includes(name) || ARCHIVERS.has(name)
-  return readOperands(name, args).map((x) => opRule(i, x, false, deep))
+  const fol = follows(name, args), ops = readOperands(name, args)
+  if (!ops.length && (isDeep(name, args) || fol)) ops.push('.') // a walk with no folder named walks the current one
+  return ops.map((x) => opRule(i, x, false, deep, fol))
 }
 const SECRET_TEXT = /\.(ssh|aws|gnupg|kube|docker|azure|password-store|boathouse|grokbot-clone)\b|\.config\/(gh|glab-cli|tea)\b|Library\/Keychains|\.netrc\b|server\.json|(^|[\/\s'"=])(credentials(\.json)?|id_(rsa|ed25519|ecdsa)|\.npmrc|\.pgpass)\b/i
 const INTERPRETERS = /^(python[\d.]*|node|deno|bun|ruby|perl|php|osascript|lua|Rscript)$/
@@ -262,6 +353,10 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
     return rm.some((x) => inside(i.cwd, x) && path.resolve(i.cwd, x) === path.resolve(i.cwd) || /(^|\/)\.git\/?$/.test(x)) ? Q('deletes the worktree root or .git') : A('deletes files inside the worktree')
   }
   if (FILE_READERS.has(name)) { const bad = operandRules(i, name, args).find((r) => r.r === 'ask'); if (bad) return bad } // a secret folder, a link into one, a glob that could match one, a tree walk above one: whatever the program's own rule says
+  if ((INTERPRETERS.test(name) || SHELLS.has(name)) && !args.some((x) => CODE_FLAGS.has(x) || /^-[a-zA-Z]*[ce]$/.test(x) || /^--eval/.test(x))) { // the script is a file the interpreter reads, and so are its arguments
+    const bad = args.filter((x) => !x.startsWith('-')).map((x) => opRule(i, x, false, false)).find((r) => r.r === 'ask')
+    if (bad) return bad
+  }
   if (INTERPRETERS.test(name) && args.some((x) => CODE_FLAGS.has(x) || /^-[a-zA-Z]*[ce]$/.test(x) || /^--eval/.test(x))) { // inline code can open any path: a text match for a secret folder or the data folder asks
     const text = args.join(' ')
     if (SECRET_TEXT.test(text) || (i.dataRoot && text.includes(i.dataRoot))) return Q(`${name} code that names a secret folder, a credentials file or the data folder`)
