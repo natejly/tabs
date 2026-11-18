@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupTabs, activeOf, foldSteps, lit, moveTab, pickActive, presentTense, wantsFromStep, rememberActive, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
+import { isHeldTab, groupTabs, activeOf, foldSteps, lit, moveTab, pickActive, presentTense, wantsFromStep, rememberActive, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
 import type { StageItem } from '../renderer/src/lib/stage'
 
 const it = (id: string, kind: string, botId: string): StageItem => ({ id, kind, botId, ref: id, title: id })
@@ -56,4 +56,14 @@ test('steps fold repeats and read in the present tense', () => {
 test('the strip groups your tabs first, then the chat\'s Bot pages, each keeping its order', () => {
   const tabs = [it('p1', 'botweb', 'a'), it('w1', 'web', 'a'), it('p2', 'botweb', 'a'), it('f', 'file', 'a'), it('w2', 'web', 'a')]
   assert.deepEqual(groupTabs(tabs).map((i) => i.id), ['w1', 'f', 'w2', 'p1', 'p2'])
+})
+
+test('held: a hold only reads as yours while the feed is up, and per tab', () => {
+  const st = { held: false, heldTabs: ['t7'], tabId: 't3' }
+  assert.equal(isHeldTab(st, 't7', true), true)
+  assert.equal(isHeldTab(st, 't3', true), false)
+  assert.equal(isHeldTab({ held: true, heldTabs: [], tabId: 't3' }, 't3', true), true, 'a hold with no tab reads as the tab the Bot last acted on')
+  assert.equal(isHeldTab({ held: true, heldTabs: [], tabId: 't3' }, undefined, true), true)
+  assert.equal(isHeldTab(st, 't7', false), false, 'the feed dropped: the bar must not stay frozen on a Give back that goes nowhere')
+  assert.equal(isHeldTab(undefined, 't7', true), false)
 })
