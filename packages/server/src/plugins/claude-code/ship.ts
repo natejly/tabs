@@ -42,10 +42,40 @@ export const ownWorktree = (rec: { cwd: string; branch?: string; madeWt?: string
 const PLAIN = /^[\w .\/:=@+'"\t-]*$/
 const isPlain = (cmd: string): boolean => PLAIN.test(cmd.replace(/'[^']*'/g, "''").replace(/"[^"$`\\!]*"/g, '""'))
 
+/** One level of `sh|bash|zsh -c|-lc '<script>'` (Codex wraps every command like this). Only a plain single- or double-quoted script: its body is then checked like any command. */
+const SHELL = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z)?sh\s+-l?c\s+('[^']*'|"[^"$`\\!]*")$/s
+/** Split on `&&`, `;` and newlines outside quotes. A lone `&`, `|`, `$(`, backtick or redirect stays in its part, where `isPlain` refuses it. */
+function split(script: string): string[] {
+  const out: string[] = []
+  let cur = '', q = ''
+  for (let i = 0; i < script.length; i++) {
+    const c = script[i]!
+    if (q) { cur += c; if (c === q) q = ''; continue }
+    if (c === "'" || c === '"') { q = c; cur += c; continue }
+    if (c === ';' || c === '\n') { out.push(cur); cur = ''; continue }
+    if (c === '&' && script[i + 1] === '&') { out.push(cur); cur = ''; i++; continue }
+    cur += c
+  }
+  return [...out, cur]
+}
+/** The harmless redirect tails real models add: `2>&1`, `>/dev/null`, `2>/dev/null`. */
+const TAIL = /\s+(?:\d?>&\d|\d?>>?\s*\/dev\/null|&>\s*\/dev\/null)\s*$/
+/** A plain read that can neither write, send nor run anything: it may sit between ship commands (echo "done", git status). */
+const READS = new Set(['echo', 'printf', 'true', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc'])
+const GIT_READS = new Set(['status', 'log', 'diff', 'show', 'rev-parse'])
+function plainRead(argv: string[]): boolean {
+  const [bin, sub, ...a] = argv
+  if (bin && READS.has(bin)) return true
+  if (bin !== 'git' || !sub) return false
+  if (sub === 'remote') return a.length === 1 && a[0] === '-v'
+  return GIT_READS.has(sub) && !a.some((x) => /^--(output|ext-diff|textconv|open-files-in-pager)|^-O/.test(x))
+}
+
 /**
- * The only two commands the owner's start approval pre-authorises, for a session in its own task worktree:
- * `git push [-u|--set-upstream] origin <task branch>` and the task forge's create command (`gh pr create` with --base <base> [--head <task branch>] [--title/--body/--draft]; the other forges' shapes are in forge/).
- * Anything else (force, base, other remotes, refspecs, `gh pr merge`, other flags) returns false and takes the normal path.
+ * What the owner's start approval pre-authorises, for a session in its own task worktree: `git push [-u|--set-upstream] origin <task branch>` and the task forge's create command
+ * (`gh pr create` with --base <base> [--head <task branch>] [--title/--body/--draft]; the other forges' shapes are in forge/).
+ * They may be chained with `&&`, `;` or newlines, and wrapped once in `sh|bash|zsh -c|-lc '<script>'`, but only when EVERY part is one of those two or a plain read.
+ * Anything else (force, base, other remotes, refspecs, `gh pr merge`, other flags, any other command, expansion, pipes) returns false and takes the normal path.
  */
 export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string; ship?: CodeShip }, toolName: string, input: Record<string, unknown>): boolean {
   const { ship, branch } = rec
@@ -53,13 +83,30 @@ export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string
   if (toolName !== 'Bash' || !cmd || !ship?.authorised || ship.mode !== 'pr' || !branch) return false
   if (!ownWorktree(rec)) return false // only a task worktree of its own
   const base = baseName(ship.base)
-  if (!base || branch === base || !isPlain(cmd)) return false
-  const cmds = parse(cmd)
-  if (cmds.length !== 1) return false
-  const [bin, sub, ...a] = cmds[0]!
+  if (!base || branch === base) return false
+  const wrapped = SHELL.exec(cmd)
+  const script = wrapped ? wrapped[1]!.slice(1, -1) : cmd
+  let ships = 0
+  for (let part of split(script)) {
+    part = part.trim()
+    for (let n = TAIL.exec(part); n; n = TAIL.exec(part)) part = part.slice(0, n.index).trim()
+    if (!part) continue
+    part = part.replace(/\$\?/g, '0') // the exit status is a digit, not an expansion that can run anything
+    if (!isPlain(part)) return false
+    const cmds = parse(part)
+    if (cmds.length !== 1) return false
+    if (shipPart(cmds[0]!, ship, base, branch)) ships++
+    else if (!plainRead(cmds[0]!)) return false
+  }
+  return ships > 0
+}
+
+/** One simple command: the task branch's push, or the forge's create shape. */
+function shipPart(argv: string[], ship: CodeShip, base: string, branch: string): boolean {
+  const [bin, sub, ...a] = argv
   if (bin === 'git' && sub === 'push') {
     if (a[0] === '-u' || a[0] === '--set-upstream') a.shift()
     return a.length === 2 && a[0] === 'origin' && a[1] === branch
   }
-  return createAllowed(forgeOf(ship.forge).create, cmds[0]!, base, branch) // gh pr create, glab mr create, az repos pr create, tea pulls create: one shape per forge
+  return createAllowed(forgeOf(ship.forge).create, argv, base, branch) // gh pr create, glab mr create, az repos pr create, tea pulls create: one shape per forge
 }
