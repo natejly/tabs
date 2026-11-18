@@ -378,7 +378,9 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
     const t = setInterval(load, 4000)
     return () => { live = false; clearInterval(t) }
   }, [key])
-  const hit = pending.find((p) => !gone.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
+  // A coding session tab in front shows its own asks inline (and has a composer this toast would cover).
+  const inline = (botId: string) => shownIds(st).some((id) => { const i = itemOf(st, id); return i?.kind === 'code' && !i.ref.startsWith('term:') && i.botId === botId })
+  const hit = pending.find((p) => !gone.has(p.approvalId) && !inline(p.botId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
   const bot = hit && agents.find((a) => a.id === hit.botId)
   if (!hit || !bot) return null
   const line = (hit.intent || hit.title || hit.summary || 'an approval').split('\n')[0]!.slice(0, 90)

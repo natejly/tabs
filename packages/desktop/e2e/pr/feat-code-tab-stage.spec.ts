@@ -33,6 +33,8 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   const holder = async () => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).control?.holder
   const tab = page.getByTestId('code-session')
   const card = page.locator('.wg').filter({ hasText: 'Add farewell' })
+  // The chat card and the tab read one state: same chip word after every change.
+  const same = () => expect.poll(async () => [await tab.locator('.ct-head .wg-chip').textContent(), await card.locator('.wg-chip').textContent()].join('|'), { timeout: 15_000 }).toMatch(/^(.+)\|\1$/)
   await expect(tab).toBeVisible({ timeout: 20_000 })
 
   // The Bot drives: header says so, the composer is a placeholder, and the header holds the only Take over.
@@ -49,6 +51,7 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   await expect(tab.getByTestId('ct-control')).toContainText("You're driving")
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
   expect(await holder()).toBe('owner')
+  await same()
 
   // Send (queued behind the running turn) and steer both reach the engine.
   const msg = tab.getByLabel('Message to the session')
@@ -59,6 +62,7 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   await msg.fill('steer now')
   await msg.press('ControlOrMeta+Enter')
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: steer now', { timeout: 15_000 })
+  await same()
   await shot('you-driving')
 
   // An approval the session raises: shown in the tab, answered there, and the chat card clears.
@@ -68,12 +72,19 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   await expect(card.locator('.wg-chip')).toHaveText('Needs you')
   const ask = tab.locator('.approval.pending')
   await expect(ask).toBeVisible()
+  await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))) // the card rises in: shoot and judge it settled
+  expect(await ask.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  await expect(ask.getByRole('button', { name: /^Approve/ })).toBeEnabled()
+  await expect(ask.getByRole('button', { name: 'Details' })).toHaveCount(0) // the change is the inline preview: nothing to disclose
+  await expect(ask).toContainText('/etc/hosts')
+  await expect(page.getByTestId('needs-toast')).toHaveCount(0) // the tab shows the ask itself; the toast would cover its composer
   await shot('needs-you')
   await ask.getByRole('button', { name: /^Approve/ }).click()
   await expect(tab.getByTestId('ct-needs')).toHaveCount(0, { timeout: 15_000 })
   await expect(tab.locator('.ct-scroll')).toContainText('Fake tool allowed', { timeout: 15_000 })
   await expect(card.locator('.wg-chip')).not.toHaveText('Needs you', { timeout: 15_000 })
   await expect(card.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+  await same()
 
   // Diff opens as a Stage split beside the transcript (a worktree-less session has no base: the view says so).
   await tab.getByRole('button', { name: 'Diff', exact: true }).click()
