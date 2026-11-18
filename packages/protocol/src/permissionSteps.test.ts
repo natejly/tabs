@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PERMISSION_STEPS, autonomyOfStep, chatStep, chatStepPatch, needsActConfirmation, nextPermissionStep, stepOfAutonomy, AUTONOMY_LEVELS } from './index.js'
+import { PERMISSION_STEPS, autonomyOfStep, chatStep, chatStepPatch, skipPatch, needsActConfirmation, nextPermissionStep, stepOfAutonomy, AUTONOMY_LEVELS } from './index.js'
 
 test('the scale: three labelled steps, one per autonomy level', () => {
   assert.deepEqual(PERMISSION_STEPS.map((s) => s.label), ['Ask first', 'Review, then act', 'Act on its own'])
@@ -25,7 +25,8 @@ test('chatStep: legacy flags read as steps, an override beats the global level',
 test('chatStepPatch drives the enforcement flags', () => {
   assert.deepEqual(chatStepPatch('ask'), { autonomy: 'careful', skipPermissions: false, autoMode: false })
   assert.deepEqual(chatStepPatch('review'), { autonomy: 'balanced', skipPermissions: false, autoMode: true })
-  assert.deepEqual(chatStepPatch('act'), { autonomy: 'high', skipPermissions: true, autoMode: false })
+  assert.deepEqual(chatStepPatch('act'), { autonomy: 'high', skipPermissions: false, autoMode: false }) // Act is not Skip
+  assert.deepEqual(skipPatch(), { autonomy: 'high', skipPermissions: true, autoMode: false })
   for (const s of PERMISSION_STEPS) assert.equal(chatStep(chatStepPatch(s.id), 'balanced'), s.id)
 })
 
