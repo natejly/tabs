@@ -139,8 +139,8 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   for (const h of await root.locator('.ntp-head h3').all()) expect(await h.evaluate((e) => getComputedStyle(e).textTransform)).toBe('none')
   expect(await root.locator('.ntp-card').count()).toBeLessThanOrEqual(4)
   await expect(root.getByRole('button', { name: 'Show all' })).toBeVisible()
-  await expect(root.getByRole('option', { name: /Fix checkout/ })).toContainText('running')
-  await expect(root.getByRole('option', { name: /New coding session/ })).toBeVisible()
+  await expect(root.getByRole('option', { name: /Fix checkout/ })).toContainText('Running') // the right-hand word (#958); the spinner is its icon
+  await expect(root.getByRole('option', { name: /Start a coding task/ })).toBeVisible()
   const kinds = await root.locator('[data-kind]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.kind))
   expect(kinds).toEqual(expect.arrayContaining(['code', 'computer']))
   for (const ico of await root.locator('.ntp-ico svg').all()) expect(await ico.getAttribute('width')).toBe('16')
@@ -181,11 +181,11 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await shot('typed')
   const toFix = async () => { for (let i = 0; i < 12 && !/Fix checkout/.test(await sel.innerText()); i++) await page.keyboard.press('ArrowDown') }
   await toFix(); await page.keyboard.press('Enter')
-  expect(await log()).toContain('open item code:s-run')
+  expect(await log()).toContain('open item s-run')
   await toFix(); await page.keyboard.press('Shift+Enter')
-  expect(await log()).toContain('beside item code:s-run')
+  expect(await log()).toContain('beside item s-run')
   await toFix(); await page.keyboard.press('Alt+Enter')
-  expect(await log()).toContain('background item code:s-run')
+  expect(await log()).toContain('background item s-run')
   await expect(field).toHaveValue('fix') // beside and background leave the page as it was
   await field.fill('example.com'); await field.press('Delete'); await page.keyboard.press('Enter')
   expect(await log()).toContain('open web https://example.com/')
@@ -198,7 +198,7 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   expect(await log()).toContain('close')
 
   // New coding session hands the composer starter to the caller; the page never sends anything itself.
-  await root.getByRole('option', { name: /New coding session/ }).click()
+  await root.getByRole('option', { name: /Start a coding task/ }).click()
   expect(await log()).toContain('open prefill Start a coding session in trip-planner: ')
   await page.evaluate(() => { location.hash = '' })
   await page.reload()

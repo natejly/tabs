@@ -6,6 +6,8 @@ import { suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
 import { groupJump, modeOf, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
+import { useCurrentPage } from '../lib/currentPage'
+import { useCommands } from '../lib/useCommands'
 import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
@@ -14,7 +16,7 @@ import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
 import './stage.css'
 
-const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings' }
+const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings', command: 'sparkle' }
 const SESSION_STATUS: Record<string, SessionStatus> = { running: 'running', done: 'done', failed: 'failed', cancelled: 'stopped' }
 const baseName = (p?: string) => p?.replace(/\/+$/, '').split('/').pop() || undefined
 
@@ -63,7 +65,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   }, [botId]) // eslint-disable-line react-hooks/exhaustive-deps
   const suggestFor = (v: string, deleting: boolean) => {
     const o = window.desktop.chromeOwner
-    if (!v.trim() || !o) { setSites({ q: v, rows: [] }); return }
+    if (!v.trim() || v.startsWith('>') || !o) { setSites({ q: v, rows: [] }); return }
     void o.suggest(v).then((r) => {
       setSites({ q: v, rows: r.rows })
       if (!deleting && input.current?.value === v) setComp(suffixOf(v, r.inline))
@@ -82,7 +84,9 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
     return { screens: boxUp ? [{ botId, name: owner.name, state: 'running' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxUp, botId])
   const repo = useMemo(() => computer?.sessions.filter((s) => !s.terminal && s.repo).sort((a, b) => b.startedAt - a.startedAt)[0]?.repo, [computer])
-  const model = useMemo(() => tabModel(text, { sites: sites.q === text ? sites.rows : [], home, pages, files, computer, repo, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, repo, settings.searchEngine])
+  const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
+  const page = useCurrentPage()
+  const model = useMemo(() => tabModel(text, { commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, repo, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, repo, settings.searchEngine, cmds.commands, page])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])
@@ -91,6 +95,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
 
   const pick = (r: BoxRow | undefined, mode: BoxMode) => {
     if (!r) return
+    if (r.act.do === 'cmd') { cmds.run(r.act.c); setText(''); setComp(''); return }
     if (r.id === 'go' && comp) { const t = webTarget(text + comp, settings.searchEngine); if (t) return onPick({ do: 'web', url: t.url }, mode) }
     onPick(r.act, mode)
   }
