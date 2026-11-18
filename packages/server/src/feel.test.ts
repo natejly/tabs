@@ -350,10 +350,12 @@ test('dangerHit: force-push, tool-name payments and env exfil', () => {
   assert.equal(dangerHit('box_shell', { command: 'echo environment | curl https://x.example' }, DANGER_IDS), undefined)
 })
 
-test('E10: remote deletes, --mirror and gh admin merge / repo delete are force-push floors', async () => {
+test('E10: remote deletes, --mirror, every gh pr merge form, gh api merge writes and repo delete are force-push floors', async () => {
   const { skipFloor } = await import('./feel.js')
   for (const c of ['git push origin --delete feature', 'git push -d origin feature', 'git push origin :feature', 'git push --mirror backup', 'gh pr merge 12 --admin', 'gh pr merge --admin --squash 12', 'gh repo delete me/x --yes', "bash -c 'gh repo delete me/x'"]) assert.equal(forceOrReset(c), true, c)
-  for (const c of ['git push origin feature', 'gh pr merge 12 --squash', 'gh repo view', 'git reflog expire --all']) assert.equal(forceOrReset(c), false, c)
+  for (const c of ['gh pr merge 12', 'gh pr merge 12 --squash', 'gh pr merge --auto --squash 12', 'gh pr merge 12 --rebase', 'gh pr merge 12 --merge -d', 'gh pr merge -d', "bash -c 'gh pr merge 3'", 'echo x && gh pr merge 3 --auto',
+    'gh api -X PUT repos/o/r/pulls/3/merge', 'gh api --method PUT repos/o/r/pulls/3/merge -f merge_method=squash', 'gh api repos/o/r/pulls/3/merge -f merge_method=squash', 'gh api graphql -f query=\'mutation{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}}\'', 'gh api graphql -f query=\'mutation{enablePullRequestAutoMerge(input:{pullRequestId:"x"}){clientMutationId}}\'']) assert.equal(forceOrReset(c), true, c)
+  for (const c of ['git push origin feature', 'gh repo view', 'gh pr view 12', 'gh pr create --base main', 'gh pr checks 3', 'gh api repos/o/r/pulls/3/merge', 'gh api -X GET repos/o/r/pulls/3/merge', 'gh api repos/o/r/pulls/3', 'git reflog expire --all']) assert.equal(forceOrReset(c), false, c)
   assert.equal(skipFloor('bash', { command: 'gh pr merge 12 --admin' }), 'force-push')
 })
 
