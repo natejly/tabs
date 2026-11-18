@@ -53,7 +53,7 @@ const routines: PluginManifest = {
       if (r.trigger.kind !== 'webhook') throw new HttpError(404, 'Not a webhook routine')
       return r
     }
-    app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
+    app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).filter((r) => !r.internal).map((r) => pub(ctx, r))))
     app.patch('/api/routines/:id', async (c) => {
       // Unknown keys (feed, agentId, trigger...) are dropped by zod: a client cannot set or clear `feed`.
       const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional() }).parse(await c.req.json())
