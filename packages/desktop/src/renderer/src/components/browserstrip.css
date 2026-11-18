@@ -53,13 +53,3 @@
 .top-rail .bs-tab.on::after, .top-rail .bs-tab:hover::after, .top-rail .bs-tab:last-child::after, .top-rail .bs-tab:has(+ .bs-tab:hover)::after, .top-rail .bs-tab:has(+ .bs-tab.on)::after, .top-rail .bs-tab:has(+ .bs-group)::after { opacity: 0; }
 .top-rail .bs-tab:has(+ .bs-tab.on)::after { opacity: 0; }
 .bs-group .bs-tab::after { display: none; }
-/* Tab search: a ⌄ at the strip's left edge opens the list of this Stage's tabs. */
-.top-rail .bs-search { width: 28px; height: 28px; padding: 0; flex: none; align-self: center; }
-.top-rail .bs-search svg { transform: rotate(90deg); }
-.bs-find { width: 280px; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); box-sizing: border-box; }
-.bs-find-q { height: 32px; box-sizing: border-box; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-13); }
-.bs-find-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; }
-.bs-find-row { display: flex; align-items: center; gap: var(--s-1); }
-.bs-find-row .ui-btn:first-child { flex: 1; min-width: 0; justify-content: flex-start; }
-.bs-find-row[data-on] .ui-btn:first-child { background: var(--glass-fill-hover); }
-.bs-find-none { padding: var(--s-3); color: var(--text-3); font-size: var(--t-13); }
