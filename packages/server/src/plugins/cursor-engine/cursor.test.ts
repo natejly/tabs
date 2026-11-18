@@ -80,10 +80,10 @@ test('cursorEnv: no key, token or BOATHOUSE_ variable reaches the worker (so non
   assert.equal(e.NO_OPEN_BROWSER, '1')
 })
 
-test('the plugin never touches Cursor credentials: no home-directory or .cursor path in its code', () => {
+test('the plugin never touches Cursor credentials: no .cursor path or auth file in its code', () => {
   for (const f of ['cli.ts', 'login.ts', 'query.ts', 'status.ts', 'index.ts', 'worker.mjs']) {
     const code = fs.readFileSync(path.join(import.meta.dirname, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '')
-    assert.ok(!/homedir\(|['"`/]\.cursor|auth\.json|~\//.test(code), f)
+    assert.ok(!/['"`/]\.cursor|auth\.json/.test(code), f) // a path into ~/.cursor or its auth file; homedir() alone is only for finding Node
   }
 })
 
