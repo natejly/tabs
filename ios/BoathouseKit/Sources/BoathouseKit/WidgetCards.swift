@@ -72,7 +72,7 @@ public enum WidgetCards {
 
     /// Widget types with a phone-built card (kept so they look exactly as before). Any other type uses the server's `card` when it carries one.
     public static let custom: Set<String> = ["google.event", "google.agenda", "google.tasks", "google.email", "google.thread", "google.draft", "computer.newfiles",
-                                             "computer.delivered", "files.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "ambition.plan", "claude-code.pick_repo"]
+                                             "computer.delivered", "files.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "ambition.plan", "claude-code.allow_repo"]
     /// Custom card first, then the server-built card, then the switch's default (never blank, never a crash on a bad card).
     public static func resolve(type: String, data: JSONValue?, state: String?, fallback: String, card: JSONValue?) -> WidgetCardModel? {
         if !custom.contains(type), let m = WidgetCardModel(card: card) { return m }
@@ -171,17 +171,12 @@ public enum WidgetCards {
             let why = s(d?["verdict"]) == "pass" ? nil : s(d?["reason"])
             m.lines = [("Goal", s(d?["altitude"])), ("Approach", s(d?["depth"])), ("Borrowed from", s(d?["range"])), ("Check", s(d?["verify"])), ("Evidence", s(d?["evidence"])), ("Why", why), ("Checked by", s(d?["judge"]).map { judges[$0] ?? $0 })].compactMap { l, v in v.map { "\(l): \($0)" } }
             return m
-        case "claude-code.pick_repo":
+        case "claude-code.allow_repo":
             let brief = d?["brief"]
-            var m = WidgetCardModel(title: "Choose repo", chip: d?["result"] != nil ? "Started" : nil)
+            var m = WidgetCardModel(title: s(d?["question"]) ?? "Allow this folder?", chip: nil)
             m.lines = [s(brief?["title"]) ?? s(brief?["prompt"]).map { String($0.split(separator: "\n").first ?? "") }].compactMap { $0 }
             if let r = s(d?["result"]?["repo"]) { m.lines.append("Started in \(r)") }
-            if active {
-                m.actions = (d?["choices"]?.arrayValue ?? []).compactMap { c in
-                    guard let p = s(c["path"]) else { return nil }
-                    return .init(label: s(c["label"]) ?? p, action: "pick", input: ["path": .string(p)])
-                }
-            }
+            if active { m.actions = [.init(label: "Allow", action: "allow", input: [:]), .init(label: "Not now", action: "decline", input: [:])] }
             return m
         default:
             // Unknown or Mac-only types (onboarding, meetings): a readable card from title/body, else the fallback text.

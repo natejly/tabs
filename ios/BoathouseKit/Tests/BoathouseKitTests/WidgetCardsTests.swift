@@ -7,7 +7,7 @@ final class WidgetCardsTests: XCTestCase {
     /// Every widget type the desktop renders gets a real card on the phone, never raw JSON.
     func testEveryDesktopTypeHasACard() {
         let types = ["google.event", "google.agenda", "google.tasks", "google.email", "google.thread", "google.draft", "computer.newfiles",
-                     "computer.delivered", "files.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "claude-code.pick_repo"]
+                     "computer.delivered", "files.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "claude-code.allow_repo"]
         for t in types {
             let m = WidgetCards.model(type: t, data: j(#"{"title":"T","role":"r","subject":"S"}"#), state: "active", fallback: "")
             XCTAssertNotNil(m, t)
@@ -60,9 +60,10 @@ final class WidgetCardsTests: XCTestCase {
 
     func testDraftSendAndPickRepo() {
         XCTAssertEqual(WidgetCards.model(type: "google.draft", data: j(#"{"to":["a@b.c"],"subject":"S","body":"B"}"#), state: "active", fallback: "")!.actions.map(\.action), ["send", "discard"])
-        let p = WidgetCards.model(type: "claude-code.pick_repo", data: j(#"{"brief":{"prompt":"fix it\nmore"},"choices":[{"path":"/r","label":"repo"}]}"#), state: "active", fallback: "")!
+        let p = WidgetCards.model(type: "claude-code.allow_repo", data: j(#"{"brief":{"prompt":"fix it\nmore"},"question":"Let Bot work in ~/r?"}"#), state: "active", fallback: "")!
+        XCTAssertEqual(p.title, "Let Bot work in ~/r?")
         XCTAssertEqual(p.lines, ["fix it"])
-        XCTAssertEqual(p.actions.first?.input, ["path": .string("/r")])
+        XCTAssertEqual(p.actions.map(\.action), ["allow", "decline"])
     }
 
     func testUnknownUsesTitleOrFallbackText() {

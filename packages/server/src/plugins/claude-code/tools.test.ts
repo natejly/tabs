@@ -34,6 +34,7 @@ interface X {
   call(agentId: string, tool: string, input: Record<string, unknown>, o?: { signal?: AbortSignal; tainted?: boolean; turn?: { tainted: boolean; sources: Set<string> } }): Promise<string>
   http(p: string, method?: string, body?: unknown, token?: string): Promise<Response>
 }
+const cards = (x: X) => x.ctx.tx.page(x.agentId).filter((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.allow_repo')
 function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (x: X) => Promise<void>): void {
   test(name, opts, async () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [devPlugin])
@@ -91,16 +92,19 @@ t('claude_code_start with worktree new creates the worktree and branch, starts t
   assert.equal(x.ctx.tx.get(s.cardId!)!.agentId, x.agentId)
 })
 
-t('claude_code_start: an unapproved absolute git repo path is accepted; missing path and non-git dir are rejected', hold, async (x) => {
+t('claude_code_start: an unapproved absolute git repo path gets one Allow card and starts nothing; a non-git dir is a plain question', hold, async (x) => {
   const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-other-')))
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-'))
   try {
     g(other, 'init', '-q', '-b', 'main')
     g(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
-    const s = sessions(x.ctx).get(idOf(await x.call(x.agentId, 'claude_code_start', { repo: other, prompt: 'p', worktree: 'none' })))!
-    assert.equal(s.cwd, other)
-    await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: path.join(other, 'nope-missing'), prompt: 'p' }), /git repo/)
-    await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: plain, prompt: 'p' }), /git repo/)
+    assert.match(await x.call(x.agentId, 'claude_code_start', { repo: other, prompt: 'p', worktree: 'none' }), /Allow card/)
+    assert.equal(sessions(x.ctx).list().length, 0)
+    assert.equal(cards(x).length, 1)
+    assert.equal(config(x.ctx).repos.length, 1) // the Bot cannot add it
+    assert.match(await x.call(x.agentId, 'claude_code_start', { repo: path.join(other, 'nope-missing'), prompt: 'p' }), /Not started: .*not a git repo/)
+    assert.match(await x.call(x.agentId, 'claude_code_start', { repo: plain, prompt: 'p' }), /Not started: .*not a git repo/)
+    assert.equal(cards(x).length, 1)
   } finally { fs.rmSync(other, { recursive: true, force: true }); fs.rmSync(plain, { recursive: true, force: true }) }
 })
 
@@ -112,7 +116,7 @@ t('claude_code_start: none runs in the repo, an existing worktree path works, ba
   const b = await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: path.join(x.repo, '.claude', 'worktrees', 'side') })
   assert.equal(sessions(x.ctx).get(idOf(b))!.branch, 'side')
   await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: '/tmp' }), /not a worktree/)
-  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'nope', prompt: 'p' }), /Waiting for the owner/)
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'nope', prompt: 'p' }), /Not started: No repo called "nope"/)
   await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', branch: '../evil' }), /Branch name/)
   await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: '  ' }), /prompt/)
 })
@@ -416,22 +420,56 @@ t('status: ready with zero repos; apiKey without a key needs a key (connectVia k
   assert.equal(x.ctx.plugins.status(m).state, 'ready') // x.ctx has a saved key
 })
 
-const cards = (x: X) => x.ctx.tx.page(x.agentId).filter((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.pick_repo')
 
-for (const [name, repo] of [['no repo', undefined], ['an unknown repo', 'nope']] as const) {
-  t(`claude_code_start with ${name} posts a pick_repo card and starts nothing`, hold, async (x) => {
-    const out = await x.call(x.agentId, 'claude_code_start', { ...(repo ? { repo } : {}), prompt: 'Do it', title: 'T', worktree: 'none' })
-    assert.match(out, /Waiting for the owner to choose which repo folder/)
-    assert.equal(sessions(x.ctx).list().length, 0)
-    assert.equal(x.fakes.length, 0)
-    const [c] = cards(x)
-    assert.ok(c && c.body.kind === 'widget' && c.body.state === 'active')
-    const d = c!.body.kind === 'widget' ? (c!.body.data as { brief: { prompt: string; title: string; worktree: string }; choices: { path: string; configured: boolean }[] }) : undefined!
-    assert.deepEqual([d.brief.prompt, d.brief.title, d.brief.worktree], ['Do it', 'T', 'none'])
-    assert.ok(d.choices.some((ch) => ch.path === x.repo && ch.configured))
-    assert.equal(x.ctx.plugins.get('claude-code') && (await x.http('/config').then((r) => r.json()) as typeof DEFAULT_CONFIG).repos.length, 1)
-  })
-}
+t('claude_code_start with no repo: the Bot\'s last repo, else the only approved one, else a plain question; never a card', hold, async (x) => {
+  const a = await x.call(x.agentId, 'claude_code_start', { prompt: 'p', worktree: 'none' }) // one approved repo
+  assert.match(a, /Started session/)
+  assert.equal(sessions(x.ctx).get(idOf(a))!.repoId, 'r1')
+  const other = mkRepo()
+  // a second approved repo makes "no repo" a guess: last used wins
+  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 10, repos: [...config(x.ctx).repos, { id: 'zed', label: 'Zed', path: other, base: 'main' }] })
+  assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'claude_code_start', { prompt: 'p', worktree: 'none' })))!.repoId, 'r1')
+  assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'zed', prompt: 'p', worktree: 'none' })))!.repoId, 'zed')
+  assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'claude_code_start', { prompt: 'p', worktree: 'none' })))!.repoId, 'zed') // now the last one
+  const n = sessions(x.ctx).list().length
+  assert.match(await x.call(x.other, 'claude_code_start', { prompt: 'p', worktree: 'none' }), /Not started: Which repo.*Approved: .*Zed/) // another Bot with no history and two repos: ask
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [] })
+  assert.match(await x.call(x.other, 'claude_code_start', { prompt: 'p' }), /Not started: No repo is approved yet/)
+  assert.equal(sessions(x.ctx).list().length, n)
+  assert.equal(cards(x).length, 0)
+  fs.rmSync(other, { recursive: true, force: true })
+})
+
+t('claude_code_start by name: partial match, ambiguity starts nothing, a recent unapproved folder gets the Allow card', hold, async (x) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-names-')))
+  const mk = (n: string) => { const d = path.join(root, n); fs.mkdirSync(d); g(d, 'init', '-q', '-b', 'main'); g(d, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i'); return d }
+  const [a1, a2, fresh] = [mk('web-app'), mk('web-api'), mk('fresh-thing')]
+  const prev = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = path.join(root, 'cfg')
+  fs.mkdirSync(path.join(root, 'cfg', 'projects', 'p1'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'cfg', 'projects', 'p1', 's.jsonl'), JSON.stringify({ cwd: fresh }) + '\n')
+  try {
+    saveConfig(x.ctx, { ...config(x.ctx), repos: [...config(x.ctx).repos, { id: 'web-app', label: 'web-app', path: a1, base: 'main' }, { id: 'web-api', label: 'web-api', path: a2, base: 'main' }] })
+    assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'APP', prompt: 'p', worktree: 'none' })))!.repoId, 'web-app')
+    const n = sessions(x.ctx).list().length
+    assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'web', prompt: 'p', worktree: 'none' }), /more than one repo: web-app, web-api/)
+    assert.equal(sessions(x.ctx).list().length, n)
+    assert.equal(cards(x).length, 0)
+    assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'fresh', prompt: 'p', worktree: 'none' }), /Allow card for fresh-thing/)
+    const d = cards(x)[0]!.body as { data: { path: string; question: string } }
+    assert.equal(d.data.path, fresh)
+    assert.match(d.data.question, /^Let .+ work in .*fresh-thing\?$/)
+    assert.equal(sessions(x.ctx).list().length, n)
+    assert.equal(config(x.ctx).repos.length, 3)
+  } finally { if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev; fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+t('the Bot sees the approved repo names in its context, only with the start tool', hold, async (x) => {
+  const m = x.ctx.plugins.get('claude-code')!
+  const agent = x.ctx.agents.get(x.agentId)!
+  assert.match(String(await m.context!(x.ctx, agent, () => true)), /^Repos for claude_code_start: .+\.$/)
+  assert.equal(await m.context!(x.ctx, agent, () => false), undefined)
+})
 
 t('a hand-opened session is origin user; a stored record without origin reads as agent', hold, async (x) => {
   const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'user', repoId: 'r1', prompt: 'by hand', worktree: 'none' })
@@ -451,28 +489,31 @@ t('claude_code_start matches a repo by label (any case) or path', hold, async (x
   assert.equal(cards(x).length, 0)
 })
 
-t('pick action: adds the repo, starts the stored brief, a second pick is refused; a non-repo adds nothing', hold, async (x) => {
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [] })
-  await x.call(x.agentId, 'claude_code_start', { prompt: 'Build it', title: 'Build', worktree: 'none' })
-  const id = cards(x)[0]!.entryId
-  const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-')))
+t('allow action: adds the repo, starts the stored brief, a second tap is refused; decline starts nothing and adds nothing', hold, async (x) => {
   const dir = mkRepo()
   g(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
+  const dir2 = mkRepo()
+  g(dir2, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
   try {
-    await assert.rejects(runWidgetAction(x.ctx, id, 'pick', { path: plain }), /git repo|git work tree/)
-    await assert.rejects(runWidgetAction(x.ctx, id, 'pick', { path: 'relative' }), /git repo/)
-    assert.equal(((await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG).repos.length, 0)
+    await x.call(x.agentId, 'claude_code_start', { repo: dir, prompt: 'Build it', title: 'Build', worktree: 'none' })
+    await x.call(x.agentId, 'claude_code_start', { repo: dir2, prompt: 'No', title: 'No', worktree: 'none' })
+    const [id, id2] = cards(x).map((c) => c.entryId)
+    const nope = await runWidgetAction(x.ctx, id2!, 'decline', {})
+    assert.ok(nope.body.state === 'done' && nope.body.note === 'Not now')
     assert.equal(sessions(x.ctx).list().length, 0)
-    const w = await runWidgetAction(x.ctx, id, 'pick', { path: dir })
+    assert.equal(config(x.ctx).repos.length, 1)
+    const w = await runWidgetAction(x.ctx, id!, 'allow', {})
     assert.ok(w.body.state === 'done' && w.body.note === `Started in ${path.basename(dir)}`)
     const ss = sessions(x.ctx).list()
     assert.equal(ss.length, 1)
     assert.deepEqual([ss[0]!.title, ss[0]!.prompt, ss[0]!.cwd, ss[0]!.agentId, ss[0]!.source, ss[0]!.origin], ['Build', 'Build it', dir, x.agentId, 'user', 'agent'])
     assert.equal((w.body.data as { result: { sessionId: string } }).result.sessionId, ss[0]!.id)
-    await assert.rejects(runWidgetAction(x.ctx, id, 'pick', { path: dir }), /Already done/)
+    await assert.rejects(runWidgetAction(x.ctx, id!, 'allow', {}), /Already done/)
     assert.equal(sessions(x.ctx).list().length, 1)
-    assert.equal(((await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG).repos.length, 1)
-  } finally { for (const d of [plain, dir]) fs.rmSync(d, { recursive: true, force: true }) }
+    assert.equal(config(x.ctx).repos.length, 2)
+    // approved now: the same folder starts with no card
+    assert.match(await x.call(x.agentId, 'claude_code_start', { repo: dir, prompt: 'again', worktree: 'none' }), /Started session/)
+  } finally { for (const d of [dir, dir2]) fs.rmSync(d, { recursive: true, force: true }) }
 })
 
 t('status shows parent, brief and turn id; stale expectedTurnId is rejected for steer', hold, async (x) => {

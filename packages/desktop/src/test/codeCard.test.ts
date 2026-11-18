@@ -144,7 +144,7 @@ test('parsePatch: headers dropped, hunks and +/- typed, counts and the line cap'
 })
 
 test('cardModel: editsAuto adds one muted line in running, needs-you and ready only', () => {
-  const L = 'File edits auto-approved in this worktree'
+  const L = 'Edits are approved automatically'
   assert.equal(cardModel(card({ phase: 'running', state: 'running', live: true, editsAuto: true })).editsLine, L)
   assert.equal(cardModel(card({ phase: 'needs_you', state: 'waiting', waiting: { title: 't' }, editsAuto: true })).editsLine, L)
   assert.equal(cardModel(ready({ editsAuto: true })).editsLine, L)
