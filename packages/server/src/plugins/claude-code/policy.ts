@@ -5,6 +5,7 @@ import type { Hono } from 'hono'
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { apiReadOnly, isDestructive, parse } from '../../destructive.js'
+import { sub2 } from './forge/cli.js'
 import { errMsg } from '../../util.js'
 import { dangerous, inside } from './perms.js'
 import { ask } from './prompts.js'
@@ -68,10 +69,8 @@ const PM_ARGFLAGS = new Set(['--filter', '-F', '-C', '--dir', '--prefix', '--cwd
 const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
 const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
 const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
-const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PAGER|EDITOR|VISUAL|BASH_ENV|ENV|NODE_OPTIONS)=/
+const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
-/** Programs whose bare name carries allow rules; the same name reached by a path (`./glab`, `/tmp/x/git`) is unknown and asks. */
-const TRUSTED_NAMES = new Set(['git', 'gh', 'glab', 'az', 'tea'])
 const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout'])
 
 const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: string[] } => {
@@ -80,6 +79,24 @@ const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: strin
     else if (!a[k]!.startsWith('-')) return { sub: a[k], rest: a.slice(k + 1) }
   }
   return { rest: [] }
+}
+
+const CONFIG_READ = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l'])
+const CONFIG_WRITE = new Set(['--add', '--replace-all', '--unset', '--unset-all', '--edit', '-e', '--rename-section', '--remove-section', '--set', '--fixed-value'])
+const CONFIG_SENSITIVE = /^(remote\.|url\.|branch\.[^.]*\.(remote|pushremote|merge)$|core\.(sshcommand|hookspath|fsmonitor|editor|pager|askpass|gitproxy|attributesfile|excludesfile)$|alias\.|include\.|includeif\.|credential\.|diff\.external|filter\.|http\.|sequence\.editor|gpg\.|protocol\.|safe\.|init\.templatedir)|\.(pushurl|url|insteadof|pushinsteadof|command|textconv|program)$/i
+/** `git config`: only reading is a read (a --get/--list flag, or one bare key with no value). Any other form asks; remote, URL, hook, ssh, pager, alias and include settings ask and go outward, as does any -f file. */
+function configRule(r: string[]): R {
+  const operands: string[] = []
+  let file = false
+  for (let k = 0; k < r.length; k++) {
+    const x = r[k]!
+    if (/^(-f|--file|--blob)$/.test(x)) { file = true; k++ } else if (/^--(file|blob)=/.test(x)) file = true
+    else if (/^(--type|--default)$/.test(x) || /^-t$/.test(x)) k++
+    else if (!x.startsWith('-')) operands.push(x)
+  }
+  if (r.some((x) => CONFIG_READ.has(x))) return A('reads git config')
+  if (operands.length === 1 && !r.some((x) => CONFIG_WRITE.has(x))) return A('reads one git config key')
+  return file || operands.some((x) => CONFIG_SENSITIVE.test(x)) || r.some((x) => CONFIG_SENSITIVE.test(x)) ? QO('git config changes remotes, hooks, ssh, aliases or includes') : Q('git config changes settings')
 }
 
 function gitRule(i: PolicyInput, a: string[]): R {
@@ -94,7 +111,7 @@ function gitRule(i: PolicyInput, a: string[]): R {
     const ops = r.filter((x) => !x.startsWith('-'))
     return r.every((x) => ['-v', '--verbose', '--push', '--all'].includes(x) || !x.startsWith('-')) && (!ops.length || ops[0] === 'show' || ops[0] === 'get-url') ? A('lists remotes') : QO('git remote changes where code is sent')
   }
-  if (sub === 'config' && r.some((x) => /insteadof|^url\./i.test(x))) return QO('git config rewrites remote URLs (insteadOf)')
+  if (sub === 'config') return configRule(r)
   if (r.some((x) => /^--(ext-diff|textconv|output|upload-pack|receive-pack|exec|open-files-in-pager|pager|no-index)\b/.test(x) || (/^-[oO]/.test(x) && ['diff', 'log', 'show', 'grep', 'format-patch'].includes(sub ?? '')))) return Q('git flag that runs a program or writes a file')
   const flags = r.filter((x) => x.startsWith('-')), args = r.filter((x) => !x.startsWith('-'))
   switch (sub) {
@@ -124,16 +141,32 @@ function gitRule(i: PolicyInput, a: string[]): R {
 }
 
 function ghRule(a: string[]): R {
-  const [grp, act] = a.filter((x) => !x.startsWith('-'))
+  const [grp, act, odd] = sub2(a)
+  if (!grp) return a.length ? QO('gh with a flag before the subcommand') : G('gh')
   if (grp === 'api') return apiReadOnly(a.slice(a.indexOf('api') + 1)) ? A('gh api GET') : QO('gh api write, request body or unusual flags') // an allowlist of read flags: -XPUT, --method=DELETE, -fa=b, --input=f, --hostname all ask
+  if (odd) return QO('gh with an unknown flag before the subcommand')
   if (grp === 'pr' && ['view', 'list', 'diff', 'status', 'checks', 'create'].includes(act ?? '')) return A(`gh pr ${act}`)
   if (['issue', 'run', 'repo', 'workflow'].includes(grp ?? '') && ['view', 'list', 'status', 'watch'].includes(act ?? '')) return A(`gh ${grp} ${act}`)
   if (grp === 'auth' || grp === 'secret' || grp === 'release' || (grp === 'pr' && act === 'merge')) return QO(`gh ${grp} ${act ?? ''} is outward-facing`.trim())
   return G(`gh ${grp ?? ''} ${act ?? ''}`.trim())
 }
 
-/** One simple command (argv, redirects already removed). */
+/** The program a simple command runs once env assignments and wrappers (env, nohup, timeout...) are stripped. */
+function progOf(argv: string[]): string | undefined {
+  const a = [...argv]
+  while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) a.shift()
+  for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
+    a.shift()
+    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) a.shift()
+  }
+  return a[0]
+}
+/** One simple command. A program reached by a path (`./glab`, `/tmp/x/git`, `./node_modules/.bin/vitest`) is not the program its bare name suggests: it never takes an allow rule, so it asks. Rules that ask or deny still apply by name. */
 function argvRule(i: PolicyInput, argv: string[]): R {
+  const r = argvRuleByName(i, argv), prog = progOf(argv)
+  return r.r === 'allow' && prog?.includes('/') ? Q(`${prog.slice(0, 80)} is a program run by path, which may not be the real ${path.basename(prog)}`) : r
+}
+function argvRuleByName(i: PolicyInput, argv: string[]): R {
   const a = [...argv], envs: string[] = []
   while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) envs.push(a.shift()!)
   for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
@@ -142,7 +175,6 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   }
   if (envs.some((x) => BAD_ENV.test(x))) return Q('sets an environment variable that can run code')
   if (!a.length) return A('no command')
-  if (a[0]!.includes('/') && TRUSTED_NAMES.has(path.basename(a[0]!))) return Q(`${a[0]!.slice(0, 80)} is a program run by path, not the real ${path.basename(a[0]!)}`) // never the bare name's allow rules
   const name = path.basename(a[0]!), args = a.slice(1)
   const rm = name === 'rm' ? args.filter((x) => !x.startsWith('-')) : []
   if (name === 'rm') {
@@ -273,7 +305,7 @@ export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
     const name = path.basename(clean[0]!), args = clean.slice(1), ops = args.filter((x) => !x.startsWith('-'))
     if (name === 'cd' || name === 'pushd' || name === 'popd') { const d = ops[0]; if (name === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true; continue }
     if (['mkdir', 'touch', 'cp'].includes(name)) { if (away || !ops.length || ops.some((x) => pathRule(i, x, true).r !== 'allow')) return undefined; res = 'local'; continue }
-    if (clean[0]!.includes('/') && TRUSTED_NAMES.has(name)) return undefined
+    if (clean[0]!.includes('/') || /^[A-Za-z_]\w*=/.test(clean[0]!)) return undefined // a path-run program or an env prefix (PATH=. git status) is never judged by its name
     if (name === 'git') { if (!GIT_READ.has(subOf(args).sub ?? '') || gitRule(i, args).r !== 'allow') return undefined }
     else if (name === 'sips') { if (args.some((x) => x.startsWith('-') && !SIPS_OK.has(x))) return undefined }
     else if (!READ_CMDS.has(name) || readWrites(name, args)) return undefined
