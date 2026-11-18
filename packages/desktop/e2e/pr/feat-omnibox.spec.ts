@@ -30,9 +30,9 @@ test('⌘N: open anything', async ({ page, env }, info) => {
 
   await page.reload()
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  const nOpen = async () => page.locator('.top-rail .bs-body').count() // the tabs in the rail (every shown item has one)
-  const cur = (re: RegExp) => expect(page.locator('.top-rail [role="tab"][aria-selected="true"]')).toHaveAttribute('aria-label', re) // the Stage's current item
-  const showItem = async (title: string | RegExp) => { await page.locator('.top-rail .bs-body', { hasText: title }).first().click() }
+  const nOpen = async () => page.locator('.top-rail .bs-tab').count() // the tabs in the strip
+  const cur = (re: RegExp) => expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', re) // the Stage's current item
+  const showItem = async (title: string | RegExp) => { await page.locator('.top-rail .bs-tab', { hasText: title }).locator('[role="tab"]').first().click() }
   const box = page.getByRole('dialog', { name: 'Open anything' })
   const input = box.getByRole('combobox')
   const press = async (k: string) => { await page.mouse.move(1, 1); await page.keyboard.press(`ControlOrMeta+${k}`) }

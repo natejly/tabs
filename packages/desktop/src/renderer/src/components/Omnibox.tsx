@@ -1,24 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { api, req } from '../api'
+import { api } from '../api'
 import { notifyError, useApp } from '../context'
-import { emit, on, requestPane } from '../lib/bus'
-import { toggleRail } from '../lib/railHidden'
-import { plural } from '../lib/crew'
-import { desktopPlugins } from '../lib/pluginHost'
-import { loadPaletteActions, type PaletteAction } from '../lib/pluginActions'
-import { hitTarget, settingsEntries } from '../lib/palette'
-import { moreEntries, rowsForMore } from '../lib/plugins'
-import { useDesktopPlugins } from '../lib/useDesktopPlugins'
-import { BOT_TEMPLATES } from '../lib/templates'
-import { openAppNext } from '../lib/tour'
+import { on, requestPane } from '../lib/bus'
+import { useCommands } from '../lib/useCommands'
+import { hitTarget } from '../lib/palette'
 import { shortcutLabel } from '../lib/shortcuts'
 import { PREVIEW_REFUSAL, parsePreviewUrl } from '../../../shared/previewUrl'
-import { isWidgetUrl, type AppRow, type OwnerSite, type SearchHit } from '@boathouse/protocol'
+import { isWidgetUrl, type OwnerSite, type SearchHit } from '@boathouse/protocol'
 import { botColorOf, botStyle } from '../lib/botColor'
 import { newWebTab } from '../lib/webTab'
 import { itemFor, itemId, currentItem, openItem, useStage, type OpenItem, type PanelName } from '../lib/stage'
 import { panelItemOf } from '../lib/library'
-import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OCommand, type OItem, type OThread, type Row } from '../lib/omnibox'
+import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OItem, type OThread, type Row } from '../lib/omnibox'
 import { oldThreads, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { tabKindOf } from '../lib/tabKinds'
 import { previewLabel } from '../../../shared/previewUrl'
@@ -56,10 +49,6 @@ export function Omnibox() {
   const [idx, setIdx] = useState(0)
   const [lib, setLib] = useState<OItem[]>([])
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[] }>({ q: '', hits: [] })
-  const [resumeSetup, setResumeSetup] = useState(false)
-  const [pluginRows, setPluginRows] = useState<AppRow[]>([])
-  const [plug, setPlug] = useState<PaletteAction[]>([])
-  const plugins = useDesktopPlugins()
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
 
@@ -68,13 +57,10 @@ export function Omnibox() {
   const focusId = currentItem(wb)?.botId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
   useEffect(() => {
     if (!open) return
-    setQuery(''); setFilter('all'); setIdx(0); setHits({ q: '', hits: [] }); setResumeSetup(false)
+    setQuery(''); setFilter('all'); setIdx(0); setHits({ q: '', hits: [] })
     const prev = document.activeElement as HTMLElement | null
     input.current?.focus()
     let dead = false
-    api.onboarding().then((s) => { if (!dead) setResumeSetup(!s.done) }).catch(() => {})
-    api.apps().then((r) => { if (!dead) setPluginRows(r) }).catch(() => {})
-    void loadPaletteActions().then((a) => { if (!dead) setPlug(a) })
     for (const a of live) if (!threadsLoaded(a.id)) api.threads(a.id).then((l) => { if (!dead && !threadsLoaded(a.id)) setThreads(a.id, l) }).catch(() => {})
     // ponytail: the newest 200 Library items, ranked here; older ones need a server query when the Library outgrows that
     api.library({ limit: 200 }).then((p) => {
@@ -109,39 +95,7 @@ export function Omnibox() {
     window.desktop.chromeOwner?.sites(textQ).then((rows) => { if (!dead) setSites({ q: textQ, rows }) }).catch(() => {})
     return () => { dead = true }
   }, [open, q, textQ])
-  const commands = useMemo<OCommand[]>(() => {
-    if (!open) return []
-    const out: OCommand[] = []
-    const add = (id: string, label: string, run: string, o: Partial<OCommand> = {}) => out.push({ id, label, run, ...o })
-    if (resumeSetup) add('resume-setup', 'Resume setup', 'resume-setup')
-    add('new-bot', 'New bot', 'new-bot', { create: true, keywords: 'create bot agent' })
-    add('new-crew', 'New crew', 'new-crew', { create: true, keywords: 'create team' })
-    add('new-routine', 'New routine', 'new-routine', { create: true, keywords: 'create schedule job' })
-    add('new-note', 'New note', 'new-note', { create: true, shortcut: keys('newnote'), keywords: 'create file' })
-    add('start-task', 'Start a task', 'start-task', { always: true })
-    if (selected) add('edit', `Edit ${selected.name}`, 'edit')
-    if (pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally)) add('copy-ideas', 'Copy improvement ideas as prompt', 'copy-ideas')
-    add('go-files', 'Go to Files', 'library', { keywords: 'library', shortcut: keys('files') })
-    if (plugins.enabled.includes('voice')) add('voice', 'Hands-free voice', 'talk')
-    add('browser', "Open the Bot's browser", 'browser', { keywords: 'web site chrome' })
-    add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
-    add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}\\` })
-    add('shortcuts', 'Keyboard shortcuts', 'shortcuts', { shortcut: '?' })
-    for (const t of BOT_TEMPLATES) add(`tpl-${t.id}`, `Template: ${t.label}`, `template:${t.id}`, { create: true, keywords: 'template new bot' })
-    for (const a of plug) add(`plug-${a.id}`, a.label, `plugin:${a.id}`)
-    add('stop-all', halted ? 'Resume' : 'Stop all', halted ? 'resume-all' : 'stop-all', { strict: true })
-    for (const r of routines.filter((x) => x.state !== 'done')) add(`routine-toggle-${r.id}`, `${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`, `routine-toggle:${r.id}`)
-    // Plugin app pages (Memory, installed apps) and the Routines page.
-    for (const m of moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), textQ, devMode, plugins.more, devMode)) {
-      if (m.id === 'new-bot' || m.id === 'new-crew' || m.id === 'new-routine') continue
-      add(`more-${m.id}`, m.label, `more:${m.id}`, { detail: m.pluginId ? 'App' : undefined })
-    }
-    for (const s of settingsEntries(devMode)) add(`set-${s.id}`, s.label, `settings:${s.id}`, s.id === 'general' ? { shortcut: keys('settings') } : {})
-    for (const c of crews.crews) add(`crew-${c.id}`, c.name, `crew:${c.id}`, { detail: `Crew · ${plural(c.memberIds.length, 'Bot')}` })
-    // Archived or hidden Bots come back when picked, but only once the query names them.
-    if (textQ) for (const a of agents.filter((x) => x.archived || x.hidden)) add(`restore-${a.id}`, a.name, `restore:${a.id}`, { detail: a.archived ? 'Archived' : 'Hidden' })
-    return out
-  }, [open, resumeSetup, pluginRows, plug, plugins.enabled, plugins.more, selected, routines, crews.crews, agents, halted, devMode, textQ])
+  const { commands, run: runCommand } = useCommands(open, textQ)
   const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), commands, hits: hits.q === textQ ? hits.hits : [], sites: sites.q === textQ ? sites.rows : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, hits, sites, textQ, q, devMode])
   useEffect(() => setIdx(0), [query, filter])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
@@ -174,44 +128,6 @@ export function Omnibox() {
     else if (t.to === 'panel') openBeside(t.item, t.agentId)
     else if (t.to === 'external') { if (isWidgetUrl(t.url)) void window.desktop.openWidgetUrl(t.url).catch(() => {}) }
     else { if (t.agentId) select(t.agentId); navigate(t.page); if (t.reveal) reveal(t.reveal) }
-  }
-  const runCommand = (c: OCommand) => {
-    const run = c.run
-    const anyBot = selected ?? agents.find((a) => !a.archived)
-    if (run === 'new-bot') setEditor({})
-    else if (run === 'new-crew') emit('new-crew')
-    else if (run === 'new-routine' || run === 'more:routines') navigate('settings:bots')
-    else if (run === 'new-note') {
-      if (anyBot) api.saveToLibrary({ agentId: anyBot.id, text: '# Untitled note\n\n', format: 'md', name: 'Untitled note' }).then((f) => openInLibrary({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, anyBot.id)).catch(notifyError)
-    }
-    else if (run.startsWith('more:')) {
-      const m = moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), textQ, devMode, plugins.more, devMode).find((x) => `more:${x.id}` === run)
-      if (m?.to) navigate(m.to)
-      else if (m?.pluginId) { openAppNext(m.pluginId); emit('apps:open'); navigate('apps') }
-    }
-    else if (run.startsWith('settings:')) navigate(run)
-    else if (run.startsWith('crew:')) select(run.slice(5))
-    else if (run.startsWith('restore:')) {
-      const b = agents.find((a) => a.id === run.slice(8))
-      if (b) void (b.archived ? api.archiveAgent(b.id, false) : api.updateAgent(b.id, { hidden: false })).then(() => refreshAgents()).then(() => select(b.id))
-    }
-    else if (run === 'resume-setup') emit('resume-setup')
-    else if (run === 'stop-all') void stopAll().catch(notifyError)
-    else if (run === 'resume-all') void resume().catch(notifyError)
-    else if (run === 'browser') { if (anyBot) { openItem({ kind: 'browser', ref: anyBot.id, botId: anyBot.id, title: 'Browser' }); select(anyBot.id) } }
-    else if (run === 'shortcuts') emit('cheatsheet')
-    else if (run === 'toggle-rail') toggleRail(true)
-    else if (run === 'talk') { if (anyBot) { select(anyBot.id); navigate('chat'); emit('talk:toggle', anyBot.id) } }
-    else if (run.startsWith('template:')) {
-      const t = BOT_TEMPLATES.find((x) => x.id === run.slice(9))
-      if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) })
-    }
-    else if (run.startsWith('routine-toggle:')) { const id = run.slice(15); const r = routines.find((x) => x.id === id); if (r) void api.setRoutinePaused(id, r.state === 'active') }
-    else if (run.startsWith('plugin:')) { const a = plug.find((x) => x.id === run.slice(7)); if (a) void Promise.resolve(a.run({ agentId: selected?.id, select, navigate, openBeside, toast })).catch(notifyError) }
-    else if (run === 'copy-ideas') void req<{ prompt: string }>('GET', '/api/selfimprove/prompt').then((r) => navigator.clipboard.writeText(r.prompt || 'No open improvement ideas.')).catch(() => {})
-    else if (run === 'edit' && selected) setEditor({ agent: selected })
-    else if (run === 'start-task') { if (anyBot) select(anyBot.id); navigate('chat'); emit('prefill', textQ) }
-    else navigate(run)
   }
   const choose = (r: Row | undefined, mode: Mode) => {
     if (!r) return

@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { Avatar } from '../ui'
+import { Avatar, Button } from '../ui'
 import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
@@ -17,7 +17,6 @@ import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { Chat } from './Chat'
 import { BotWebHost } from './BotWebHost'
-import { Icon } from './icons'
 import { useStripTabs } from './BrowserStrip'
 import { TopRail } from './TopRail'
 import { FloatingChat } from './FloatingChat'
@@ -125,11 +124,11 @@ export function ChatStage() {
       }
       if (e.key === 'Escape' && D.current.drawer && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"], .palette')) { e.preventDefault(); setDrawer(false); return }
       // Esc goes to the innermost thing first: a menu or dialog, the drawer (above), then full screen. Never while a field has focus (a typed Open box, a panel's text, a terminal: the CLI needs Esc); a page keeps Esc itself.
-      if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette, .page-chip-pop') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
+      if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown) return
         if ((e.target as HTMLElement | null)?.closest?.('.ntp')) return // the New tab's field: Esc clears it, then closes the tab (its own rule)
-        if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, .page-chip-pop')) return // an open popover owns Escape even when focus has left it
+        if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette')) return // an open popover owns Escape even when focus has left it
         e.preventDefault(); withMotion(() => stageDispatch({ t: 'unsplit' }))
         return
       }
@@ -310,8 +309,8 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
     <div className="stage-toast bot-scope" style={botStyleOf(bot)} role="status" data-testid="needs-toast">
       <span className="stage-toast-face"><Avatar agent={bot} size={20} /><span className="stage-toast-dot" aria-hidden="true" /></span>
       <span className="stage-toast-text truncate">{bot.name} needs you: {line}</span>
-      <button type="button" className="btn sm stage-toast-open" onClick={open}>Open</button>
-      <button type="button" className="btn ghost icon sm" aria-label="Dismiss" onClick={() => setGone((g) => new Set([...g, hit.approvalId]))}><Icon name="x" size={12} /></button>
+      <Button size="sm" className="stage-toast-open" onClick={open}>Open</Button>
+      <Button variant="ghost" size="sm" icon="x" aria-label="Dismiss" onClick={() => setGone((g) => new Set([...g, hit.approvalId]))} />
     </div>
   )
 }

@@ -82,7 +82,8 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const { state, live } = useBrowserFeed(e.agentId, true)
   const needs = !!pendingFor(usePendingApprovals(), e.agentId)
   const acted = pageActed(e, state?.tabId)
-  const st = pageState({ held: !!state?.held, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
+  const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
+  const st = pageState({ held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
   const open = pageExpanded(st)
   const [ref, visible] = useOnScreen()
   const thumb = useThumb(e.key, open && visible)
@@ -92,8 +93,8 @@ function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
   const step = acted ? state?.steps.find((s) => s.state === 'current') : undefined
   const line = st === 'driving' ? (step ? presentTense(step.text) : `${name} is working on this page`) : st === 'yours' ? `You have control. ${name} waits until you give it back.` : st === 'needs' ? `${name} is waiting for you to approve a step.` : ''
   const front = () => openPage(ownerId, e)
-  const take = () => { front(); feedSend(e.agentId, { t: 'control', on: true }) }
-  const give = () => feedSend(e.agentId, { t: 'control', on: false })
+  const take = () => { front(); feedSend(e.agentId, { t: 'control', on: true, ...(tab ? { tab } : {}) }) }
+  const give = () => feedSend(e.agentId, { t: 'control', on: false, ...(tab ? { tab } : {}) })
   const face = bot ? <Avatar agent={bot} size={20} /> : null
   return (
     <section ref={ref} className="pc bot-scope" style={botStyleOf(bot)} data-testid="page-card" data-state={st} data-page={e.key} aria-label={`${name}’s page`}>

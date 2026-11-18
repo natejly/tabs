@@ -1,9 +1,11 @@
-import { SEARCH_ENGINES, type ChromeLogin, type Settings as SettingsT } from '@boathouse/protocol'
+import { SEARCH_ENGINES, type ChromeLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { notifyError, useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { SettingRow } from '../../pages/settingRow'
+import { Select, type SelectOption } from '../../ui'
+import { KIND_LABEL } from '../../../../shared/sitePermLabels'
 import { ChromeImportSheet } from './ChromeImportSheet'
 import { fmt, STAYS_LOCAL } from './ownerLib'
 import { useOwnerData } from './OwnerImport'
@@ -11,6 +13,7 @@ import './chromeimport.css'
 import { Button } from '../../ui'
 
 const MORE = 8
+const SITE_CHOICES: SelectOption[] = [{ value: 'allow', label: 'Allow' }, { value: 'block', label: 'Block' }, { value: 'ask', label: 'Ask' }]
 
 /** Settings > Browser: Boathouse as the owner's own browser. What was imported, what is kept (site and username only for passwords), and which Bots hold a login for one site. */
 export function BrowserSettings() {
@@ -24,6 +27,11 @@ export function BrowserSettings() {
     try { const r = await api.chromeRevoke(g.id); toast(r.status === 'pending' ? `Your login for ${g.site} will be removed when ${g.agentName}\u2019s browser is back` : `${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
     loadShares()
   }
+  const [sites, setSites] = useState<SitePermissions>({})
+  useEffect(() => { void window.desktop?.web?.sitePermissions.get().then(setSites).catch(() => setSites({})) }, [])
+  const setSite = (origin: string, kind: SitePermKind, v: string) => void window.desktop?.web?.sitePermissions.set(origin, kind, v as 'allow' | 'block' | 'ask').then(setSites).catch(notifyError)
+  const forgetSite = (origin: string) => void window.desktop?.web?.sitePermissions.forget(origin).then(setSites).catch(notifyError)
+  const siteRows = Object.entries(sites)
   const s = d.status
   const rows = d.logins.slice(0, MORE)
   return (
@@ -68,6 +76,24 @@ export function BrowserSettings() {
         <h3>Browsing history</h3>
         <p className="hint">{s && s.history > 0 ? `${fmt(s.history)} pages kept on this Mac, used for address suggestions.` : '0 pages. Pages you visit here are kept on this Mac for address suggestions.'}</p>
         <div className="bset-act"><Button type="button" disabled={!s || s.history === 0} onClick={() => void d.clearHistory()} size="sm">Clear browsing history</Button></div>
+      </div>
+      <div className="bset-block" data-setting="general.browser-sites">
+        <h3>Site permissions</h3>
+        {siteRows.length === 0
+          ? <p className="hint">None yet. When a site asks to use your camera, microphone, location, notifications or clipboard, your answer is kept here.</p>
+          : siteRows.map(([origin, perms]) => (
+            <div key={origin} className="bset-row bset-site">
+              <div><strong>{origin}</strong>
+                <div className="bset-site-perms">
+                  {(Object.entries(perms) as [SitePermKind, string][]).map(([kind, v]) => (
+                    <label key={kind} className="bset-site-perm"><span className="hint">{KIND_LABEL[kind]}</span><Select label={`${KIND_LABEL[kind]} for ${origin}`} value={v} options={SITE_CHOICES} onChange={(x) => setSite(origin, kind, x)} /></label>
+                  ))}
+                </div>
+              </div>
+              <Button type="button" variant="danger" size="sm" aria-label={`Forget ${origin}`} onClick={() => forgetSite(origin)}>Remove</Button>
+            </div>
+          ))}
+        <p className="hint">Bots never keep a site permission: a camera, microphone or location request from a Bot&rsquo;s page asks you in that Bot&rsquo;s chat every time.</p>
       </div>
       <div className="bset-block" data-setting="general.browser-shared">
         <h3>Shared with Bots</h3>

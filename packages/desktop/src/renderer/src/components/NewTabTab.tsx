@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../context'
 import { emit, on } from '../lib/bus'
 import type { BoxAct, BoxMode } from '../lib/openBox'
-import { itemId, openItem, openPanel, replaceItem, stageDispatch, stageGet, type OpenItem } from '../lib/stage'
+import { computerItem, itemId, openItem, openPanel, replaceItem, stageDispatch, stageGet, type OpenItem } from '../lib/stage'
 import type { TabViewProps } from '../lib/tabKinds'
 import { newWebTab } from '../lib/webTab'
 import { NewTabPage } from './NewTabPage'
 
 /** The `newtab` kind: the New tab page as a tab. ↵ turns it into the pick (or switches to it if it is already open and closes this tab), ⇧↵ opens beside, ⌥↵ behind. */
 export function NewTabTab({ tab, close }: TabViewProps) {
-  const { select, selected, navigate, view } = useApp()
+  const { select, selected, navigate, view, agents } = useApp()
   const [token, setToken] = useState(0)
   useEffect(() => on('newtab-focus', (d) => { if (d === tab.id) setToken((n) => n + 1) }), [tab.id])
   const onPick = (act: BoxAct, mode: BoxMode) => {
@@ -28,7 +28,10 @@ export function NewTabTab({ tab, close }: TabViewProps) {
       if (mode === 'open') { stageDispatch({ t: 'focus', id: act.id }); close() }
       return
     }
-    if (act.do === 'screen') { openPanel(act.botId, 'Computer', { beside: mode === 'beside' }); if (mode === 'open') close(); return }
+    if (act.do === 'screen') { // the Bot's screen is a tab: the New tab becomes it
+      const b = agents.find((a) => a.id === act.botId)
+      return b ? into(computerItem(b)) : undefined
+    }
     if (act.do === 'library') { openPanel(bot, 'Library', { beside: mode === 'beside' }); if (mode === 'open') close(); return }
     if (act.do === 'prefill') { // the chat's composer gets the starter and focus; nothing is sent
       if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })

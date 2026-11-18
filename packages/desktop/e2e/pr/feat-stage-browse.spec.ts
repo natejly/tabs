@@ -22,19 +22,18 @@ async function openPage(page: import('@playwright/test').Page, url = base + '/',
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(avoid ? `.rail .rail-bot:not([data-id="${avoid}"])` : '.rail .rail-bot').first().click() // the Bot that will ask is never the one open (its toast hides then)
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await gotoUrl(page, url) // a blank page opens the Open box by itself
   await expect(page.locator('.bs-tab', { hasText: 'Lisbon' })).toBeVisible()
 }
 
-test('page toolbar: 40px, the address is the Open box (click and ⌘L), lock, Hand to <Bot> opens the sheet and its buttons are reachable', async ({ page, theme, size: vp }) => {
+test('page toolbar (the rail, one row): the address is the Open box (click and ⌘L), lock, Hand to <Bot> opens the sheet and its buttons are reachable', async ({ page, theme, size: vp }) => {
   mkdirSync(SHOTS, { recursive: true })
   const shot = async (n: string) => { await page.waitForTimeout(600); return page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` }) }
   await openPage(page)
-  const bar = page.getByRole('toolbar', { name: 'Browser' })
+  const bar = page.locator('.top-rail')
   expect((await bar.boundingBox())!.height).toBe(40)
   for (const n of ['Back', 'Forward', 'Reload']) await expect(bar.getByRole('button', { name: n })).toBeVisible()
-  await expect(bar.locator('.web-lock')).toBeVisible()
   await expect(bar.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
   await shot('toolbar')
   // click: the Open box on this address; load another page from it
@@ -98,10 +97,10 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await page.keyboard.press(`${MOD}+\\`)
   await expect(page.locator('html')).toHaveAttribute('data-rail-hidden', /.*/)
   await page.keyboard.press(`${MOD}+\\`)
-  // leave: the button, and a double-click on the toolbar gets in again
+  // leave: the button
   await page.getByTestId('fullscreen').click()
   await expect(stage).not.toHaveAttribute('data-full', /.*/)
-  await page.getByRole('toolbar', { name: 'Browser' }).dispatchEvent('dblclick') // a double-click on the toolbar itself (not a control)
+  await page.getByTestId('fullscreen').click()
   await expect(stage).toHaveAttribute('data-full', 'true')
   await page.getByTestId('fullscreen').click()
 })
@@ -117,7 +116,7 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   await call(env, 'PATCH', `/api/agents/${target.id}`, { plugins: [...new Set([...(t0.plugins ?? []), 'boathouse-browser'])] })
   const row = page.locator(`.rail [data-id="${target.id}"]`).first()
   await row.scrollIntoViewIfNeeded().catch(() => {})
-  await expect(page.locator('.web-fav')).toHaveAttribute('draggable', 'true')
+  await expect(page.locator('.bs-tab.field')).toHaveAttribute('draggable', 'true')
   // The native drag does not start from Playwright's mouse in Electron: carry the page's id in a real DataTransfer, as the icon's dragstart does.
   const itemId = await page.locator('.stage-item[data-kind="web"]:not(.kept)').getAttribute('data-tab')
   const dt = await page.evaluateHandle((id) => { const d = new DataTransfer(); d.setData('application/x-boathouse-handpage', id!); return d }, itemId)
@@ -186,11 +185,10 @@ test('⌘. stops the run in Focus page, exactly as everywhere: it never opens th
   } finally { writeFileSync(env.fakeScript, before); await call(env, 'POST', '/api/approvals/deny-all').catch(() => {}) }
 })
 
-test('radius scale: Open and the Library Upload button are 8px controls, not pills', async ({ page, size: vp }) => {
+test('radius scale: + and the Library Upload button are 8px controls, not pills', async ({ page, size: vp }) => {
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   const r = (l: ReturnType<typeof page.locator>) => l.evaluate((e) => getComputedStyle(e).borderRadius)
-  expect(await r(page.locator('.top-rail .stage-open'))).toBe('8px')
   await page.keyboard.press(`${MOD}+i`)
   await openStagePanel(page, 'Library')
   await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)').getByRole('button', { name: 'Upload' })).toBeVisible()

@@ -105,13 +105,13 @@ test.describe('Library Quick Look', () => {
     const { bot, tile } = await open(page, env, `QL Beside ${theme}`)
     await tile('a-brief').dblclick()
     await expect(dlg(page)).toHaveCount(0)
-    await expect(page.locator('.top-rail [role="tab"][aria-selected="true"]')).toHaveAttribute('aria-label', /a-brief/) // the file opens on the Stage
+    await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /a-brief/) // the file opens on the Stage
     await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
     await page.locator('.lib-rail .lib-row', { hasText: bot.name }).click()
     await tile('d-notes').focus()
     await page.keyboard.press('Enter')
     await expect(dlg(page)).toHaveCount(0)
-    await expect(page.locator('.top-rail [role="tab"][aria-selected="true"]')).toHaveAttribute('aria-label', /d-notes/)
+    await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /d-notes/)
   })
 
   test('Open beside chat and Ask drop the file where the Bot is', async ({ page, env, theme }) => {
@@ -119,7 +119,7 @@ test.describe('Library Quick Look', () => {
     await tile('a-brief').click()
     await page.getByRole('button', { name: 'Open beside chat' }).click()
     await expect(dlg(page)).toHaveCount(0)
-    await expect(page.locator('.top-rail [role="tab"][aria-selected="true"]')).toHaveAttribute('aria-label', /a-brief/)
+    await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /a-brief/)
     await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
     await page.locator('.lib-rail .lib-row', { hasText: bot.name }).click()
     await tile('d-notes').click()
