@@ -33,8 +33,13 @@ export interface AcpTool { toolCallId: string; title?: string; kind?: string; st
 type Rec = Record<string, unknown>
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-/** `~` and `$HOME` are the home folder, as the agent reads them: a literal `~` folder inside the worktree would hide ~/.ssh from the policy. */
-const abs = (cwd: string, p: string): string => path.resolve(cwd, /^(~|\$HOME|\$\{HOME\})(?=\/|$)/.test(p) ? path.join(os.homedir(), p.replace(/^(~|\$HOME|\$\{HOME\})/, '')) : p)
+/** `~`, `$HOME` and `~me` are the home folder, as the agent reads them (a literal `~` folder inside the worktree would hide ~/.ssh from the policy); `~name` is that user's folder beside it, which the policy asks about. */
+const abs = (cwd: string, p: string): string => {
+  const m = /^(~|\$HOME|\$\{HOME\}|~([\w.-]+))(?=\/|$)/.exec(p)
+  if (!m) return path.resolve(cwd, p)
+  const other = m[2] && m[2] !== os.userInfo().username
+  return path.resolve(other ? path.join(path.dirname(os.homedir()), m[2]!) : os.homedir(), p.slice(m[0].length).replace(/^\//, ''))
+}
 const obj = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {})
 /** A word of a joined command line, quoted when it has anything a shell would split or expand, so the card shows (and the policy reads) the command the agent will really run. */
 const quote = (w: string): string => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)
