@@ -403,7 +403,7 @@ test('liquid glass: the rail is translucent and blurs the chat scrolling under i
   const id = await page.locator('.rail .rail-bot').nth(1).getAttribute('data-id')
   await page.locator('.rail .rail-bot').nth(1).click()
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-  for (let i = 0; i < 10; i++) await fetch(`${env.url}/api/sendPrompt`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: id, messageId: crypto.randomUUID(), text: `Glass check message ${i + 1}: a line long enough to wrap across the chat column so the transcript has real height.` }) })
+  for (let i = 0; i < 10; i++) await fetch(`${env.url}/api/sendPrompt`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: id, messageId: crypto.randomUUID(), text: `Glass check message ${i + 1} (**bold** and a [link](https://example.com)): a line long enough to wrap across the chat column so the transcript has real height.` }) })
   await expect(page.getByText('Glass check message 10', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
   await newPage(page)
   await stageOn(page)
@@ -418,4 +418,74 @@ test('liquid glass: the rail is translucent and blurs the chat scrolling under i
   expect(await on.evaluate((e) => getComputedStyle(e).boxShadow)).not.toBe('none') // the frosted raised layer's highlight and soft shadow
   expect(await page.locator('.top-rail .bs-tab:not(.on)').count()).toBe(0)
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-glass-${theme}.png` })
+})
+
+test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Open box), a divider between them, a toolbar each, close one for a single item; Panel side left and full screen too', async ({ page, env, theme, size: vp }) => {
+  test.setTimeout(150_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${name}-${theme}.png` })
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const setSide = async (side: 'left' | 'right') => {
+    const cur = await (await fetch(`${env.url}/api/settings`, { headers: auth })).json() as Record<string, unknown>
+    expect((await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: auth, body: JSON.stringify({ ...cur, stageSide: side }) })).ok).toBe(true)
+  }
+  const narrow = vp.width < 1000
+  const box = page.getByRole('dialog', { name: 'Open' })
+  const halves = page.locator('.stage-item.split')
+  const openFile = async (q: string, beside: boolean) => {
+    await page.keyboard.press(`${MOD}+t`)
+    await box.getByRole('option', { name: /Open a file/ }).click()
+    await box.getByRole('combobox').fill(q)
+    await expect(box.getByRole('option').first()).toContainText(q)
+    await page.keyboard.press(beside ? 'Shift+Enter' : 'Enter')
+  }
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await newPage(page)
+  await openFile('notes', false)
+  await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible()
+  await expect(halves).toHaveCount(0)
+  // ⌘-click the page's tab: it opens beside the file
+  await page.locator('.top-rail .bs-tab', { hasText: 'New page' }).locator('.bs-body').click({ modifiers: [MOD] })
+  await expect(halves).toHaveCount(2)
+  await expect(page.locator('.stage-item.split[data-kind="web"] .web-bar')).toBeVisible() // each half has its own toolbar
+  await expect(page.locator('.stage-item.split[data-kind="file"]')).toBeVisible()
+  const half = page.locator('.stage-half')
+  await expect(half).toBeVisible()
+  const wOf = async (kind: string) => (await page.locator(`.stage-item.split[data-kind="${kind}"]`).boundingBox())!.width
+  const w0 = await wOf('file')
+  const hb = (await half.boundingBox())!
+  const gx = hb.x + 1 // a page's own surface takes synthetic mouse events over its half: grab the file's side and drag away from the page (the page opened beside, on the right)
+  await page.mouse.move(gx, hb.y + 200); await page.mouse.down(); await page.mouse.move(gx - 80, hb.y + 200, { steps: 6 }); await page.mouse.up()
+  const w1 = await wOf('file')
+  expect(Math.abs(w1 - w0)).toBeGreaterThan(40) // dragged
+  await half.focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft')
+  expect(await wOf('file')).not.toBe(w1) // and keyed
+  await shot('two-up')
+  // Panel side left: the same two-up, mirrored with the panel
+  if (!narrow) {
+    try {
+      await setSide('left')
+      await expect(page.locator('.chat-stage')).toHaveAttribute('data-side', 'left')
+      await expect(halves).toHaveCount(2)
+      await expect(half).toBeVisible()
+      await shot('two-up-left')
+    } finally { await setSide('right') }
+    await expect(page.locator('.chat-stage')).toHaveAttribute('data-side', 'right')
+  }
+  // Full screen keeps both
+  await page.getByTestId('fullscreen').click()
+  await expect(page.locator('.top-rail')).toHaveAttribute('data-layout', 'full')
+  await expect(halves).toHaveCount(2)
+  await expect(half).toBeVisible()
+  await shot('two-up-full')
+  await page.getByTestId('fullscreen').click()
+  // closing one returns to a single item
+  await page.locator('.stage-item.split[data-kind="file"] .stage-item-x button').click({ force: true })
+  await expect(halves).toHaveCount(0)
+  await expect(page.locator('.stage-half')).toHaveCount(0)
+  await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)')).toBeVisible()
+  // ⇧↵ in the Open box opens the next beside again
+  await openFile('notes', true)
+  await expect(halves).toHaveCount(2)
 })

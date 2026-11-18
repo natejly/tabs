@@ -72,7 +72,7 @@
   --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
   --bg-sunk: #101010; /* the rail and tab strip: darker than the panel */
   /* Liquid glass, the top rail and its tabs only: a translucent rail that blurs what scrolls under it, a frosted raised layer for the active tab. */
-  --rail-glass-bg: color-mix(in oklab, var(--bg-sunk) 72%, transparent);
+  --rail-glass-bg: color-mix(in oklab, var(--bg-sunk) 56%, transparent);
   --rail-glass-blur: 20px;
   --rail-glass-sat: 1.4;
   --tab-raised-bg: color-mix(in oklab, var(--surface) 80%, transparent);

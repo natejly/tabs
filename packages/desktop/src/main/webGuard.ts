@@ -27,6 +27,9 @@ export const webPopup = (url: string): { open: true; url: string } | { open: fal
 const FORWARD = /^(t|n|w|l|r|f|j|\.|[1-9])$/i
 export const forwardsToApp = (i: { key: string; code: string; shift: boolean }): boolean => FORWARD.test(i.key) || (i.shift && (/^Bracket(Left|Right)$/.test(i.code) || /^b$/i.test(i.key))) // ⌘B alone is the page's (bold)
 
+/** A key press in a page that leaves for the app: the command key (⌘ on macOS, Ctrl elsewhere) is down, Alt is not, and the key is browser chrome. A plain `.` or `j` is the page's. */
+export const forwardsKey = (i: { type: string; key: string; code: string; shift: boolean; meta: boolean; control: boolean; alt: boolean }, mac: boolean): boolean => i.type === 'keyDown' && (mac ? i.meta : i.control) && !i.alt && forwardsToApp(i)
+
 /** Every permission a page can ask for is refused (camera, mic, location, notifications, midi, clipboard-read, ...). */
 export const webPermission = (_permission: string): boolean => false
 
