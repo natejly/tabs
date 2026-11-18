@@ -16,7 +16,7 @@ type Info = { targetId: string; type: 'page'; title: string; url: string; owner?
 function setup(own: Info[] = [], ownerList: { id: string; title: string; url: string; handedTo?: string }[] = []) {
   const m = makeCtx(new FakeClaude([])); cleanups.push(m.cleanup)
   const { ctx } = m
-  ctx.settings.put({ trustedDomains: ['example.com'] })
+  ctx.settings.put({ trustedDomains: ['example.com'] }, 'owner')
   const tabs = new Map(own.map((t) => [t.targetId, t]))
   const log: string[] = []
   let next = 500
@@ -106,7 +106,7 @@ test('tab_new past the cap closes the least recently used tab, never the active 
 
 test('take_owner_tab: asks every time naming the site, refuses a bank before any card, and is never waived by a trusted site, Skip, or a tainted turn', async () => {
   const { ctx, c } = setup([], [{ id: 'o12', title: 'Shop', url: 'https://shop.example.com/cart' }, { id: 'o13', title: 'My bank', url: 'https://www.chase.com/accounts' }, { id: 'o14', title: 'Docs', url: 'https://docs.example.org/', handedTo: 'another Bot' }, { id: 'o15', title: 'Local', url: 'about:blank' }])
-  ctx.settings.put({ trustedDomains: ['shop.example.com', 'example.com'] })
+  ctx.settings.put({ trustedDomains: ['shop.example.com', 'example.com'] }, 'owner')
   const i = await prepareBrowser(c, { action: 'take_owner_tab', tabId: 'o12' })
   assert.deepEqual([i._site, i._allowed, i._sensitive, i._granted], ['shop.example.com', false, 'takeover', false])
   assert.equal((browserTool.surface as (i: Record<string, unknown>) => unknown)(i), 'browser') // the card itself is asserted through the loop (loop.preparegate.test.ts)

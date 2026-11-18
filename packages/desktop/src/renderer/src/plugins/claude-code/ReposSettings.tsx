@@ -1,4 +1,4 @@
-import { DEFAULT_CODE_PERMISSIONS, type CodeConfig, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
+import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'
@@ -6,6 +6,7 @@ import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
 import { Banner, Field, Spinner, Button } from '../../ui'
 import { useCodeConfig } from '../coding/hooks'
+import { keepWorktree } from './WorktreeSettings'
 
 const AUTH: { value: CodeConfig['auth']; label: string }[] = [
   { value: 'cli', label: 'Your Claude login (subscription)' },
@@ -31,7 +32,7 @@ export function ReposSettings() {
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
     try {
-      const out = await codeApi.putConfig({ ...draft, repos: draft.repos.map((r) => ({ ...r, label: r.label.trim() || base(r.path), path: r.path.trim() })) })
+      const out = await codeApi.putConfig(keepWorktree({ ...draft, repos: draft.repos.map((r) => ({ ...r, label: r.label.trim() || base(r.path), path: r.path.trim() })) }, await codeApi.config()))
       setDraft(out); setSaved((n) => n + 1); setOk(true); void reload()
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
@@ -102,6 +103,9 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
         <Field label="Name">{(id) => <input id={id} value={r.label} placeholder={base(r.path) || 'Project'} onChange={(e) => patch({ label: e.target.value })} />}</Field>
         <Field label="Base branch">{(id) => <select id={id} className="mono" value={r.base} disabled={!branches} onChange={(e) => patch({ base: e.target.value })}>{[...new Set([r.base, ...(branches ?? [])])].map((b) => <option key={b} value={b}>{b}</option>)}</select>}</Field>
       </div>
+      <Field label="Git host">
+        {(id) => <><select id={id} value={r.forge ?? ''} onChange={(e) => patch({ forge: (e.target.value || undefined) as CodeForge | undefined })}><option value="">Detect from the remote (default)</option>{(Object.keys(CODE_FORGE_LABELS) as CodeForge[]).map((k) => <option key={k} value={k}>{CODE_FORGE_LABELS[k]}</option>)}</select><span className="hint">Pick this only for a self-hosted server the remote's name does not give away. Pull requests open through that host's own command-line tool (gh, glab, az, tea) signed in on this Mac; Bitbucket has none, so its tasks end on the branch.</span></>}
+      </Field>
       <Field label="File edits">
         {(id) => <><select id={id} value={r.permissionMode ?? 'ask'} onChange={(e) => patch({ permissionMode: e.target.value as NonNullable<CodeRepo['permissionMode']> })}><option value="ask">Ask for each edit (default)</option><option value="edits">Auto-approve in the task worktree (off by default)</option></select><span className="hint">Shell commands, pushes, web and edits outside the worktree or to sensitive files (.git*, .claude, .env*, package.json, lockfiles, scripts/, Makefile) still ask.</span></>}
       </Field>

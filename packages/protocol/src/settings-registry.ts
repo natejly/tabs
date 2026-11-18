@@ -157,6 +157,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.opencode', 'OpenCode', 'models', { kw: ['opencode', 'cli', 'sign in', 'auth login', 'version', 'coding'] }),
   e('models.codex', 'Codex', 'models', { kw: ['codex', 'openai', 'cli', 'sign in', 'login', 'version', 'coding', 'chatgpt'] }),
   e('models.opencode-bots', 'Use OpenCode models for Bots', 'models', { cond: true, kw: ['opencode', 'models', 'bots', 'chat', 'sign in', 'provider'] }),
+  e('models.acp-agents', 'Other agents', 'models', { kw: ['acp', 'gemini', 'kiro', 'grok', 'agent client protocol', 'other agent', 'coding', 'cli', 'custom command', 'preset'] }),
   e('models.per-bot-coding-engine', 'Bot coding engine', 'bot/model', { scope: 'bot', kw: ['opencode', 'codex', 'claude code', 'coding engine'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
@@ -228,6 +229,11 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('rawhealth.errors', 'Errors by surface', 'advanced/server'),
   e('rawhealth.digest', 'Tell me when things keep failing', 'advanced/server', { key: 'healthDigest.enabled', kw: ['daily digest'] }),
   e('rawhealth.digest-threshold', 'Failures needed', 'advanced/server', { key: 'healthDigest.threshold' }),
+
+  // Coding: worktrees (the Claude Code app page; stored in the plugin's config, not a server settings key)
+  e('coding.branch-prefix', 'Branch prefix', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'branch name', 'session branches', 'git', 'coding'] }),
+  e('coding.worktree-location', 'Worktree location', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'folder', 'directory', 'per repo', 'git', 'coding'] }),
+  e('coding.worktree-cleanup', 'Clean up finished worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'remove', 'merged', 'delete', 'git', 'coding'] }),
 ]
 
 /** Settings that were removed: not rows, but search still answers for them and says where the choice went. Stored values keep working. */

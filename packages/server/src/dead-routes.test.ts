@@ -25,7 +25,7 @@ test('a stored taskLocation (old settings row) still loads and is dropped on the
     const s = new SettingsStore(ctx.db)
     assert.equal(s.get().timezone, 'Pacific/Auckland')
     assert.equal('taskLocation' in s.get(), false)
-    s.put({ taskLocation: 'host', docDiffs: false }) // an old client PUTting the whole object back is not a 400
+    s.put({ taskLocation: 'host', docDiffs: false }, 'owner') // an old client PUTting the whole object back is not a 400
     assert.equal(s.get().docDiffs, false)
     assert.ok(!/taskLocation/.test(JSON.stringify(s.get())))
   } finally { cleanup() }

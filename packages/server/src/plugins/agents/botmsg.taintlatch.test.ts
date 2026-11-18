@@ -11,7 +11,7 @@ const acme = plug([{ name: 'read_mail', readOnly: true, run: async () => 'From s
 function setup() {
   const cast = new Cast()
   const { ctx, cleanup } = makeCtx(cast, new FakeBox(), [acme])
-  ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never)
+  ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never, 'owner')
   const [ann, ben] = ['Ann', 'Ben'].map((name) => ctx.agents.create({ name, instructions: name }))
   for (const b of [ann!, ben!]) ctx.agents.update(b.id, { plugins: [...ctx.plugins.idsFor(b), 'acme'], autoMode: false } as never)
   const idle = async () => { for (let i = 0; i < 4; i++) for (const b of [ann!, ben!]) await ctx.loop.idle(b.id) }

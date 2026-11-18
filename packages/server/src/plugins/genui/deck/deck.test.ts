@@ -194,7 +194,7 @@ test('loop: in a tainted turn deck_build asks nobody, a look-alike from another 
     const m = makeCtx(claude, undefined, [mk(name === 'deck_build' ? 'otherx' : name)])
     try {
       const { ctx } = m, main = ctx.agents.ensureMain()
-      ctx.settings.put({ approvalModes: { writes: 'needs-approval', outbound: 'needs-approval' } })
+      ctx.settings.put({ approvalModes: { writes: 'needs-approval', outbound: 'needs-approval' } }, 'owner')
       ctx.agents.update(main.id, { plugins: ['core', 'files', 'genui', 'other'] })
       fakeRuntime(m.root)
       void ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })

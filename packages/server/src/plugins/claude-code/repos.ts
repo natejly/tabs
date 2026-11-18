@@ -6,6 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'
 import { git } from './git.js'
+import { visibleTo } from './control.js'
 import { config, saveConfig, sessions } from './store.js'
 
 export const isRepo = (p: string): boolean => path.isAbsolute(p) && fs.existsSync(path.join(p, '.git'))
@@ -73,7 +74,7 @@ export const repoNames = (ctx: Ctx): string[] => config(ctx).repos.map((r) => r.
 /** The Bot's per-turn line: the repos it can name, and what is running now (so "also run the tests" needs no status call, and the Bot never starts a second session by mistake). */
 export function codeContext(ctx: Ctx, agentId: string): string | undefined {
   const n = repoNames(ctx)
-  const live = sessions(ctx).list(agentId).filter((s) => s.live).slice(0, 4).map((s) => `"${s.title.slice(0, 50)}" (${s.repoId}, ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']})`)
+  const live = visibleTo(ctx, agentId).filter((s) => s.live).slice(0, 4).map((s) => `"${s.title.slice(0, 50)}" (${s.repoId}, ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']})`)
   const out = [n.length ? `Repos for code start: ${n.join(', ')}.` : '', live.length ? `Running now: ${live.join('; ')}.` : ''].filter(Boolean).join(' ')
   return out || undefined
 }

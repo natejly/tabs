@@ -2,7 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
-import { gitForceOrReset, parse, unwrap } from './destructive.js'
+import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, unwrap, wordsAfter } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -184,6 +184,45 @@ export const giveUpNudge = (untried: string[]): string =>
 const segs = (cmd: string) => cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n/)
 const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
 
+const seq = (a: string[], ...w: string[]): boolean => a.some((_, i) => w.every((x, k) => a[i + k] === x))
+const flagOn = (a: string[], f: string): boolean => a.some((x, i) => x === f && !/^(false|no|0)$/i.test(a[i + 1] ?? '')) || a.some((x) => x.startsWith(`${f}=`) && !/=(false|no|0)$/i.test(x))
+/** Merge (any form) on gh, glab, tea and az, by CLI and by API write: the owner's on every forge. Leading flags (`-R x`) do not hide the subcommand. */
+/** The verb is one of the first two words after the group (known value flags skipped); when an unknown flag comes first its value cannot be told from the verb, so every word is searched. Over-flooring is safe. */
+const hasVerb = (a: string[], groups: string[], verbs: string[]): boolean => {
+  const w = wordsAfter(a, groups)
+  return !!w && (w.odd ? w.words : w.words.slice(0, 2)).some((x) => verbs.includes(x))
+}
+function mergeArgs(name: string, a: string[]): boolean {
+  const api = a.indexOf('api') >= 0 ? a.slice(a.indexOf('api') + 1) : undefined
+  if (api && ['gh', 'glab', 'tea'].includes(name) && (apiMergeWrite(api) || (name === 'gh' && graphqlFromFile(api)))) return true
+  // the verb is one of the first two words after the group: flags and their values (`-R o/r`, `--login x`) between them never hide it. Over-flooring is safe.
+  const verb = (groups: string[], verbs: string[]): boolean => hasVerb(a, groups, verbs)
+  if (name === 'gh') return verb(['pr'], ['merge'])
+  if (name === 'glab') return verb(['mr'], ['merge', 'accept'])
+  if (name === 'tea') return verb(['pulls', 'pull', 'pr', 'prs'], ['merge', 'm'])
+  if (name === 'az') {
+    const completes = a.some((x, i) => x === '--status' && /^completed$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--status=completed$/i.test(x)) || flagOn(a, '--auto-complete') || flagOn(a, '--bypass-policy') || flagOn(a, '--squash') || a.includes('--merge-commit-message')
+    const rest = a.indexOf('rest') >= 0 ? a.slice(a.indexOf('rest') + 1) : undefined
+    return (seq(a, 'repos', 'pr', 'update') || seq(a, 'repos', 'pr', 'create')) && completes || (!!rest && apiMergeWrite(rest)) || (seq(a, 'devops', 'invoke') && azInvokeWrite(a))
+  }
+  return false
+}
+const repoDelete = (name: string, a: string[]): boolean => {
+  const verb = (groups: string[]): boolean => hasVerb(a, groups, ['delete'])
+  return (name === 'gh' && verb(['repo'])) || (name === 'glab' && verb(['repo'])) || (name === 'tea' && verb(['repos', 'repo'])) || (name === 'az' && verb(['repos']))
+}
+const anyCmd = (cmd: string, hit: (name: string, a: string[]) => boolean): boolean => parse(cmd).some((argv) => {
+  const u = unwrap(argv)
+  if (!u) return false
+  const name = u.name.toLowerCase()
+  if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) { const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)); return i >= 0 && i + 1 < u.args.length && anyCmd(u.args[i + 1], hit) }
+  return name === 'eval' ? anyCmd(u.args.join(' '), hit) : hit(name, u.args)
+})
+/** Is this command a merge on any forge (for the card heading, which says merge rather than force-push). */
+export const mergeHit = (cmd: string): boolean => anyCmd(cmd, mergeArgs)
+/** Is this command a repository deletion on any forge (card heading). */
+export const repoDeleteHit = (cmd: string): boolean => anyCmd(cmd, repoDelete)
+
 /** A git force push (--force*, -f, +refspec) or hard reset in any simple command, through wrappers, sh -c, eval, $(...) and `\git`; shared with Claude Code's `dangerous`. */
 export function forceOrReset(cmd: string): boolean {
   return parse(cmd).some((argv) => {
@@ -191,10 +230,7 @@ export function forceOrReset(cmd: string): boolean {
     if (!u) return false
     const name = u.name.toLowerCase()
     if (name === 'git') return gitForceOrReset(u.args)
-    if (name === 'gh') {
-      const a = u.args
-      return (a[0] === 'pr' && a[1] === 'merge' && a.includes('--admin')) || (a[0] === 'repo' && a[1] === 'delete')
-    }
+    if (mergeArgs(name, u.args) || repoDelete(name, u.args)) return true // merge is the owner's on every forge, in every form
     if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
       const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
       return i >= 0 && i + 1 < u.args.length && forceOrReset(u.args[i + 1])
@@ -219,7 +255,7 @@ function deleteOutside(cmd: string, cwd?: string): boolean {
 }
 
 export const SEND_NAME = /(^|_)(send|mail|imessage|sms|reply)(_|$)|send_thing/i
-export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\bgh\s+(issue|pr)\s+(comment|review|create)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b/i
+export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\bgh\s+(issue|pr)\s+(comment|review|create)\b|\bglab\s+(mr|issue)\s+(note|approve|create)\b|\btea\s+(pulls?|prs?|issues?)\s+(create|approve|reject|review|comment)\b|\btea\s+comment\b|\baz\s+repos\s+pr\s+(create|set-vote|reviewers)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b/i
 /** Command text only: bare checkout|pay|charge|buy are everyday words (`git checkout`, `grep charge`); a tool NAME with those tokens is PAY_NAME. */
 export const PAY = /\b(stripe|venmo|paypal|zelle)\b|api\.stripe\.com|checkout\.stripe\.com|\/charges\b|\/payment_intents\b|\/checkout\/sessions\b/i
 const PAY_NAME = /(^|_)(purchase|checkout|stripe|venmo|paypal|zelle|pay|payment|charge|buy|invoice|transfer)(_|$)/i

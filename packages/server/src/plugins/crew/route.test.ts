@@ -70,13 +70,13 @@ test('router: low confidence, none, an error, an unknown id and no candidates al
 
 test('router: an @Bot override routes with no model call, even when concierge is off, and skips the Suggest card', run(async (s) => {
   s.cast.pick = new Error('must not be asked')
-  s.ctx.settings.put({ crew: { concierge: 'off' } })
+  s.ctx.settings.put({ crew: { concierge: 'off' } }, 'owner')
   s.cast.say(s.budget.id, { text: 'Done: 42.' })
   const n = await s.note('@budget total the invoices')
   assert.match(n!.text, /Asked Budget:/)
   assert.equal(s.cast.reviews.length, 0)
   assert.equal(s.audit('main_route')[0]!.decision, 'override')
-  s.ctx.settings.put({ crew: { concierge: 'suggest' } })
+  s.ctx.settings.put({ crew: { concierge: 'suggest' } }, 'owner')
   s.cast.say(s.home.id, { text: 'Rent is due.' })
   const h = await s.note('hey @Home Budget, what is due?') // multi-word name: the longest match wins over "Budget"
   assert.match(h!.text, /Asked Home Budget:/)
@@ -84,7 +84,7 @@ test('router: an @Bot override routes with no model call, even when concierge is
 }))
 
 test('router: concierge off without an @mention never routes', run(async (s) => {
-  s.ctx.settings.put({ crew: { concierge: 'off' } })
+  s.ctx.settings.put({ crew: { concierge: 'off' } }, 'owner')
   s.cast.pick = { id: s.budget.id, confidence: 1 }
   assert.equal(await s.note('how much did I spend?'), undefined)
   assert.equal(s.cast.reviews.length, 0)
@@ -93,7 +93,7 @@ test('router: concierge off without an @mention never routes', run(async (s) => 
 }))
 
 test('router: Suggest mode asks first; declining answers itself', run(async (s) => {
-  s.ctx.settings.put({ crew: { concierge: 'suggest' } })
+  s.ctx.settings.put({ crew: { concierge: 'suggest' } }, 'owner')
   s.cast.pick = { id: s.budget.id, confidence: 0.95 }
   const p = s.note('how much did I spend?')
   await waitFor(() => s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'approval'))
@@ -182,7 +182,7 @@ test('router: through the loop the main Bot receives the answer to relay in the 
 
 test('router: Stop while the router call hangs ends the turn at once, with no model call @quarantine', { skip: !process.env.QUARANTINE && 'quarantined' }, run(async (s) => {
   s.cast.hang = true
-  s.ctx.settings.put({ crew: { concierge: 'auto' } } as never)
+  s.ctx.settings.put({ crew: { concierge: 'auto' } } as never, 'owner')
   void s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'please look at my invoices for last month' })
   await waitFor(() => s.cast.reviews.length > 0)
   const t0 = Date.now()

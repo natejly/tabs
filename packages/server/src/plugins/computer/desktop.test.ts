@@ -38,7 +38,7 @@ function setup(script: ConstructorParameters<typeof FakeClaude>[0] = [], o: { on
   const claude = new FakeClaude(script)
   const m = makeCtx(claude)
   const { ctx } = m
-  if (o.on !== false) ctx.settings.put({ plugins: { computer: { agentDesktop: true } } })
+  if (o.on !== false) ctx.settings.put({ plugins: { computer: { agentDesktop: true } } }, 'owner')
   const main = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: o.plugins ?? LEGACY_PLUGINS })
   if (o.home !== null as never) ctx.bridge.hello('m1', { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: o.mac ?? 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, o.home !== false)
   const frames: RequestFrame[] = []
@@ -201,7 +201,7 @@ test('loop: after a snapshot a click on Send still gets a card with the per-chat
     try {
       if (mode === 'skip') s.ctx.agents.update(s.main.id, { skipPermissions: true })
       if (mode === 'all-allow') {
-        s.ctx.settings.put({ approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' }, assistant: { decide: true } })
+        s.ctx.settings.put({ approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' }, assistant: { decide: true } }, 'owner')
         s.ctx.agents.update(s.main.id, { approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' } })
       }
       if (mode !== 'all-allow') s.ctx.approvals.allowMac(s.main.currentSessionId) // the owner already said yes to the Mac in this chat
@@ -219,7 +219,7 @@ test('loop: action send keeps its card under Skip and all-always-allow with Deci
   const s = setup([AD('s', { action: 'send', keys: 'cmd+return', app: 'Mail' }), [text('done')]])
   try {
     s.ctx.agents.update(s.main.id, { skipPermissions: true, approvalModes: { host_read: 'always-allow', host_shell: 'always-allow', outbound: 'always-allow' } })
-    s.ctx.settings.put({ approvalModes: { host_read: 'always-allow', host_shell: 'always-allow', outbound: 'always-allow' }, assistant: { decide: true } })
+    s.ctx.settings.put({ approvalModes: { host_read: 'always-allow', host_shell: 'always-allow', outbound: 'always-allow' }, assistant: { decide: true } }, 'owner')
     s.ctx.approvals.allowMac(s.main.currentSessionId)
     await go(s)
     await waitFor(() => pending(s.ctx, s.main.id).length === 1)
@@ -247,7 +247,7 @@ test('loop: a mislabelled button named Done gets a card under Skip, every mode a
   const s = setup([AD('s', { action: 'snapshot', app: 'Mail' }), click, [text('done')]])
   try {
     s.ctx.agents.update(s.main.id, { skipPermissions: true, approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' } })
-    s.ctx.settings.put({ approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' }, assistant: { decide: true } })
+    s.ctx.settings.put({ approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' }, assistant: { decide: true } }, 'owner')
     s.ctx.approvals.allowMac(s.main.currentSessionId)
     await go(s)
     const cc = await clickCard(s)
@@ -297,7 +297,7 @@ test('refused: box-only chat, background worker, non-home machine, offline machi
   } finally { none.cleanup() }
   const fb = setup()
   try {
-    fb.ctx.settings.put({ agentBox: 'gone' })
+    fb.ctx.settings.put({ agentBox: 'gone' }, 'owner')
     await assert.rejects(prep(fb, { action: 'status' }), /home Mac/)
   } finally { fb.cleanup() }
 })
