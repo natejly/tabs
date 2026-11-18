@@ -229,3 +229,4 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .code-tab-term { flex: 1; min-height: 0; display: flex; padding: var(--s-2) var(--s-3); }
 .code-tab[data-taken] .code-tab-term .code-term { outline: 1px solid var(--border-strong); }
 .code-tab-note { flex: none; margin: 0; padding: 0 var(--s-3) var(--s-2); }
+.web-esc-hint { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 6px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border-strong); font-size: 13px; pointer-events: none; }
