@@ -22,11 +22,29 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Runtime.evaluate', 'Runtime.callFunctionOn',
   'Storage.getCookies', 'Storage.setCookies',
   'Boathouse.reveal',
+  // Owner tabs (see OWNER_TAB_METHODS): list what the owner has open (title and address only), take a tab the owner handed over, give it back, open a page in an owner tab, drop every grant of this Bot.
+  'Boathouse.ownerTabs', 'Boathouse.takeTab', 'Boathouse.giveTab', 'Boathouse.openOwner', 'Boathouse.releaseAll',
 ])
+/**
+ * What a Bot may do on a tab of the owner's own session while that tab is handed to it. A subset of RELAY_METHODS: the normal high-level browse actions
+ * (read the page, click, type, scroll, navigate within the site). No cookie or storage method, no opening or closing tabs, none of the Boathouse.* calls.
+ */
+export const OWNER_TAB_METHODS: ReadonlySet<string> = new Set([...RELAY_METHODS].filter((m) => !m.startsWith('Storage.') && !m.startsWith('Boathouse.') && m !== 'Target.createTarget' && m !== 'Target.closeTarget'))
+/** Page script that touches cookies or storage: refused on an owner tab even though the tool's own scripts never do (defence in depth for the one method that runs arbitrary JS). */
+const STORAGE_JS = /cookie|localstorage|sessionstorage|indexeddb|cachestorage|\bcaches\b|serviceworker|navigator\.credentials/i
+/** Why a CDP call is refused on an owner tab, or null when it may run. */
+export function ownerTabDenied(method: string, params: Record<string, unknown> = {}): string | null {
+  if (!OWNER_TAB_METHODS.has(method)) return `${method} is not available on your tab`
+  if (method === 'Runtime.evaluate' || method === 'Runtime.callFunctionOn') {
+    const src = `${typeof params.expression === 'string' ? params.expression : ''}\n${typeof params.functionDeclaration === 'string' ? params.functionDeclaration : ''}`
+    if (STORAGE_JS.test(src)) return 'Reading cookies or storage is not available on your tab'
+  }
+  return null
+}
 /** Methods that move a page to an address: the relay runs the SSRF check on their url. */
 export const NAVIGATING_METHODS: ReadonlySet<string> = new Set(['Target.createTarget', 'Page.navigate'])
 
 /** Server -> desktop. */
 export interface RelayRequest { id: number; op: 'cdp'; agentId: string; method: string; params?: Record<string, unknown>; sessionId?: string }
-/** Desktop -> server. `gone`: a Bot's last tab was closed by the owner, so its session is over. */
-export type RelayReply = { id: number; ok: true; result?: unknown } | { id: number; ok: false; error: string } | { ev: 'gone'; agentId: string }
+/** Desktop -> server. `gone`: a Bot's last tab was closed by the owner, so its session is over. `revoked`: a tab handed to a Bot is no longer driven by it (taken back, closed, left the site, run ended). */
+export type RelayReply = { id: number; ok: true; result?: unknown } | { id: number; ok: false; error: string } | { ev: 'gone'; agentId: string } | { ev: 'revoked'; agentId: string; targetId: string; reason: string }
