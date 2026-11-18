@@ -29,16 +29,19 @@ export function skillRoutes(app: Hono, ctx: Ctx): void {
   }
   app.get('/api/skills/import-claude', async (c) => c.json(await importClaude(undefined)))
   app.post('/api/skills/import-claude', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = importBody.parse(await c.req.json().catch(() => ({})))
     return c.json(await importClaude(b.names, b.replace))
   })
   app.get('/api/skills/:name', (c) => (ctx.skills.verified(c.req.param('name')), c.json(ctx.skills.detail(c.req.param('name')))))
   app.post('/api/skills/:name/accept-changes', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const s = ctx.skills.acceptChanges(c.req.param('name'))
     ctx.audit.log('skill_repinned', undefined, { name: s.name, hash: s.hash })
     return c.json(s)
   })
   app.delete('/api/skills/:name', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const name = c.req.param('name')
     const src = ctx.skills.get(name)?.source
     if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
