@@ -248,20 +248,16 @@ test('errorView: the bare "Something went wrong; try again" is generic, so retry
 
 test('failedSteps: labels use the failed form, unknown tools are worded, args stay safe', () => {
   const label = (name: string, input: unknown = {}) => { const a = A(); return fs([U(), T(name, 'error', 'x', input), a]).get(a.entryId)![0]!.label }
-  assert.equal(label('chrome'), "Couldn't finish using the browser")
+  assert.equal(label('boathouse_browser'), "Couldn't finish using the browser")
   assert.equal(label('file_read', { path: 'a.md' }), "Couldn't finish reading a file")
   assert.equal(label('some_new_tool'), "Couldn't finish: Some new tool")
   assert.ok(!label('web_fetch', { url: 'https://x.io/p?token=1' }).includes('token'))
 })
 
-test('failedSteps: the real chrome messages fit the footer unchanged', () => {
-  for (const m of [
-    'Chrome isn\'t connected. To fix it, install the Boathouse extension (Apps > Your Chrome), open its side panel and turn on "Let Boathouse use Chrome".',
-    'Chrome isn\'t connected right now. To fix it, open Chrome and its Boathouse side panel so the extension reconnects.',
-    'Chrome needs permission to click, type and take screenshots. To fix it, turn on "Let Boathouse use Chrome" in its side panel. Reading pages still works.',
-  ]) { const a = A(); assert.equal(fs([U(), T('chrome', 'error', m), a]).get(a.entryId)![0]!.reason, m) }
+test('failedSteps: a browser error reason fits the footer unchanged', () => {
+  const m = 'The owner is using the browser right now. Stop and wait; call read_page before you act again.'
+  const a = A(); assert.equal(fs([U(), T('boathouse_browser', 'error', m), a]).get(a.entryId)![0]!.reason, m)
 })
-
 test('a send while the server is down says so, instead of "Something went wrong"', async () => {
   const { OFFLINE_ERROR, isNetworkError } = await import('../renderer/src/lib/visibility')
   const { surfaceError } = await import('../renderer/src/lib/chatSend')

@@ -429,9 +429,9 @@ test('skipFloor: only vault, force-push/reset, sends and payments', () => {
   assert.equal(skipFloor('host_shell', { command: 'stripe charges create' }), 'payment')
   for (const c of ['rm -rf ~/x', 'git push origin main', 'curl https://x', 'ls']) assert.equal(skipFloor('host_shell', { command: c }), undefined, c)
   assert.equal(skipFloor('web_fetch', { url: 'https://x' }), undefined)
-  assert.equal(skipFloor('chrome', { _sensitive: 'payment' }), 'payment')
-  assert.equal(skipFloor('chrome', { _sensitive: 'send' }), 'send')
-  assert.equal(skipFloor('chrome', { _sensitive: 'login' }), undefined)
+  assert.equal(skipFloor('boathouse_browser', { _sensitive: 'payment' }), 'payment')
+  assert.equal(skipFloor('boathouse_browser', { _sensitive: 'send' }), 'send')
+  assert.equal(skipFloor('boathouse_browser', { _sensitive: 'login' }), undefined)
   assert.equal(skipFloor('stripe_charge', {}), 'payment')
   assert.equal(skipFloor('buy_item', {}), 'payment')
 })
@@ -442,7 +442,7 @@ test('skip permissions: floors still ask (send, payment, force push, hard reset,
     s.ctx.agents.update(s.agent.id, { skipPermissions: true })
     const ctrl = new AbortController()
     const calls: [string, Record<string, unknown>, Record<string, unknown>?][] = [
-      ['gmail_send', {}], ['x', {}, { floor: 'send' }], ['chrome', { _sensitive: 'payment' }], ['host_shell', { command: 'stripe charges create' }], ['host_shell', { command: 'git push --force' }], ['host_shell', { command: 'git reset --hard' }],
+      ['gmail_send', {}], ['x', {}, { floor: 'send' }], ['boathouse_browser', { _sensitive: 'payment' }], ['host_shell', { command: 'stripe charges create' }], ['host_shell', { command: 'git push --force' }], ['host_shell', { command: 'git reset --hard' }],
       ['vault_use', {}, { strict: true, secret: true }], ['x', {}, { strict: true, secret: true }], ['x', {}, { strength: 'touchid', verify: () => true }],
     ]
     const pend = calls.map(([n, i, o]) => callGate(s, n, i, { force: true, ...o }, ctrl.signal))
