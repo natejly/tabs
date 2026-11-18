@@ -184,6 +184,19 @@ export const giveUpNudge = (untried: string[]): string =>
 const segs = (cmd: string) => cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n/)
 const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
 
+const seq = (a: string[], ...w: string[]): boolean => a.some((_, i) => w.every((x, k) => a[i + k] === x))
+const flagOn = (a: string[], f: string): boolean => a.some((x, i) => x === f && !/^(false|no|0)$/i.test(a[i + 1] ?? '')) || a.some((x) => x.startsWith(`${f}=`) && !/=(false|no|0)$/i.test(x))
+/** Merge and repo deletion on the other forges' CLIs (glab, tea, az repos): owner-only like gh's. Leading flags (`-R x`) do not hide them. Any merge form floors, not just an admin one. */
+function forgeMergeOrDelete(name: string, a: string[]): boolean {
+  if (name === 'glab') return seq(a, 'mr', 'merge') || seq(a, 'repo', 'delete')
+  if (name === 'tea') return ['pulls', 'pull', 'pr', 'prs'].some((g) => seq(a, g, 'merge') || seq(a, g, 'm')) || ['repos', 'repo'].some((g) => seq(a, g, 'delete'))
+  if (name === 'az') {
+    const completes = a.some((x, i) => x === '--status' && /^completed$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--status=completed$/i.test(x)) || flagOn(a, '--auto-complete') || flagOn(a, '--bypass-policy') || flagOn(a, '--squash') || a.includes('--merge-commit-message')
+    return (seq(a, 'repos', 'pr', 'update') || seq(a, 'repos', 'pr', 'create')) && completes || seq(a, 'repos', 'delete')
+  }
+  return false
+}
+
 /** A git force push (--force*, -f, +refspec) or hard reset in any simple command, through wrappers, sh -c, eval, $(...) and `\git`; shared with Claude Code's `dangerous`. */
 export function forceOrReset(cmd: string): boolean {
   return parse(cmd).some((argv) => {
@@ -195,6 +208,7 @@ export function forceOrReset(cmd: string): boolean {
       const a = u.args
       return (a[0] === 'pr' && a[1] === 'merge' && a.includes('--admin')) || (a[0] === 'repo' && a[1] === 'delete')
     }
+    if (forgeMergeOrDelete(name, u.args)) return true
     if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
       const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
       return i >= 0 && i + 1 < u.args.length && forceOrReset(u.args[i + 1])
@@ -219,7 +233,7 @@ function deleteOutside(cmd: string, cwd?: string): boolean {
 }
 
 export const SEND_NAME = /(^|_)(send|mail|imessage|sms|reply)(_|$)|send_thing/i
-export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\bgh\s+(issue|pr)\s+(comment|review|create)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b/i
+export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\bgh\s+(issue|pr)\s+(comment|review|create)\b|\bglab\s+(mr|issue)\s+(note|approve|create)\b|\btea\s+(pulls?|prs?|issues?)\s+(create|approve|reject|review|comment)\b|\btea\s+comment\b|\baz\s+repos\s+pr\s+(create|set-vote|reviewers)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b/i
 /** Command text only: bare checkout|pay|charge|buy are everyday words (`git checkout`, `grep charge`); a tool NAME with those tokens is PAY_NAME. */
 export const PAY = /\b(stripe|venmo|paypal|zelle)\b|api\.stripe\.com|checkout\.stripe\.com|\/charges\b|\/payment_intents\b|\/checkout\/sessions\b/i
 const PAY_NAME = /(^|_)(purchase|checkout|stripe|venmo|paypal|zelle|pay|payment|charge|buy|invoice|transfer)(_|$)/i
