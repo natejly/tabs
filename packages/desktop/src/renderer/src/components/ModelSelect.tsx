@@ -7,6 +7,7 @@ import { ModelPicker, type ModelPickerOption } from './ModelPicker'
 const PAY = {
   plan: { label: 'Your ChatGPT plan', tag: 'ChatGPT plan' },
   claude: { label: 'Your Claude plan', tag: 'Claude plan' },
+  opencode: { label: 'Your OpenCode sign-in', tag: 'OpenCode' },
   key: { label: 'API key (pay per use)', tag: 'API key' },
   local: { label: 'On this Mac (free)', tag: 'On this Mac' },
 } as const
@@ -14,14 +15,14 @@ type Pay = keyof typeof PAY
 
 /** One row per model. A model on both the plan and a key is listed once, under the plan. */
 export function groupModels(list: ProviderInfo[], price = false): { label: string; options: ModelPickerOption[] }[] {
-  const buckets: Record<Pay, ModelPickerOption[]> = { plan: [], claude: [], key: [], local: [] }
+  const buckets: Record<Pay, ModelPickerOption[]> = { plan: [], claude: [], opencode: [], key: [], local: [] }
   const seen = new Set<string>()
   const take = (id: string, label: string, group: Pay, priceText?: string) => {
     if (!id || seen.has(id)) return
     seen.add(id)
     buckets[group].push({ id, label: price && priceText ? `${label} · ${priceText}` : label, tag: PAY[group].tag })
   }
-  for (const p of list) for (const m of p.models) if (m.pays === 'plan') take(m.id, m.label, p.id === 'claude-cli' ? 'claude' : 'plan', m.price)
+  for (const p of list) for (const m of p.models) if (m.pays === 'plan') take(m.id, m.label, p.id === 'claude-cli' ? 'claude' : p.id === 'opencode' ? 'opencode' : 'plan', m.price)
   for (const p of list) {
     if (p.id !== 'local' && !p.connected && !p.custom) continue // a custom provider's hand-added models stay pickable when its list cannot be read
     if (p.id === 'local' && !p.connected) continue
@@ -30,7 +31,7 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
       take(m.id, m.label, p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
     }
   }
-  return (['plan', 'claude', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
+  return (['plan', 'claude', 'opencode', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
 }
 
 /** Friendly name for a stored id, including models the owner cannot use right now (for "(not connected)"). */
