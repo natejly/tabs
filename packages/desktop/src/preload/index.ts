@@ -42,6 +42,7 @@ const api: DesktopApi = {
     pageText: (guestId) => ipcRenderer.invoke('desktop:webPageText', guestId),
     onPermission: (cb) => sub('web:permission', cb),
     onPermissionEnd: (cb) => sub('web:permission-end', cb),
+    onPointerLock: (cb) => sub('web:pointer-lock', cb),
     permissionAnswer: (reqId, allow) => ipcRenderer.invoke('web:permission-answer', reqId, allow),
     sitePermissions: {
       get: () => ipcRenderer.invoke('web:sitePermissions:get'),
