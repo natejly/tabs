@@ -1,4 +1,5 @@
-import { controlOf, type CodeEvent, type CodePhase, type CodeSession, type EntryBody, type PendingApproval } from '@boathouse/protocol'
+import { controlOf, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
+import { visible } from './clean'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
 
@@ -105,14 +106,19 @@ export const editedFiles = (rows: Row[]): string[] => [...new Set(rows.flatMap((
 /** Queue count after new events: one queued message is consumed per finished turn; nothing stays queued once the run is not live. */
 export const queueAfter = (queued: number, ev: { turnsEnded: number; live: boolean }): number => (ev.live ? Math.max(0, queued - ev.turnsEnded) : 0)
 
-/** A pending approval as the card component wants it, built from the session's wait plus what the gate says is pending (it has the hash the answer must echo). */
-export function approvalFor(w: NonNullable<CodeSession['waiting']>, p: PendingApproval): Approval {
-  const detail = (w.detail ?? '').trim()
-  const summary = (p.intent ?? '').trim() || p.summary || w.title // the why, when the gate has one, is the card's line (not folded behind Details)
-  // The command or change is the card's inline preview. Nothing is left to disclose, so the card has no Details.
-  const presentation = { title: p.title || w.title, summary, ...(detail && !summary.includes(detail) ? { fields: [{ label: w.toolName === 'Bash' ? 'Command' : 'Change', value: detail }] } : {}) }
-  return {
-    kind: 'approval', approvalId: w.approvalId!, toolUseId: '', surface: p.surface, title: p.title || w.title, summary: p.summary || w.title,
-    detail: '', presentation, status: 'pending', actionHash: p.actionHash, ...(p.expiresAt ? { expiresAt: p.expiresAt } : {}), ...(w.canAlways ? { remember: 'Always allow for this session' } : {}),
-  } as Approval
+/** The gate prints this where it cut a long command (util.ts `cap`): head, marker, tail. */
+export const CUT = /\.\.\.\[\d+ chars truncated\]\.\.\./
+
+/** The gate's own approval entry, as the tab's card shows it: the command or change is the card's inline preview (above the Details that hold the worker-written intent), bidi marks are visible. Nothing here comes from the shorter wait record. */
+export function approvalView(a: Approval): Approval {
+  const detail = visible(a.detail ?? '').trim()
+  const summary = visible(a.summary)
+  const presentation = a.presentation ?? { title: visible(a.title), summary, ...(detail ? { fields: [{ label: /(^|\.)Bash$/.test(a.toolName ?? '') ? 'Command' : 'Change', value: detail }] } : {}) }
+  return { ...a, title: visible(a.title), summary, ...(a.intent ? { intent: visible(a.intent) } : {}), detail: a.presentation ? a.detail : '', presentation } as Approval
+}
+
+/** The server has no such route (too old): 405/501, or a bare 404. A 404 that names something ("No such Bot", "No such session") is a real answer, shown as it is. */
+export function routeMissing(e: unknown): boolean {
+  const x = e as { status?: number; message?: string } | null
+  return x?.status === 405 || x?.status === 501 || (x?.status === 404 && /^(404 )?(not found|cannot (get|post).*)?$/i.test((x.message ?? '').trim()))
 }

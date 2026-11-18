@@ -50,11 +50,15 @@ function ApprovalDetails({ children, startOpen = false }: { children: ReactNode;
   )
 }
 
-function Preview({ view }: { view: NonNullable<ReturnType<typeof previewOf>> }) {
-  const [all, setAll] = useState(false)
+/** Where the gate cut a long command (util.ts `cap`): the card says so on its face. */
+const CUT_MARK = /\.\.\.\[\d+ chars truncated\]\.\.\./
+
+function Preview({ view, open = false }: { view: NonNullable<ReturnType<typeof previewOf>>; open?: boolean }) {
+  const [all, setAll] = useState(open)
   return (
     <div className="approval-preview">
       <pre className={`approval-preview-text${view.mono ? ' mono' : ''}${view.long && !all ? ' clamp' : ''}`} aria-label={view.label}>{view.text}</pre>
+      {CUT_MARK.test(view.text) && <p className="approval-cut" role="note">Cut: the middle of this command is not shown. Deny it unless you recognize all of it.</p>}
       {view.long && <button type="button" className="approval-preview-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>{all ? 'Show less' : 'Show all'}</button>}
     </div>
   )
@@ -193,7 +197,7 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 }
 
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
-export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean }) {
+export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen, fullPreview }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean; /** Show the whole command or change, not the first four lines (a surface with room, like the coding tab). */ fullPreview?: boolean }) {
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
@@ -346,7 +350,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       {compact ? (
         <>
           {oneLine && !repeatsTitle(oneLine, title) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
-          {preview && <Preview view={preview} />}
+          {preview && <Preview view={preview} open={fullPreview} />}
           {showDetails && (
             <ApprovalDetails startOpen={detailsOpen}>
               {approval.intent && <div className="approval-intent">{approval.intent}</div>}

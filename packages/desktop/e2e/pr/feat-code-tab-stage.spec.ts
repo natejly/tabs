@@ -75,8 +75,9 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))) // the card rises in: shoot and judge it settled
   expect(await ask.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
   await expect(ask.getByRole('button', { name: /^Approve/ })).toBeEnabled()
-  await expect(ask.getByRole('button', { name: 'Details' })).toHaveCount(0) // the change is the inline preview: nothing to disclose
-  await expect(ask).toContainText('/etc/hosts')
+  await expect(ask).toContainText('/etc/hosts') // the change is on the card's face
+  const pv = await ask.locator('.approval-preview').boundingBox(), dt = await ask.getByRole('button', { name: 'Details' }).boundingBox()
+  if (pv && dt) expect(pv.y + pv.height).toBeLessThanOrEqual(dt.y) // above whatever the worker wrote
   await expect(page.getByTestId('needs-toast')).toHaveCount(0) // the tab shows the ask itself; the toast would cover its composer
   await shot('needs-you')
   await ask.getByRole('button', { name: /^Approve/ }).click()
@@ -134,12 +135,17 @@ test('an ask in a background session of the same Bot still raises the toast, abo
   await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/take`)
   await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/send`, { text: 'this needs approval' })
   const toast = page.getByTestId('needs-toast')
-  await expect(toast).toBeVisible({ timeout: 25_000 })
-  await expect(toast).toContainText('needs you')
-  const t = (await toast.boundingBox())!
-  const c = (await page.getByTestId('code-session').locator('.ct-composer').boundingBox())!
-  expect(t.y + t.height).toBeLessThanOrEqual(c.y + 1) // above the composer, not over it
-  await page.screenshot({ path: `${SHOTS}/toast-background-${info.project.name}.png` })
+  if (await page.locator('.chat-stage[data-narrow]').count()) { // the chat is behind the Stage: the ask is raised as a toast, above the front tab's composer
+    await expect(toast).toBeVisible({ timeout: 25_000 })
+    await expect(toast).toContainText('needs you')
+    const t = (await toast.boundingBox())!
+    const c = (await page.getByTestId('code-session').locator('.ct-composer').boundingBox())!
+    expect(t.y + t.height).toBeLessThanOrEqual(c.y + 1)
+    await page.screenshot({ path: `${SHOTS}/toast-background-${info.project.name}.png` })
+  } else { // the chat shows its card beside the Stage: no toast needed, and none covers the composer
+    await expect(page.locator('.wg').filter({ hasText: 'alpha' }).locator('.wg-chip')).toHaveText('Needs you', { timeout: 25_000 })
+    await expect(toast).toHaveCount(0)
+  }
   await call(env, 'POST', '/api/approvals/deny-all').catch(() => undefined)
   for (const x of await sessions()) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })
@@ -173,6 +179,6 @@ test('coding tab: control routes missing (404) keep it read-only', async ({ page
   const tab = page.getByTestId('code-session')
   await tab.getByRole('button', { name: 'Take over' }).click()
   await expect(tab).toContainText("can't hand control over yet")
-  await expect(tab.getByRole('button', { name: 'Take over' })).toBeDisabled()
+  await expect(tab.getByRole('button', { name: 'Take over' })).toBeEnabled() // read-only clears on the next call that works, so it can be retried
   await expect(tab.getByLabel('Message to the session')).toBeDisabled()
 })
