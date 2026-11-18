@@ -5,7 +5,7 @@ import { wantsText } from '../../../shared/sitePermLabels'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
-import { HAND_MIME, registerWebView } from '../lib/pageAttach'
+import { HAND_MIME, attachPage, registerWebView } from '../lib/pageAttach'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
 import { browserWho, lastWebBot, openWebBeside, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
@@ -15,13 +15,14 @@ import { emit, on } from '../lib/bus'
 import { stageDispatch } from '../lib/stage'
 import { useHandedTabs } from '../lib/handedTabs'
 import { takeBack } from '../lib/handOff'
-import { Avatar, Button, Tip } from '../ui'
+import { Button, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { setWebBar, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import { Favicon } from './Favicon'
 import { SignInOffer } from './SignInOffer'
 import { Icon } from './icons'
+import { WebToolbar } from './WebToolbar'
 
 /** Closes a popover on Escape or a press outside `ref`. */
 function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void): void {
@@ -79,7 +80,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const pending = useRef<string | null>(null)
   const start = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [url, setUrl] = useState(start)
-  const openAddr = useCallback(() => emit('open-box', { navigate: tab.id, url }), [tab.id, url])
+  const [addrTok, setAddrTok] = useState(0) // focuses the address pill in the toolbar row
+  const openAddr = useCallback(() => setAddrTok((n) => n + 1), [])
   // Saved passwords imported from Chrome that match this page (site and username only; main fills on a click, never before).
   const [saved, setSaved] = useState<OwnerLoginInfo[]>([])
   const [keyOpen, setKeyOpen] = useState(false)
@@ -208,7 +210,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
-      if (k === 'l') { e.preventDefault(); openAddr() } // the address is the Open box
+      if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
       else if (k === 'r') { e.preventDefault(); try { loading ? wv.current?.stop() : wv.current?.reload() } catch { /* not ready */ } }
       else if (k === 'f') { e.preventDefault(); openFind() }
     }
@@ -224,6 +226,14 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }
 
   const openHand = () => { setPop(false); setSheet(true) }
+  // "Ask <Bot> about this page": the page rides on that Bot's composer, which gets the chat and focus (a narrow window gives the chat back the whole window).
+  const askBot = async () => {
+    if (!bot) return
+    if (!(await attachPage(bot.id, tab.id))) { toast('This page could not be attached'); return }
+    rememberWebBot(bot.id)
+    if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
+    select(bot.id); emit('focus-composer', { at: Date.now() })
+  }
   useEffect(() => on('hand-page', (d) => { const e = d as { botId: string; itemId: string }; if (e.itemId === tab.id && url) { pickBot(e.botId); openHand() } }), [tab.id, url]) // eslint-disable-line react-hooks/exhaustive-deps
   // The sheet (HandOffSheet) shares the login and posts the task; this tab swaps itself for the Bot's view of the page.
   const moveToBot = async (id: string, _at: string) => {
@@ -247,7 +257,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   // The toolbar is the top rail's one row: this page publishes its address, state and actions for it (lib/webBar.ts).
   const act = useRef<WebBar['act'] | null>(null)
   act.current = {
-    back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), openAddr,
+    reload: () => wv.current?.reload(), stop: () => wv.current?.stop(),
     find: () => (finding ? closeFind() : openFind()),
     copyLink: () => { void navigator.clipboard?.writeText(url).then(() => toast('Link copied')).catch(() => {}) },
     openInChrome: () => {
@@ -263,13 +273,13 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
   }
   const proxy = useMemo<WebBar['act']>(() => ({
-    back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), openAddr: () => act.current!.openAddr(), find: () => act.current!.find(),
+    reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id),
   }), [])
   useEffect(() => {
-    setWebBar(tab.id, { url, title, loading, canBack: nav.back, canFwd: nav.fwd, saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy })
-  }, [tab.id, url, title, loading, nav.back, nav.fwd, saved, shared, proxy])
+    setWebBar(tab.id, { url, title, loading, saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy })
+  }, [tab.id, url, title, loading, saved, shared, proxy])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
@@ -304,13 +314,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           onBrought={() => { toast(`Signed in to ${offerHost} from Chrome`); wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
-      {driver && gid !== null && (
-        <div className="web-handed" role="status">
-          <Avatar agent={driver} size={18} />
-          <span className="web-handed-t">{driver.name} is driving this tab, on {site ?? 'this site'} only</span>
-          <Button size="sm" onClick={() => { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) }}>Take back</Button>
-        </div>
-      )}
+      <WebToolbar url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver } : {})}
+        act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
+        onAsk={() => void askBot()} onHand={openHand}
+        onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       <div className="web-stage">
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(driver ? { inert: '' } : {}) })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
