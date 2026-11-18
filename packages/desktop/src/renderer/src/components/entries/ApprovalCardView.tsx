@@ -36,8 +36,8 @@ export function summaryLine(p: Approval['presentation'], summary: string): strin
 }
 
 /** "Details" disclosure: a button plus an animated body (was a native <details>, which cannot animate). */
-function ApprovalDetails({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false)
+function ApprovalDetails({ children, startOpen = false }: { children: ReactNode; startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen)
   const id = useId()
   return (
     <div className={`approval-details${open ? ' open' : ''}`}>
@@ -181,7 +181,7 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 }
 
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
-export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string }) {
+export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean }) {
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
@@ -311,7 +311,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           {oneLine && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
           {preview && <Preview view={preview} />}
           {(pres || approval.detail || approval.intent || hasDetails) && (
-            <ApprovalDetails>
+            <ApprovalDetails startOpen={detailsOpen}>
               {approval.intent && <div className="approval-intent">{approval.intent}</div>}
               {pres ? <PresentationView p={pres} agents={agents} /> : approval.detail ? <pre className="approval-detail">{approval.detail}</pre> : null}
               {pres && dev && approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
@@ -337,7 +337,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       {!compact && (pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {/* Below what the card shows, so a closed disclosure is not read as the header of the fields above it. */}
       {!compact && hasDetails && (
-        <ApprovalDetails>
+        <ApprovalDetails startOpen={detailsOpen}>
           {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
           {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
           {approval.note && <div className="approval-hint">{approval.note}</div>}

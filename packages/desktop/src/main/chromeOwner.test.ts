@@ -57,6 +57,8 @@ test('profiles: Local State names, emails, only real profile folders', () => {
 
 test('reader: decrypts cookies, passwords, bookmarks, history from fixture files and filters', darwin, async () => {
   const root = fixture()
+  const ours = () => readdirSync(tmpdir()).filter((n) => n.startsWith('boathouse-owner-chrome-'))
+  const before = new Set(ours()) // another run (or a crashed one) may have left its own copy in the shared temp dir
   let asked = 0
   const steps: string[] = []
   const r = await readChrome('Default', want, { root, now: () => NOW, keychain: async () => (asked++, PASSWORD) }, (s) => steps.push(s))
@@ -67,7 +69,7 @@ test('reader: decrypts cookies, passwords, bookmarks, history from fixture files
   assert.deepEqual(r.logins.map((l) => [l.origin, l.username, l.password]), [['https://accounts.example.com', 'alice', SECRET]])
   assert.deepEqual(r.bookmarks.map((b) => b.url), ['https://docs.example.com/'])
   assert.deepEqual(r.history.map((h) => [h.url, h.visits]), [['https://news.example.org/a', 4]]) // 90 days, web only
-  assert.deepEqual(readdirSync(tmpdir()).filter((n) => n.startsWith('boathouse-owner-chrome-')), []) // temp copies removed
+  assert.deepEqual(ours().filter((n) => !before.has(n)), []) // temp copies removed
   await assert.rejects(readChrome('../../etc', want, { root }), /not a Chrome profile/)
 })
 
