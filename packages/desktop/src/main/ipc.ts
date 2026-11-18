@@ -1,4 +1,4 @@
-import { app, dialog, Notification, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
 import { extensionFolder } from './extensionFolder'
@@ -29,6 +29,8 @@ import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { webFavicon, webPageText, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
+import { sealer } from './seal'
+import { nativeNote } from './notify'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 import type { PopOuts } from './popout'
@@ -102,10 +104,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     provider: process.platform === 'darwin'
       ? macTouchId(systemPreferences)
       : confirmTouchId(async (reason) => (await dialog.showMessageBox(getWindow()!, { type: 'question', message: reason, buttons: ['Allow', 'Cancel'], defaultId: 1, cancelId: 1 })).response === 0),
-    local: () => !remoteServer() && safeStorage.isEncryptionAvailable(),
+    local: async () => !remoteServer() && (await sealer.available()),
     key: {
-      get: () => (existsSync(keyFile()) ? safeStorage.decryptString(readFileSync(keyFile())) : undefined),
-      set: (k) => writeFileAtomic(keyFile(), safeStorage.encryptString(k)),
+      get: async () => (existsSync(keyFile()) ? sealer.open(readFileSync(keyFile())) : undefined),
+      set: async (k) => writeFileAtomic(keyFile(), await sealer.seal(k)),
     },
     post: async (path, body) => {
       const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
@@ -152,7 +154,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('perms:ask', async (kind: PermKind) => {
     if (kind === 'mic') { if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone') }
     else if (kind === 'notifications') {
-      if (Notification.isSupported()) { new Notification({ title: 'Boathouse', body: 'Notifications are on.' }).show(); notified = true }
+      if (Notification.isSupported()) { nativeNote({ title: 'Boathouse', body: 'Notifications are on.' }, {}, () => { notified = false }).show(); notified = true }
     } else if (kind === 'files') {
       if (process.platform === 'darwin') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
     } else throw new Error('unknown permission')

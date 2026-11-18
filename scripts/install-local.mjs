@@ -27,8 +27,8 @@ const getJson = async (url) => { const r = await fetch(url, { signal: AbortSigna
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const killTree = (c) => { for (const sig of ['SIGTERM', 'SIGKILL']) { try { process.kill(-c.pid, sig) } catch {} try { process.kill(c.pid, sig) } catch {} } }
 
-// 1. Node 20
-if (process.versions.node.split('.')[0] !== '20') { console.error(`install-local needs Node 20 (.nvmrc says ${readFileSync(resolve(root, '.nvmrc'), 'utf8').trim()}), running ${process.versions.node}. Switch with nvm and retry.`); process.exit(1) }
+// 1. Node 22
+if (process.versions.node.split('.')[0] !== '22') { console.error(`install-local needs Node 22 (.nvmrc says ${readFileSync(resolve(root, '.nvmrc'), 'utf8').trim()}), running ${process.versions.node}. Switch with nvm and retry.`); process.exit(1) }
 
 let ok = false
 try {

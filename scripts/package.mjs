@@ -1,7 +1,7 @@
 // pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (signs with CSC_*, else the local "Grain Local Signing" identity, else ad-hoc).
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
-import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { SANDBOX_FILES, findJunk, keepFile } from './bundle-clean.mjs'
@@ -13,14 +13,12 @@ rmSync(stage, { recursive: true, force: true })
 
 // CJS deps inside an ESM bundle need require(); import.meta.dirname-style reads must not be used (use resourcePath()).
 const banner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" }
-const common = { bundle: true, platform: 'node', target: 'node20', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3', 'node-pty'] }
+const common = { bundle: true, platform: 'node', target: 'node22', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3', 'node-pty'] }
 await build({ ...common, entryPoints: { server: 'packages/server/src/main.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
 
-// better-sqlite3 is the only native module. The packaged server runs on Electron's Node (ABI differs from the dev Node), so fetch
-// its prebuilt Electron binary into the staged copy only; the workspace copy used by `pnpm dev`/tests is untouched.
-const electronVersion = createRequire(resolve(root, 'packages/desktop/package.json'))('electron/package.json').version
+// better-sqlite3 13 and node-pty are N-API: one prebuilt binary per platform serves Node 22 and Electron (no per-ABI rebuild). The staged copy gets the arm64 binary only; the workspace copy is untouched.
 const bsqlDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('better-sqlite3/package.json'), '..')
 const ptyVersion = JSON.parse(readFileSync(resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('node-pty/package.json')), 'utf8')).version
 const bsqlVersion = JSON.parse(readFileSync(resolve(bsqlDir, 'package.json'), 'utf8')).version
@@ -30,7 +28,7 @@ writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}'
 const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk'), '..') // bare id: the SDK's exports hide ./package.json; sdk.mjs sits at the package root
 const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
 run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
-run('npx', ['--yes', 'prebuild-install@7.1.3', '-r', 'electron', '-t', electronVersion, '--arch', 'arm64', '--platform', 'darwin'], { cwd: `${stage}/server/node_modules/better-sqlite3` })
+for (const f of readdirSync(`${stage}/server/node_modules/better-sqlite3/prebuilds`)) if (f !== 'darwin-arm64.node') rmSync(`${stage}/server/node_modules/better-sqlite3/prebuilds/${f}`)
 // node-pty is N-API (one prebuilt pty.node serves Node and Electron), so --ignore-scripts is enough. Keep the darwin prebuilds only and make spawn-helper executable (npm drops the bit).
 for (const d of ['win32-x64', 'win32-arm64', 'darwin-x64']) rmSync(`${stage}/server/node_modules/node-pty/prebuilds/${d}`, { recursive: true, force: true })
 rmSync(`${stage}/server/node_modules/node-pty/third_party`, { recursive: true, force: true })

@@ -30,7 +30,7 @@
     "@modelcontextprotocol/sdk": "1.32.1",
     "@siwc/local": "workspace:*",
     "agent-desktop": "1.1.0",
-    "better-sqlite3": "12.6.2",
+    "better-sqlite3": "13.2.0",
     "croner": "9.1.0",
     "hono": "4.13.13",
     "mammoth": "1.13.0",
@@ -44,7 +44,7 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/ws": "8.18.1",
     "jose": "^6.1.0",
     "tsx": "^4",

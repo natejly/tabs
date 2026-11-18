@@ -22,7 +22,7 @@ Plugin ids are in parentheses.
 
 ## Run
 
-Needs Node 20 (the `better-sqlite3` native ABI must match) and pnpm 9 (`packageManager` is `pnpm@9.15.9`).
+Needs Node 22 (`.nvmrc` is 22.23.5; the `better-sqlite3` native ABI must match) and pnpm 9 (`packageManager` is `pnpm@9.15.9`).
 
 ```sh
 pnpm i
@@ -74,7 +74,7 @@ Work branches (`feat/...`, `fix/...`, `docs/...`) open PRs into `build`. `build`
 
 Host (the machine that runs the agents):
 
-1. Install Node 20, pnpm and Docker; clone this repo, run `pnpm i`, and create `.env` with `ANTHROPIC_API_KEY`.
+1. Install Node 22, pnpm and Docker; clone this repo, run `pnpm i`, and create `.env` with `ANTHROPIC_API_KEY`.
 2. Start the server under a process manager (launchd, systemd, pm2): `pnpm --filter @boathouse/server start`.
 3. Expose it on your tailnet: `tailscale serve --bg 4000` (gives `https://<host>.<tailnet>.ts.net`).
 4. Copy the owner token from `token` in the host's `~/.boathouse/server.json`.
