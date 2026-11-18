@@ -87,10 +87,10 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
   const state = fin && !live ? 'done' : stopped ? 'stopped' : approval ? 'needs' : 'work'
   const lead = state === 'done' ? 'Done' : state === 'stopped' ? 'Stopped' : expanded ? 'Plan' : cur?.text ?? 'Working' // expanded, the list shows the current step: the header just names the plan
   return (
-    <section ref={root} className={`sp-dock st-${state}${expanded ? ' open' : ''}`} aria-label="Plan" data-state={state}>
+    <section ref={root} className={`sp-dock st-${state}${expanded ? ' open' : ''}`} aria-label="Plan" data-state={state} data-chat-dock>
       <button type="button" className="sp-bar" aria-expanded={expanded} aria-controls={`sp-list-${plan.entryId}`} onClick={() => setOpen((v) => !v)}>
         {expanded && (state === 'work' || state === 'needs') ? <Icon name="tasks" size={16} /> : <StepIcon status={state === 'done' ? 'done' : state === 'stopped' ? 'stopped' : cur?.status ?? 'next'} />}
-        <span className={`sp-cur${state === 'work' && !expanded && cur?.status === 'running' ? ' shimmer' : ''}`}>{lead}</span>
+        <span className="sp-cur">{lead}</span>
         <span className="sp-count tnum">{state === 'done' ? `· ${done} of ${total}` : `${done} of ${total}`}</span>
         <span className="sp-chev" aria-hidden="true"><Icon name="chevron" size={14} /></span>
       </button>
