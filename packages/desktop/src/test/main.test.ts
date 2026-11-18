@@ -42,10 +42,7 @@ test('notificationFor', () => {
   assert.equal(notificationFor(entry({ kind: 'error', message: 'boom' }), 'Bob'), null)
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'subagent', title: 'Fix', event: 'finished', result: 'done' }), 'Bob')?.title, 'Bob: Fix finished')
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'finished' }), 'Bob'), null)
-  assert.ok(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed' }), 'Bob'))
-  const failed = entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed', result: 'ENOENT /Users/me/x' })
-  assert.ok(!/ENOENT/.test(notificationFor(failed, 'Bob')!.body))
-  assert.ok(/ENOENT/.test(notificationFor(failed, 'Bob', true)!.body))
+  assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed', result: 'ENOENT' }), 'Bob'), null) // a failed step is not a notification
   const g = notificationFor(entry({ kind: 'notice', text: 'Google needs you to sign in again for a@x.co ([Reconnect](boathouse://connect/google), or Apps → Google Workspace).' }), 'Bob')!
   assert.deepEqual([g.title, g.key, /\]|boathouse:/.test(g.body)], ['Google needs you to sign in again', 'e1:google', false])
   assert.equal(notificationFor(entry({ kind: 'notice', text: 'Something else' }), 'Bob'), null)
