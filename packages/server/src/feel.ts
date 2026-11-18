@@ -186,6 +186,12 @@ const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
 
 const seq = (a: string[], ...w: string[]): boolean => a.some((_, i) => w.every((x, k) => a[i + k] === x))
 const flagOn = (a: string[], f: string): boolean => a.some((x, i) => x === f && !/^(false|no|0)$/i.test(a[i + 1] ?? '')) || a.some((x) => x.startsWith(`${f}=`) && !/=(false|no|0)$/i.test(x))
+/** `gh api` writes that merge or auto-merge: PUT .../pulls/N/merge, and the GraphQL mergePullRequest / enablePullRequestAutoMerge mutations. A plain GET of the merge status stays a read. */
+function ghApiMerge(a: string[]): boolean {
+  if (a[0] !== 'api') return false
+  const write = a.some((x, i) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--method=(?!get$)/i.test(x) || /^(-f|-F|--field|--raw-field|--input)(=|$)/.test(x) || /^-[fF]./.test(x))
+  return write && a.some((x) => /\/pulls\/\d+\/merge\b|mergePullRequest|enablePullRequestAutoMerge|\/merge-upstream\b/i.test(x))
+}
 /** Merge and repo deletion on the other forges' CLIs (glab, tea, az repos): owner-only like gh's. Leading flags (`-R x`) do not hide them. Any merge form floors, not just an admin one. */
 function forgeMergeOrDelete(name: string, a: string[]): boolean {
   if (name === 'glab') return seq(a, 'mr', 'merge') || seq(a, 'repo', 'delete')
@@ -206,7 +212,7 @@ export function forceOrReset(cmd: string): boolean {
     if (name === 'git') return gitForceOrReset(u.args)
     if (name === 'gh') {
       const a = u.args
-      return (a[0] === 'pr' && a[1] === 'merge' && a.includes('--admin')) || (a[0] === 'repo' && a[1] === 'delete')
+      return seq(a, 'pr', 'merge') || (a[0] === 'repo' && a[1] === 'delete') || ghApiMerge(a) // merge is the owner's on every forge: any `pr merge` form (--auto, --squash, --rebase, --merge, -d, --admin)
     }
     if (forgeMergeOrDelete(name, u.args)) return true
     if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
