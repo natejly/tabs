@@ -474,6 +474,10 @@ Modal dialog: three widths, focus moves in and is trapped, the page behind is in
 | `dismissable?` | `boolean` |  |
 | `footer?` | `ReactNode` |  |
 | `role?` | `'dialog' \| 'alertdialog'` |  |
+| `bare?` | `boolean` |  |
+| `className?` | `string` |  |
+| `scrimClassName?` | `string` |  |
+| `onKeyDown?` | `KeyboardEventHandler<HTMLDivElement>` |  |
 | `children` | `ReactNode` |  |
 
 ```tsx

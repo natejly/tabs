@@ -25,6 +25,7 @@ import { previewLabel } from '../../../shared/previewUrl'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
+import { Dialog } from '../ui'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 type Mode = 'open' | 'split' | 'background'
@@ -257,8 +258,8 @@ export function Omnibox() {
   const rowBot = (r: Row): string | undefined => (r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'item' ? r.i.botId : r.k === 'ask' ? r.botId : undefined)
 
   return (
-    <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
-      <div className="palette omni" role="dialog" aria-modal="true" aria-label="Open anything" onKeyDown={onKey}>
+    <Dialog bare label="Open anything" className="palette omni" scrimClassName="palette-backdrop" onClose={close} onKeyDown={onKey}>
+      <>
         <div className="palette-input">
           <Icon name="search" />
           <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Open, create or search · > for commands" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={rows.length ? `${listId}-${idx}` : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false} />
@@ -288,7 +289,7 @@ export function Omnibox() {
           <span className="spacer" />
           <span className="hint"><kbd className="kbd">&gt;</kbd> for commands</span>
         </div>
-      </div>
-    </div>
+      </>
+    </Dialog>
   )
 }
