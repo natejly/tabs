@@ -18,7 +18,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => stub.close())
 
-test('add a provider against a stub, see its models in the pickers, set a fallback, and remove it', async ({ page, env, theme, size }) => {
+test('add a provider against a stub, see its models in the pickers, and remove it (clearing a stored fallback)', async ({ page, env, theme, size }) => {
   const api = (method: string, path: string, body?: unknown) => fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -60,15 +60,9 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     await expect(dflt.locator('option', { hasText: 'chat-b' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'text-embedding-z' })).toHaveCount(0)
 
-    // fallback model: pick it, reload, still there
-    await openSettingsPage(page, 'Engines & Macs') // the Backup model is Dev mode, on Engines & Macs
-    await page.getByLabel('Backup model').selectOption('stub-lab:chat-b')
-    await expect.poll(async () => ((await (await api('GET', '/api/settings')).json()) as { fallbackModel: string }).fallbackModel).toBe('stub-lab:chat-b')
-    await page.reload()
-    await page.locator('.rail').waitFor()
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Engines & Macs')
-    await expect(page.getByLabel('Backup model')).toHaveValue('stub-lab:chat-b')
+    // the Backup model row is gone from Settings (the fallback comes from the connected models); the stored setting still names a provider model
+    await api('PUT', '/api/settings', { fallbackModel: 'stub-lab:chat-b' })
+    await expect(page.getByLabel('Backup model')).toHaveCount(0)
 
     // Dev mode: Model details (under Engines & plugins) shows what was detected and saves an override
     await openSettingsPage(page, 'advanced/engines')
@@ -87,7 +81,7 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     // removing a provider that is in use asks first and names what uses it
     await api('PATCH', `/api/agents/${env.throwaway}`, { model: 'stub-lab:chat-a' })
     await card.getByRole('button', { name: 'Remove' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = page.getByRole('alertdialog') // askConfirm is an alertdialog
     await expect(dialog).toContainText('Throwaway')
     await dialog.getByRole('button', { name: 'Remove' }).click()
     await expect(page.getByRole('group', { name: 'Stub Lab', exact: true })).toHaveCount(0)
