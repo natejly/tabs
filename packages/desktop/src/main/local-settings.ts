@@ -1,4 +1,4 @@
-import { PERMISSION_ORDER, type DictationPrefs, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings, type CommandPrefs } from '@boathouse/protocol'
+import { PERMISSION_ORDER, type DictationPrefs, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings, type CommandPrefs, type SitePermissions } from '@boathouse/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
@@ -6,6 +6,7 @@ import { commandPrefs } from './commands'
 import { notchPrefs, type NotchPrefs } from '../renderer/src/lib/notch'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateVoicePatch, voiceWithDefaults } from './voice'
+import { cleanSitePerms } from './sitePerms'
 import { dictationPrefs, shortcutClash, validateDictationPatch } from './dictationLogic'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
@@ -115,4 +116,12 @@ export function setDictation(patch: unknown, apply: (next: DictationPrefs) => { 
   if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
   write({ ...read(), dictation: next })
   return { ok: true, settings: next }
+}
+
+/** What the owner allowed or blocked per site in the Browser tab. Always validated: only secure origins, known permissions, allow/block. */
+export const getSitePermissions = (): SitePermissions => cleanSitePerms(read().sitePermissions)
+export function setSitePermissions(next: SitePermissions): SitePermissions {
+  const clean = cleanSitePerms(next)
+  write({ ...read(), sitePermissions: clean })
+  return clean
 }
