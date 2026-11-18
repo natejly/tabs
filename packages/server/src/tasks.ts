@@ -7,7 +7,8 @@ import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { clearCheckin } from './feel.js'
 import { commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail, boxProbeScript } from './jobs.js'
-import { uid } from './util.js'
+import { log } from './log.js'
+import { errMsg, uid } from './util.js'
 
 export interface JobBind {
   sessionId?: string
@@ -246,16 +247,16 @@ export class Tasks {
     this.ctrls.delete(task.id)
     clearCheckin(this.ctx, task.id)
     this.ctx.hub.publish('task', task)
-    this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
-    if (notify && status !== 'cancelled') this.send(task, text, result)
+    const note = this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
+    if (notify && status !== 'cancelled') this.send(task, note ? `${text}\n${note}` : text, result)
   }
 
   private wake(task: Task, status: 'stalled'): void {
     const logTail = task.where === 'box' ? (this.tails.get(task.id) ?? '') : readTail(task.logPath)
     const commits = task.cwd ? commitsSince(task.cwd, task.startedAt) : []
     const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode: task.exitCode, logTail, commits })
-    this.event(task, 'stalled')
-    this.send(task, text)
+    const note = this.event(task, 'stalled')
+    this.send(task, note ? `${text}\n${note}` : text)
   }
 
   private send(task: Task, text: string, result?: string): void {
@@ -301,12 +302,18 @@ export class Tasks {
     await box.exec(agent.id, `kill -TERM ${t.pid} 2>/dev/null || true`, { timeoutSec: 10 })
   }
 
-  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'): void {
+  /** Writes the task's card line, then lets plugins react (`taskEvent`); their lines come back to ride on the wake message. */
+  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'): string | undefined {
     const a = this.ctx.agents.get(task.agentId)
-    if (!a) return
+    if (!a) return undefined
     this.ctx.tx.add(a.id, a.currentSessionId, {
       kind: 'task_event', taskId: task.id, taskKind: task.kind, title: task.title, event,
       ...(task.result !== undefined && event !== 'started' ? { result: task.result.slice(0, 4000) } : {}),
     })
+    const notes: string[] = []
+    for (const m of this.ctx.plugins.activeFor(a)) {
+      try { const n = m.taskEvent?.(this.ctx, { event, task }); if (n) notes.push(n) } catch (e) { log.error('plugin', `[plugin ${m.id}] taskEvent failed: ${errMsg(e)}`) }
+    }
+    return notes.join('\n') || undefined
   }
 }

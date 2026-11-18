@@ -51,13 +51,13 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
   const was = useRef<{ id: string; open: boolean } | undefined>(undefined)
   const plan = latestPlan(entries)
   const approval = pendingApproval(entries)
-  const rows = stepRows(plan?.todos ?? [], approval, plan?.pause === 'held', !busy)
+  const mine = tasks.filter((t) => t.agentId === agentId && t.kind !== 'cli' && (!t.sessionId || t.sessionId === sessionId))
+  const nRun = mine.filter((t) => t.status === 'running').length
+  const rows = stepRows(plan?.todos ?? [], approval, plan?.pause === 'held', !busy && nRun === 0) // a worker still running keeps its step running, not "Not finished"
   const live = !!plan && showCard(rows)
   const { done, total } = progress(rows)
   const cur = rows.find((r) => r.status === 'running' || r.status === 'needs') ?? rows.find((r) => r.status === 'next' || r.status === 'stopped' || r.status === 'failed')
   const expanded = open && !approval // an approval card to answer comes first
-  const mine = tasks.filter((t) => t.agentId === agentId && t.kind !== 'cli' && (!t.sessionId || t.sessionId === sessionId))
-  const nRun = mine.filter((t) => t.status === 'running').length
 
   // The plan just finished (it had open steps a moment ago): say so briefly, then hide.
   useEffect(() => {
@@ -101,8 +101,8 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
 
 /** A plan card in the transcript: one quiet line ("Plan · 3 of 7 done"), expandable to the steps. Updates live, like the dock. */
 export function PlanRecord({ todos, entry }: { todos: PlanItem[]; entry: Entry }) {
-  const { agents } = useApp()
-  const idle = agents.find((a) => a.id === entry.agentId)?.status === 'idle'
+  const { agents, tasks } = useApp()
+  const idle = agents.find((a) => a.id === entry.agentId)?.status === 'idle' && !tasks.some((t) => t.agentId === entry.agentId && t.kind !== 'cli' && t.status === 'running')
   const rows = stepRows(todos, undefined, false, idle)
   const { done, total } = progress(rows)
   return (
