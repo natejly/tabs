@@ -15,6 +15,8 @@ import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Browser, Sandbox } from '../../slots.js'
 import { openCdp } from './cdp.js'
+import { CtxWeakMap } from '../../rawctx.js'
+import { sandboxFor } from './sandbox.js'
 
 export type { Browser, CdpClient } from '../../slots.js'
 /** The name Chrome import's spec uses. */
@@ -65,3 +67,7 @@ export const browserFor = (ctx: Ctx, agent?: Agent | string): Browser => {
   const a = typeof agent === 'string' ? ctx.agents.get(agent) : agent
   return ctx.slots.get('browser', a ? { agent: a } : {})
 }
+
+/** The Bot computer's own Chromium (the `computer` tool's screen), whatever the `browser` slot picks. The slot default is the app's browser tabs; the computer tool and its page probes must keep looking at the screen they drive. */
+const boxes = new CtxWeakMap<Browser>()
+export const boxBrowserFor = (ctx: Ctx, _agent?: Agent | string): Browser => boxes.get(ctx) ?? boxes.set(ctx, createBoxBrowser((id) => sandboxFor(ctx, id))).get(ctx)!

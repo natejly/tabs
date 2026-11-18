@@ -244,10 +244,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     copyLink: () => { void navigator.clipboard?.writeText(url).then(() => toast('Link copied')).catch(() => {}) },
     openInChrome: () => {
       void (async () => {
-        const paired = await api.chromeControlStatus().then((s) => s.extensionPaired === true).catch(() => false)
         const d = window.desktop
-        const r = d.openInChrome ? await d.openInChrome(url, bot?.id ?? tab.botId, paired) : (await d.openExternal(url), 'default')
-        toast(r === 'bad-url' ? 'That address cannot be opened outside Boathouse' : r === 'chrome' ? (paired ? 'Opened in Chrome. Click the button there to bring this Bot\u2019s chat along' : 'Opened in Chrome') : 'Opened in your browser')
+        const r = d.openInChrome ? await d.openInChrome(url) : (await d.openExternal(url), 'default')
+        toast(r === 'bad-url' ? 'That address cannot be opened outside Boathouse' : r === 'chrome' ? 'Opened in Chrome' : 'Opened in your browser')
       })().catch(() => toast('Could not open the page'))
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },

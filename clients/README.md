@@ -11,7 +11,9 @@ In Boathouse: Settings > Devices > Browser & Mac capture > Create token. It's sh
 - Same Mac: `http://localhost:4000`.
 - Away from the Mac: your Tailscale HTTPS URL (e.g. `https://your-mac.tailnet.ts.net`) from `tailscale serve`. Use it in the extension options (choose "Custom") or in `BOATHOUSE_URL` for the Mac script.
 
-## Chrome
+## Chrome (deprecated)
+
+Bots no longer browse through this extension (see `docs/internal-browser-only.md`); it is kept only until the follow-up removal.
 
 1. Open `chrome://extensions`, turn on Developer mode.
 2. Load unpacked > pick `clients/browser-extension`.

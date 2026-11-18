@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import '../../http.js' // loads the plugin graph in its normal order (tool.ts files import each other)
-import { label } from './tool.js'
-import { label as browserLabel } from '../boathouse-browser/tool.js'
+import { label } from './present.js'
+import { label as browserLabel } from './tool.js'
 
 test('label names the element, never its ref', () => {
   assert.equal(label({ action: 'click', ref: 'e1', _target: 'Send request' }), 'Click "Send request"')

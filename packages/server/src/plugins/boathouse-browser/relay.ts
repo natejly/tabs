@@ -8,7 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import type { CdpClient } from '../../slots.js'
-import { siteOf } from '../chromectl/policy.js'
+import { siteOf } from './policy.js'
 import { checkUrl } from './net.js'
 import type { Launched } from './session.js'
 
