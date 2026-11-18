@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, ImageInput, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload, Routine } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, ImageInput, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload, Routine, Task } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -214,6 +214,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number; /** The steering message (absent when the caller has none). */ messageId?: string; text?: string }): void
   /** The owner pressed Stop on a running chat. Sync; errors are logged, never fatal. */
+  /**
+   * A background task (subagent, shell job, build) started, ended or stalled, in the Bot's current chat. Sync; errors are logged.
+   * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it.
+   */
+  taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
