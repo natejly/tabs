@@ -30,6 +30,7 @@ const api: DesktopApi = {
   pairWithHome: (s) => ipcRenderer.invoke('desktop:pairWithHome', s),
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
+  openInChrome: (url, botId, paired) => ipcRenderer.invoke('desktop:openInChrome', url, botId, paired),
   web: {
     onOpen: (cb) => sub('web:open', cb),
     onDownload: (cb) => sub('web:download', cb),
