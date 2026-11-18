@@ -1564,7 +1564,13 @@ export interface LocalSettings {
   voice?: VoiceSettings
   /** Desktop only: meeting overlay shortcuts (absent = defaults). */
   overlay?: OverlaySettings
+  /** Desktop only: what the owner allowed or blocked for a site in the Browser tab (settings.json). Absent key = ask. */
+  sitePermissions?: SitePermissions
 }
+export type SitePermKind = 'camera' | 'microphone' | 'geolocation' | 'notifications' | 'clipboard-read'
+export type SitePermDecision = 'allow' | 'block'
+/** Origin (`https://example.com`, `http://localhost:3000`) -> one remembered decision per permission. */
+export type SitePermissions = Record<string, Partial<Record<SitePermKind, SitePermDecision>>>
 export interface LocalWhisperStatus {
   /** whisper-cli path, null = not installed */
   binary: string | null
@@ -1802,6 +1808,12 @@ export interface DesktopApi {
     take(agentId: string, url: string): Promise<number>
     /** The readable text of a Browser tab (by its webview's id), capped, read in main in an isolated world. Never cookies or form values. */
     pageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }>
+    /** A page asked for camera, microphone, location, notifications or the clipboard: the host shows the prompt. `onPermissionEnd` = the request is over (tab left, timed out). */
+    onPermission(cb: (e: { reqId: string; guestId: number; origin: string; kinds: SitePermKind[] }) => void): () => void
+    onPermissionEnd(cb: (e: { reqId: string }) => void): () => void
+    /** true/false = the owner chose (remembered); null = closed without choosing (denied once, not remembered). */
+    permissionAnswer(reqId: string, allow: boolean | null): Promise<void>
+    sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
   }
   /** The Bot's browser as real tabs (main/botRelay.ts): main asks the renderer to mount a Bot webview, the renderer reports its webContents id. */
   botweb?: {
