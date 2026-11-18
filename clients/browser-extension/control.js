@@ -510,8 +510,10 @@ function detachAll() {
 // `noDebugger` marks the failures where click and scroll may fall back to a page script.
 const noDebugger = (e) => Object.assign(new Error(`Chrome's debugger is not attached to this tab (${oneLine(e.message, 100)}). Close DevTools on it, or ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel.`), { noDebugger: true });
 async function cdp(tabId, method, params) {
-  if (!(await isEnabled()) || !(await hasControl())) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
-  if (!chrome.debugger) throw inactive();
+  const off = () => new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
+  if (!(await isEnabled())) throw off();
+  if (!chrome.debugger) throw inactive(); // enabled and permitted, but the API is absent in this worker
+  if (!(await hasControl())) throw off();
   if (!attached.has(tabId)) {
     try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(e.message)) throw noDebugger(e); }
     attached.add(tabId);
