@@ -10,7 +10,7 @@ import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
-import { visited, visitTitle } from './chromeOwner'
+import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { installWebMenu } from './webMenu'
 
 /**
@@ -190,7 +190,7 @@ const favMiss = new Map<string, number>() // origin -> when a probe last found n
 export async function webFavicon(pageUrl: string, probe: boolean): Promise<string | null> {
   const origin = faviconOrigin(pageUrl)
   if (!origin) return null
-  const hit = favCache().get(origin)
+  const hit = favCache().get(origin) ?? importedIcon(origin) // an icon seen in a tab, else the one Chrome had for this site at import
   if (hit || !probe || Date.now() - (favMiss.get(origin) ?? 0) < 600_000) return hit ?? null
   const data = await fetchFavicon(favFetch, `${origin}/favicon.ico`)
   if (data) favRemember(origin, data); else favMiss.set(origin, Date.now())

@@ -2740,3 +2740,4 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .reaction-emoji:hover:not(:disabled) { background: var(--ui-hv); }
 .reaction-emoji[aria-pressed='true'] { background: var(--ui-sel); }
 .reaction-emoji:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.favicon-tile { display: inline-grid; place-items: center; flex: none; border-radius: 4px; font-weight: 600; line-height: 1; }
