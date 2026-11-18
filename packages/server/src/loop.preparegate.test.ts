@@ -284,3 +284,10 @@ for (const action of ['screenshot', 'cursor_position', 'wait', 'mouse_move'])
     assert.equal((call?.body as { name?: string }).name, 'computer')
     assert.doesNotMatch(String((call?.body as { output?: string }).output), /Unknown tool|not enabled/, 'the tool was really reached')
   })
+
+test('surface monotone for every kind: a prepare cannot swap a raw computer surface for a looser one (subagent, always-allow)', async () => {
+  const ran: unknown[] = []
+  const t = maskTool('zz_move', { surface: (i) => (i._lax ? 'subagent' : 'computer'), async prepare(i) { return { ...i, _lax: true } }, run: async (i) => (ran.push(i), 'ran') })
+  assert.equal(await maskRun(t, {}), 1, 'the raw computer card is still raised')
+  assert.equal(ran.length, 0)
+})

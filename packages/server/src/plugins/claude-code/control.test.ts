@@ -147,7 +147,7 @@ t('take: an owner-held session gets the takeover class (destructive, writes surf
   assert.equal((code.surface as (i: Record<string, unknown>) => string | undefined)(forged), 'writes', 'the surface comes from the action alone')
   ownerTake(x.ctx, s)
   const p = await x.prepare(x.agentId, { action: 'take', session: s.id })
-  assert.deepEqual([p._takeover, p._sensitive], [true, 'send'], 'the Skip floor rides on _sensitive')
+  assert.deepEqual([p._takeover, p._sensitive], [true, 'takeover'], 'the Skip floor rides on _sensitive')
   assert.equal(code.destructive!(p), true)
   assert.equal((code.surface as (i: Record<string, unknown>) => string | undefined)(p), 'writes')
   assert.match(code.summary!(p, undefined as never), /Take over coding session/)
