@@ -10,7 +10,14 @@ const subs = new Set<() => void>()
 let wired = false
 const emit = () => subs.forEach((f) => f())
 export const originOf = (url?: string): string => { try { const u = new URL(url ?? ''); return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : '' } catch { return '' } }
-export function setFavicon(origin: string, dataUrl: string): void { if (origin && icons.get(origin) !== dataUrl) { icons.set(origin, dataUrl); emit() } }
+export const FAVICON_KEEP = 300 // up to 64 KB each: a long session across many sites must not grow without bound (main keeps the rest cached)
+export const faviconCount = (): number => icons.size
+export function setFavicon(origin: string, dataUrl: string): void {
+  if (!origin || icons.get(origin) === dataUrl) return
+  icons.delete(origin); icons.set(origin, dataUrl)
+  if (icons.size > FAVICON_KEEP) { icons.delete(icons.keys().next().value!); asked.clear() } // an evicted site asks main's cache again when it is next shown
+  emit()
+}
 const wire = () => { if (!wired) { wired = true; window.desktop?.web?.onFavicon?.((e) => setFavicon(e.origin, e.dataUrl)) } }
 
 /** The icon (a data: URL) for the site of `url`, or undefined. `probe`: a Bot's browser page, where main may also try /favicon.ico. */

@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { OwnerSite } from '@boathouse/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
-import { suffixOf } from '../lib/addrSuggest'
+import { newestAsk, suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
 import { groupJump, modeOf, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
@@ -49,6 +49,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   const [boxUp, setBoxUp] = useState(false)
   const [terms, setTerms] = useState<{ id: string; title: string; live: boolean; startedAt: number }[]>([])
   const input = useRef<HTMLInputElement>(null)
+  const ask = useRef(newestAsk()).current
   const listId = useId()
   const owner = agents.find((a) => a.id === botId)
   useEffect(() => { input.current?.focus() }, [focusToken])
@@ -65,8 +66,10 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   }, [botId]) // eslint-disable-line react-hooks/exhaustive-deps
   const suggestFor = (v: string, deleting: boolean) => {
     const o = window.desktop.chromeOwner
+    const current = ask() // also cancels any lookup still out for an earlier keystroke
     if (!v.trim() || v.startsWith('>') || !o) { setSites({ q: v, rows: [] }); return }
     void o.suggest(v).then((r) => {
+      if (!current()) return // a newer keystroke is already being answered
       setSites({ q: v, rows: r.rows })
       if (!deleting && input.current?.value === v) setComp(suffixOf(v, r.inline))
     }).catch(() => {})
