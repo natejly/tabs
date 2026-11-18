@@ -55,12 +55,17 @@ export function Avatar({ agent, size = 'sm' }: {
 }
 
 /** Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mood and the chat's name (the Bot for its Main chat, the thread title for a side thread). Draggable, no handlers. */
-export function ChatIdentity({ agent, status, label, onOpen, open }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** Makes the pill a button that opens the chat's menu. */ onOpen?(rect: DOMRect): void; open?: boolean }) {
+export function ChatIdentity({ agent, status, label, onOpen, onShow, open }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** Makes the pill a button that opens the chat's menu. */ onOpen?(rect: DOMRect): void; /** Click shows the chat instead; the menu moves to right-click, the menu key and ArrowDown. */ onShow?(): void; open?: boolean }) {
   const s = status ?? agent.status ?? 'idle'
   const name = label || agent.name
   const body = (<><Avatar agent={{ ...agent, status: s }} size={24} /><span className="chat-id-name truncate">{name}</span></>)
   const title = name === agent.name ? name : `${agent.name}: ${name}`
-  if (onOpen) return <button type="button" className="chat-id" data-testid="chat-identity" aria-label={name} aria-haspopup="menu" aria-expanded={!!open} title={title} onClick={(e) => onOpen(e.currentTarget.getBoundingClientRect())}>{body}</button>
+  if (onOpen) {
+    const menu = (e: { currentTarget: HTMLElement }) => onOpen(e.currentTarget.getBoundingClientRect())
+    return <button type="button" className="chat-id" data-testid="chat-identity" aria-label={onShow ? `${name} — show chat` : name} aria-haspopup="menu" aria-expanded={!!open} title={onShow ? `${title} · Show chat` : title}
+      onClick={onShow ?? menu}
+      {...(onShow ? { onContextMenu: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); menu(e) }, onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => { if (e.key === 'ArrowDown') { e.preventDefault(); menu(e) } } } : {})}>{body}</button>
+  }
   return <div className="chat-id" data-testid="chat-identity" role="group" aria-label={name} title={title}>{body}</div>
 }
 

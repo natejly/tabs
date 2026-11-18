@@ -118,9 +118,9 @@ test('a done turn with a deliverable shows just the file, Open works; Approve an
   await expect(page.locator('.assistant .md', { hasText: 'The report is ready.' })).toBeVisible() // the reply above is untouched
   await shot(page, 'done-file', { theme, size }, 'first')
   await done.getByRole('button', { name: 'Open' }).click()
-  const viewer = page.getByRole('group', { name: / (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) }) // the file opens as a workbench tab pane, not the Bot panel
+  const viewer = page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file opens as a workbench tab pane, not the Bot panel
   await expect(viewer).toContainText('Hello from the Bot.')
-  await viewer.getByRole('button', { name: 'Close', exact: true }).click() // the viewer tab covers the chat: close it to get the cards back
+  await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close // the viewer tab covers the chat: close it to get the cards back
   await expect(viewer).toHaveCount(0)
 
   const needs = card(page).last()

@@ -327,14 +327,13 @@ test('shared .md: file viewer (beside chat and expanded), crew chat, full-width 
     const pane = await openLibraryFile(page, 'Bot 01', name)
     await expect(pane.locator('.viewer-doc .md-table')).toBeVisible()
     await docOk(pane, 'side panel')
-    await pane.getByRole('button', { name: 'Expand', exact: true }).click()
-    const full = page.locator('.fullview')
-    await full.waitFor()
+    await page.getByTestId('fullscreen').click() // top-bar full screen: a tab's viewer has no Expand
+    const full = pane
     await expect(full.locator('.viewer-doc .md-table')).toBeVisible()
     await docOk(full, 'expanded')
     await shot(page, 'viewer', theme)
     await page.keyboard.press('Escape')
-    await pane.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
     if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
 
     // crew chat

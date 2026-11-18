@@ -22,7 +22,7 @@ test('files: the Library has one search that filters the grid, and a file opens 
   await expect(cards.filter({ hasText: 'notes.md' }).first()).toBeVisible()
 
   const main = await openLibraryFileFull(page, 'Bot 01', 'notes.md')
-  await expect(main.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0) // the tab has the ×
   await expect(main.getByRole('button', { name: 'Reload' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0)
   await expect(main.locator('.badge', { hasText: /^File$/ })).toHaveCount(0)
@@ -33,10 +33,10 @@ test('files: the Library has one search that filters the grid, and a file opens 
   await expect(main.getByLabel('Preview')).toContainText('SPLIT-LIVE')
   await page.keyboard.press('Escape') // leaves the editor
   await expect(editor).toHaveCount(0)
-  await page.keyboard.press('Escape') // leaves the expanded overlay
-  await expect(main).toHaveCount(0)
-  const pane = page.getByRole('group', { name: / (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) }) // the file is a workbench tab pane (the Bot panel hosts no viewer)
-  await expect(pane.getByRole('button', { name: /^Share/ })).toBeVisible()
+  await page.keyboard.press('Escape') // leaves full screen
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  const pane = page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file is a workbench tab pane (the Bot panel hosts no viewer)
+  await expect(pane.getByRole('button', { name: 'More', exact: true })).toBeVisible()
 })
 
 test('settings models keeps long replies', async ({ page }) => {

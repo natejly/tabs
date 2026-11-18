@@ -47,16 +47,15 @@ test('#258 buttons inside the top strip stay clickable (no-drag)', async ({ page
   expect(bad).toEqual([])
 })
 
-test('#217 fullscreen: Close closes the viewer, Esc leaves the expanded overlay', async ({ page }) => {
+test('#217 fullscreen: the tab × closes the viewer, Esc leaves full screen', async ({ page }) => {
   const fv = await openLibraryFileFull(page, 'Bot 01', 'notes.md')
-  await expect(fv.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
-  await fv.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(fv).toBeHidden()
-  await expect(page.getByRole('group', { name: / (file|tile)$/ }).getByRole('textbox', { name: 'File name' })).toHaveCount(0)
+  await expect(fv.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0) // a tab's viewer has no Close; the tab has the ×
+  await page.locator('.top-rail .bs-tab.on .bs-x').click()
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toHaveCount(0)
   await openLibraryFileFull(page, 'Bot 01', 'notes.md')
   await page.keyboard.press('Escape')
-  await expect(fv).toBeHidden()
-  await expect(page.getByRole('group', { name: / (file|tile)$/ }).getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toBeVisible()
 })
 
 test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env }) => {

@@ -96,8 +96,8 @@ test('pinned panel tabs: Details, Computer and Library are icon-only, never clos
     const pin = rail.locator(`[data-pin="${n}"]`)
     await expect(pin).toBeVisible()
     const b = (await pin.boundingBox())!
-    expect([b.width, b.height]).toEqual([32, 32]) // a 32px icon button at every width
-    expect(await pin.evaluate((e) => getComputedStyle(e).borderRadius)).toBe('8px')
+    expect(b.width).toBe(32) // a 32px-wide icon button at every width; the lit one is 32 tall and joins the Stage, the others 30
+    expect(await pin.evaluate((e) => getComputedStyle(e).borderTopLeftRadius)).toBe('8px')
     expect((await pin.innerText()).trim()).toBe('') // no label
     await expect(pin).toHaveAttribute('aria-label', /^(Details|Computer|Library)$/)
   }
@@ -212,7 +212,7 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   const rail = page.locator('.top-rail')
   if (narrow) { // 900: the Stage has the window by default and the chat is a tab
     await expect(page.locator('.cs-chat')).toBeHidden()
-    await expect(rail.locator('.tr-chat-tab')).toBeVisible()
+    await expect(rail.locator('.chat-id')).toBeVisible()
     await shot('full-900')
     await page.keyboard.press(`${MOD}+Shift+b`) // no split at this width: full -> chat only
     await expect(stage).toHaveAttribute('data-stage', 'off')
@@ -229,7 +229,7 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   await page.keyboard.press(`${MOD}+Shift+b`)
   expect(await layoutOf(page)).toBe('full')
   await expect(stage).toHaveAttribute('data-full', 'true')
-  await expect(rail.locator('.tr-chat-tab')).toBeVisible() // the chat leads the tabs
+  await expect(rail.locator('.chat-id')).toBeVisible() // the chat leads the tabs
   expect(Math.round((await page.locator('.cs-chat').boundingBox())!.width)).toBe(0)
   await shot('full')
   await page.keyboard.press(`${MOD}+Alt+b`) // chat over the tabs
@@ -237,7 +237,7 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   await shot('full-chat')
   await page.keyboard.press(`${MOD}+Alt+b`)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await rail.locator('.tr-chat-tab').click() // the Chat tab does the same
+  await rail.locator('.chat-id').click() // the Chat tab does the same
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.keyboard.press(`${MOD}+i`) // ⌘I hides, and brings back full (the last layout)
@@ -395,7 +395,7 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await expect.poll(() => layoutOf(page)).toBe('hidden')
 })
 
-test('liquid glass: the rail is translucent and blurs the chat scrolling under it; the active tab is a frosted raised layer', async ({ page, env, theme, size: vp }) => {
+test('liquid glass: the rail is translucent and blurs the chat scrolling under it; the active tab joins the Stage', async ({ page, env, theme, size: vp }) => {
   test.skip(vp.width < 1000, 'the chat is under the rail only beside the Stage')
   test.setTimeout(150_000)
   mkdirSync(SHOTS, { recursive: true })
@@ -411,11 +411,11 @@ test('liquid glass: the rail is translucent and blurs the chat scrolling under i
   const css = await rail.evaluate((e) => { const c = getComputedStyle(e); return { filter: c.backdropFilter || c.getPropertyValue('-webkit-backdrop-filter'), bg: c.backgroundColor, border: c.borderBottomWidth } })
   expect(css.filter).toMatch(/blur\(20px\)/)
   expect(css.bg).toMatch(/(, 0\.\d+\)|\/ 0\.\d+\))$/) // translucent (alpha below 1), not an opaque fill
-  expect(css.border).toBe('1px')
+  expect(css.border).toBe('0px') // the line is a layer under the tabs (::after), so the lit tab can cover it
   expect(await page.locator('.cs-chat').evaluate((e) => e.getBoundingClientRect().top)).toBeLessThanOrEqual((await rail.boundingBox())!.y + 1) // the chat runs under the rail
   await page.locator('.cs-chat .transcript').evaluate((e) => { e.scrollTop = Math.max(0, e.scrollHeight / 3) })
   const on = page.locator('.top-rail .bs-tab.on')
-  expect(await on.evaluate((e) => getComputedStyle(e).boxShadow)).not.toBe('none') // the frosted raised layer's highlight and soft shadow
+  expect(await on.evaluate((e) => getComputedStyle(e).boxShadow)).toBe('none') // the lit tab joins the Stage: its surface, no raised layer
   expect(await page.locator('.top-rail .bs-tab:not(.on)').count()).toBe(0)
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-glass-${theme}.png` })
 })

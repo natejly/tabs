@@ -141,7 +141,7 @@ test('Stage at 900px: the Stage has the window, the chat is a tab of the rail', 
   await expect(page.locator('.cs-chat')).toBeHidden() // the Stage has the window
   await expect(page.locator('.stage')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/900-stage-${theme}.png` })
-  await page.locator('.top-rail .tr-chat-tab').click() // the Chat tab: back to the chat
+  await page.locator('.top-rail .chat-id').click() // the Chat tab: back to the chat
   await expect(page.locator('.cs-chat')).toBeVisible()
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   await expect(page.locator('.top-rail .sw-btn')).toBeVisible() // the page is still open: all tabs brings it back

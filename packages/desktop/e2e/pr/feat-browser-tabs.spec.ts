@@ -58,8 +58,8 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   // a chat or file is never a tab
   await expect(page.locator('.bs-tab[data-kind="file"], .bs-tab[data-kind="canvas"]')).toHaveCount(0)
 
-  // + opens the Open box into a new page
-  await page.getByRole('button', { name: 'New tab' }).click()
+  // Open (after the last tab) opens the Open box into a new page
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
   { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
   await expect(tabs(page)).toHaveCount(4)
@@ -329,13 +329,13 @@ test('focus stays in the Open box and the hand-off sheet; the switcher never run
   await expect(box.getByRole('combobox')).toBeFocused()
   for (let i = 0; i < 4; i++) await page.keyboard.press(i % 2 ? 'Shift+Tab' : 'Tab')
   await expect(box.getByRole('combobox')).toBeFocused()
-  // a file with a long name makes the switcher wide: it gives way, Open keeps its place
+  // a file with a long name makes the switcher wide: the strip gives way, Open keeps its place
   await box.getByRole('combobox').fill('extra-2')
   await box.getByRole('option').filter({ hasText: 'extra-2.md' }).click()
   const sw = page.locator('.top-rail .sw-btn'), open = page.locator('.top-rail .stage-open')
   await expect(sw).toBeVisible()
   const a = (await sw.boundingBox())!, b = (await open.boundingBox())!
-  expect(a.x + a.width).toBeLessThanOrEqual(b.x + 0.5)
+  expect(b.x + b.width).toBeLessThanOrEqual(a.x + 0.5) // Open now sits after the last tab, left of the switcher; neither runs under the other
   expect(b.width).toBeGreaterThanOrEqual(32)
   // the hand-off sheet: Tab and Shift+Tab wrap inside it
   await newPage(page)
