@@ -9,7 +9,11 @@ import { ActionButton, Actions, Card, Chip, Meta, Row, type WidgetProps } from '
 import { cardModel, type ActionId, type MenuId } from './cardModel'
 import { usd } from './text'
 
-const MESSAGE_CAP = 1500 // the server sends the first 1,500 characters of the worker's message
+const MESSAGE_CAP = 1500
+/** Sessions whose tab this window already opened: a card that mounts again (scrolling, a reload) must not pull the tab back. */
+const autoOpened = new Set<string>()
+const FRESH_MS = 20_000
+ // the server sends the first 1,500 characters of the worker's message
 
 /** Elapsed time, ticking once a second while the task runs. */
 const Clock: FC<{ since: number }> = ({ since }) => <span className="tnum">{formatElapsed(Math.max(0, useNow(1000) - since))}</span>
@@ -27,6 +31,12 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
     document.addEventListener('pointerdown', off)
     return () => document.removeEventListener('pointerdown', off)
   }, [])
+  // A session the Bot just started opens in its own tab, in front. One tab per session: a resumed one reuses it.
+  useEffect(() => {
+    if (!selectedId || autoOpened.has(d.sessionId) || !d.live || Date.now() - d.startedAt > FRESH_MS) return
+    autoOpened.add(d.sessionId)
+    openBeside({ type: 'code', id: d.sessionId, title: `Log · ${d.title}` }, selectedId)
+  }, [d.sessionId, d.live, d.startedAt, d.title, selectedId, openBeside])
   const openLog = () => openBeside({ type: 'code', id: d.sessionId, title: `Log · ${d.title}` }, selectedId ?? undefined)
   const openDiff = () => openBeside({ type: 'code', id: `diff:${d.sessionId}`, title: `Diff · ${d.title}` }, selectedId ?? undefined)
   // approve/deny name the ask this card shows, so a late click never answers the next one
@@ -96,27 +106,26 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
 ;(CodingCard as FC<WidgetProps> & { alwaysEnabled?: boolean; ownFailure?: boolean }).alwaysEnabled = true // Open PR, Diff and Log still work once the card is done
 ;(CodingCard as FC<WidgetProps> & { ownFailure?: boolean }).ownFailure = true // the chip and the error line say it failed; the frame's red "Failed" bar would repeat it
 
-interface PickData { brief: { prompt: string; title?: string }; asked?: string; choices: { path: string; label: string; configured: boolean }[]; result?: { sessionId: string; repo: string; title: string } }
+interface AllowData { brief: { prompt: string; title?: string }; path: string; label: string; question: string; result?: { sessionId: string; repo: string; title: string }; declined?: true }
 
-/** The agent asked for a session without a known repo: the owner's click picks the folder and starts it. */
-const PickRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
-  const d = data as PickData
-  const open = state === 'active'
-  const choose = async () => { const p = await window.desktop.pickFolder().catch(() => null); if (p) void act('pick', { path: p }) }
+/** The Bot wants to work in a folder that is not approved yet: one plain question, and Allow adds the folder and starts the session. */
+const AllowRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
+  const d = data as AllowData
   return (
     <Card>
-      <Row><strong className="wg-title truncate">Choose repo</strong>{d.result && <Chip tone="ok">Started</Chip>}</Row>
+      <Row><strong className="wg-title truncate" title={d.path}>{d.question}</strong></Row>
       <Row><Meta>{d.brief.title || d.brief.prompt.split('\n')[0]}</Meta></Row>
       {d.result && <Row><Meta>Started in {d.result.repo}</Meta></Row>}
-      {open && (
+      {d.declined && <Row><Meta>Not now</Meta></Row>}
+      {state === 'active' && (
         <Actions>
-          {d.choices.map((c) => <Button key={c.path} type="button" tip={c.path} onClick={() => void act('pick', { path: c.path })} size="sm">{c.label}</Button>)}
-          <Button type="button" onClick={() => void choose()} variant="primary" size="sm">Choose folder…</Button>
+          <Button type="button" onClick={() => void act('allow')} variant="primary" size="sm">Allow</Button>
+          <Button type="button" onClick={() => void act('decline')} size="sm">Not now</Button>
         </Actions>
       )}
     </Card>
   )
 }
-;(PickRepoCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
+;(AllowRepoCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.session': CodingCard, 'claude-code.pick_repo': PickRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card
+export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.session': CodingCard, 'claude-code.allow_repo': AllowRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card

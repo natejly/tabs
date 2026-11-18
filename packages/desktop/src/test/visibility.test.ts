@@ -42,7 +42,7 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   assert.equal(decisionWidget('google.draft'), true)
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('shop.purchase'), true)
-  assert.equal(decisionWidget('claude-code.pick_repo'), true)
+  assert.equal(decisionWidget('claude-code.allow_repo'), true)
   assert.equal(decisionWidget('claude-code.questions'), true)
   assert.equal(decisionWidget('claude-code.session'), true) // the card carries Stop and Open
   assert.equal(decisionWidget('computer.handoff'), true)

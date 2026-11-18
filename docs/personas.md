@@ -53,7 +53,7 @@ Claude Code sessions, terminals, worktrees. Dev mode is on, so Coding, Computer,
 1. Ask a Bot to change a repo. It starts Claude Code with `claude_code_start`; the plugin guide and tool descriptions are the only instructions it gets for that.
 2. Claude Code is `claude_code_start` (new worktree by default, `plugins/claude-code/tools.ts`). The task is one living card in the Bot's chat (`plugins/claude-code/widgets.tsx`): state, measured facts, the PR, Stop or Resume, and a small "Tell it something" box while it runs. Log and Diff open on demand in the side viewer. The server pushes that text into the live process's input queue (`runner.ts` `steer`, route `POST /api/claude-code/sessions/:id/steer`).
 3. A real terminal on the Mac is `host_session_start` / `host_session_send` / `host_session_read` (`plugins/mac/tools.ts`). Send types the input literally, then Enter, via tmux. Each call needs approval. The Computer tab's "Terminal sessions" list is those tasks, not a keyboard (`RightPane.tsx`).
-4. Repos and worktrees are configured under the Claude Code app. The Bot cannot add a repo itself; a missing repo becomes a "Choose repo" card (`claude-code/tools.ts`).
+4. Repos and worktrees are configured under the Claude Code app. The Bot cannot add a repo itself: it names the repo (or leaves it out for its last one), the server resolves it (`claude-code/repos.ts`), and a new folder becomes one "Let <Bot> work in <folder>?" Allow card in the chat.
 
 ### What works
 
