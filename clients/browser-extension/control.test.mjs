@@ -718,3 +718,16 @@ test('control:takeover asks the server and mirrors the answer into the stored st
   assert.equal((await msg).held, true);
   assert.equal(saved.at(-1).browsing.b1.held, true);
 });
+
+test('debugger gone after hello: click and screenshot fail with the inactive message and tell the server granted:false once', async () => {
+  const b = boot({ perm: true, dbg: true, tabs: [{ id: 5, url: 'https://a.test/', status: 'complete' }] });
+  await tick();
+  open(b.socks[0]);
+  assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].granted, true);
+  delete b.chrome.debugger; // granted-but-inactive: the API vanishes from the worker
+  for (const cmd of ['click', 'screenshot']) {
+    await assert.rejects(b.ev(`run(${JSON.stringify(cmd)}, { tabId: 5, coordinate: [1, 1] })`), (e) => /not allowed yet/.test(e.message) && /reading pages still works/i.test(e.message));
+  }
+  const states = b.sent.filter(([, m]) => m.type === 'state' && m.granted === false);
+  assert.equal(states.length, 1); // only on the change, not per failure
+});
