@@ -53,11 +53,13 @@ const providers: PluginManifest = {
     app.get('/api/providers/background-model', async (c) => c.json(await backgroundChoices(ctx)))
     app.get('/api/providers/caps', (c) => c.json(capsInfo(c.req.query('model') || ctx.settings.get().model)))
     app.put('/api/providers/:id', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const p = id(c.req.param('id') ?? '')
       const { key } = z.object({ key: z.string().trim().min(8).max(500) }).parse(await c.req.json())
       return c.json(await connect(ctx, p, key))
     })
     app.delete('/api/providers/:id', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const p = id(c.req.param('id') ?? '')
       removeKey(ctx, p)
       forgetModels(ctx, p)
