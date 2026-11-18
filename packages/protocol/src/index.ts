@@ -97,9 +97,9 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
 /** The coding engines a session can run on. Claude Code is the default; OpenCode and Codex are the plugins in plugins/opencode and plugins/codex. */
-export const CODE_ENGINES = ['claude-code', 'opencode', 'codex'] as const
+export const CODE_ENGINES = ['claude-code', 'opencode', 'codex', 'acp'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex', acp: 'Other agent' }
 /** What a session's engine is called in copy; a record from before OpenCode has no engine. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 /** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
@@ -2343,7 +2343,9 @@ export interface MeetingCardData { meetingId: string; title: string; state: 'liv
 // ---- claude code (plugins/claude-code) ----
 export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string
   /** 'ask' (default): every edit asks. 'edits': file edits inside the task's own worktree run without a card (UI: "Auto-approve file edits in the task worktree"). Shell, web and MCP always behave as in 'ask'. */
-  permissionMode?: 'ask' | 'edits' }
+  permissionMode?: 'ask' | 'edits'
+  /** Where this repo's task worktrees go when `CodeConfig.worktreeLocation` is 'perRepo': an absolute folder. */
+  worktreeDir?: string }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2374,6 +2376,13 @@ export interface CodeConfig {
   interactive?: boolean
   /** Global cap on live Claude Code sessions. Default 3. */
   maxSessions?: number
+  /** Worktree settings. Prefix for task branches, e.g. `boathouse/` (git ref rules). Default none. */
+  branchPrefix?: string
+  /** 'repo' (default): `<repo>/.claude/worktrees`. 'folder': one `worktreeFolder` for every repo. 'perRepo': each repo's `worktreeDir`. */
+  worktreeLocation?: 'repo' | 'folder' | 'perRepo'
+  worktreeFolder?: string
+  /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
+  autoCleanup?: boolean
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
 export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
@@ -2418,6 +2427,7 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
+import type { CodeControl } from './codeSession.js'
 export interface CodeSession {
   id: string
   agentId: string
@@ -2432,6 +2442,8 @@ export interface CodeSession {
   origin?: 'user' | 'agent'
   /** The engine that runs it. Missing = 'claude-code' (every record from before OpenCode). */
   engine?: CodeEngineId
+  /** Who may drive it (codeSession.ts). Missing = the starting Bot; read through controlOf. */
+  control?: CodeControl
   /** From the SDK init message (OpenCode: its session id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
@@ -2599,3 +2611,4 @@ export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './v
 export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rememberSecret } from './redact.js'
 export * from './settings-registry.js'
 export * from './botRelay.js'
+export * from './codeSession.js'

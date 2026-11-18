@@ -380,7 +380,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   git('init', '-q'); writeFileSync(join(repo, 'a.txt'), 'hi\n'); git('add', '.'); git('commit', '-q', '-m', 'init')
   await call('POST', '/api/claude-code/repos', { path: repo })
   const restore = script(env.fakeScript, {
-    code: { match: 'start a coding session', tool: 'claude_code_start', input: { repo, prompt: 'Add a greeting file', title: 'Add greeting' } },
+    code: { match: 'start a coding session', tool: 'code', input: { action: 'start', repo, prompt: 'Add a greeting file', title: 'Add greeting' } },
   })
   try {
     await send(page, 'please start a coding session')

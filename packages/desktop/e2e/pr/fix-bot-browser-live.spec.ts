@@ -55,7 +55,7 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.locator('.bt')).toBeVisible()
   await run('bl go one')
-  await expect(page.locator('.bt-addr-text')).toContainText('127.0.0.1', { timeout: 20_000 })
+  await expect(page.locator('[data-testid=omnibox] .ab-shown')).toContainText('127.0.0.1', { timeout: 20_000 })
 
   /** Share of the Browser page's stage that is `rgb`, measured from a real screenshot of that region (what the owner sees). */
   const share = async (rgb: [number, number, number]) => {

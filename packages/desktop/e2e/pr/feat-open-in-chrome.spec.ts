@@ -23,7 +23,7 @@ test('Open in Chrome opens the page itself (never an extension page)', async ({ 
   await page.keyboard.press(`${MOD}+t`)
   const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill(`${base}/one`); await f.press('Enter')
   const rail = page.locator('.top-rail')
-  await expect(rail.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
+  await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
   const open = async () => { await rail.getByRole('button', { name: 'More' }).click(); await page.getByRole('menuitem', { name: 'Open in Chrome' }).click() }
   const lines = () => readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean)
 

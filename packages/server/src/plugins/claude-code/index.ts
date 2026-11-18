@@ -2,7 +2,8 @@ import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
-import { discard, pollPrs, refresh } from './finish.js'
+import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
+import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
@@ -12,16 +13,15 @@ import { git } from './git.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
-import { repoNames } from './repos.js'
+import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
 
 const GUIDE = [
-  'Claude Code is an app. You run its sessions yourself with the claude_code_* tools (start, status, steer, resume, stop); the owner does not start them by hand.',
-  'Write a clear, self-contained brief: the worker sees nothing else from this chat. Pick the repo yourself from what the owner said (the names in the repo list); leave it out to continue in the last one. Ask in plain words only when claude_code_start says the repo is unclear. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
-  'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message (you are not woken): do not promise to report back, do not poll, and do not retell the result unless asked. The owner can type into a live session; do not stop or restart it to deliver that.',
-  'status shows the worker tree (turn id, last brief); pass its turn id as expectedTurnId when steering.',
+  'Coding sessions are run by you with the code tool (start, message, finish, stop) and code_status; the owner never starts one by hand.',
+  'Take everything from what the owner said: the repo (names in the repo list), the engine, model and effort words, the follow-up. Write a clear, self-contained brief: the worker sees nothing else from this chat. If the tool says the repo or session is unclear, ask in plain words. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
+  'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message (you are not woken): do not promise to report back, do not poll, and do not retell the result unless asked. Follow-ups go to the running session with message; do not stop or restart it to deliver them.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
-  'You do not merge. Never claim a push, pull request or merge happened unless claude_code_status says so.',
+  'You do not merge. Never claim a push, pull request or merge happened unless code_status says so.',
 ].join(' ')
 
 /** Throws on bad data. */
@@ -55,7 +55,7 @@ const plugin: PluginManifest = {
   app: true,
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
   tools: codeTools,
-  untrusted: ['claude_code_status'], // worker text: taints before the call, so a sibling outbound call in the same round is gated too
+  untrusted: ['code_status'], // worker text: taints before the call, so a sibling outbound call in the same round is gated too
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / allow_repo via WidgetCards.custom: no `cards` here
   settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
@@ -65,7 +65,7 @@ const plugin: PluginManifest = {
   collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
-  context: (ctx, _a, has) => { const n = has('claude_code_start') ? repoNames(ctx) : []; return n.length ? `Repos for claude_code_start: ${n.join(', ')}.` : undefined },
+  context: (ctx, a, has) => (has('code') ? codeContext(ctx, a.id) : undefined),
   contextOrder: 50,
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,
@@ -112,7 +112,7 @@ const plugin: PluginManifest = {
       if (s.live) await stop(ctx, s.id).catch(() => {})
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)
-      if (repo && s.branch && s.cwd !== repo.path && s.cwd.includes('/worktrees/')) {
+      if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
       ctx.inbox.retract(`code:${s.id}`)

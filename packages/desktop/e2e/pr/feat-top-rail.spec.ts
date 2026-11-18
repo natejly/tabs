@@ -9,7 +9,7 @@ import { devOn } from '../devMode'
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/top-rail'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 async function newPage(page: Page): Promise<void> {
-  const field = page.getByPlaceholder(/^Search or type an address/)
+  const field = page.getByTestId('newtab').getByRole('combobox')
   await press(page, `${MOD}+t`)
   await field.waitFor({ timeout: 4000 }).catch(() => press(page, `${MOD}+t`)) // the first key after a reload can land before the app listens
   { await field.fill('about:blank'); await field.press('Enter') } // the New tab: a blank page
@@ -261,7 +261,8 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   // the layout button does the same as the key
   await rail.getByRole('button', { name: /^Layout/ }).click()
   await expectLayout(page, 'full')
-  await rail.getByRole('button', { name: /^Layout/ }).click()
+  await expect(rail.getByRole('button', { name: /^Layout/ })).toHaveCount(0) // Full has ⤢ and ×, no layout toggle
+  await rail.locator('.tr-close').click()
   await expectLayout(page, 'hidden')
 })
 

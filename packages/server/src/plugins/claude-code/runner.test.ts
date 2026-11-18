@@ -111,7 +111,7 @@ for (const can of [false, true, 'absent' as const]) test(`deliver posts the noti
 test('deliver: the whole message goes to the owner, beyond the old 16 KB and 600 character limits; a cut message carries its marker', () => {
   const r = refusing({ result: { at: 1, message: `${'y'.repeat(90_000)}\n\n[cut at 100000 characters]` } })
   try {
-    deliver(r.ctx, r.s, 'finished and was closed; claude_code_resume continues it')
+    deliver(r.ctx, r.s, 'finished and was closed; code message continues it')
     const n = r.notices()[0]!
     assert.ok(n.includes('y'.repeat(90_000)) && n.endsWith('[cut at 100000 characters]'))
     assert.doesNotMatch(n, /claude_code_resume/)
@@ -1042,7 +1042,7 @@ ti('completion: an agent-run session is closed on Stop with a one-line result an
   assert.equal(x.get(id).state, 'idle')
   const k = taskOf(x, id)!
   assert.deepEqual([k.status, k.result], ['done', 'Added the route'])
-  assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; claude_code_resume continues it'])
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; code message continues it'])
 })
 
 ti('Stop counts a turn and sums transcript tokens once per message id, recording no spend', async (x, pty) => {
@@ -1147,7 +1147,7 @@ t('completion: an SDK result closes an agent-run session', [[init('sdk-9'), say(
   const id = await x.start({ origin: 'agent' })
   await waitFor(() => !x.get(id).live)
   assert.deepEqual([x.get(id).state, taskOf(x, id)!.status, taskOf(x, id)!.result], ['idle', 'done', 'Shipped it'])
-  assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; claude_code_resume continues it'])
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; code message continues it'])
 })
 
 t('restart orphan: only a live claude process is killed', [[]], async (x) => {
@@ -1287,7 +1287,7 @@ async function pushed(fn: (pushes: { agentId: string; title?: string; message: s
 test('agent-run session: an ended report pushes once, with phone copy free of tool names; waiting does not push', () => pushed((pushes) => {
   const r = refusing({ origin: 'agent' })
   try {
-    deliver(r.ctx, r.s, 'finished and was closed; claude_code_resume continues it')
+    deliver(r.ctx, r.s, 'finished and was closed; code message continues it')
     deliver(r.ctx, r.s, 'is waiting for the owner to approve a step in its terminal')
     assert.equal(pushes.length, 1)
     assert.equal(pushes[0]!.agentId, r.agentId)

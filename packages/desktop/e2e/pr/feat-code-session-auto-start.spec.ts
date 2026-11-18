@@ -22,8 +22,8 @@ test('a Bot codes in a known repo: its own tab opens in front, no picker; an unk
   const fresh = mkRepo('fresh-repo')
   await call(env, 'POST', '/api/claude-code/repos', { path: known })
   writeFileSync(env.fakeScript, JSON.stringify({
-    known: { match: 'zz-known', tool: 'claude_code_start', input: { repo: 'known-repo', prompt: 'Add a farewell file', title: 'Add farewell', worktree: 'none' } },
-    fresh: { match: 'zz-fresh', tool: 'claude_code_start', input: { repo: fresh, prompt: 'Add notes', title: 'Add notes', worktree: 'none' } },
+    known: { match: 'zz-known', tool: 'code', input: { action: 'start', repo: 'known-repo', prompt: 'Add a farewell file', title: 'Add farewell', worktree: 'none' } },
+    fresh: { match: 'zz-fresh', tool: 'code', input: { action: 'start', repo: fresh, prompt: 'Add notes', title: 'Add notes', worktree: 'none' } },
   }))
   await openBotChat(page, 'Throwaway')
   const send = async (t: string) => { await showChat(page); const b = page.locator('.composer textarea'); await b.fill(t); await b.press('Enter') }

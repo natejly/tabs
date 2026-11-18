@@ -3,14 +3,19 @@ import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { viewPr } from './gh.js'
 import { gather } from './facts.js'
-import { git, WORKTREE_NAME } from './git.js'
+import { BRANCH_NAME, git } from './git.js'
+import { ownWorktree } from './ship.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
-import { env as clock, repoOf, sessions, type Rec } from './store.js'
+import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 
 const POLL_MS = 120_000
 const poll = new CtxWeakMap<{ at: Map<string, number>; busy: boolean }>()
 const state = (ctx: Ctx) => poll.get(ctx) ?? (poll.set(ctx, { at: new Map(), busy: false }), poll.get(ctx)!)
 const cur = (ctx: Ctx, id: string): Rec | undefined => liveRec(ctx, id) ?? sessions(ctx).get(id)
+
+/** Another live (not discarded) session in the same folder. `ignoreAgent`: that Bot's sessions are going away too. */
+export const sharedWorktree = (ctx: Ctx, s: Rec, ignoreAgent?: string): boolean =>
+  sessions(ctx).list().some((o) => o.id !== s.id && o.cwd === s.cwd && !o.discardedAt && o.agentId !== ignoreAgent)
 
 /** Remove a finished task's worktree and branch only when nothing can be lost: clean tree, every commit already on the pushed branch or the base. Plain `worktree remove` and `branch -d` (never forced), so git itself refuses the rest. Idempotent; records why it kept anything. */
 export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
@@ -20,7 +25,8 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   const keep = (why: string): void => { r.worktreeKept = why; save(ctx, s, true) }
   if (!fs.existsSync(s.cwd)) { r.worktreeGone = true; delete r.worktreeKept; return save(ctx, s, true) }
   const repo = repoOf(ctx, s.repoId)
-  if (!repo || !s.branch || !WORKTREE_NAME.test(s.branch) || s.cwd === repo.path || !s.cwd.includes('/worktrees/')) return keep('it is not a task worktree Boathouse made')
+  if (!repo || !s.branch || !BRANCH_NAME.test(s.branch) || s.cwd === repo.path || !ownWorktree(s, repo.path)) return keep('it is not a task worktree Boathouse made')
+  if (sharedWorktree(ctx, s)) return keep('another session is using it')
   const f = await gather({ cwd: s.cwd, branch: s.branch, ship: s.ship, prev: s.result, now: clock.now(), fallbackBase: repo.base, noPr: true })
   if (f.dirty === undefined || f.commitsAhead === undefined) return keep('git could not be read to check it')
   if (f.dirty) return keep('uncommitted changes')
@@ -53,7 +59,7 @@ export async function refreshPr(ctx: Ctx, id: string): Promise<void> {
   delete fresh.result.prNote
   save(ctx, fresh, true)
   if (got.pr.state !== 'open' && was !== got.pr.state) note(ctx, fresh, `Pull request ${got.pr.state}`)
-  if (got.pr.state !== 'open') await cleanupWorktree(ctx, id)
+  if (got.pr.state !== 'open' && config(ctx).autoCleanup !== false) await cleanupWorktree(ctx, id) // Settings: autoCleanup off leaves it; discard still cleans
 }
 
 /** From the 15 s tick: about every 2 minutes per session, never overlapping. Only parked sessions whose PR is open (or expected). */

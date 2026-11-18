@@ -29,15 +29,15 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await expect(rail.locator('[data-pin="details"]')).toBeVisible() // Details is pinned; nothing else is open
   await layoutBtn.click({ trial: true }) // actionability: nothing covers it
   await shot('empty')
-  if (vp.width > 1000) await layoutBtn.click() // split -> full
-  await layoutBtn.click() // full -> chat only (a narrow window has no split: the Stage takes the window, so it is already full)
+  if (vp.width > 1000) { await layoutBtn.click(); await expect(layoutBtn).toHaveCount(0) } // split -> full: Full has no layout toggle, × closes it
+  if (vp.width > 1000) await page.keyboard.press(`${MOD}+Shift+b`); else await layoutBtn.click() // full -> chat only (⌘⇧B: unlike ×, it forgets Full, so the next show is split) (a narrow window has no split: the Stage takes the window, so it is already full)
   await expect(stage).toHaveAttribute('data-stage', 'off')
 
   // ⌘T: the Open box. The three rows, no Chrome import yet so nothing under them and no error.
   await page.keyboard.press(`${MOD}+t`)
   const box = page.getByTestId('newtab') // ⌘T is the New tab: a tab with a large field, not an overlay
   await expect(box.getByRole('combobox')).toBeFocused()
-  await expect(box.getByRole('combobox')).toHaveAttribute('placeholder', 'Search or type an address')
+  await expect(box.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
   await shot('open-box')
 
   // New browser page: always works, not Dev-mode only.
@@ -45,7 +45,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   await expect(stage).toHaveAttribute('data-stage', 'on')
   await expect(page.locator('.stage-item[data-kind="web"]')).toBeVisible()
-  await expect(page.locator('.top-rail .bs-tab.field')).toBeVisible() // the toolbar is the rail's one row
+  await expect(page.locator('.top-rail .bs-tab[data-kind="web"].on')).toBeVisible() // the toolbar is the rail's one row
 
   // Open a file…: Library files by name; Enter opens one; Shift+Enter opens the next beside it.
   await page.keyboard.press(`${MOD}+t`)
@@ -64,7 +64,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await shot('split')
   await expect(tabsOpen).toHaveCount(3)
   await page.locator('.top-rail .bs-tab', { hasText: 'New page' }).locator('.bs-body').click() // select it: the active page chip becomes the address field
-  await page.locator('.top-rail .bs-tab.field').click({ button: 'middle' }) // the page is a tab: middle-click closes it (its × is hover-only, and clipped out of a 110px field chip)
+  await page.locator('.top-rail .bs-tab[data-kind="web"].on').click({ button: 'middle' }) // the page is a tab: middle-click closes it (its × is hover-only, and clipped out of a 110px field chip)
   await expect(tabsOpen).toHaveCount(2)
   await page.keyboard.press('Escape') // then leaves the split
   await expect(page.locator('.stage-item.split')).toHaveCount(0)
@@ -107,7 +107,7 @@ test('Stage: divider resizes within bounds and the width survives a reload', asy
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   const stage = page.locator('aside.stage')
   const w0 = (await stage.boundingBox())!.width
@@ -129,7 +129,7 @@ test('Stage at 900px: the Stage has the window, the chat is a tab of the rail', 
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   await expect(page.locator('.cs-chat')).toBeHidden() // the Stage has the window
   await expect(page.locator('.stage')).toBeVisible()
@@ -201,7 +201,7 @@ test('the rail fits at the Stage minimum and at 900px, never scrolling', async (
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   const bar = page.locator('.top-rail')
   const fits = async () => bar.evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, kids: [...e.querySelectorAll('.tr-full, [data-shortcut="details"]')].every((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.right <= b.right + 1 && r.left >= b.left - 1 }) }))

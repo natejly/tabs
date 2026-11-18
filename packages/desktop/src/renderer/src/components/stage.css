@@ -74,8 +74,6 @@ html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 .web-share-wrap { position: relative; flex: none; }
 .web-perm-t strong { font-weight: 600; }
 .web-perm-scheme { color: var(--text-3); font-weight: 400; }
-.web-handed { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; }
-.web-handed-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .web-perm-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; }
 .web-perm-t { min-width: 0; overflow-wrap: anywhere; }
 .web-perm-act { display: flex; flex: none; gap: 8px; }
@@ -194,9 +192,6 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 /* The New tab page (NewTabPage.tsx). The column fills a split panel and stops at 760px when the panel is wide; the Library grid is one column below 560px. */
 .ntp { container-type: inline-size; height: 100%; overflow-y: auto; background: var(--bg); padding: 72px var(--s-4) var(--s-6); }
 .ntp-col { max-width: 600px; margin: 0 auto; }
-.ntp-field { display: flex; align-items: center; gap: var(--s-3); height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius-md); background: var(--surface); color: var(--text-3); }
-.ntp-field:focus-within { color: var(--text); outline: 2px solid var(--info); outline-offset: 0; }
-.ntp-field input:not(#x) { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; color: var(--text); font: inherit; font-size: 15px; }
 .ntp-sec { margin-top: var(--s-6); }
 .ntp-head { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: var(--s-1); padding: 0 10px; }
 .ntp-head h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-3); }
