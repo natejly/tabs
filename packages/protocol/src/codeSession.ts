@@ -1,0 +1,27 @@
+import type { CodeSession, CodeSessionState } from './index.js'
+
+/** Who may drive a coding session. The other side reads only. Missing on a record = the Bot that started it (see controlOf). */
+export interface CodeControl { holder: 'bot' | 'owner'; botId?: string; since: number }
+/** Legacy records have no `control`: the Bot holds. */
+export const controlOf = (s: Pick<CodeSession, 'agentId' | 'createdAt'> & { control?: CodeControl }): CodeControl => s.control ?? { holder: 'bot', botId: s.agentId, since: s.createdAt }
+
+/** `code` tool action names for taking and giving control (added to the existing start|message|finish|stop). */
+export const CODE_CONTROL_ACTIONS = ['take', 'give'] as const
+export type CodeControlAction = (typeof CODE_CONTROL_ACTIONS)[number]
+
+/** `code_status` blocks until one (`any`) or every (`all`) listed session reaches needs_you, ready, failed or done, or a capped timeout. */
+export type CodeStatusWait = 'any' | 'all'
+
+/** POST /api/claude-code/sessions/:id/take: the owner takes control (no card). Answers the new control. */
+export type CodeTakeRes = { control: CodeControl }
+/** POST /api/claude-code/sessions/:id/give: the owner hands control to a Bot (default: the one that started it). */
+export interface CodeGiveReq { botId?: string }
+export type CodeGiveRes = { control: CodeControl }
+/** POST /api/claude-code/sessions/:id/send: owner-typed message; `steer` interrupts the running turn, else it queues. 409 unless the owner holds control. */
+export interface CodeOwnerSendReq { text: string; steer?: boolean }
+export type CodeOwnerSendRes = { ok: true; queued: boolean }
+/** Why a Bot's message/finish/stop was refused while the owner holds control. */
+export interface CodeControlRefusal { error: string; control: CodeControl }
+
+/** SSE/bus event: the holder changed. `by` is who caused it. */
+export interface CodeControlChanged { sessionId: string; control: CodeControl; previous: CodeControl; by: 'owner' | 'bot' | 'system'; state?: CodeSessionState }
