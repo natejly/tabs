@@ -105,7 +105,7 @@ test('approval: an unallowed site and a sensitive control force the card; a deni
   assert.equal(r.text, 'I was not allowed.')
   assert.equal(s.gates.length, 1)
   assert.deepEqual([s.gates[0].surface, s.gates[0].force, s.gates[0].toolName], ['browser', true, 'browser_click'])
-  assert.match(s.gates[0].presentation.fields.map((f: any) => f.value).join(' '), /Click \[1\]/)
+  assert.match(s.gates[0].presentation.fields.map((f: any) => f.value).join(' '), /Click "Widgets"/)
   assert.deepEqual(outputs(a.reqs[1]!.body)[0].error, 'denied by owner')
   assert.equal(ctxCall(s, 'click'), false) // never reached the page
   assert.equal(s.web.log.length, 0)
