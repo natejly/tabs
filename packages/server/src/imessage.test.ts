@@ -324,12 +324,12 @@ test('approval: policy Ask overrides the switch (and skipApproval is not even co
   const s = await mk(sendTurn('Sam'))
   try {
     s.addRec('+14155550100', 'Sam', true)
-    s.ctx.settings.put({ toolPolicy: { messages_send: 'ask' } })
+    s.ctx.settings.put({ toolPolicy: { messages_send: 'ask' } }, 'owner')
     assert.equal(await s.drive('allow-once'), 1)
   } finally { s.cleanup() }
   const b = await mk([[toolUse('s1', 'messages_send', { to: 'Sam', text: 'x' })], [text('ok')]])
   try {
-    b.ctx.settings.put({ toolPolicy: { messages_send: 'block' } })
+    b.ctx.settings.put({ toolPolicy: { messages_send: 'block' } }, 'owner')
     assert.equal(await b.drive(null), 0)
     assert.equal(outbox(b.ctx).list().length, 0)
     assert.ok(!b.claude.calls[0]!.tools!.some((t) => (t as { name: string }).name === 'messages_send'))
@@ -395,7 +395,7 @@ test('hooks: prepare and skipApproval run only for tools that define them; Ask n
     assert.equal(req.length, 1) // plain only
     // now Ask: skipApproval must not be consulted, and the approval_requested line carries the redacted input
     seen.length = 0
-    m.ctx.settings.put({ toolPolicy: { hooked: 'ask' } })
+    m.ctx.settings.put({ toolPolicy: { hooked: 'ask' } }, 'owner')
     const c2 = new FakeClaude([[toolUse('c', 'hooked', { note: BODY })], [text('ok')]])
     ;(m.ctx.claude as unknown as { stream: unknown }).stream = c2.stream.bind(c2)
     const iv2 = setInterval(() => {

@@ -97,9 +97,9 @@ test('a spent budget surfaces; a halted server and a paused routine stay silent'
     script(() => '')
     await fire(ctx, r.id)
     assert.equal(items(ctx).length, 0)
-    ctx.settings.put({ halted: true })
+    ctx.settings.put({ halted: true }, 'owner')
     await fire(ctx, r.id)
-    ctx.settings.put({ halted: false })
+    ctx.settings.put({ halted: false }, 'owner')
     ctx.scheduler.update(r.id, { paused: true }, undefined as never)
     await fire(ctx, r.id)
     assert.equal(items(ctx).length, 0)
@@ -127,7 +127,7 @@ test('a routine on a plan Bot fails with a typed notice, and runs on the Backgro
     assert.match(card!.summary, /Pick a model for background work:/)
     assert.ok(!ctx.tx.page(bot.id, undefined, 100, bot.currentSessionId).some((e) => e.body.kind === 'notice' && /stopped/.test(e.body.text)), 'the card is the one message')
     assert.deepEqual(card?.fix, { code: NEEDS_UNATTENDED_MODEL, routineId: r.id })
-    ctx.settings.put({ reviewerModel: 'openai:gpt-5' } as never) // what the picker's Save does
+    ctx.settings.put({ reviewerModel: 'openai:gpt-5' } as never, 'owner') // what the picker's Save does
     await fire(ctx, r.id)
     assert.notEqual((ctx.scheduler.get(r.id)!.lastResult as { outcome: string }).outcome, 'error')
     assert.equal(items(ctx).length, 0, 'the card clears on the good run')

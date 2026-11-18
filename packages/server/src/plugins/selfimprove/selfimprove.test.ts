@@ -70,7 +70,7 @@ test('export prompt holds only open gaps', async () => {
 test('plugin off: tool gone, routes refuse', async () => {
   const s = setup()
   assert.ok(s.ctx.plugins.activeFor(s.agent).some((m) => m.id === 'selfimprove'))
-  s.ctx.settings.put({ disabledPlugins: ['selfimprove'] })
+  s.ctx.settings.put({ disabledPlugins: ['selfimprove'] }, 'owner')
   assert.ok(!s.ctx.plugins.activeFor(s.agent).some((m) => m.id === 'selfimprove'))
   assert.equal((await s.get('/api/selfimprove/prompt')).status, 404)
   s.cleanup()

@@ -88,7 +88,7 @@ test('a restored owner card, approved after restart, runs the call once and the 
   const mk = () => createCtx({ claude, cfg: loadConfig({}, root), plugins: [wr as never], slotDefaults: { retrieval: 'keyword' } as never })
   const ctx1 = mk()
   const main = ctx1.agents.ensureMain().id
-  ctx1.settings.put({ autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false } })
+  ctx1.settings.put({ autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false } }, 'owner')
   ctx1.agents.update(main, { autoMode: false, plugins: [...LEGACY_PLUGINS, 'mcp:wr'], approvalModes: { writes: 'needs-approval' } } as never)
   await ctx1.loop.sendPrompt({ agentId: main, messageId: 'm1', text: 'write it', initiator: 'user' })
   await waitFor(() => ctx1.approvals.pending().length === 1)
