@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { buildCron, FREQUENCIES, pluginEvents, WEEKDAYS, type Frequency } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
-import { Field, Button, Checkbox } from '../ui'
+import { Field, Button, Checkbox, Select } from '../ui'
 import { triggerFields } from './triggerFields'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
@@ -61,23 +61,17 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!agentId && (
         <Field label="Bot or crew">{(id) => (
-          <select id={id} value={bot} onChange={(e) => setBot(e.target.value)}>
-            <optgroup label="Bots">{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</optgroup>
-            {crews.crews.length > 0 && <optgroup label="Crews">{crews.crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
-          </select>
+          <Select id={id} label="Bot or crew" value={bot} onChange={setBot} options={[...bots.map((a) => ({ value: a.id, label: a.name, group: 'Bots' })), ...crews.crews.map((c) => ({ value: c.id, label: c.name, group: 'Crews' }))]} />
         )}</Field>
       )}
       <Field label="Name">{(id) => <input id={id} className="input" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />}</Field>
       <Field label="Type">
         {(id) => (
-          <select id={id} value={reminderMode ? 'reminder' : 'work'} onChange={(e) => {
-            const r = e.target.value === 'reminder'
+          <Select id={id} label="Type" value={reminderMode ? 'reminder' : 'work'} options={[{ value: 'work', label: 'Work' }, { value: 'reminder', label: 'Reminder' }]} onChange={(v) => {
+            const r = v === 'reminder'
             setReminderMode(r)
             if (r && kind !== 'schedule' && kind !== 'once') { setKind('schedule'); setKey(''); setAcct('') }
-          }}>
-            <option value="work">Work</option>
-            <option value="reminder">Reminder</option>
-          </select>
+          }} />
         )}
       </Field>
       {reminderMode
@@ -85,25 +79,23 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
         : <Field label="What should the Bot do?">{(id) => <textarea id={id} className="textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />}</Field>}
       <Field label="When">
         {(id) => (
-          <select id={id} value={kind} onChange={(e) => { setKind(e.target.value); setKey(''); setAcct('') }}>
-            <option value="schedule">On a schedule</option>
-            <option value="once">Once, at a set time</option>
-            {!reminderMode && <option value="webhook">When a web link is called (webhook)</option>}
-            {!reminderMode && events.map((e) => <option key={e.value} value={e.value}>{e.label}</option>)}
-          </select>
+          <Select id={id} label="When" value={kind} onChange={(v) => { setKind(v); setKey(''); setAcct('') }} options={[
+            { value: 'schedule', label: 'On a schedule' }, { value: 'once', label: 'Once, at a set time' },
+            ...(reminderMode ? [] : [{ value: 'webhook', label: 'When a web link is called (webhook)' }, ...events.map((e) => ({ value: e.value, label: e.label }))]),
+          ]} />
         )}
       </Field>
       {kind === 'schedule' && (
         <div className="row gap wrap">
-          <Field label="Repeat">{(id) => <select id={id} value={freq} onChange={(e) => setFreq(e.target.value as Frequency)}>{FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select>}</Field>
-          {freq === 'weekly' && <Field label="Day">{(id) => <select id={id} value={dow} onChange={(e) => setDow(e.target.value)}>{WEEKDAYS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select>}</Field>}
+          <Field label="Repeat">{(id) => <Select id={id} label="Repeat" value={freq} onChange={(v) => setFreq(v as Frequency)} options={FREQUENCIES} />}</Field>
+          {freq === 'weekly' && <Field label="Day">{(id) => <Select id={id} label="Day" value={dow} onChange={setDow} options={WEEKDAYS} />}</Field>}
           <Field label={freq === 'hourly' ? 'Minute past the hour' : 'Time'}>{(id) => <input id={id} className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />}</Field>
         </div>
       )}
       {kind === 'once' && <Field label="Date and time">{(id) => <input id={id} className="input" type="datetime-local" min={localInput(Date.now())} value={at} onChange={(e) => setAt(e.target.value)} />}</Field>}
       {kind === 'webhook' && <p className="hint">You get a secret URL on the routine after you add it. Turn on "Let other apps start routines" in Settings for it to work.</p>}
       {ev && ev.keys.length > 0 && (
-        <Field label="Only for">{(id) => <select id={id} value={key} onChange={(e) => setKey(e.target.value)}><option value="">Anything</option>{ev.keys.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>}</Field>
+        <Field label="Only for">{(id) => <Select id={id} label="Only for" value={key} onChange={setKey} options={[{ value: '', label: 'Anything' }, ...ev.keys.map((k) => ({ value: k.value, label: k.label }))]} />}</Field>
       )}
       {TriggerField && <TriggerField value={acct} onChange={setAcct} />}
       {reminderMode
