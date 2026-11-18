@@ -149,6 +149,8 @@ export function itemFor(item: PanelItem, botId: string): OpenItem {
   const kind = item.type === 'canvas' || item.type === 'doc' ? 'canvas' : item.type === 'file' || item.type === 'attachment' ? 'file' : 'viewer'
   return { kind, ref: `${item.type}:${item.id}`, botId, title: item.title, item }
 }
+/** The Bot's screen as a tab (kind `computer`, ref = the Bot's id): one per Bot. */
+export const computerItem = (bot: { id: string; name: string }): OpenItem => ({ kind: 'computer', ref: bot.id, botId: bot.id, title: `${bot.name}'s screen` })
 /** The file or canvas this Bot's owner has on screen: sent with each message as "viewing X". */
 export function viewingItem(s: StageState, botId: string): PanelItem | null {
   for (const id of shownIds(s)) { const i = itemOf(s, id); if (i?.botId === botId && i.item) return i.item }
