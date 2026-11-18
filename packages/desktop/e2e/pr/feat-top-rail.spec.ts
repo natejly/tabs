@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, setMainSize, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { dismissAddress, openStagePanel, showChat } from '../stage'
@@ -8,16 +8,24 @@ import { devOn } from '../devMode'
 // Fixture pages only (blank browser pages), mocked model.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/top-rail'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
+// The worker's window can still have the size an earlier spec left (or a restored one) when this file starts: the small/large branches below read the project's size, so set it.
+test.beforeEach(async ({ page, env, size }) => { await setMainSize(env.app, page, size.width, size.height).catch(() => {}) })
 async function newPage(page: Page): Promise<void> {
-  await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  const field = page.getByPlaceholder(/^Search or type an address/)
+  await press(page, `${MOD}+t`)
+  await field.waitFor({ timeout: 4000 }).catch(() => press(page, `${MOD}+t`)) // the first key after a reload can land before the app listens
+  { await field.fill('about:blank'); await field.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
 }
+/** A key for the app: a loaded page keeps keyboard focus in its webview (the app only sees the keys main forwards, and Esc is not one), so put focus on the app first, as clicking its chrome does. */
+const press = async (page: Page, key: string): Promise<void> => { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press(key) }
 async function stageOn(page: Page): Promise<void> {
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`) // an earlier test may have left it showing
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
 }
 const layoutOf = (page: Page) => page.locator('.top-rail').getAttribute('data-layout')
+/** The layout changes a beat after the key (a view transition): retry until the rail shows it. */
+const expectLayout = (page: Page, v: 'split' | 'full' | 'hidden') => expect(page.locator('.top-rail')).toHaveAttribute('data-layout', v)
 
 test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout at the right end; no segmented row', async ({ page, theme, size: vp }) => {
   test.setTimeout(120_000)
@@ -52,6 +60,11 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
   await expect(rail.locator('.sw-btn')).toHaveCount(0) // no count in the rail
   await expect(rail.locator('.bs-tab')).toHaveCount(2)
   await shot('split-tabs')
+  if (vp.width < 1000) { // a narrow window is always the full view: the pill is the way back to the chat
+    await rail.locator('.chat-id').click()
+    await expect(page.locator('.cs-chat')).toBeVisible()
+    return
+  }
   // the pill opens the chat's menu
   await rail.locator('.chat-id').click()
   const menu = page.getByRole('menu').first()
@@ -158,7 +171,7 @@ test('the Computer tab: a box-only Bot, a sessions-only Bot, both stacked, none;
   await shot('computer-sessions')
   // a pinned icon is a list, an opened tab is the thing itself: a session opens as a closable tab after the divider
   await pane.locator('[data-session="s1"]').click()
-  const tab1 = rail.locator('.bs-tab[data-kind="viewer"]', { hasText: 'Fix the login bug' })
+  const tab1 = rail.locator('.bs-tab[data-kind="code"]', { hasText: 'Fix the login bug' })
   await expect(tab1).toHaveClass(/\bon\b/)
   await expect(tab1.getByRole('button', { name: /^Close tab/ })).toBeVisible()
   await expect(rail.locator('[data-pin="computer"]')).toHaveAttribute('aria-selected', 'false')
@@ -167,20 +180,20 @@ test('the Computer tab: a box-only Bot, a sessions-only Bot, both stacked, none;
   await computer.click()
   await expect(pane.getByRole('region', { name: 'Coding sessions' })).toBeVisible()
   await pane.locator('[data-session="s1"]').click()
-  await expect(rail.locator('.bs-tab[data-kind="viewer"]', { hasText: 'Fix the login bug' })).toHaveCount(1)
+  await expect(rail.locator('.bs-tab[data-kind="code"]', { hasText: 'Fix the login bug' })).toHaveCount(1)
   await expect(tab1).toHaveClass(/\bon\b/)
   // ⌘-click opens another session beside, in the split
   await computer.click()
   await pane.locator('[data-session="s2"]').click({ modifiers: [MOD] })
   await expect(page.locator('.stage-item.split')).toHaveCount(2)
-  await expect(rail.locator('.bs-tab[data-kind="viewer"]')).toHaveCount(2)
+  await expect(rail.locator('.bs-tab[data-kind="code"]')).toHaveCount(2)
   await page.keyboard.press('Escape') // leaves the split
   for (let i = 0; i < 2; i++) { // an idle tab shows its close button on hover or when active: select, then close
-    const t = rail.locator('.bs-tab[data-kind="viewer"]').first()
+    const t = rail.locator('.bs-tab[data-kind="code"]').first()
     await t.locator('.bs-body').click()
     await t.getByRole('button', { name: /^Close tab/ }).click()
   }
-  await expect(rail.locator('.bs-tab[data-kind="viewer"]')).toHaveCount(0)
+  await expect(rail.locator('.bs-tab[data-kind="code"]')).toHaveCount(0)
   await computer.click()
   // box only
   await mock(page, { ...box('running'), ...noSessions })
@@ -213,45 +226,45 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
     await expect(page.locator('.cs-chat')).toBeHidden()
     await expect(rail.locator('.chat-id')).toBeVisible()
     await shot('full-900')
-    await page.keyboard.press(`${MOD}+Shift+b`) // no split at this width: full -> chat only
+    await press(page, `${MOD}+Shift+b`) // no split at this width: full -> chat only
     await expect(stage).toHaveAttribute('data-stage', 'off')
     await expect(page.locator('.cs-chat')).toBeVisible()
-    await page.keyboard.press(`${MOD}+Shift+b`)
+    await press(page, `${MOD}+Shift+b`)
     await expect(stage).toHaveAttribute('data-stage', 'on')
     await expect(page.locator('.cs-chat')).toBeHidden()
-    await page.keyboard.press(`${MOD}+Alt+b`) // the chat is the other view
+    await press(page, `${MOD}+Alt+b`) // the chat is the other view
     await expect(page.locator('.cs-chat')).toBeVisible()
     return
   }
-  expect(await layoutOf(page)).toBe('split')
+  await expectLayout(page, 'split')
   await shot('split')
-  await page.keyboard.press(`${MOD}+Shift+b`)
-  expect(await layoutOf(page)).toBe('full')
+  await press(page, `${MOD}+Shift+b`)
+  await expectLayout(page, 'full')
   await expect(stage).toHaveAttribute('data-full', 'true')
   await expect(rail.locator('.chat-id')).toBeVisible() // the chat leads the tabs
   expect(Math.round((await page.locator('.cs-chat').boundingBox())!.width)).toBe(0)
   await shot('full')
-  await page.keyboard.press(`${MOD}+Alt+b`) // chat over the tabs
+  await press(page, `${MOD}+Alt+b`) // chat over the tabs
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await shot('full-chat')
-  await page.keyboard.press(`${MOD}+Alt+b`)
+  await press(page, `${MOD}+Alt+b`)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
   await rail.locator('.chat-id').click() // the Chat tab does the same
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await page.keyboard.press(`${MOD}+i`) // ⌘I hides, and brings back full (the last layout)
-  expect(await layoutOf(page)).toBe('hidden')
-  await page.keyboard.press(`${MOD}+i`)
-  expect(await layoutOf(page)).toBe('full')
-  await page.keyboard.press(`${MOD}+Shift+b`) // full -> hidden -> split
-  expect(await layoutOf(page)).toBe('hidden')
-  await page.keyboard.press(`${MOD}+Shift+b`)
-  expect(await layoutOf(page)).toBe('split')
+  await press(page, 'Escape')
+  await press(page, `${MOD}+i`) // ⌘I hides, and brings back full (the last layout)
+  await expectLayout(page, 'hidden')
+  await press(page, `${MOD}+i`)
+  await expectLayout(page, 'full')
+  await press(page, `${MOD}+Shift+b`) // full -> hidden -> split
+  await expectLayout(page, 'hidden')
+  await press(page, `${MOD}+Shift+b`)
+  await expectLayout(page, 'split')
   // the layout button does the same as the key
   await rail.getByRole('button', { name: /^Layout/ }).click()
-  expect(await layoutOf(page)).toBe('full')
+  await expectLayout(page, 'full')
   await rail.getByRole('button', { name: /^Layout/ }).click()
-  expect(await layoutOf(page)).toBe('hidden')
+  await expectLayout(page, 'hidden')
 })
 
 test('Panel side: left puts the Stage between the Bot rail and the chat, the rail and the divider drag mirror, and the setting applies live', async ({ page, env, theme, size: vp }) => {
@@ -272,10 +285,11 @@ test('Panel side: left puts the Stage between the Bot rail and the chat, the rai
   const x = async (sel: string) => (await page.locator(sel).first().boundingBox())!
   try {
     // the Settings row: a two-option segmented control
-    await page.keyboard.press(`${MOD}+,`)
+    await press(page, `${MOD}+,`)
     await expect(page.getByRole('radiogroup', { name: 'Panel side' })).toBeVisible()
     await shot('setting-row')
-    await page.keyboard.press('Escape')
+    await press(page, 'Escape')
+    await dismissAddress(page) // back on the blank page, which asks where to go again: close that box, it is not what this test is about
     await page.locator('.rail .rail-bot').nth(1).click()
     await expect(stage).toHaveAttribute('data-side', 'right') // the default
     if (!narrow) {
@@ -288,7 +302,7 @@ test('Panel side: left puts the Stage between the Bot rail and the chat, the rai
     await expect(stage).toHaveAttribute('data-side', 'left')
     await expect(page.locator('.top-rail')).toHaveAttribute('data-side', 'left')
     await expect(stage).toHaveAttribute('data-stage', 'on')
-    if (await page.getByRole('dialog', { name: 'Open' }).isVisible().catch(() => false)) await page.keyboard.press('Escape') // a blank page asks where to go
+    if (await page.getByRole('dialog', { name: 'Open' }).isVisible().catch(() => false)) await press(page, 'Escape') // a blank page asks where to go
     await expect(page.getByRole('dialog', { name: 'Open' })).toHaveCount(0)
     await shot('left-split')
     if (!narrow) {
@@ -314,14 +328,14 @@ test('Panel side: left puts the Stage between the Bot rail and the chat, the rai
       for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
       expect((await x('aside.stage')).width).toBeGreaterThan(w2 + 40)
       // layout keys behave the same, mirrored
-      await page.keyboard.press(`${MOD}+Shift+b`)
-      expect(await layoutOf(page)).toBe('full')
-      await page.keyboard.press(`${MOD}+Shift+b`)
-      expect(await layoutOf(page)).toBe('hidden')
-      await page.keyboard.press(`${MOD}+i`) // ⌘I brings back the layout it had: full
-      expect(await layoutOf(page)).toBe('full')
-      await page.keyboard.press(`${MOD}+Shift+b`); await page.keyboard.press(`${MOD}+Shift+b`)
-      expect(await layoutOf(page)).toBe('split')
+      await press(page, `${MOD}+Shift+b`)
+      await expectLayout(page, 'full')
+      await press(page, `${MOD}+Shift+b`)
+      await expectLayout(page, 'hidden')
+      await press(page, `${MOD}+i`) // ⌘I brings back the layout it had: full
+      await expectLayout(page, 'full')
+      await press(page, `${MOD}+Shift+b`); await press(page, `${MOD}+Shift+b`)
+      await expectLayout(page, 'split')
       await expect(page.locator('.top-rail .tr-stage')).toBeVisible()
     }
     // dragging a tab onto a Bot in the rail still opens the hand-off sheet
@@ -348,16 +362,16 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await expect(btn).toHaveAttribute('aria-label', 'Full screen')
   expect((await btn.boundingBox())!.width).toBe(32)
   await btn.click()
-  expect(await layoutOf(page)).toBe('full')
+  await expectLayout(page, 'full')
   await expect(btn).toHaveAttribute('aria-label', 'Exit full screen')
   await shot('fullscreen-page')
   await btn.click()
-  expect(await layoutOf(page)).toBe('split')
+  await expectLayout(page, 'split')
   expect(Math.abs((await stageWidth()) - w0)).toBeLessThanOrEqual(2) // back at the splitter width it had
   // Details: any tab kind
   await rail.locator('[data-pin="details"]').click()
   await btn.click()
-  expect(await layoutOf(page)).toBe('full')
+  await expectLayout(page, 'full')
   await shot('fullscreen-details')
   // ⌘J slides the chat in as a drawer; Esc closes the drawer first, the next Esc leaves full
   await page.locator('body').click({ position: { x: 600, y: 600 } })
@@ -370,10 +384,10 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await page.locator('.cs-chat-in').click({ position: { x: 300, y: 300 } })
   await page.keyboard.press('Escape')
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  expect(await layoutOf(page)).toBe('full') // the drawer closed first
+  await expectLayout(page, 'full') // the drawer closed first
   await page.locator('body').click({ position: { x: 600, y: 600 } })
   await page.keyboard.press('Escape')
-  expect(await layoutOf(page)).toBe('split')
+  await expectLayout(page, 'split')
   // a focused page: the keys are the page's own input (sent into its webContents), so the app only sees what main forwards: ⌘⇧B yes, Esc no
   await page.locator('.top-rail .bs-tab[data-kind="web"] .bs-body').first().click()
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept) .web-view')).toBeVisible()
@@ -389,7 +403,7 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await expect.poll(() => layoutOf(page)).toBe('full')
   await key('Escape', []) // Esc is the page's (videos, site modals, editors)
   await page.waitForTimeout(500)
-  expect(await layoutOf(page)).toBe('full')
+  await expectLayout(page, 'full')
   await key('B', ['mod', 'shift'])
   await expect.poll(() => layoutOf(page)).toBe('hidden')
 })

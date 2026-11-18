@@ -90,6 +90,8 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await real(rail)
   await expect(page.locator(`.rail [data-id="${railId}"]`)).toHaveClass(/on|active|selected/, { timeout: 5000 }).catch(() => {}) // the app took the click (its selected look varies); the page counter below is the proof
   expect(loads['/clicked'] ?? 0, 'no real click reached the parked Bot page').toBe(0)
+  await page.locator(`.rail .rail-bot[data-id="${id}"]`).click() // the real click above opened another Bot's chat, and a Bot's pages are tabs only while its chat is open: come back
+  await page.locator('.cs-chat').waitFor()
   await show('Bot Fixture')
   const bar = page.locator('.bt-ctl')
   await expect(bar).toBeVisible() // the switcher showed the page (and its Bot's Stage with it)
@@ -107,7 +109,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   expect(loads['/'], 'switching away and back did not reload the Bot page').toBe(1)
 
   // 3. Take over: the Bot's next action is held.
-  await page.getByRole('button', { name: 'Take over' }).click()
+  await bar.getByRole('button', { name: 'Take over' }).click()
   await expect(bar).toContainText('You have control')
   await expect(page.locator('.bt-stage.held')).toBeVisible()
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '') // the page takes the owner's own mouse and keys now
@@ -124,7 +126,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   expect((await outputs()).at(-1)).toContain('The owner is using the browser right now')
 
   // 4. Take back: the Bot continues.
-  await page.getByRole('button', { name: 'Give back' }).click()
+  await bar.getByRole('button', { name: 'Give back' }).click()
   await expect(bar).toContainText(/Bot 05|Done/)
   if (await bar.getByRole('button', { name: 'Keep tab' }).count()) await bar.getByRole('button', { name: 'Keep tab' }).click()
   await expect(bar.getByRole('button', { name: 'Take over' })).toBeVisible()
@@ -138,7 +140,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await page.keyboard.press('ControlOrMeta+t')
   { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await gotoUrl(page, `http://127.0.0.1:${port}/owner`)
-  const tab = (t: string) => page.locator('.bs-tab', { hasText: t }).locator('.bs-body')
+  const tab = (t: string) => page.locator('.bs-tab', { hasText: t }).locator('[role="tab"]') // the active page chip is the address field (role tab, title kept for screen readers), the others are .bs-body buttons
   await expect(tab('Owner Fixture')).toBeVisible({ timeout: 20_000 })
   expect(loads['/owner']).toBe(1)
   await tab('Bot Fixture').click()
