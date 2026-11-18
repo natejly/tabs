@@ -39,7 +39,8 @@ export default {
     target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'zip', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],
     icon: 'build/icon.icns',
     category: 'public.app-category.productivity',
-    hardenedRuntime: true,
+    // Off for the self-signed local identity (scripts/package.mjs sets BOATHOUSE_LOCAL_SIGN): library validation needs a Team ID, which a self-signed cert lacks, so dyld rejects Electron Framework and every helper dies. Real identities keep it.
+    hardenedRuntime: !process.env.BOATHOUSE_LOCAL_SIGN,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
     sign: 'build/sign.mjs', // only narrows the Computer Use helper's entitlements; otherwise electron-builder's default signer
