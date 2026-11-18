@@ -68,7 +68,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
             )}
             {owner && pins.map((p) => {
               const on = st.current === itemId('pane', p.name, owner)
-              return <Tip key={p.name} label={p.name} side="bottom"><button type="button" role="tab" className={`tr-tab tr-pin${on ? ' on' : ''}`} aria-selected={on} aria-label={p.name} data-pin={p.name.toLowerCase()} onClick={() => openPanel(owner, p.name)}><Icon name={p.icon} size={16} /></button></Tip>
+              return <Tip key={p.name} label={p.name} side="bottom"><button type="button" role="tab" className={`tr-tab tr-pin${on ? ' on' : ''}`} aria-selected={on} aria-label={p.name} data-pin={p.name.toLowerCase()} onClick={(e) => openPanel(owner, p.name, { beside: e.metaKey || e.ctrlKey })}><Icon name={p.icon} size={16} /></button></Tip>
             })}
             {owner && <span className="tr-div" role="separator" aria-orientation="vertical" />}
             <BrowserStrip bots={bots} />
