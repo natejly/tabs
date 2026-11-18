@@ -102,17 +102,24 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true })
   })
   // Control (docs/t3-parity.md section 3). The owner taking or giving needs no card.
+  /** The home device, or a paired iPhone: the phone is the owner away from the Mac. Other device tokens (the side panel) stay out. */
+  const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => {
+    const p = c.get('principal') as { kind: string; deviceId?: string } | undefined
+    if (p?.kind === 'owner') return undefined
+    const row = p?.kind === 'device' && p.deviceId ? ctx.store<{ id: string; platform: string; revokedAt?: number }>('devices').get(p.deviceId) : undefined
+    return row?.platform === 'ios' && !row.revokedAt ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
+  }
   app.post('/api/claude-code/sessions/:id/take', (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     return c.json({ control: ownerTake(ctx, get(c.req.param('id'))) } satisfies CodeTakeRes)
   })
   app.post('/api/claude-code/sessions/:id/give', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Give, true)
     return c.json({ control: ownerGive(ctx, get(c.req.param('id')), b.botId) } satisfies CodeGiveRes)
   })
   app.post('/api/claude-code/sessions/:id/send', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
+    const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Send)
     const s = get(c.req.param('id'))
     if (controlOf(s).holder !== 'owner') return c.json({ error: `The owner does not hold "${s.title}". Take control first.`, control: controlOf(s) } satisfies CodeControlRefusal, 409)

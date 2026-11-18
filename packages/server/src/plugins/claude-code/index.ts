@@ -38,7 +38,7 @@ const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCard
 const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['run'] => async (ctx, w, i) => {
   const rec = liveRec(ctx, sid(w)) ?? sessions(ctx).get(sid(w))
   if (!rec?.waiting?.approvalId) throw new HttpError(409, 'Nothing is waiting for approval')
-  if (typeof i.approvalId === 'string' && i.approvalId !== rec.waiting.approvalId) throw new HttpError(409, 'The session asked for something else since; look at the card again.')
+  if (typeof i.approvalId !== 'string' || i.approvalId !== rec.waiting.approvalId) throw new HttpError(409, 'The session asked for something else since; look at the card again.')
   ctx.gate.settle(rec.waiting.approvalId, resolution)
   return { note }
 }
@@ -66,7 +66,7 @@ const plugin: PluginManifest = {
   collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
-  context: (ctx, a, has) => (has('code') ? [codeContext(ctx, a.id), ORCHESTRATE].filter(Boolean).join(' ') : undefined),
+  context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
   contextOrder: 50,
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,
