@@ -1,3 +1,4 @@
+import { useAppsFilter } from '../lib/appsFilter'
 import type { AppRow, Skill, StageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
@@ -43,7 +44,7 @@ export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boole
   const { devMode } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
-  const [q, setQ] = useState('')
+  const q = useAppsFilter() // the Settings search box above narrows this list
   const [err, setErr] = useState<unknown>(null)
   const [open, setOpen] = useState<Open>(() => { const t = takeOpenApp(); return t ? { type: 'app', ...t } : null })
   const [dialog, setDialog] = useState<'mcp' | 'skill' | null>(null)
@@ -80,7 +81,6 @@ export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boole
   return (
     <div className="page">
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      {view === 'connections' && <input data-setting="apps.search" className="input" type="search" aria-label="Search apps and plugins" placeholder="Search apps and plugins" value={q} onChange={(e) => setQ(e.target.value)} />}
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
           {view === 'connections' && <Group title="Apps" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>}

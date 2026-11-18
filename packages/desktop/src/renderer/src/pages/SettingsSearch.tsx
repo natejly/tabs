@@ -1,7 +1,8 @@
 import { searchRemoved, searchSettings, type SettingsEntry } from '@boathouse/protocol'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { useApp } from '../context'
 import { Icon } from '../components/icons'
+import { setAppsFilter } from '../lib/appsFilter'
 import type { BotTab, SettingsPage } from '../lib/nav'
 
 const BOT_TAB_LABEL: Record<string, string> = { model: 'Model', permissions: 'Permissions', memory: 'Memory', routines: 'Routines', spending: 'Spending', computer: 'Computer' }
@@ -26,10 +27,12 @@ const flash = (id: string) => {
 
 /** Settings search: finds every row by name, keyword or an old name, and opens the page (or the Bot) it lives on. */
 export function SettingsSearch() {
-  const { devMode, setPage, setEditor, agents, selected } = useApp()
+  const { devMode, setPage, setEditor, agents, selected, page } = useApp()
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const list = useId()
+  const onApps = page === 'connections'
+  useEffect(() => { setAppsFilter(onApps ? q : ''); return () => setAppsFilter('') }, [q, onApps])
   const hits = useMemo(() => searchSettings(q).filter((x) => x.tier !== 'dev' || devMode).slice(0, 8), [q, devMode])
   const gone = useMemo(() => searchRemoved(q), [q])
   const go = (x: SettingsEntry) => {
@@ -46,7 +49,7 @@ export function SettingsSearch() {
   return (
     <div className="set-search" role="search">
       <Icon name="search" size={14} />
-      <input type="search" aria-label="Search settings" aria-controls={list} placeholder="Search settings" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+      <input type="search" aria-label="Search settings" aria-controls={list} placeholder={onApps ? 'Search settings, apps and skills' : 'Search settings'} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) go(hits[0]); else if (e.key === 'Escape') { setQ(''); setOpen(false) } }} />
       {open && q.trim() && (
         <div id={list} className="set-search-list" role="listbox" aria-label="Settings results">
