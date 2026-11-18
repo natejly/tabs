@@ -31,11 +31,14 @@ const outcome = async (env: Env, botId: string) => (await call(env, 'GET', `/api
 test.describe('with an API key', () => {
   test.afterEach(async ({ env }) => { await call(env, 'PUT', '/api/settings', { reviewerModel: 'anthropic:claude-haiku-5-5' }) })
 
-  test('a failed routine card offers the API-key models, preselected; Use this model then Try again succeeds', async ({ page, env }, info) => {
+  test('a failed routine card offers the API-key models, preselected; Use and run now saves and the routine runs', async ({ page, env }, info) => {
     const { bot } = await failedRoutine(env, page, 'Plan Bot A')
     const card = page.locator('[data-testid="background-fix"]').first()
     await expect(card).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText("its model can't do background work")).toBeVisible()
+    await expect(page.getByText("Plan Bot A digest didn't run", { exact: true })).toBeVisible()
+    await expect(page.getByText("Your Claude plan only runs chats you're in. Pick a model for background work:", { exact: true })).toBeVisible() // whole sentence, no ellipsis
+    await expect(page.getByText(/stopped:|can't run its routine/)).toHaveCount(0) // the card is the one message
+    await expect(page.getByRole('button', { name: 'Run now', exact: true })).toHaveCount(0)
     const select = card.getByRole('combobox', { name: 'Background model' })
     const { suggested, options } = await call(env, 'GET', '/api/providers/background-model')
     expect(options.length).toBeGreaterThan(1)
@@ -43,13 +46,10 @@ test.describe('with an API key', () => {
     await expect(select).toHaveValue(suggested)
     const values = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
     expect(values.some((v) => /^(claude-cli|opencode):/.test(v))).toBe(false)
-    await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0) // only once the model is saved
     await shot(page, info, 'card-before')
-    await card.getByRole('button', { name: 'Use this model' }).click()
-    await expect(card.getByText(/Saved\. Background work now runs on/)).toBeVisible()
-    expect((await call(env, 'GET', '/api/settings')).reviewerModel).toBe(suggested)
-    await card.getByRole('button', { name: 'Try again' }).click()
+    await card.getByRole('button', { name: 'Use and run now' }).click()
     await expect.poll(async () => (await outcome(env, bot.id))?.outcome, { timeout: 20_000 }).not.toBe('error')
+    expect((await call(env, 'GET', '/api/settings')).reviewerModel).toBe(suggested)
     await expect(card.getByRole('button', { name: 'Started' })).toBeVisible()
     expect(((await call(env, 'GET', '/api/agents')) as { id: string; model?: string }[]).find((a) => a.id === bot.id)?.model).toBe('claude-cli:claude-opus-5-5') // the Bot's own model is untouched
     await shot(page, info, 'card-after')

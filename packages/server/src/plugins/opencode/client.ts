@@ -28,7 +28,7 @@ const AGENT = 'boathouse-bot'
 const OFF = 'Turn on OpenCode models in Settings → Models first.'
 /** Only chats the owner is sitting at (same set as the Claude plan backend). Everything else is refused. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])
-const UNATTENDED = 'OpenCode models only run chats you are watching, so they cannot do background work.'
+const UNATTENDED = "OpenCode models only run chats you're in."
 const MAX_LIVE = 4
 const IDLE_MS = 10 * 60_000
 const OUTSTANDING_MS = 6 * 3_600_000

@@ -34,7 +34,7 @@ export function createFakeClaude(): ClaudeClient {
   return {
     runsUnattended: runs,
     async stream(req, h) {
-      if (!runs(req.model, req.source ?? 'user')) throw new NeedsUnattendedModel('Your Claude plan only runs chats you are watching, so it cannot do background work.')
+      if (!runs(req.model, req.source ?? 'user')) throw new NeedsUnattendedModel("Your Claude plan only runs chats you're in.")
       const script = loadScript()
       if (script.length) {
         // A scripted run of rounds: the prompt is the last user message that is not a tool result.
