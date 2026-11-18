@@ -169,7 +169,7 @@ test('strict: at most 20 strict tools, only on non-deferred client tools', async
     const strictOf = (i: number) => (claude.calls[i].tools as (ToolParam & { strict?: boolean; defer_loading?: boolean })[]).filter((t) => t.strict)
     assert.ok(strictOf(0).length > 0 && strictOf(0).length <= 20)
     assert.ok(strictOf(0).every((t) => !t.defer_loading))
-    ctx.settings.put({ loop: { toolSearch: 'off' } }) // everything eager: still capped
+    ctx.settings.put({ loop: { toolSearch: 'off' } }, 'owner') // everything eager: still capped
     await run(ctx, main.id, 'm2', 'y')
     assert.equal(strictOf(1).length, 20)
   })
@@ -188,12 +188,12 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
-    ctx.settings.put({ loop: { toolSearch: 'native' } })
+    ctx.settings.put({ loop: { toolSearch: 'native' } }, 'owner')
     await run(ctx, main.id, 'm3', 'z')
     assert.ok(claude.calls[2].tools.some((t) => (t as { defer_loading?: boolean }).defer_loading))
 
     ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS] })
-    ctx.settings.put({ loop: { toolSearch: 'off' } })
+    ctx.settings.put({ loop: { toolSearch: 'off' } }, 'owner')
     await run(ctx, main.id, 'm4', 'w')
     assert.ok(!claude.calls[3].tools.some((t) => 'defer_loading' in t))
   })
@@ -211,7 +211,7 @@ test('L4: client-side helpers: withoutToolSearch strips search + defer_loading; 
 
 test('L4/L8: loop settings flow into each request', async () => {
   await withCtx([[text('a')]], async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { contextEditing: false, compaction: false, thinkingDisplay: 'omitted' } })
+    ctx.settings.put({ loop: { contextEditing: false, compaction: false, thinkingDisplay: 'omitted' } }, 'owner')
     await run(ctx, main.id, 'm1', 'x')
     assert.equal(claude.calls[0].contextEditing, false)
     assert.equal(claude.calls[0].compaction, false)
@@ -233,7 +233,7 @@ test('L3: long results spill to a 0600 file; the model gets head+tail and output
     [text('ok')],
   ]
   await withCtx(script, async ({ ctx, claude, main, }) => {
-    ctx.settings.put({ loop: { spillChars: 300 } })
+    ctx.settings.put({ loop: { spillChars: 300 } }, 'owner')
     await run(ctx, main.id, 'm1', 'go')
     const second = JSON.stringify(claude.calls[1].messages)
     assert.match(second, /\[full output: \d+ chars, id [0-9a-f-]{36}; read more with output_read/)
@@ -291,7 +291,7 @@ test('L3: output_read query leaves the turn tainted by an untrusted source, same
         ],
       })
       ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
-      ctx.settings.put({ loop: { spillChars: 300 } })
+      ctx.settings.put({ loop: { spillChars: 300 } }, 'owner')
       await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
       await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
       assert.ok(ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'), JSON.stringify(how))
@@ -322,7 +322,7 @@ for (const src of ['read_big', 'plain_big'] as const)
           ],
         })
         ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
-        ctx.settings.put({ loop: { spillChars: 300 } })
+        ctx.settings.put({ loop: { spillChars: 300 } }, 'owner')
         await run(ctx, main.id, 'm1', 'read')
         assert.ok(!ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'))
         ctx.agents.fresh(main.id) // a clean chat: nothing from turn 1 carries by itself
@@ -403,7 +403,7 @@ test('L5: todo_write stores the dependency graph, cascade, and retry', async () 
 
 test('L6: the last allowed round is sent with tool_choice none and a summary note', async () => {
   await withCtx([[toolUse('t1', 'memory_recall', { regex: 'a' })], [text('Summary: did a, b is left.')]], async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { maxRounds: 2 } })
+    ctx.settings.put({ loop: { maxRounds: 2 } }, 'owner')
     await run(ctx, main.id, 'm1', 'go')
     assert.equal(claude.calls[0].toolChoice, undefined)
     assert.equal(claude.calls[1].toolChoice, 'none')
@@ -749,7 +749,7 @@ test('S: dismiss is silent; a skill proposal installs and enables on accept; rou
 test('S3: suggestions from a routine turn outside active hours are held', async () => {
   await withCtx([[toolUse('s1', 'suggest', { kind: 'integration', pluginId: 'imessage', reason: 'r' })], [text('NO_REPLY')]], async ({ ctx, main }) => {
     ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: false, everyMinutes: 120 }, activeHours: { start: '00:00', end: '00:01' }, digestTime: null } })
-    ctx.settings.put({ timezone: 'UTC' })
+    ctx.settings.put({ timezone: 'UTC' }, 'owner')
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'r1', text: 'routine fire', initiator: 'routine', why: 'Routine "x" ran' })
     await ctx.loop.idle(main.id)
     const card = entries(ctx, main.id, 'suggestion')[0]?.body as { proactive?: { source: string }; held?: boolean } | undefined
@@ -877,19 +877,19 @@ test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
     assert.equal(d.toolSearch, 'auto')
     assert.equal(d.subagentMaxConcurrent, 4)
     assert.equal(d.subagentMaxRounds, 30)
-    const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } })
+    const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } }, 'owner')
     assert.equal(next.loop.maxRounds, 10)
     assert.equal(next.loop.spillChars, 25_000)
-    assert.throws(() => ctx.settings.put({ loop: { maxRounds: 0 } }))
-    assert.throws(() => ctx.settings.put({ loop: { toolSearch: 'sometimes' } }))
-    assert.throws(() => ctx.settings.put({ loop: { nope: 1 } }))
+    assert.throws(() => ctx.settings.put({ loop: { maxRounds: 0 } }, 'owner'))
+    assert.throws(() => ctx.settings.put({ loop: { toolSearch: 'sometimes' } }, 'owner'))
+    assert.throws(() => ctx.settings.put({ loop: { nope: 1 } }, 'owner'))
   })
 })
 
 test('Settings: a full Settings object (incl. read-only halted) round-trips; halted is ignored', async () => {
   await withCtx([], async ({ ctx }) => {
     ctx.settings.setHalted(true)
-    const next = ctx.settings.put({ ...ctx.settings.get(), theme: 'light', halted: false })
+    const next = ctx.settings.put({ ...ctx.settings.get(), theme: 'light', halted: false }, 'owner')
     assert.equal(next.theme, 'light')
     assert.equal(ctx.settings.get().halted, true) // only setHalted changes it
   })
@@ -900,14 +900,14 @@ test('profile: stored globalInstructions read as the profile; old key still acce
     kvSet(ctx.db, 'settings', JSON.stringify({ loop: { maxRounds: 7, globalInstructions: 'Old text' } }))
     assert.equal(ctx.settings.get().loop.profile, 'Old text')
     assert.equal(ctx.settings.get().loop.maxRounds, 7)
-    ctx.settings.put({ loop: { globalInstructions: 'Via old client' } })
+    ctx.settings.put({ loop: { globalInstructions: 'Via old client' } }, 'owner')
     assert.equal(ctx.settings.get().loop.profile, 'Via old client')
-    ctx.settings.put({ loop: { profile: 'New' } })
+    ctx.settings.put({ loop: { profile: 'New' } }, 'owner')
     assert.equal(ctx.settings.get().loop.profile, 'New')
     // an oversized pre-cap value survives a full-settings PUT unchanged, but cannot be replaced by another oversized one
     kvSet(ctx.db, 'settings', JSON.stringify({ loop: { globalInstructions: 'z'.repeat(5000) } }))
-    assert.equal(ctx.settings.put({ loop: ctx.settings.get().loop }).loop.profile.length, 5000)
-    assert.throws(() => ctx.settings.put({ loop: { profile: 'q'.repeat(2001) } }))
+    assert.equal(ctx.settings.put({ loop: ctx.settings.get().loop }, 'owner').loop.profile.length, 5000)
+    assert.throws(() => ctx.settings.put({ loop: { profile: 'q'.repeat(2001) } }, 'owner'))
   })
 })
 

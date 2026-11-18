@@ -73,7 +73,7 @@ const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
 }
 export const saveConfig = (ctx: Ctx, c: CodeConfig): void => {
   configs(ctx).put({ ...c, id: 'main' }) // the collection stays authoritative for rollback builds
-  ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } })
+  ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } }, 'owner')
   kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
 }
 /** Boot: the collection differs from the last copy (first run, or an older build wrote it after a rollback) -> copy its valid keys into settings.plugins['claude-code']. Idempotent; never deletes the collection record. */
@@ -83,7 +83,7 @@ export function syncCodeConfig(ctx: Ctx): void {
   const raw = JSON.stringify(rec)
   if (raw === kvGet(ctx.db, SYNCED)) return
   const m = mirror(ctx, rec)
-  if (Object.keys(m).length) ctx.settings.put({ plugins: { 'claude-code': m } })
+  if (Object.keys(m).length) ctx.settings.put({ plugins: { 'claude-code': m } }, 'owner')
   kvSet(ctx.db, SYNCED, raw)
 }
 export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => config(ctx).repos.find((r) => r.id === idOrLabel || r.label === idOrLabel)

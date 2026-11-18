@@ -65,7 +65,7 @@ if (!ctx.agents.list().some((a) => a.name === 'Budget')) {
   accounts(ctx).put({ id: 'main', email: 'me@example.com', color: '#4ea8de', refresh: sealRefresh(ctx, 'r'), connectedAt: 1 })
   ctx.bridge.machines.put({ machineId: 'demo-mac', label: 'Demo Mac', localRoot: '/Users/demo', supervised: true, lastSeen: Date.now(), localToolPermission: 'ask', platform: 'darwin' } as never) // so host_shell is offered; nothing ever runs
   createFile(ctx, main.id, 'notes/plan.md', 'Old plan\n', 'owner')
-  ctx.settings.put({ toolPolicy: { file_edit: 'ask', ask_bot: 'ask', execute: 'ask' } }) // the owner's "Ask": these tools wait for a card
+  ctx.settings.put({ toolPolicy: { file_edit: 'ask', ask_bot: 'ask', execute: 'ask' } }, 'owner') // the owner's "Ask": these tools wait for a card
 }
 const token = ensureToken(cfg.dataRoot)
 fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ remoteServer: { url: `http://127.0.0.1:${port}`, token }, devMode: false }, null, 2), { mode: 0o600 })

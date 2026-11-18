@@ -95,7 +95,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const next = { ...ctx.settings.get().toolPolicy }
     delete next[tool]
     if (ctx.plugins.defaultPolicy((via ?? m).id, tool) !== policy) next[tool] = policy // only differences from the default are stored
-    ctx.settings.put({ toolPolicy: next })
+    ctx.settings.put({ toolPolicy: next }, 'owner')
     ctx.audit.log('tool_policy', undefined, { pluginId: (via ?? m).id, tool, policy })
     return c.json({ ok: true })
   })

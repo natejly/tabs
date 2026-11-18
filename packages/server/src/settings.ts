@@ -316,7 +316,7 @@ export class SettingsStore {
   lockedOn: () => string[] = () => []
 
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). `by: 'device'` (a paired phone): a plugin field changes only if its schema says `device: true`, else HttpError(403); that covers plugins[id][key] and the flat `legacy` alias alike. */
-  put(patch: unknown, by: 'owner' | 'device' = 'owner'): Settings {
+  put(patch: unknown, by: 'owner' | 'device'): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
     // webPages was removed (page maps are always on); an older client still sending it (or taskLocation) is accepted and ignored.
     const { halted: _halted, webPages: _webPages, taskLocation: _tl, ...rest } = (patch ?? {}) as Record<string, unknown>
@@ -349,7 +349,7 @@ export class SettingsStore {
     for (const [id, sch] of this.schemas) for (const f of sch.fields) {
       const pv = pp?.[id]?.[f.key], fv = f.legacy ? (p as Record<string, unknown>)[f.legacy] : undefined
       const curV = f.legacy ? (cur as unknown as Record<string, unknown>)[f.legacy] : plugins[id]?.[f.key]
-      if (by === 'device' && !f.device && ((pv !== undefined && pv !== curV) || (fv !== undefined && fv !== curV))) throw new HttpError(403, 'Only the home device can do that')
+      if (by !== 'owner' && !f.device && ((pv !== undefined && pv !== curV) || (fv !== undefined && fv !== curV))) throw new HttpError(403, 'Only the home device can do that')
       const v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
       if (v === undefined) { if (f.legacy && plugins[id]?.[f.key] !== undefined) plugins[id][f.key] = curV; continue } // resync a plugins copy left stale by an older build
       plugins[id] = { ...plugins[id], [f.key]: v }
