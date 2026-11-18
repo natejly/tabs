@@ -16,6 +16,7 @@ export function PrimitivesGallery() {
   const [sw, setSw] = useState(true)
   const [radio, setRadio] = useState('auto')
   const [dlg, setDlg] = useState<null | 'sm' | 'md' | 'lg'>(null)
+  const [bare, setBare] = useState(false)
   const [menu, setMenu] = useState(false)
   const [pt, setPt] = useState<{ x: number; y: number } | null>(null)
   const [pop, setPop] = useState(false)
@@ -73,6 +74,7 @@ export function PrimitivesGallery() {
         {(['sm', 'md', 'lg'] as const).map((s) => <Button key={s} data-testid={`p-dlg-${s}`} onClick={() => setDlg(s)}>Dialog {s}</Button>)}
         <Button data-testid="p-confirm-danger" onClick={() => void askConfirm({ title: 'Delete this chat?', body: 'This cannot be undone.', confirmLabel: 'Delete', danger: true }).then((ok) => setLast(ok ? 'confirmed' : 'cancelled'))}>Confirm danger</Button>
         <Button data-testid="p-confirm" onClick={() => void askConfirm({ title: 'Send this reply?', confirmLabel: 'Send' }).then((ok) => setLast(ok ? 'confirmed' : 'cancelled'))}>Confirm</Button>
+        <Button data-testid="p-dlg-bare" onClick={() => setBare(true)}>Dialog bare</Button>
         <Button data-testid="p-toast" onClick={() => toast('Chat archived', { action: { label: 'Undo', onClick: () => setLast('Undo') } })}>Toast</Button>
         <Button data-testid="p-toast-err" onClick={() => toast('Could not send', { kind: 'error', action: { label: 'Retry', onClick: () => setLast('Retry') } })}>Error toast</Button>
         <Tooltip label="Hover or focus me" shortcut="⌘K"><Button data-testid="p-tip-btn" variant="ghost" icon="info" aria-label="Info" /></Tooltip>
@@ -83,6 +85,7 @@ export function PrimitivesGallery() {
           <Select label="Inside dialog" value={model} options={MODELS} onChange={setModel} />
         </Dialog>
       )}
+      {bare && <Dialog bare label="Command palette" className="palette" scrimClassName="palette-backdrop" onClose={() => setBare(false)}><input aria-label="Search" placeholder="Open anything" /></Dialog>}
       <ConfirmHost />
       <ToastHost />
     </div>
