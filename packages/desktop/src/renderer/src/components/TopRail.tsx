@@ -19,7 +19,7 @@ import './toprail.css'
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const MOD = MAC ? '⌘' : 'Ctrl+'
 const SHIFT = MAC ? '⇧' : 'Shift+'
-const LAYOUT: Record<Layout, { icon: IconName; label: string }> = { split: { icon: 'panel', label: 'Split' }, full: { icon: 'expand', label: 'Full' }, hidden: { icon: 'chat', label: 'Chat only' } }
+const LAYOUT: Record<Layout, { icon: IconName; label: string }> = { split: { icon: 'panel', label: 'Split' }, full: { icon: 'panel', label: 'Full' }, hidden: { icon: 'panel', label: 'Chat only' } }
 
 /**
  * The one 40px rail across the top of the chat and the Stage (in the title-bar row, clear of the traffic lights): the Bot pill (its menu: Start fresh, Bot settings, Members),
@@ -52,8 +52,8 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
       <div className={`tr-chat${full ? ' left' : ''}`}>
         {selectedCrew
-          ? <BotPillMenu crew={selectedCrew} members={members} />
-          : selected && <BotPillMenu agent={selected} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
+          ? <BotPillMenu crew={selectedCrew} members={members} onShow={full ? onChatTab : undefined} />
+          : selected && <BotPillMenu agent={selected} onShow={full ? onChatTab : undefined} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
         {selected?.kind === 'bot' && pages > 0 && (
           <button type="button" className="tr-pages" data-testid="pages-chip" aria-label={`${pages} ${pages === 1 ? 'page' : 'pages'} open in ${selected.name}'s browser`} onClick={() => { const e = entries.filter((x) => x.agentId === selected.id).at(-1); if (e) stageDispatch({ t: 'focus', id: pageItemId(e) }) }}>{pages} {pages === 1 ? 'page' : 'pages'}</button>
         )}
@@ -61,11 +61,6 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
       <div className="tr-stage">
         {layout !== 'hidden' && (
           <div className="tr-tabs" role="presentation">
-            {full && (
-              <button type="button" role="tab" className={`tr-tab tr-chat-tab bot-scope${drawer ? ' on' : ''}`} style={botStyleOf(selected ?? undefined)} aria-selected={drawer} aria-label={`Chat${selected ? ` with ${selected.name}` : ''}`} title={`Chat · ${MOD}${MAC ? '⌥' : 'Alt+'}B`} onClick={onChatTab}>
-                {selected ? <Avatar agent={selected} size={16} /> : <Icon name="chat" size={16} />}<span className="tr-tab-t">Chat</span>
-              </button>
-            )}
             {owner && pins.map((p) => {
               const on = st.current === itemId('pane', p.name, owner)
               return <Tip key={p.name} label={p.name} side="bottom"><button type="button" role="tab" className={`tr-tab tr-pin${on ? ' on' : ''}`} aria-selected={on} aria-label={p.name} data-pin={p.name.toLowerCase()} onClick={(e) => openPanel(owner, p.name, { beside: e.metaKey || e.ctrlKey })}><Icon name={p.icon} size={16} /></button></Tip>
@@ -74,9 +69,10 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
             <BrowserStrip bots={bots} />
           </div>
         )}
+        {/* One new-tab control, right after the last tab (the strip shrinks and scrolls, this never leaves). */}
+        <button type="button" className="btn primary stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}><Icon name="plus" size={14} /><span>Open</span></button>
         <div className="tr-right">
           {st.items.length > 0 && <StageSwitcher />}
-          <button type="button" className="btn primary stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}><Icon name="plus" size={14} /><span>Open</span></button>
           {layout !== 'hidden' && !narrow && (
             <Tip label={`${strip ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} side="bottom"><button type="button" className={`btn ghost icon tr-full${strip ? ' on' : ''}`} data-testid="fullscreen" aria-label={strip ? 'Exit full screen' : 'Full screen'} aria-pressed={strip} onClick={() => stageDispatch({ t: 'full' })}><Icon name={strip ? 'collapse' : 'expand'} size={16} /></button></Tip>
           )}

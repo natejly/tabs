@@ -118,9 +118,8 @@ test('file viewer (expanded) and side panel use the same heading scale', async (
     await expect(pane.locator('.viewer-doc .md h6')).toBeVisible()
     checkScale(await headFacts(pane.locator('.viewer-doc')), 'side panel', undefined, false)
     await shot(testInfo, pane, 'side-panel')
-    await pane.getByRole('button', { name: 'Expand', exact: true }).click() // expanded over the window: the same scale
-    const full = page.locator('.fullview')
-    await full.waitFor()
+    await page.getByTestId('fullscreen').click() // expanded over the window: the same scale // top-bar full screen: a tab's viewer has no Expand
+    const full = pane
     await expect(full.locator('.viewer-doc .md h6')).toBeVisible()
     const g = await headFacts(full.locator('.viewer-doc'))
     checkScale(g, 'expanded', undefined, false)
@@ -128,7 +127,7 @@ test('file viewer (expanded) and side panel use the same heading scale', async (
     expect(await full.locator('.viewer-doc .md > :first-child').first().evaluate((e) => getComputedStyle(e).marginTop), 'expanded: first heading margin-top').toBe('0px')
     await shot(testInfo, page, 'viewer-expanded')
     await page.keyboard.press('Escape')
-    await pane.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
     if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
   } finally { await resize(env, page, size.width, size.height).catch(() => {}) }
 })

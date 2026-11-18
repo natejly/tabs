@@ -31,11 +31,11 @@ export async function panelNames(page: Page): Promise<string[]> {
   return ['Computer', 'Details', 'Library', 'Context'].filter((n) => all.includes(n))
 }
 
-/** At 900px the chat and the Stage take turns: the rail's Chat tab brings the chat back when the Stage has the window (a no-op at larger sizes). */
+/** At 900px the chat and the Stage take turns: the Bot pill brings the chat back when the Stage has the window (a no-op at larger sizes). */
 export async function showChat(page: Page): Promise<void> {
   if ((await page.locator('.chat-stage[data-narrow]').count()) === 0) return
-  const tab = page.locator('.top-rail .tr-chat-tab')
-  if (await tab.isVisible().catch(() => false)) await tab.click()
+  // The Bot pill is the way back to the chat while the Stage has the window (there is no Chat tab).
+  if (await page.locator('.cs-chat').isHidden()) await page.locator('.top-rail .chat-id').click()
 }
 
 /** The address is the Open box: open it from the page's toolbar (unless it is already up), type an address or a search, Enter. */

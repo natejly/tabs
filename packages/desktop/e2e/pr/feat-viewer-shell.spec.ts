@@ -95,28 +95,30 @@ test.describe('viewer shell', () => {
   const shot = async (page: import('@playwright/test').Page, theme: string, n: string) => { if (!OUT) return; await page.waitForTimeout(600); await page.screenshot({ path: `${OUT}/${theme}-${n}.png` }) }
   const openLib = (page: import('@playwright/test').Page, name: string) => openLibraryFileFull(page, 'Bot 02', name) // double-click its Library card, then Expand: the same viewer, filling the window
 
-  test('one header: glyph, name, Bot, version chip only past v1, share/expand-less/pop out/close; no stacked bars', async ({ page, theme }) => {
+  test('one header in a Stage tab: Bot and time, version history and the rest in one More menu; no name, Close or Expand', async ({ page, theme }) => {
     const full = await openLib(page, 'offsite-plan.md')
-    await expect(full.locator('.viewer-head')).toHaveCount(1)
-    await expect(full.getByRole('textbox', { name: 'File name' })).toHaveValue('offsite-plan.md')
-    await expect(full.locator('.vh-from')).toHaveCount(0) // the owner created this file through the API: "from <Bot>" names only the Bot that made a file (FileViewer: author !== 'owner')
-    await expect(full.getByRole('button', { name: /^Version history/ })).toContainText('v3')
-    for (const n of [/^Share/, 'Restore', 'Pop out', 'Close']) await expect(full.getByRole('button', { name: n })).toHaveCount(1)
-    await expect(full.getByRole('button', { name: /Viewer options|^More for/ })).toHaveCount(0)
+    const head = full.locator('.viewer-head')
+    await expect(head).toHaveCount(1)
+    await expect(head.getByRole('textbox', { name: 'File name' })).toHaveCount(0) // the tab names it
+    await expect(head.locator('.vh-from')).toHaveCount(0) // the owner created this file through the API: "from <Bot>" names only the Bot that made a file (FileViewer: author !== 'owner')
+    await expect(head.getByRole('button', { name: /Close|Expand|Restore|^Pop out|^Share|^Version history/ })).toHaveCount(0)
+    await expect(head.getByRole('button', { name: 'More', exact: true })).toHaveCount(1)
     await expect(full.getByRole('radio', { name: 'View' })).toBeVisible()
     await shot(page, theme, 'md-view-expanded')
-    await full.getByRole('button', { name: /^Version history/ }).click()
+    await head.getByRole('button', { name: 'More', exact: true }).click()
+    for (const n of ['Download', 'Pop out', 'Version history']) await expect(page.getByRole('menuitem', { name: new RegExp(`^${n}`) })).toHaveCount(1)
+    await page.getByRole('menuitem', { name: 'Version history' }).click()
     await expect(page.getByRole('menuitem', { name: /Restore v2/ })).toBeVisible()
     await shot(page, theme, 'md-version-menu')
     await page.keyboard.press('Escape')
-    await full.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.top-rail .bs-tab.on .bs-x').click()
     await expect(full).toHaveCount(0)
     await openLib(page, 'offsite-notes.md')
-    await expect(full.getByRole('button', { name: /^Version history/ })).toHaveCount(0) // a single version: no chip, no stray "v1"
+    await full.getByRole('button', { name: 'More', exact: true }).click()
+    await expect(page.getByRole('menuitem', { name: 'Version history' })).toHaveCount(0) // a single version: no history entry
+    await page.keyboard.press('Escape')
     await expect(full.locator('.viewer-head')).not.toContainText('v1')
     await shot(page, theme, 'md-single-version')
-    await page.keyboard.press('Escape')
-    await expect(full).toHaveCount(0)
   })
 
   test('markdown view and edit are the same page; Edit shows the selection toolbar and the Ask chip', async ({ page, theme }) => {
@@ -166,21 +168,21 @@ test.describe('viewer shell', () => {
     await expect(full.getByLabel('Edit retry.ts')).toBeVisible() // the review editor (file-review PRs) is a textarea over highlighted code, not CodeMirror
     await expect(full.getByRole('status')).toContainText(/Saved|Unsaved|Saving/)
     await shot(page, theme, 'code-edit')
-    await page.keyboard.press('Escape'); await full.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.keyboard.press('Escape'); await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
     await openLib(page, 'venue-photo.png')
     await expect(full.getByRole('radio', { name: 'Edit' })).toHaveCount(0) // read-only: no toggle
     await expect(full.getByRole('button', { name: /^Version history/ })).toHaveCount(0)
     await shot(page, theme, 'image')
-    await full.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
     await openLib(page, 'venue-brief.pdf')
     await expect(full.getByLabel(/^Page 1 of/)).toBeVisible() // the pager is in the header slot
     await expect(full.locator('.vh-slot').getByLabel(/^Page 1 of/)).toBeVisible()
     await shot(page, theme, 'pdf')
-    await full.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
     await openLib(page, 'blank.md')
     await expect(full.getByText('blank.md is empty')).toBeVisible()
     await shot(page, theme, 'empty')
-    await full.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
     // error: the file read fails
     await page.route(new RegExp(`/api/files/${ids.code}$`), (r) => r.fulfill({ status: 200, contentType: 'application/json', body: 'not json' }))
     await openLib(page, 'retry.ts')
@@ -189,7 +191,7 @@ test.describe('viewer shell', () => {
     await page.unroute(new RegExp(`/api/files/${ids.code}$`))
     await full.getByRole('button', { name: 'Retry', exact: true }).click()
     await expect(full.getByText('Could not open')).toHaveCount(0)
-    await full.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
     // loading
     await page.route(new RegExp(`/api/files/${ids.code}$`), async (r) => { await new Promise((x) => setTimeout(x, 2500)); await r.continue().catch(() => {}) }) // the teardown's unrouteAll may have handled it first
     await openLib(page, 'retry.ts')

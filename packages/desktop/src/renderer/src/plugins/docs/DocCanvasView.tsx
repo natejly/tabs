@@ -20,7 +20,7 @@ import { Outline } from '../../components/viewer/Outline'
 import { SelectionBar } from '../../components/viewer/SelectionBar'
 import { ViewerEmpty, ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
 import { CanvasSurface } from './CanvasSurface'
-import { CanvasLiveBar } from './CanvasLive'
+import { CanvasLiveBar, useKeepUpdated } from './CanvasLive'
 import { FileBody } from './FileBody'
 import { CsvView } from './CsvView'
 import { LazyDiff } from './DiffLines'
@@ -133,9 +133,12 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const effView: DocView = docView === 'live' && file && isBigFile(file.text) ? 'source' : docView
   const kind: ViewerKind = isCanvas ? 'canvas' : isFile ? (file ? fileViewerKind(file, viewerFor(file.kind), mdFile, htmlFile) : markdownNotes(item.kind, item.title) ? 'md' : isHtmlName(item.title) ? 'html' : 'code') : 'doc'
   const editable = mode === 'view' && canEditFile
+  const routine = canvas?.refresh ? app.routines.find((r) => r.id === canvas.refresh!.routineId) : undefined
+  const keep = useKeepUpdated(canvas, routine)
   // Side by side is a way of editing markdown, so it sits in the share menu next to the page's other options instead of in a mode menu of its own.
   // A canvas keeps Reload / View source / Save on its surface (CanvasSurface) and versions in the header chip, so its Share menu has none of them.
-  const menuItems: MenuItem[] = isCanvas ? [] : isFile
+  // In a Stage tab the header has no slot buttons, so a canvas's Reload and Keep-updated live in its More menu (Pin comes from the file actions).
+  const menuItems: MenuItem[] = isCanvas ? (host.inTab ? [{ label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } }, { label: 'Keep this updated', icon: 'routines', sub: keep.items }] : []) : isFile
     ? [...(htmlFile ? [{ label: 'Preview', onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []), ...(mdFile ? [{ label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('live'); else { chooseView('split'); setEditing(true) } } } as MenuItem] : [])]
     : [
       { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
@@ -157,7 +160,6 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const content = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
   const onAsk = app.agents.length ? () => { app.navigate(`chat:${bot?.id ?? selectedId ?? app.agents[0]!.id}`); setTimeout(() => emit('prefill', `Draft ${title}: `), 300) } : undefined
   const paper = mdFile && mode === 'view' && !editing
-  const routine = canvas?.refresh ? app.routines.find((r) => r.id === canvas.refresh!.routineId) : undefined
   const canvasTools = [
     { label: 'Reload', icon: 'routines' as const, onClick: () => { setNonce((n) => n + 1); void load() } },
     { label: 'Versions', icon: 'activity' as const, onClick: () => toggle('history') },
@@ -168,8 +170,9 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
     <div className="viewer" onKeyDown={escClose(host)}>
       <ViewerHeader {...host} item={item} kind={kind} title={title} renameable={isFile || isCanvas} agentId={owner} at={isCanvas ? canvas?.updatedAt : file?.updatedAt}
         version={curVersion} history={history} editing={editing && editable} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
-        slot={setSlot} menuItems={menuItems} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
-      {isCanvas && canvas && slot && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}
+        slot={setSlot} menuItems={menuItems} live={isCanvas && keep.linked ? { linked: true, paused: keep.paused } : undefined} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
+      {host.inTab && keep.dialog}
+      {isCanvas && canvas && slot && !host.inTab && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}
       {isFile && review.range && !showChanges && !editing && mode === 'view' && (
         <div className="fr-pending row gap" role="status"><span className="grow">{fileBot?.name ?? 'The Bot'} changed this file and you have not reviewed it.</span><Button type="button" onClick={() => setShowChanges(true)} size="sm">Review changes</Button></div>
       )}

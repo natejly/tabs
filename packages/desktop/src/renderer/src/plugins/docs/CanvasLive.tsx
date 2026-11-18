@@ -6,7 +6,7 @@ import { Icon } from '../../components/icons'
 import { itemFor, openItem } from '../../lib/stage'
 import { buildCron, FREQUENCIES, WEEKDAYS, type Frequency } from '../../lib/routines'
 import { REFRESH_PRESETS, refreshing, statusLine } from '../../lib/canvasLive'
-import { ContextMenu, Modal, Tip, useNow, type MenuItem, Button, Field, Select } from '../../ui'
+import { ContextMenu, Modal, Tip, useNow, type MenuLeaf, Button, Field, Select } from '../../ui'
 
 const PRESENCE_MS = 4000
 
@@ -43,30 +43,36 @@ function CustomSchedule({ onClose, onPick }: { onClose(): void; onPick(cron: str
   )
 }
 
-/** The header's kind slot for a canvas: "Updated 9:00 AM · next 10:00 AM" with a live dot while a routine keeps it current, a Keep-updated menu, and the pin toggle. */
-export function CanvasLiveBar({ canvas, routine }: { canvas: Canvas; routine?: Routine }) {
+/** Keep-updated state for a canvas: the schedule menu items (a group, for a "⋯" menu), the status line, and the Custom… dialog to render. Shared by the bar and the Stage-tab menu. */
+export function useKeepUpdated(canvas: Canvas | null, routine?: Routine) {
   const now = useNow(60_000)
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const [custom, setCustom] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const linked = !!canvas.refresh
+  const linked = !!canvas?.refresh
   const fail = (e: unknown) => setErr(errText(e))
-  const keep = (cron: string) => { setCustom(false); setErr(null); void api.keepCanvasUpdated(canvas.id, cron).catch(fail) }
-  const items: MenuItem[] = [
-    ...REFRESH_PRESETS.map((p): MenuItem => ({ label: p.label, checked: routine?.cron === p.cron, onSelect: () => keep(p.cron) })),
+  const keep = (cron: string) => { if (!canvas) return; setCustom(false); setErr(null); void api.keepCanvasUpdated(canvas.id, cron).catch(fail) }
+  const items: MenuLeaf[] = canvas ? [
+    ...REFRESH_PRESETS.map((p): MenuLeaf => ({ label: p.label, checked: routine?.cron === p.cron, onSelect: () => keep(p.cron) })),
     { label: 'Custom…', onSelect: () => setCustom(true) },
-    ...(linked ? ['sep' as const,
-      ...(routine ? [{ label: 'Refresh now', icon: 'routines' as const, onSelect: () => void api.runRoutine(routine.id).catch(fail) }] : []),
-      { label: 'Stop keeping updated', onSelect: () => void api.stopCanvasUpdates(canvas.id).catch(fail) }] : []),
-  ]
-  const text = statusLine({ updatedAt: canvas.updatedAt, linked, nextRunAt: routine?.nextRunAt, paused: routine ? routine.state !== 'active' : false, now })
+    ...(routine && linked ? [{ label: 'Refresh now', onSelect: () => void api.runRoutine(routine.id).catch(fail) }] : []),
+    ...(linked ? [{ label: 'Stop keeping updated', onSelect: () => void api.stopCanvasUpdates(canvas.id).catch(fail) }] : []),
+  ] : []
+  const paused = routine ? routine.state !== 'active' : false
+  const text = canvas ? statusLine({ updatedAt: canvas.updatedAt, linked, nextRunAt: routine?.nextRunAt, paused, now }) : ''
+  return { items, text, err, linked, paused, dialog: custom ? <CustomSchedule onClose={() => setCustom(false)} onPick={keep} /> : null }
+}
+
+/** The header's kind slot for a canvas outside a Stage tab: "Updated 9:00 AM · next 10:00 AM" with a live dot while a routine keeps it current, a Keep-updated menu, and the pin toggle. */
+export function CanvasLiveBar({ canvas, routine }: { canvas: Canvas; routine?: Routine }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const k = useKeepUpdated(canvas, routine)
   return (
     <>
-      <span className="canvas-status hint" title={err ?? text}>{linked && <span className="live-dot" aria-hidden="true" />}<span className="truncate">{err ?? text}</span></span>
-      <Tip label={linked ? 'Keeping this updated' : 'Keep this updated'}><Button type="button" aria-label="Keep this updated" aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="routines" size={14} /></Button></Tip>
-      <Tip label={canvas.pinned ? 'Unpin' : 'Pin'}><Button type="button" aria-label={canvas.pinned ? 'Unpin' : 'Pin'} aria-pressed={!!canvas.pinned} onClick={() => void api.pinCanvas(canvas.id, !canvas.pinned).catch(fail)} variant="ghost" size="sm" className="icon"><Icon name="pin" size={14} /></Button></Tip>
-      {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={() => setAt(null)} />}
-      {custom && <CustomSchedule onClose={() => setCustom(false)} onPick={keep} />}
+      <span className="canvas-status hint" title={k.err ?? k.text}>{k.linked && <span className="live-dot" aria-hidden="true" />}<span className="truncate">{k.err ?? k.text}</span></span>
+      <Tip label={k.linked ? 'Keeping this updated' : 'Keep this updated'}><Button type="button" aria-label="Keep this updated" aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="routines" size={14} /></Button></Tip>
+      <Tip label={canvas.pinned ? 'Unpin' : 'Pin'}><Button type="button" aria-label={canvas.pinned ? 'Unpin' : 'Pin'} aria-pressed={!!canvas.pinned} onClick={() => void api.pinCanvas(canvas.id, !canvas.pinned).catch(() => {})} variant="ghost" size="sm" className="icon"><Icon name="pin" size={14} /></Button></Tip>
+      {at && <ContextMenu x={at.x} y={at.y} items={k.items} onClose={() => setAt(null)} />}
+      {k.dialog}
     </>
   )
 }
