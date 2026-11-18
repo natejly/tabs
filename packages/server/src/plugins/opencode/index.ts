@@ -15,6 +15,7 @@ import { clearSavedApprovals, defaultEngine, openCodeConfig, openCodeProvider, o
 /** OpenCode as a coding engine for the Claude Code app's sessions (runner, cards, approvals and the Computer tab are shared). It has no tools or app page of its own: Settings > Models reads the routes. */
 registerEngine({
   id: 'opencode',
+  enforcesAsk: true,
   hint: 'Boathouse asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several, and prefer the read, glob and grep tools for files inside the working directory.',
   admit(ctx) {
     if (ctx.plugins.isOff('opencode')) throw new HttpError(409, 'OpenCode is off. Turn it on from the Plugins page, or change the coding engine.')

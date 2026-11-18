@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeConfig, CodeRepo } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, type CodeConfig, type CodeRepo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'
@@ -54,7 +54,7 @@ export async function resolveRepo(ctx: Ctx, agentId: string, asked: string | und
     const last = sessions(ctx).list(agentId).sort((a, b) => b.createdAt - a.createdAt).map((s) => cfg.repos.find((r) => r.id === s.repoId)).find(Boolean)
     const one = cfg.repos.length === 1 ? cfg.repos[0] : undefined
     const r = last ?? one
-    return r ? { repo: r } : { ask: cfg.repos.length ? `Which repo should this run in? Approved: ${names(cfg.repos)}. Ask the owner in plain words, then call claude_code_start again with the name.` : 'No repo is approved yet. Ask the owner in plain words which folder to work in, then call claude_code_start again with its path.' }
+    return r ? { repo: r } : { ask: cfg.repos.length ? `Which repo should this run in? Approved: ${names(cfg.repos)}. Ask the owner in plain words, then call code start again with the name.` : 'No repo is approved yet. Ask the owner in plain words which folder to work in, then call code start again with its path.' }
   }
   const hit = matchRepo(ctx, q)
   if (hit) return { repo: hit }
@@ -69,3 +69,11 @@ export async function resolveRepo(ctx: Ctx, agentId: string, asked: string | und
 
 /** Names only, stable order: the short list the Bot picks from. */
 export const repoNames = (ctx: Ctx): string[] => config(ctx).repos.map((r) => r.label).sort((a, b) => a.localeCompare(b)).slice(0, 12)
+
+/** The Bot's per-turn line: the repos it can name, and what is running now (so "also run the tests" needs no status call, and the Bot never starts a second session by mistake). */
+export function codeContext(ctx: Ctx, agentId: string): string | undefined {
+  const n = repoNames(ctx)
+  const live = sessions(ctx).list(agentId).filter((s) => s.live).slice(0, 4).map((s) => `"${s.title.slice(0, 50)}" (${s.repoId}, ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']})`)
+  const out = [n.length ? `Repos for code start: ${n.join(', ')}.` : '', live.length ? `Running now: ${live.join('; ')}.` : ''].filter(Boolean).join(' ')
+  return out || undefined
+}

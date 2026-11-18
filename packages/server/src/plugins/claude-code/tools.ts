@@ -1,22 +1,27 @@
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeEvent } from '@boathouse/protocol'
+import type { CodeEngineId, CodeEvent } from '@boathouse/protocol'
 import { z } from 'zod'
+import { CODE_ENGINE_LABELS } from '@boathouse/protocol'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { HttpError } from '../../util.js'
+import { WRITES_SURFACE } from '../types.js'
+import { HttpError, errMsg } from '../../util.js'
 import { guardQuickFile } from './quickfile.js'
 import { matchRepo, resolveRepo } from './repos.js'
+import { engineFor, pickEngine } from './engines.js'
+import { pickSession, readIntent } from './intent.js'
+import { contractFor } from './ship.js'
 import { git } from './git.js'
 import { ghProblem } from './gh.js'
 import { measuredLine, prLine } from './facts.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
-import { events, sessions, type Rec } from './store.js'
+import { config, events, sessions, type Rec } from './store.js'
 
-/** Scoped to the calling Bot, like meetings. */
-const own = (c: ToolCtx, id: unknown): Rec => {
-  const s = sessions(c.ctx).get(str(id, 'id'))
-  if (!s || s.agentId !== c.t.agent.id) throw new Error('No such session')
-  return s
+/** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
+const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boolean }): Rec => {
+  const r = pickSession(c.ctx, c.t.agent.id, opt(words), o)
+  if ('ask' in r) throw new Error(`Not sent: ${r.ask}`)
+  return r.s
 }
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. */
 const mark = (c: ToolCtx, s: Rec): void => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ...c.turn.sources])]; save(c.ctx, r) }
@@ -50,44 +55,110 @@ const shipSentence = (i: Record<string, unknown>): string => {
 }
 /** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
 const startApproved = new Set<string>()
-const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume])
+const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort])
+
+const ACTIONS = ['start', 'message', 'finish', 'stop'] as const
+type Action = (typeof ACTIONS)[number]
+const actionOf = (i: Record<string, unknown>): Action => {
+  const a = opt(i.action)
+  if (!ACTIONS.includes(a as Action)) throw new Error(`"action" must be one of ${ACTIONS.join(', ')}`)
+  return a as Action
+}
+/** The words the owner would say to ship it, as the session's instruction: the server's own contract (ship.ts), so the Bot cannot widen what may be pushed. */
+const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.branch ? contractFor(s.ship, s.branch) : 'Commit what is done, then end by naming the branch and what changed.'}`
+
+/** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
+async function deliver(c: ToolCtx, s: Rec, text: string): Promise<string> {
+  mark(c, s)
+  if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
+    const r = await resume(c.ctx, s.id, text)
+    if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
+    return `Resumed "${s.title}" with the message (it had finished and closed). The owner is notified when it ends.`
+  }
+  await steer(c.ctx, s.id, text, 'now')
+  return `Sent to "${s.title}".`
+}
 
 export const codeTools: ToolDef[] = [
   {
-    name: 'claude_code_start',
-    ...GATED,
-    description: "Real multi-file coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. Start a coding session on the owner's Mac. Name the repo yourself: pass its name (an approved repo, or a recent project folder) or an absolute path, taken from what the owner said. Leave repo out to continue in the repo this Bot used last. If the name is unclear or the folder is new, the tool says so: ask the owner in plain words. A new folder gets one Allow card in the chat and starts when the owner taps Allow. The brief must be self-contained: the worker sees nothing else from this chat. It runs in its own new git worktree and task branch by default, and the server adds the pull-request instructions itself. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on the approval card.",
+    name: 'code',
+    parentOnly: true,
+    outboundWhenTainted: true, // ponytail: gated only once tainted (an always-outbound call would card every owner start)
+    taintGate: (i) => i.action !== 'stop', // stopping carries nothing out
+    surface: (i) => (i.action === 'stop' ? undefined : WRITES_SURFACE),
+    description: "Coding sessions on the owner's Mac, run and steered by language. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay). repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
     properties: {
-      repo: S('Repo name or id, or an absolute folder path (optional: omit for the repo used last)'),
-      prompt: S('The brief for the session'),
-      title: S('Short title (default: first line of the brief)'),
-      worktree: S("'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
-      branch: S("Branch/worktree name for 'new' (default: from the title)"),
-      model: S('Model id (default: the configured one)'),
-      resume: S('Resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
+      action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop' },
+      prompt: S('start: the brief. message: what to tell the session'),
+      repo: S('start: repo name, or an absolute folder path (omit for the repo used last)'),
+      title: S('start: short title (default: first line of the brief)'),
+      engine: S("start: the coding engine in the owner's words, e.g. codex, opencode, claude (default: the Bot's setting)"),
+      model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
+      effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
+      worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
+      resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
+      session: S('message, finish, stop: the session id, or words from its title, repo or engine (omit for the one running session)'),
     },
-    required: ['prompt'],
-    // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR.
+    required: ['action'],
+    // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR. Anything unclear is refused here, before a card.
     async prepare(i, c) {
+      const act = actionOf(i)
+      if (act === 'message' || act === 'finish') {
+        const s = which(c, i.session)
+        if (act === 'message') str(i.prompt, 'prompt')
+        return { ...i, session: s.id, about: `"${s.title}" in ${s.repoId}` }
+      }
+      if (act === 'stop') return i
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
       const r0 = await resolveRepo(c.ctx, c.t.agent.id, opt(q.repo))
+      if ('ask' in r0) throw new Error(`Not started: ${r0.ask}`)
+      let dflt: ReturnType<typeof pickEngine> = 'claude-code'
+      try { dflt = pickEngine(c.ctx, c.t.agent.id) } catch (e) { if (!opt(q.engine)) throw new Error(`Not started: ${errMsg(e)}`) }
+      const it = readIntent({ engine: opt(q.engine), model: opt(q.model), effort: opt(q.effort) }, dflt)
+      const eng = it.engine ?? dflt
+      if (it.engine && it.engine !== 'claude-code') { // asked for by name: it must really be there, never silently swapped for another engine
+        const e = engineFor({ engine: it.engine })
+        try { if (!e) throw new HttpError(409, `${CODE_ENGINE_LABELS[it.engine]} is not available`); e.admit(c.ctx) } catch (x) { throw new Error(`Not started: ${errMsg(x)} Ask the owner whether to use ${CODE_ENGINE_LABELS[dflt]} instead.`) }
+      }
+      const { engine: _e, model: _m, effort: _f, ...rest } = q
+      const mapped = { ...rest, engine: eng, ...(it.model ? { model: it.model } : {}), ...(it.effort ? { effort: it.effort } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}) }
       const repo = 'repo' in r0 ? r0.repo : undefined
       const w = opt(q.worktree)
-      if (!repo || opt(q.resume) || (w && w !== 'new')) return 'shipPreview' in g ? q : g
-      const branch = opt(q.branch) ?? defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60))
+      if (!repo || opt(q.resume) || (w && w !== 'new')) return mapped
+      const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60), config(c.ctx).branchPrefix)
       const why = await git(repo.path, ['remote', 'get-url', 'origin']).then(() => ghProblem(), () => 'There is no origin remote')
-      return { ...q, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
+      return { ...mapped, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
     },
-    write: true,
-    summary: (i, x) => `Start Claude Code in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`,
-    detail: (i) => { const { shipPreview: _p, ...rest } = i; return `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() },
-    approved(i) { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) },
+    summary: (i, x) => {
+      const act = actionOf(i)
+      if (act === 'stop') return `Stop coding session ${String(i.session ?? '')}`.trim()
+      if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}`
+      if (act === 'finish') return `Finish coding session ${String(i.about ?? i.session)}: commit, push its task branch and open the pull request when allowed`
+      const label = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
+      return `Start ${label} in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
+    },
+    detail: (i) => { const { shipPreview: _p, action, ...rest } = i; return action === 'start' ? `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() : String(i.prompt ?? '') },
+    approved(i) { if (i.action === 'start') { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },
     async run(i, c) {
+      const act = actionOf(i)
+      if (act === 'stop') {
+        const s = which(c, i.session, { live: true })
+        await stop(c.ctx, s.id)
+        return `Stopped "${s.title}".`
+      }
+      if (act === 'message') return deliver(c, which(c, i.session), str(i.prompt, 'prompt'))
+      if (act === 'finish') {
+        const s = which(c, i.session)
+        if (s.result?.pr?.state === 'open') return `"${s.title}" already has an open pull request: ${s.result.pr.url}. Nothing more to do; the owner reviews and merges it.`
+        const out = await deliver(c, s, shipText(s))
+        return `${out} ${s.ship?.mode === 'pr' ? 'It will push its task branch and open the pull request; the owner approves any push the start did not already cover.' : `Nothing will be pushed: ${s.ship?.why ?? 'pushing is not possible here'}.`} Do not claim a push or pull request until code_status says so.`
+      }
       const resume = opt(i.resume)
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const prompt = str(i.prompt, 'prompt')
-      const brief = { prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume }
+      const engine = opt(i.engine) as CodeEngineId | undefined // already mapped by prepare; a direct call (owner click, test) is read the same way
+      const brief = { prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), effort: opt(i.effort) as Rec['effort'], engine, resume }
       const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
       if ('ask' in r) return `Not started: ${r.ask}`
       if ('unapproved' in r) {
@@ -103,24 +174,24 @@ export const codeTools: ToolDef[] = [
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use claude_code_status only when the owner asks.`
+      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
     },
   },
   {
-    name: 'claude_code_status',
+    name: 'code_status',
     readOnly: true,
     poll: true,
-    description: "The worker tree. Without an id: this Bot's Claude Code sessions, each as id · title · state · cost · step · turn id, then who started it and the last brief it was given. With an id: that session's details, last message, files, measured result (phase, commits, pull request) and recent activity. Use the turn id as expectedTurnId when steering.",
-    properties: { id: S('Session id (optional)') },
+    description: "How the coding sessions are going. Without a session: this Bot's sessions, each as id · title · state · cost · step, then who started it and the last brief. With one (an id, or words from its title or repo): its details, last message, files, measured result (phase, commits, pull request) and recent activity.",
+    properties: { session: S('Session id, or words from its title, repo or engine (optional)') },
     required: [],
-    summary: (i) => (i.id ? `Check coding session ${String(i.id)}` : 'List coding sessions'),
+    summary: (i) => (i.session ? `Check coding session ${String(i.session)}` : 'List coding sessions'),
     async run(i, c) {
-      if (typeof i.id !== 'string' || !i.id) {
+      if (!opt(i.session)) {
         const all = sessions(c.ctx).list(c.t.agent.id)
         all.forEach((s) => readTainted(c, s)) // each row carries the worker's step text
         return all.sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.'
       }
-      const s = own(c, i.id)
+      const s = which(c, i.session)
       readTainted(c, s) // the whole final text (16 KB) is worker output
       const recent = events(c.ctx, s.id, 0, 5000).slice(-20).map(oneLine)
       return [
@@ -131,63 +202,6 @@ export const codeTools: ToolDef[] = [
         ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [await evidenceOfAsync(s)] : []),
         'Recent activity:', ...recent,
       ].join('\n')
-    },
-  },
-  {
-    name: 'claude_code_steer',
-    ...GATED,
-    description: 'Send an instruction to a live Claude Code session, delivered now (mid-turn, or it wakes an idle one into a new turn). A session that finished and was closed is resumed with your message. Pass expectedTurnId from claude_code_status so you do not steer a turn that already ended.',
-    properties: { id: S('Session id'), text: S('What to tell the session'), expectedTurnId: S('Turn id from claude_code_status; rejected if the session has moved on') },
-    required: ['id', 'text'],
-    write: true,
-    summary: (i) => `Steer coding session ${String(i.id)}`,
-    detail: (i) => String(i.text ?? ''),
-    async run(i, c) {
-      const s = own(c, i.id)
-      mark(c, s)
-      if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) { // closed after its turn: the same gated resume path
-        const want = opt(i.expectedTurnId)
-        if (want && want !== s.turnId) throw new HttpError(409, `Stale turn: expected ${want} but the session is on turn ${s.turnId ?? '(none)'}; check claude_code_status and retry`)
-        const r = await resume(c.ctx, s.id, str(i.text, 'text'))
-        if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-        return `Resumed "${s.title}" with your message (it had finished and closed).`
-      }
-      await steer(c.ctx, s.id, str(i.text, 'text'), 'now', undefined, opt(i.expectedTurnId))
-      return `Sent to "${s.title}".`
-    },
-  },
-  {
-    name: 'claude_code_resume',
-    ...GATED,
-    description: 'Start a new turn on a stopped or closed Claude Code session (optionally with a new prompt). On a session that is still live (even idle, waiting for input) a prompt is delivered to it as a new turn.',
-    properties: { id: S('Session id'), prompt: S('What to do next (default: continue)') },
-    required: ['id'],
-    write: true,
-    summary: (i) => `Resume coding session ${String(i.id)}`,
-    async run(i, c) {
-      const s = own(c, i.id)
-      mark(c, s)
-      if (liveRec(c.ctx, s.id)) { // status says idle while resume used to refuse: deliver instead (same gate as steer)
-        const p = opt(i.prompt)
-        if (!p) return `"${s.title}" is already live (${s.state}). Use claude_code_steer to send it work.`
-        await steer(c.ctx, s.id, p, 'now')
-        return `Sent to live session "${s.title}" as a new turn. The owner is notified when it ends.`
-      }
-      const r = await resume(c.ctx, s.id, opt(i.prompt))
-      if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-      return `Resumed "${s.title}". The owner is notified when it ends.`
-    },
-  },
-  {
-    name: 'claude_code_stop',
-    description: 'Stop a Claude Code session (its worktree and commits stay; the owner can resume it).',
-    properties: { id: S('Session id') },
-    required: ['id'],
-    summary: (i) => `Stop coding session ${String(i.id)}`,
-    async run(i, c) {
-      const s = own(c, i.id)
-      await stop(c.ctx, s.id)
-      return `Stopped "${s.title}".`
     },
   },
 ]
