@@ -118,8 +118,8 @@ export interface ToolDef {
   streamInput?: true
   /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
   readOnly?: boolean
-  /** Offered only while this returns true (default: always). */
-  when?(ctx: Ctx, agent: Agent): boolean
+  /** Offered only while this returns true (default: always). `session` is the model session of the turn building its tool list (undefined when none is known). */
+  when?(ctx: Ctx, agent: Agent, session?: string): boolean
   /** Why `when` is false, shown to the Bot when it calls the tool anyway ("needs an OpenAI key", "turned off in Settings › X"). */
   whenNot?: string
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
