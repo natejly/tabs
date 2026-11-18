@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner, Sec } from '../pages/common'
-import { Segmented, Skeleton, Button } from '../ui'
+import { Segmented, Skeleton, Button, Select } from '../ui'
 import { blockTitles, forRendering } from '../lib/systemPrompt'
 import { Markdown } from './Markdown'
 
@@ -54,7 +54,7 @@ export function SystemPromptView({ agentId }: { agentId?: string }) {
       <p className="hint">What this Bot is told before every conversation. Per-turn notes such as the clock are added to each message and are not shown. Read-only.</p>
       {!agentId && (
         <label className="row gap"><span className="item-title">Bot</span>
-          <select value={id} onChange={(e) => setPicked(e.target.value)} aria-label="Bot">{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          <Select label="Bot" className="inline" value={id} onChange={setPicked} options={bots.map((a) => ({ value: a.id, label: a.name }))} />
         </label>
       )}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />

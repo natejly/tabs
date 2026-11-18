@@ -6,7 +6,7 @@ import { Icon } from '../../components/icons'
 import { itemFor, openItem } from '../../lib/stage'
 import { buildCron, FREQUENCIES, WEEKDAYS, type Frequency } from '../../lib/routines'
 import { REFRESH_PRESETS, refreshing, statusLine } from '../../lib/canvasLive'
-import { ContextMenu, Modal, Tip, useNow, type MenuItem, Button } from '../../ui'
+import { ContextMenu, Modal, Tip, useNow, type MenuItem, Button, Field, Select } from '../../ui'
 
 const PRESENCE_MS = 4000
 
@@ -35,8 +35,8 @@ function CustomSchedule({ onClose, onPick }: { onClose(): void; onPick(cron: str
   return (
     <Modal size="sm" title="Keep this updated" onClose={onClose} footer={<><Button type="button" onClick={onClose}>Cancel</Button><Button type="button" onClick={() => onPick(buildCron(freq, time, dow))} variant="primary">Keep updated</Button></>}>
       <div className="stack gap">
-        <label className="stack gap">How often<select value={freq} onChange={(e) => setFreq(e.target.value as Frequency)}>{FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>
-        {freq === 'weekly' && <label className="stack gap">Day<select value={dow} onChange={(e) => setDow(e.target.value)}>{WEEKDAYS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></label>}
+        <Field label="How often">{(id) => <Select id={id} label="How often" value={freq} onChange={(v) => setFreq(v as Frequency)} options={FREQUENCIES} />}</Field>
+        {freq === 'weekly' && <Field label="Day">{(id) => <Select id={id} label="Day" value={dow} onChange={setDow} options={WEEKDAYS} />}</Field>}
         <label className="stack gap">{freq === 'hourly' ? 'Minute past the hour' : 'Time'}<input className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
       </div>
     </Modal>
