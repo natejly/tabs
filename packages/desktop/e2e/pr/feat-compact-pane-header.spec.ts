@@ -39,15 +39,13 @@ test('compact pane identity, compact page chip with options popover, site icon o
 
     // 2. A Browser page: its own icon (fetched by main, shown as a data: image), not the globe.
     await page.keyboard.press('ControlOrMeta+t')
-    { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+    { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
     await gotoUrl(page, url)
     await expect(page.locator('.bs-tab', { hasText: 'Icon Fixture' })).toBeVisible()
-    await page.locator('.sw-btn').first().click() // the switcher rows carry the page's icon
-    const tabIcon = page.locator('.sw-menu .sw-row img.favicon').first()
+    const tabIcon = page.locator('.top-rail .bs-tab img.favicon').first() // the strip's tab carries the page's icon
     await expect(tabIcon).toHaveCount(1, { timeout: 15_000 })
     expect(await tabIcon.getAttribute('src')).toMatch(/^data:image\/png;base64,/)
     await expect.poll(() => tabIcon.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(16) // it decoded: the CSP let the data: image through
-    await page.keyboard.press('Escape')
 
     // 3. Ask the Bot: the chat opens beside the page with a compact chip; the text option lives in a popover.
     await attachOpenPage(page, 'Icon Fixture')

@@ -10,7 +10,7 @@ const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/top-rail'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 async function newPage(page: Page): Promise<void> {
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
 }
 async function stageOn(page: Page): Promise<void> {
@@ -29,29 +29,28 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
   await expect(rail).toBeVisible()
   expect((await rail.boundingBox())!.height).toBe(40)
   expect(await rail.evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region'))).toBe('drag') // empty rail drags the window
-  for (const sel of ['.stage-open', '.chat-id', '[data-layout-btn]']) expect(await rail.locator(sel).first().evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')), sel).toBe('no-drag')
+  for (const sel of ['.chat-id', '[data-layout-btn]']) expect(await rail.locator(sel).first().evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region')), sel).toBe('no-drag')
   await expect(page.locator('.stage-seg, .stage-bar, .cs-float, .chat-bar')).toHaveCount(0) // the segmented row, the floating controls and the chat's own header are gone
   // hidden: the pill (centred over the chat), Open and the layout control
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   const pill = (await rail.locator('.chat-id').boundingBox())!, chat = (await page.locator('.cs-chat').boundingBox())!
   expect(Math.abs(pill.x + pill.width / 2 - (chat.x + chat.width / 2))).toBeLessThan(40)
   await shot('hidden')
-  // one page: 80px of chrome above it (the rail and the page toolbar)
+  // one page: 40px of chrome above it (the rail is the one toolbar row)
   await newPage(page)
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
-  const bar = page.locator('.stage-item[data-kind="web"]:not(.kept) .web-bar')
-  const rb = (await rail.boundingBox())!, wb = (await bar.boundingBox())!
-  expect(rb.height + wb.height).toBe(80)
-  expect(Math.abs(wb.y - (rb.y + rb.height))).toBeLessThanOrEqual(1)
+  await expect(page.locator('.web-bar')).toHaveCount(0) // no second toolbar row
+  const rb = (await rail.boundingBox())!, pg = (await page.locator('.stage-item[data-kind="web"]:not(.kept)').boundingBox())!
+  expect(rb.height).toBe(40)
+  expect(Math.abs(pg.y - (rb.y + rb.height))).toBeLessThanOrEqual(1)
   await expect(rail.locator('[data-pin="details"]')).toBeVisible()
   await expect(rail.getByRole('tab', { name: /New page|Details/ }).first()).toBeVisible()
   // the tab strip's strip colour is the sunk tone, darker than the panel
   const bg = (sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundColor)
   expect(await bg('.top-rail')).not.toBe(await bg('.stage-body'))
   await newPage(page)
-  const sw = rail.locator('.sw-btn')
-  await expect(sw).toHaveText('2') // the count is every tab open, and it is one number
-  await expect(sw).toHaveAttribute('aria-label', /, 2 open$/)
+  await expect(rail.locator('.sw-btn')).toHaveCount(0) // no count in the rail
+  await expect(rail.locator('.bs-tab')).toHaveCount(2)
   await shot('split-tabs')
   // the pill opens the chat's menu
   await rail.locator('.chat-id').click()
@@ -446,7 +445,7 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
   // ⌘-click the page's tab: it opens beside the file
   await page.locator('.top-rail .bs-tab', { hasText: 'New page' }).locator('.bs-body').click({ modifiers: [MOD] })
   await expect(halves).toHaveCount(2)
-  await expect(page.locator('.stage-item.split[data-kind="web"] .web-bar')).toBeVisible() // each half has its own toolbar
+  await expect(page.locator('.stage-item.split[data-kind="web"]')).toBeVisible() // the page's toolbar is the rail's row
   await expect(page.locator('.stage-item.split[data-kind="file"]')).toBeVisible()
   const half = page.locator('.stage-half')
   await expect(half).toBeVisible()

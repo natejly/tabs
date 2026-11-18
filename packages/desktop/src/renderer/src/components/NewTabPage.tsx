@@ -115,20 +115,20 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
       <div className="ntp-col">
         <div className="ntp-field">
           <Icon name="search" size={16} />
-          <input ref={input} autoFocus value={text + comp} onChange={type} onFocus={(e) => e.currentTarget.select?.()} placeholder="Search, type an address, or open something from your Library" aria-label="Search or type an address" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="both" autoComplete="off" spellCheck={false} />
+          <input ref={input} autoFocus value={text + comp} onChange={type} onFocus={(e) => e.currentTarget.select?.()} placeholder="Search or type an address" aria-label="Search or type an address" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="both" autoComplete="off" spellCheck={false} />
         </div>
-        <p className="ntp-keys">↵ open here · ⇧↵ open beside · ⌥↵ in background · Tab next group{onClose ? ' · Esc close tab' : ''}</p>
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
               <header className="ntp-head"><h3>{s.title}</h3>{s.more && <button type="button" className="ntp-more" tabIndex={-1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</button>}</header>
-              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={24} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
-              {s.layout === 'grid' && <div className="ntp-grid">{s.rows.map((r) => <div key={r.id} className={`ntp-card${at(r) === idx ? ' sel' : ''}`} {...common(r)}><span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span><span className="ntp-text"><span className="truncate">{r.label}</span><span className="ntp-sub truncate">{r.sub}</span></span></div>)}</div>}
+              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
               {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
                 <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>
                   <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
-                  <span className="ntp-text inline"><span className="truncate">{r.status && <i className={`ob-dot ${r.status}`} aria-hidden="true" />}{r.label}</span>{r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
-                  <span className="ntp-hint">{r.hint}</span>
+                  <span className="ntp-text inline"><span className="truncate">{r.label}</span>{text.trim() && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
+                  {at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
+                  {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />Live</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
+                  {at(r) === idx && <kbd className="ntp-ent" aria-hidden="true">↵</kbd>}
                 </div>
               ))}</div>}
             </section>
