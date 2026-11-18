@@ -216,12 +216,13 @@ test.describe('appearance', () => {
   })
 })
 
-test('a new Bot has Your Chrome on by default; the extension pairing refuses a request with no Origin', async ({ env }) => {
+test('a new Bot has the Bot browser on by default; the Chrome extension routes are gone', async ({ env }) => {
   const bot = await call(env, 'POST', '/api/agents', { name: 'Chrome default' })
   const got = ((await call(env, 'GET', '/api/agents')) as { id: string; plugins?: string[] }[]).find((a) => a.id === bot.id)!
-  expect(got.plugins).toContain('chromectl')
+  expect(got.plugins).toContain('boathouse-browser')
+  expect(got.plugins).not.toContain('chromectl')
   const r = await fetch(`${env.url}/api/chromectl/pair`, { method: 'POST' })
-  expect([401, 403]).toContain(r.status)
+  expect([401, 404]).toContain(r.status)
 })
 
 test('embed resize: drag the grip left, then right, ends at start minus the net drag (not full width)', async ({ page, env }) => {

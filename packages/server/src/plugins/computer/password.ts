@@ -1,8 +1,8 @@
 import type { Ctx } from '../../ctx.js'
-import { browserFor } from './browser.js'
+import { boxBrowserFor as browserFor } from './browser.js'
 import type { CdpClient } from './cdp.js'
 import { attach, originOf } from './pagemap.js'
-import { SEND_VERBS } from '../chromectl/policy.js'
+import { SEND_VERBS } from '../boathouse-browser/policy.js'
 
 export type Sensitive = 'login' | 'payment' | 'send'
 

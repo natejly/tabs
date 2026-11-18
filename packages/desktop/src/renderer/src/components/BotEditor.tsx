@@ -1,4 +1,4 @@
-import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 
@@ -15,7 +15,7 @@ import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Crewmate } from './crewmate/Crewmate'
 import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
 import { askConfirm, Field, Modal, Spinner, Switch, Button, Tip, Checkbox, Tabs } from '../ui'
-import { ModelField, useProviders } from './ModelSelect'
+import { ModelField } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
 import { MemoryPage } from '../plugins/memory/SettingsMemory'
@@ -37,20 +37,6 @@ const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinkin
 const MOOD_CALL: Record<Mood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love' }
 const moodLine = (m: Mood) => (MOOD_LABEL[m] === MOOD_CALL[m] ? MOOD_CALL[m] : `${MOOD_LABEL[m]} · ${MOOD_CALL[m]}`)
 const MATE_COLOR_IDS = Object.keys(MATE_COLORS) as MateColor[]
-
-/** Who drives the owner's Chrome. OpenAI Decisions needs an OpenAI key; the fallback is used when the key can't reach the Decisions model. */
-function BrowserAgentFields({ agent, fallback, onAgent, onFallback }: { agent: BrowserAgent; fallback: string; onAgent(v: BrowserAgent): void; onFallback(v: string): void }) {
-  const { list } = useProviders()
-  const oa = list?.find((p) => p.id === 'openai')
-  const keyed = !!oa?.connected
-  const models = keyed ? (oa?.models ?? []) : []
-  return (
-    <>
-      <Field label="Browser agent">{(id) => <><select id={id} value={agent === 'model' ? 'default' : agent} onChange={(e) => onAgent(e.target.value as BrowserAgent)}><option value="default">Bot's model (default)</option><option value="openai-ultrafast">OpenAI Ultrafast</option><option value="openai-decisions">OpenAI Decisions (step loop)</option></select><span className="hint desc">{agent === 'default' || agent === 'model' ? "Who drives your Chrome. The default is the Bot's own model, so a cheap model never acts on untrusted pages. Ultrafast (needs an OpenAI key) hands browsing tasks to a fast OpenAI model that picks each step in one quick request." : "Who drives your Chrome. Ultrafast hands browsing tasks to a fast OpenAI model that picks each step in one quick request, and switches to the slower Decisions step loop if it gets stuck; the owner still approves risky steps."}</span></>}</Field>
-      {(agent === 'openai-ultrafast' || agent === 'openai-decisions') && <Field label="Browser fallback model">{(id) => <><select id={id} value={fallback} onChange={(e) => onFallback(e.target.value)}><option value="">Default</option>{fallback && !models.some((m) => m.id === fallback) && <option value={fallback}>{[...(oa?.models ?? []), ...(oa?.unavailable ?? [])].find((m) => m.id === fallback)?.label ?? fallback} (not connected)</option>}{models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><span className="hint desc">Used when your key can't reach the Decisions model.</span></>}</Field>}
-    </>
-  )
-}
 
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
@@ -182,8 +168,6 @@ export function BotEditor() {
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
   const [ambition, setAmbition] = useState<AmbitionLevel>(existing?.ambition ?? 'high')
-  const [browserAgent, setBrowserAgent] = useState<BrowserAgent>(existing?.browserAgent ?? 'default')
-  const [browserFallback, setBrowserFallback] = useState(existing?.browserFallbackModel ?? '')
   const [codeRunsOn, setCodeRunsOn] = useState<CodeRunsOn>(existing?.codeRunsOn ?? 'mac')
   const [codingEngine, setCodingEngine] = useState<CodeEngineId | ''>(existing?.codingEngine ?? '')
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
@@ -269,9 +253,9 @@ export function BotEditor() {
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(browserAgent !== (existing.browserAgent ?? 'default') ? { browserAgent } : {}), ...(browserFallback !== (existing.browserFallbackModel ?? '') ? { browserFallbackModel: browserFallback } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine !== (existing.codingEngine ?? '') ? { codingEngine } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine !== (existing.codingEngine ?? '') ? { codingEngine } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(browserAgent !== 'default' ? { browserAgent } : {}), ...(browserFallback ? { browserFallbackModel: browserFallback } : {}), ...(codeRunsOn !== 'mac' ? { codeRunsOn } : {}), ...(codingEngine ? { codingEngine } : {}) })
+        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(codeRunsOn !== 'mac' ? { codeRunsOn } : {}), ...(codingEngine ? { codingEngine } : {}) })
         const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
         if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {
@@ -495,7 +479,6 @@ export function BotEditor() {
                 <Field setting="models.per-bot" label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
                 <Field setting="models.per-bot-coding-engine" label="Coding engine">{(id) => <><select id={id} value={codingEngine} onChange={(e) => setCodingEngine(e.target.value as CodeEngineId | '')}><option value="">Use default</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select><span className="hint desc">Which CLI runs this Bot's coding sessions. The default is in Settings, Models.</span></>}</Field>
                 <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
-                <BrowserAgentFields agent={browserAgent} fallback={browserFallback} onAgent={setBrowserAgent} onFallback={setBrowserFallback} />
                 <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
                 {existing && <BotPermissions agent={agents.find((a) => a.id === existing.id) ?? existing} devMode={devMode} onSaved={refreshAgents} />} {/* live row: the editor's own copy is from when it opened, so a Remove would not show */}
                 {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}

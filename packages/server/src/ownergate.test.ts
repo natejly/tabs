@@ -5,7 +5,7 @@ import { serve } from '@hono/node-server'
 import { createApp } from './http.js'
 import { ensureToken } from './config.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
-import { chromeTool } from './plugins/chromectl/tool.js'
+import { browserTool } from './plugins/boathouse-browser/tool.js'
 import type { PluginManifest } from './plugins/types.js'
 import { runWidgetAction } from './plugins/core/widgets.js'
 import { goodFolder } from './fixtures/pkg/zip.js'
@@ -92,21 +92,19 @@ test('F2: a device cannot change halted/autoReview/disabledPlugins/toolPolicy (P
   const own = ensureToken(root)
   try {
     const s = ctx.settings.get()
-    const changes: Record<string, unknown>[] = [{ halted: !s.halted }, { autoReview: { ...s.autoReview, isEnabled: !s.autoReview.isEnabled } }, { disabledPlugins: ['chromectl'] }, { toolPolicy: { bash: 'allow' } }]
+    const changes: Record<string, unknown>[] = [{ halted: !s.halted }, { autoReview: { ...s.autoReview, isEnabled: !s.autoReview.isEnabled } }, { disabledPlugins: ['boathouse-browser'] }, { toolPolicy: { bash: 'allow' } }]
     for (const c of changes) assert.equal(await hit('dev-token', 'PUT', '/api/settings', { ...s, ...c }), 403, JSON.stringify(c))
     assert.equal(await hit('dev-token', 'GET', '/api/settings'), 200)
     assert.equal(await hit('dev-token', 'PUT', '/api/settings', s), 200) // unchanged page back
     assert.equal(await hit('dev-token', 'POST', '/api/approvals/x/rule', { actionHash: 'a'.repeat(64) }), 403)
-    assert.equal(await hit('dev-token', 'PUT', '/api/apps/chromectl/tools/chrome', { policy: 'allow' }), 403)
-    assert.equal(await hit('dev-token', 'PUT', '/api/plugins/chromectl/enabled', { enabled: false }), 403)
-    assert.equal(await hit('dev-token', 'PUT', '/api/chromectl/sites', { sites: ['evil.com'] }), 403)
-    assert.equal(await hit('dev-token', 'GET', '/api/chromectl/status'), 403) // chromectl API is owner-only, extension reads over its socket
+    assert.equal(await hit('dev-token', 'PUT', '/api/apps/boathouse-browser/tools/boathouse_browser', { policy: 'allow' }), 403)
+    assert.equal(await hit('dev-token', 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: false }), 403)
+    assert.equal(await hit('dev-token', 'GET', '/api/boathouse-browser/status'), 403) // the browser API is owner-only
     // owner passes the gate on each (a missing target is 404/other, never 403)
     for (const c of changes) assert.equal(await hit(own, 'PUT', '/api/settings', { ...ctx.settings.get(), ...c }), 200, JSON.stringify(c))
     assert.notEqual(await hit(own, 'POST', '/api/approvals/x/rule', { actionHash: 'a'.repeat(64) }), 403)
-    assert.notEqual(await hit(own, 'PUT', '/api/apps/chromectl/tools/chrome', { policy: 'allow' }), 403)
-    assert.notEqual(await hit(own, 'PUT', '/api/plugins/chromectl/enabled', { enabled: true }), 403)
-    assert.equal(await hit(own, 'PUT', '/api/chromectl/sites', { sites: ['ok.com'] }), 200)
+    assert.notEqual(await hit(own, 'PUT', '/api/apps/boathouse-browser/tools/boathouse_browser', { policy: 'allow' }), 403)
+    assert.notEqual(await hit(own, 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true }), 403)
   } finally { server.close(); cleanup() }
 })
 
@@ -199,7 +197,7 @@ test('Always on a trusted-site card is owner-only: a device approves this call b
   } finally { server.close(); cleanup() }
 })
 
-test('Always on a chromectl card: only the owner click reaches the site write (device: approved, nothing written)', async () => {
+test('Always on a browser card: only the owner click reaches the site write (device: approved, nothing written)', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin])
   const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
   await new Promise((r) => server.once('listening', r))
@@ -216,7 +214,7 @@ test('Always on a chromectl card: only the owner click reaches the site write (d
       await fetch(`${base}/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'always', actionHash: a.actionHash }) })
       const g = await p
       assert.ok(g.ok && g.always)
-      chromeTool.approved!(input, { ctx, t, turn: { source: 'user' } as never, always: !!(g.ok && g.always), ownerAlways: !!(g.ok && g.ownerAlways) }) // what the loop passes; no _host, so no task grant
+      browserTool.approved!(input, { ctx, t, turn: { source: 'user' } as never, always: !!(g.ok && g.always), ownerAlways: !!(g.ok && g.ownerAlways) }) // what the loop passes; no _host, so no task grant
     }
     assert.deepEqual(ctx.settings.get().trustedDomains, ['chrome-b.example'])
   } finally { server.close(); cleanup() }
