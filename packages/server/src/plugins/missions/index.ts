@@ -40,6 +40,7 @@ const plugin: PluginManifest = {
   alwaysOn: true,
   collections: ['missions', 'mission_events'],
   widgets: { 'missions.need': needCard },
+  ownsSession: (ctx, sid) => missions(ctx).list().some((m) => m.leadThreadId === sid || m.plan.some((s) => s.sessionId === sid)),
   denyTool: (ctx, t, def) => (!def.readOnly && paused(ctx, t.mSessionId) ? 'Mission paused: the owner paused or stopped this mission, so this action did not run. Do not retry it.' : undefined),
   async notes(ctx, _agent, m) {
     const text = m.t ? turnNote(ctx, m.t.mSessionId) : undefined
