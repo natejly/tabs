@@ -13,6 +13,7 @@ import { config, repoOf, type Rec } from './store.js'
 import { redactSecrets } from '../../redact.js'
 import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gate.js'
 import { triage } from '../../decisions.js'
+import { forgeRule } from './forge/index.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
@@ -148,6 +149,8 @@ function argvRule(i: PolicyInput, argv: string[]): R {
     const k = args.findIndex((x) => /^-[a-zA-Z]*c$/.test(x))
     return k >= 0 && args[k + 1] ? worst(commandRules(i, args[k + 1]!)) : G('runs a shell script')
   }
+  const fr = forgeRule(name, args) // glab, tea and `az repos pr show|list`; everything else az does still asks below
+  if (fr) return fr
   if (NET_OUT.has(name)) return QO(`${name} can send data off this machine or touch the system`)
   if (DEPLOY_CMDS.has(name)) return QO(`${name} deploys or changes cloud resources`)
   if (name === 'curl' || name === 'wget') {
