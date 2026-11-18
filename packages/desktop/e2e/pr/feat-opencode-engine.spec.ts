@@ -131,3 +131,58 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await call(env, 'PATCH', `/api/agents/${bot}`, { codingEngine: '' })
   for (const s of await sessions()) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
 })
+
+test('OpenCode models: switch them on in Settings > Models, pick an opencode: model for a Bot, switch them off', async ({ page, env, theme }) => {
+  test.skip(!BIN, 'opencode is not installed')
+  test.setTimeout(180_000)
+  const bot = env.throwaway
+  const reachable = await call(env, 'GET', '/api/opencode/status?fresh=1')
+  test.skip(reachable.state === 'not_installed', 'the server did not get the OpenCode test seams (an earlier spec started it)')
+  const MODEL = 'opencode:fake/fake-1'
+  const modelOptions = async (label: string) => page.getByRole('combobox', { name: label, exact: true }).first().locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
+  await call(env, 'PUT', '/api/opencode/bot-models', { enabled: false })
+
+  // Settings > Models: the card shows the switch, off. While it is off no picker offers an OpenCode model (only usable models are listed).
+  await openSettingsPage(page, 'models')
+  const card = page.locator('[data-setting="models.opencode"]')
+  await expect(card.getByText('Ready')).toBeVisible({ timeout: 30_000 })
+  const sw = card.getByRole('switch', { name: 'Use OpenCode models for Bots' })
+  await expect(sw).toBeVisible()
+  await expect(sw).not.toBeChecked()
+  expect((await modelOptions('Main model')).filter((v) => v.startsWith('opencode:'))).toEqual([])
+
+  // On: the models of the OpenCode sign-in are listed in the card and become pickable, under their own group.
+  await sw.click()
+  await expect(sw).toBeChecked({ timeout: 30_000 })
+  await expect(card).toContainText('1 model available: Fake 1 · fake')
+  await shot(page, 'settings-opencode-models', theme)
+  await expect.poll(async () => (await modelOptions('Main model')).filter((v) => v.startsWith('opencode:')), { timeout: 20_000 }).toEqual([MODEL])
+  await expect(page.getByRole('combobox', { name: 'Main model', exact: true }).first().locator('optgroup[label="Your OpenCode sign-in"]')).toHaveCount(1)
+  const providers = await call(env, 'GET', '/api/providers')
+  expect(providers.find((p: { id: string }) => p.id === 'opencode')).toMatchObject({ connected: true, models: [{ id: MODEL, pays: 'plan' }] })
+  // the route is owner only: no token, no switch
+  expect((await fetch(env.url + '/api/opencode/bot-models', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"enabled":false}' })).status).toBe(401)
+
+  // The Bot's own model, from its editor's Model select.
+  await page.locator(`.rail-bot[data-id="${bot}"]`).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
+  const dlg = page.getByRole('dialog')
+  await dlg.getByText('More', { exact: true }).click()
+  const pick = dlg.getByRole('combobox', { name: 'Model', exact: true })
+  await expect(pick.locator(`option[value="${MODEL}"]`)).toHaveCount(1)
+  await pick.selectOption(MODEL)
+  await shot(page, 'bot-editor-opencode-model', theme)
+  await dlg.getByRole('button', { name: /^Save/ }).click()
+  await expect(dlg).toHaveCount(0)
+  await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.model).toBe(MODEL)
+
+  // Off again: the models leave every picker; the Bot keeps the id it was given and the editor shows it as not connected.
+  await openSettingsPage(page, 'models')
+  await card.getByRole('switch', { name: 'Use OpenCode models for Bots' }).click()
+  await expect(card.getByRole('switch', { name: 'Use OpenCode models for Bots' })).not.toBeChecked({ timeout: 30_000 })
+  await expect.poll(async () => (await modelOptions('Main model')).filter((v) => v.startsWith('opencode:')), { timeout: 20_000 }).toEqual([])
+  expect((await call(env, 'GET', '/api/providers')).find((p: { id: string }) => p.id === 'opencode')).toMatchObject({ connected: false, models: [] })
+
+  // Leave the shared worker as found.
+  await call(env, 'PATCH', `/api/agents/${bot}`, { model: '' })
+})

@@ -58,3 +58,6 @@ export function sessionRules(disallowed: readonly string[] = []): Rule[] {
   const floor: Rule[] = disallowed.flatMap((d) => { const m = /^Bash\((.+)\)$/.exec(d); return m ? [{ action: 'shell', resource: m[1]!, effect: 'deny' as const }] : [] })
   return [{ action: '*', resource: '*', effect: 'ask' }, ...['execute', 'subagent', 'question'].map((action) => ({ action, resource: '*', effect: 'deny' as const })), ...floor]
 }
+
+/** A Bot's model turn through OpenCode: every OpenCode tool is denied (shell, edit, read, web, subagents, Code Mode, the owner's own MCP servers), except our MCP server's tools, which only park a call for the agent loop. Last match wins. */
+export const botRules = (server: string): Rule[] => [{ action: '*', resource: '*', effect: 'deny' }, { action: `${server}_*`, resource: '*', effect: 'allow' }]

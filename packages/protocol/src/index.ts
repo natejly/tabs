@@ -57,8 +57,9 @@ export interface OnboardingStatus {
   wizardStep: OnboardingStep; wizardSkipped: OnboardingStep[]
   detected: OnboardingDetected
 }
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli']
+/** `claude-cli` and `opencode` drive the owner's own CLI as a model (no API key): Claude plan and OpenCode in Settings > Models. */
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli' | 'opencode'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli', 'opencode']
 /** A built-in provider or an owner-defined one (`CustomProvider.id`). Records keyed by a built-in id stay `ProviderId`. */
 export type AnyProviderId = ProviderId | (string & {})
 /** Owner-defined OpenAI-compatible endpoint (Chat Completions). Model ids are '<id>:<model>'. The key is sealed server-side under `keyRef` and never returned. */
@@ -87,7 +88,7 @@ export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code':
 /** What a session's engine is called in copy; a record from before OpenCode has no engine. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 /** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
-export interface OpenCodeStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** "Always allow" answers saved inside OpenCode: they skip its ask rules, so Boathouse refuses to run next to them until the owner clears them. */ saved?: number; /** The global default engine for new sessions. */ defaultEngine: CodeEngineId; enabled: boolean }
+export interface OpenCodeStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** "Always allow" answers saved inside OpenCode: they skip its ask rules, so Boathouse refuses to run next to them until the owner clears them. */ saved?: number; /** The global default engine for new sessions. */ defaultEngine: CodeEngineId; enabled: boolean; /** "Use OpenCode models for Bots": a Bot's own chat turns may run on `opencode:` models. Off by default. */ botModels: boolean; /** The models OpenCode can run right now (empty unless `ready`). Ids are `opencode:<provider>/<model>`. */ models: { id: string; label: string }[] }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'

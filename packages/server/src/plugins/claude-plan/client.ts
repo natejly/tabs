@@ -1,14 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import http from 'node:http'
-import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { Effort } from '@boathouse/protocol'
 import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
 import { log } from '../../log.js'
@@ -19,6 +14,7 @@ import { PAGE_KEEP } from '../../transcript.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { assertSafeArgs } from '../claude-code/interactive.js'
 import { childEnv } from '../claude-code/term.js'
+import { errResult, park, startMcpHost, toMcp, type CallExtra, type CallParams, type McpHost, type McpResult } from './mcphost.js'
 
 // This file drives the owner's own `claude` CLI as a model. It must never run a Boathouse tool: a tool call from the CLI is only
 // parked until the agent loop (which owns the gate, taint, budget and audit) hands back a result for that exact tool_use id.
@@ -42,7 +38,6 @@ const MAX_POOL = 3
 const IDLE_MS = 10 * 60_000
 const OUTSTANDING_MS = 6 * 3_600_000
 const POOL_MS = 5 * 60_000
-const PROGRESS_MS = 25_000
 const REVIEW_MS = 120_000
 const RESULT_CAP = 8000
 /** The current turn's results and inputs are kept whole up to this (above the largest spill preset, 60k); SEED_CAP still bounds the whole write to stdin. */
@@ -86,9 +81,9 @@ export function cliEnv(): Record<string, string | undefined> {
 
 // ---------------------------------------------------------------- history helpers
 
-const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-const blocksOf = (m: Msg): any[] => (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content as any[]))
-const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null')
+export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+export const blocksOf = (m: Msg): any[] => (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content as any[]))
+export const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null')
 
 /** Fingerprint of a history: roles, text, tool_use id+name, tool_result ids. Result content, images and thinking are left out, so request-time pruning does not force a respawn. */
 export function fp(msgs: Msg[]): string {
@@ -106,9 +101,9 @@ export function fp(msgs: Msg[]): string {
 }
 
 /** The context tree tags every message it shows the model with `<m id="mN"/>`; that tag is not part of what was said. */
-const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\/>$/.test(b.text)
-const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')
-const defang = (s: string): string => s.replace(/<(\/?)(prior_conversation|system-context)>/g, '‹$1$2›')
+export const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\/>$/.test(b.text)
+export const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')
+export const defang = (s: string): string => s.replace(/<(\/?)(prior_conversation|system-context)>/g, '‹$1$2›')
 
 /** Earlier conversation as one text block. Taint stays enforced by the loop's TurnState; this is only context for the model. */
 /** Continuation lines are indented, so no text (a tool result, a web page) can start a line that reads like `Owner:`. */
@@ -151,7 +146,7 @@ export function seedMedia(msgs: Msg[]): any[] {
   return keep.reverse().map(({ cache_control: _c, citations: _z, ...b }) => b)
 }
 
-function splitSystem(system: SystemBlock[]): { stable: string; volatile: string } {
+export function splitSystem(system: SystemBlock[]): { stable: string; volatile: string } {
   let last = -1
   system.forEach((b, i) => { if ((b as { cache_control?: unknown }).cache_control) last = i })
   const cut = last < 0 ? system.length : last + 1
@@ -160,17 +155,7 @@ function splitSystem(system: SystemBlock[]): { stable: string; volatile: string 
 }
 
 /** Tail content the CLI may be sent natively. */
-const native = (bs: any[]): any[] => bs.filter((b) => b.type === 'text' || b.type === 'image' || b.type === 'document').map(({ cache_control: _c, citations: _z, ...b }) => b)
-
-type McpPart = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
-interface McpResult { content: McpPart[]; isError?: boolean }
-const mcpParts = (c: unknown): McpPart[] => {
-  if (typeof c === 'string') return [{ type: 'text', text: c }]
-  if (!Array.isArray(c)) return []
-  return c.flatMap((b: any): McpPart[] => (b.type === 'text' ? [{ type: 'text', text: String(b.text ?? '') }] : b.type === 'image' && b.source?.type === 'base64' ? [{ type: 'image', data: b.source.data, mimeType: b.source.media_type }] : []))
-}
-const toMcp = (r: any, more: any[] = []): McpResult => ({ content: [...mcpParts(r.content), ...mcpParts(more)], ...(r.is_error ? { isError: true } : {}) })
-const errResult = (text: string): McpResult => ({ content: [{ type: 'text', text }], isError: true })
+export const native = (bs: any[]): any[] => bs.filter((b) => b.type === 'text' || b.type === 'image' || b.type === 'document').map(({ cache_control: _c, citations: _z, ...b }) => b)
 
 // ---------------------------------------------------------------- sessions
 
@@ -186,7 +171,7 @@ interface Session {
   /** Latest request's client tools (input_schema only); the MCP list reads this. */
   tools: ToolParam[]
   toolSig?: string
-  mcp?: { srv: Server; web: http.Server; port: number; token: string }
+  mcp?: McpHost
   emitted: Map<string, Emitted>
   results: Map<string, McpResult>
   parked: Map<string, (r: McpResult) => void>
@@ -241,10 +226,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     clearTimeout(s.stallT)
     clearTimeout(s.ttl)
     for (const done of [...s.parked.values()]) done(errResult('Boathouse stopped this call'))
-    const mcp = s.mcp
-    mcp?.web.close() // no new connections now; open ones get a moment to deliver the error results above
-    const c = setTimeout(() => { mcp?.web.closeAllConnections(); void mcp?.srv.close().catch(() => {}) }, 300)
-    c.unref()
+    s.mcp?.close() // open connections get a moment to deliver the error results above
     // sync: on shutdown the process can exit before the child's 'close' fires, which would leave the token in mcp.json behind
     try { fs.rmSync(s.dir, { recursive: true, force: true }) } catch { /* best effort */ }
     const proc = s.proc as ChildProcess | undefined
@@ -307,7 +289,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     return { content: [{ type: 'text', text: JSON.stringify(ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Only Boathouse tools can be used here.' }) }] }
   }
 
-  async function call(s: Session, p: { name: string; arguments?: Record<string, unknown>; _meta?: Record<string, unknown> }, extra: { signal: AbortSignal; sendNotification(n: any): Promise<void> }): Promise<McpResult> {
+  async function call(s: Session, p: CallParams, extra: CallExtra): Promise<McpResult> {
     if (p.name === PROMPT) return prompt(s, p.arguments)
     const id = p._meta?.['claudecode/toolUseId']
     let e = typeof id === 'string' ? s.emitted.get(id) : undefined
@@ -320,44 +302,17 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     e.consumed = true
     const have = s.results.get(id)
     if (have) { s.results.delete(id); return have }
-    return new Promise<McpResult>((resolve) => {
-      const pt = p._meta?.progressToken
-      let n = 0
-      // keeps the HTTP call alive through a long approval card
-      const tick = pt === undefined ? undefined : setInterval(() => void extra.sendNotification({ method: 'notifications/progress', params: { progressToken: pt, progress: ++n } }).catch(() => {}), PROGRESS_MS)
-      tick?.unref()
-      const done = (r: McpResult) => { clearInterval(tick); extra.signal.removeEventListener('abort', onAbort); s.parked.delete(id); resolve(r) }
-      const onAbort = () => done(errResult('Call cancelled'))
-      extra.signal.addEventListener('abort', onAbort, { once: true })
-      s.parked.set(id, done)
-    })
+    return park(p, extra, (done) => { s.parked.set(id, done) }, () => s.parked.delete(id))
   }
 
   async function startMcp(s: Session): Promise<void> {
-    const token = randomBytes(32).toString('hex')
-    const want = createHash('sha256').update(token).digest()
-    const srv = new Server({ name: 'boathouse', version: '1.0.0' }, { capabilities: { tools: {} } })
-    srv.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: [
+    s.mcp = await startMcpHost({
+      list: () => [
         ...s.tools.map((t) => ({ name: nameOf(t), description: (t as { description?: string }).description ?? '', inputSchema: (t as { input_schema: any }).input_schema })),
         { name: PROMPT, description: 'Permission filter for Boathouse tools.', inputSchema: { type: 'object' as const, properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] } },
       ],
-    }))
-    srv.setRequestHandler(CallToolRequestSchema, async (req, extra) => (await call(s, req.params as any, extra as any)) as any)
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() })
-    await srv.connect(transport)
-    let port = 0 // captured once: address() is null after close(), and a kept-alive connection can still deliver a request
-    const web = http.createServer((req, res) => {
-      const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')
-      const got = createHash('sha256').update(m?.[1] ?? '').digest()
-      if (req.headers.host !== `127.0.0.1:${port}`) return void res.writeHead(403).end() // DNS rebinding
-      if (!m || !timingSafeEqual(got, want)) return void res.writeHead(401).end()
-      if (new URL(req.url ?? '/', 'http://x').pathname !== '/mcp') return void res.writeHead(404).end()
-      transport.handleRequest(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end() })
+      call: (p, extra) => call(s, p, extra),
     })
-    await new Promise<void>((r) => web.listen(0, '127.0.0.1', r))
-    port = (web.address() as AddressInfo).port
-    s.mcp = { srv, web, port, token }
   }
 
   // ---- stdout events
