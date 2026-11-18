@@ -53,7 +53,7 @@ html[data-rail-hidden] .top-rail { padding-left: 84px; } /* the traffic lights s
 .tr-back svg { transform: rotate(180deg); }
 .top-rail .bs-tab { flex: 0 1 auto; width: auto; min-width: 32px; max-width: 160px; /* the full name while there is room; as the strip runs out it truncates, then is the favicon alone */ height: 28px; margin: 0; border-radius: var(--radius-md); overflow: hidden; }
 .top-rail .bs-tab.on { flex: 0 1 auto; }
-.top-rail .bs-tab.field { flex: 1 4 160px; min-width: 110px; max-width: 280px; } /* wider than a chip, but it gives way first: the other chips keep their full names while there is room */
+.top-rail .bs-tab.field { flex-direction: row; gap: 0; /* the global .field (styles.css) is a column with a gap: the address field and the × stacked and overflowed the chip */ flex: 1 4 160px; min-width: 110px; max-width: 280px; } /* wider than a chip, but it gives way first: the other chips keep their full names while there is room */
 .top-rail .bs-body { padding: 0 var(--s-2); gap: var(--s-2); font-size: 13px; }
 .bs-field { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-1); padding: 0 2px 0 var(--s-2); color: var(--text); }
 .bs-field .bs-addr { flex: 1; min-width: 0; justify-content: flex-start; font-weight: 400; font-size: 14px; padding: 0 var(--s-1); }

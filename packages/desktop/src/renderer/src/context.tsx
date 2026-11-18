@@ -176,7 +176,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
   const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem('boathouse.selected') } catch { return null } })
-  useEffect(() => { try { if (selectedId) localStorage.setItem('boathouse.selected', selectedId) } catch { /* private mode */ } }, [selectedId])
+  useEffect(() => { try { if (selectedId) localStorage.setItem('boathouse.selected', selectedId); else localStorage.removeItem('boathouse.selected') } catch { /* private mode */ } }, [selectedId])
+  // A Bot deleted while it was open (here or elsewhere): fall back to the main Bot, or none, so nothing keeps requesting the dead id.
+  useEffect(() => {
+    if (!ready) return
+    setSelectedId((cur) => cur && (agents.some((x) => x.id === cur) || crews.crews.some((c) => c.id === cur)) ? cur : (agents.find((x) => x.isMain) ?? agents[0])?.id ?? null)
+  }, [ready, agents, crews])
   const [view, setView] = useState<View>('chat')
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const subscribeCanvas = useCallback<AppState['subscribeCanvas']>((cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } }, []) // stable: a new identity per render would resubscribe every canvas hook and reset its presence chip
