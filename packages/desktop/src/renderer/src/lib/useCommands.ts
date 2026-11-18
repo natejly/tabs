@@ -100,7 +100,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd === 'resume-all') void resume().catch(notifyError)
     else if (cmd === 'browser') { if (anyBot) { openItem({ kind: 'browser', ref: anyBot.id, botId: anyBot.id, title: 'Browser' }); select(anyBot.id) } }
     else if (cmd === 'toggle-panel') toggleStage()
-    else if (cmd === 'panel-side') void patchSettings({ stageSide: settings.stageSide === 'left' ? 'right' : 'left' }).catch(notifyError) // same setter as Settings > Panel side; unset means right
+    else if (cmd === 'panel-side') void patchSettings({ stageSide: settings.stageSide === 'left' ? 'right' : 'left' }).catch(notifyError).finally(() => setTimeout(() => emit('focus-composer'), 60)) // the palette closes onto nothing: put focus back in the chat // same setter as Settings > Panel side; unset means right
     else if (cmd === 'full-screen') stageDispatch({ t: 'full' }) // on shows the panel too; again goes back to split
     else if (cmd === 'shortcuts') emit('cheatsheet')
     else if (cmd === 'toggle-rail') toggleRail(true)
