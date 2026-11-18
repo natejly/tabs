@@ -15,13 +15,13 @@ so they can be split later.
 
 ## 0. Ground rules
 
-- pnpm workspace, TypeScript (strict), Node 20 (no `node:sqlite`; use `better-sqlite3`). ESM everywhere.
+- pnpm workspace, TypeScript (strict), Node 22 (no `node:sqlite`; use `better-sqlite3`). ESM everywhere.
 - Packages: `packages/protocol`, `packages/server`, `packages/daemon`, `packages/desktop` (Electron main,
   preload and the React renderer, built with `electron-vite`). There is no standalone web app.
 - Data root: `~/.boathouse/` (mode 0700), override `BOATHOUSE_DATA_ROOT`. An existing `~/.grokbot-clone` is still used until `~/.boathouse` has data. **Never touch `~/.grokbot`** (another app's data directory on this machine).
 - Claude key: `ANTHROPIC_API_KEY`, falling back to `CLAUDE_KEY`. The server loads `.env` from the repo root and
   then from `../../.env` relative to the repo root is NOT assumed — document `cp ../.env .env` instead. Use
-  `dotenv` or `process.loadEnvFile` (Node 20.12+ has it).
+  `dotenv` or `process.loadEnvFile` (Node 22 has it).
 - Default model `claude-sonnet-5-5`; reviewer model `claude-haiku-5-5`. Use the official `@anthropic-ai/sdk`
   only. Before writing any Claude code read these skill docs (they override memory):
   `/private/tmp/claude-501/bundled-skills/2.1.305/662100b820e0a723a478b9a098fad9d8/claude-api/typescript/claude-api/README.md`,

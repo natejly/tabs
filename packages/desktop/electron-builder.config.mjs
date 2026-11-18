@@ -13,7 +13,7 @@ const actBin = 'boathouse-act.app/Contents/MacOS/boathouse-act'
 const cuaApp = 'Boathouse Computer Use.app'
 const cuaBins = [`${cuaApp}/Contents/MacOS/boathouse-computeruse`, `${cuaApp}/Contents/Resources/agent-desktop/agent-desktop-darwin-arm64`, `${cuaApp}/Contents/Resources/agent-desktop/agent-desktop-macos-helper-darwin-arm64`]
 const binaries = [
-  'Contents/Resources/server/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
+  'Contents/Resources/server/node_modules/better-sqlite3/prebuilds/darwin-arm64.node',
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/pty.node',
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
   'Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',

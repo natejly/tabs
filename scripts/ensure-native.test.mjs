@@ -9,7 +9,7 @@ test('isAbiMismatch', () => {
   assert.ok(!isAbiMismatch(undefined))
 })
 test('nodeMatches compares major only', () => {
-  assert.ok(nodeMatches('v20.16.0', '20.16.0\n'))
-  assert.ok(nodeMatches('v20.1.0', 'v20'))
-  assert.ok(!nodeMatches('v22.3.0', '20.16.0'))
+  assert.ok(nodeMatches('v22.23.5', '22.23.5\n'))
+  assert.ok(nodeMatches('v22.1.0', 'v22'))
+  assert.ok(!nodeMatches('v20.16.0', '22.23.5'))
 })

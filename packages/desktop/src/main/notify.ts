@@ -1,10 +1,12 @@
 import type { Entry } from '@boathouse/protocol'
-import { app, Notification, type BrowserWindow } from 'electron'
+import { app, Notification, type BrowserWindow, type NotificationConstructorOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { clickTarget, dropKeys, groupNotes, handledKeys, notificationFor, parseSeen, remember, shouldNotify, type DeskNote } from './logic'
 import { getDevMode } from './local-settings'
 import { agentName, state } from './state'
+import { guardNote, type NoteInfo } from './noteFailLogic'
+import { notchFlash } from './notchPlugin'
 
 const file = () => path.join(app.getPath('userData'), 'notified.json')
 let seen: Set<string> | undefined
@@ -14,6 +16,11 @@ function seenSet(): Set<string> {
   return seen
 }
 const saveSeen = () => { try { fs.writeFileSync(file(), JSON.stringify([...seenSet()])) } catch { /* best effort */ } }
+
+/** Every native notification goes through here: unsigned macOS builds get `failed` instead of a banner, and the ping must still reach the owner. */
+export function nativeNote(opts: NotificationConstructorOptions, info: Partial<NoteInfo> = {}, onFail?: () => void): Notification {
+  return guardNote(new Notification(opts), { flash: notchFlash, bounce: (k) => void app.dock?.bounce(k) }, { title: opts.title ?? 'Boathouse', body: opts.body ?? '', ...info }, onFail)
+}
 
 const pending: (DeskNote & { key: string })[] = []
 let timer: NodeJS.Timeout | undefined
@@ -32,7 +39,7 @@ function flush(getWindow: () => BrowserWindow | null, open: (view: string) => vo
   for (const g of groupNotes(batch)) {
     if (!ok(getWindow(), !!g.approvalId, g.agentId)) continue
     const id = g.approvalId ?? `n${n++}`
-    const note = new Notification({ title: g.title, body: g.body })
+    const note = nativeNote({ title: g.title, body: g.body }, { approval: !!g.approvalId })
     const drop = () => void shown.delete(id)
     note.on('click', () => { drop(); if (g.approvalId) stopBounce(g.approvalId); open(clickTarget(g)) })
     note.on('close', drop)
