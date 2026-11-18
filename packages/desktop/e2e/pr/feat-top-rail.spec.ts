@@ -473,13 +473,15 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
     } finally { await setSide('right') }
     await expect(page.locator('.chat-stage')).toHaveAttribute('data-side', 'right')
   }
-  // Full screen keeps both
-  await page.getByTestId('fullscreen').click()
-  await expect(page.locator('.top-rail')).toHaveAttribute('data-layout', 'full')
-  await expect(halves).toHaveCount(2)
-  await expect(half).toBeVisible()
-  await shot('two-up-full')
-  await page.getByTestId('fullscreen').click()
+  // Full screen keeps both (a narrow window is always full: no button)
+  if (!narrow) {
+    await page.getByTestId('fullscreen').click()
+    await expect(page.locator('.top-rail')).toHaveAttribute('data-layout', 'full')
+    await expect(halves).toHaveCount(2)
+    await expect(half).toBeVisible()
+    await shot('two-up-full')
+    await page.getByTestId('fullscreen').click()
+  }
   // closing one returns to a single item
   await page.locator('.stage-item.split[data-kind="file"] .stage-item-x button').click({ force: true })
   await expect(halves).toHaveCount(0)
