@@ -9,11 +9,12 @@ export const NO_SCROLLBAR_CSS = 'html::-webkit-scrollbar, *::-webkit-scrollbar {
  * will-attach-webview for a Browser tab: the renderer is trusted to ask, not to configure. Returns false (caller prevents the attach) unless the
  * first src is the blank page or a web address; otherwise overwrites every security-relevant preference and pins the partition.
  */
-export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: string; partition?: string }): boolean {
+export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: string; partition?: string; allowpopups?: unknown }): boolean {
   if (!isWebNav(params.src || 'about:blank')) return false
   delete prefs['preload']
   delete prefs['preloadURL']
   Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
+  if (botOfPartition(params.partition)) delete params.allowpopups // popups are the owner tab's; a Bot's tab never opens a window
   if (!botOfPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session (validated shape); anything else is the owner's tab session
   return true
 }
@@ -22,6 +23,27 @@ export const isWebPartition = (p?: string): boolean => p === WEB_PARTITION || bo
 
 /** window.open / target=_blank: a web address becomes a new Browser tab (the renderer opens it); anything else is dropped. Never an Electron popup. */
 export const webPopup = (url: string): { open: true; url: string } | { open: false } => (isWebUrl(url) ? { open: true, url } : { open: false })
+
+/**
+ * What window.open / a link does in an OWNER tab, by Electron's disposition. `new-window` is a popup (window.open with features, an OAuth sign-in): a real child window whose
+ * opener survives, sized from the features, web addresses (or a blank page the opener fills) only. Every other disposition (target=_blank, ⌘-click) is a new Browser tab.
+ */
+export type PopupDecision = { kind: 'popup'; width: number; height: number } | { kind: 'tab'; url: string } | { kind: 'deny' }
+export function popupDecision(url: string, disposition: string, features: string): PopupDecision {
+  if (disposition === 'new-window') {
+    if (url !== '' && !isWebNav(url)) return { kind: 'deny' }
+    const num = (k: string, d: number) => { const m = new RegExp(`(?:^|[,\\s])${k}\\s*=\\s*(\\d+)`, 'i').exec(features); return m ? Math.min(1600, Math.max(200, +m[1])) : d }
+    return { kind: 'popup', width: num('width', 500), height: num('height', 650) }
+  }
+  const p = webPopup(url)
+  return p.open ? { kind: 'tab', url: p.url } : { kind: 'deny' }
+}
+/** A popup has no address bar, so its window title says where it is: `host — page title`. */
+export function popupTitle(url: string, title: string): string {
+  let host = ''
+  try { host = new URL(url).host } catch { /* blank */ }
+  return [host, title].filter(Boolean).join(' \u2014 ') || 'Popup'
+}
 
 /** Only the browser chrome's keys (⌘T/N/W/L/R/F, ⌘1-9, ⌘⇧[ and ⌘⇧] to switch tabs, ⌘⇧B the layout, ⌘J the chat drawer, ⌘. stop) go to the app window while the page has focus; every other key, incl. ⌘C/⌘V/⌘A/⌘Z, Tab, Enter and the arrows, stays with the page. */
 const FORWARD = /^(t|n|w|l|r|f|j|\.|[1-9])$/i
