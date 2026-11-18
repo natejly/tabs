@@ -1,4 +1,5 @@
 import { log } from '../../log.js';
+import { denyNonOwner } from '../../auth.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -150,6 +151,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.get('/api/apps/backup', (c) => c.json(view(ctx)))
 
   app.put('/api/apps/backup', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = z.object({
       enabled: z.boolean().optional(), mode: z.enum(['keychain', 'passphrase']).optional(),
       intervalHours: z.union([z.literal(6), z.literal(12), z.literal(24), z.literal(168)]).optional(),
@@ -193,6 +195,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/backup/run', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = body.parse(await json(c))
     if (!config(ctx).enabled) throw new HttpError(400, 'Turn on backups first')
     if (b.passphrase) rememberSecret(b.passphrase)
@@ -200,6 +203,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/backup/verify', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = body.extend({ target: targetId.optional(), snapshot: snapId.optional(), repo: repoName }).parse(await json(c))
     // No target: the newest snapshot of the first configured target that can be opened (local first).
     const cfg = config(ctx)
@@ -225,6 +229,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/backup/restore', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = body.extend({ target: targetId, snapshot: snapId, dest: z.string().max(1000).optional(), repo: repoName }).parse(await json(c))
     const dest = path.resolve(b.dest ?? path.join(deps.home, `Boathouse Restore ${new Date().toISOString().slice(0, 10)}`))
     const root = path.resolve(ctx.cfg.dataRoot)

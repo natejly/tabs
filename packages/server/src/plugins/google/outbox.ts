@@ -1,4 +1,5 @@
 import { redact } from '../../redact.js'
+import { denyNonOwner } from '../../auth.js'
 import { notifyFailure, recordError } from '../../errors.js'
 import { log } from '../../log.js';
 import type { InboxPublish } from '@boathouse/protocol'
@@ -205,6 +206,7 @@ export function outboxRoutes(app: Hono, ctx: Ctx): void {
 
   // Skip the rest of the hold. Same send path as the sweep; the claim makes a double click or a sweep tick at the same moment send exactly once.
   app.post('/api/apps/google/outbox/:id/send-now', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     held(c.req.param('id'))
     if (ctx.plugins.policy('google', 'gmail_send') === 'block') throw new HttpError(403, 'Blocked in Apps')
     if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
