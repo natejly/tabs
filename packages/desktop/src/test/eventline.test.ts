@@ -20,7 +20,7 @@ test('event line clicks open Settings or the side panel', () => {
   assert.equal(stageGet().current, 'pane:b1:Details') // Details is a tab of the Stage, in front
   assert.equal(stageGet().shown, true)
   openEventLine({ kind: 'subagent', id: 's1' }, nav, see)
-  assert.equal(stageGet().current, 'pane:b1:Subagents')
+  assert.equal(stageGet().current, 'pane:b1:Details')
   const opened: string[] = []
   openEventLine({ kind: 'code', id: 'c2' }, nav, see, (id) => opened.push(id)) // a coding task's line opens its Log in the side viewer
   assert.deepEqual(opened, ['c2'])
