@@ -107,6 +107,12 @@ test('autofill matching: https only, same host or same registrable domain, never
   assert.ok(!loginMatches(l, 'not a url'))
   assert.ok(!loginMatches({ origin: 'https://a.github.io' }, 'https://b.github.io/'))
   assert.ok(loginMatches({ origin: 'https://localhost:3000' }, 'https://localhost:3000/'))
+  // a router's saved password must not be offered on another address
+  assert.ok(!loginMatches({ origin: 'https://192.168.1.1' }, 'https://10.0.0.1/'))
+  assert.ok(!loginMatches({ origin: 'https://192.168.1.1' }, 'https://203.0.113.1/'))
+  assert.ok(!loginMatches({ origin: 'https://10.0.0.1' }, 'http://127.0.0.1:8080/'))
+  assert.ok(!loginMatches({ origin: 'https://192.168.1.1' }, 'https://1.1/'))
+  assert.ok(loginMatches({ origin: 'https://192.168.1.1' }, 'https://192.168.1.1/login'))
 })
 
 test('what the renderer gets about a login has no password; the fill script carries it as data only', () => {
