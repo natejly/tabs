@@ -73,7 +73,7 @@ test('invalid plugins values are ignored', () => {
   const { ctx, cleanup } = setup()
   try {
     col(ctx).put({ ...OLD, id: 'main' })
-    ctx.settings.put({ plugins: { 'claude-code': { idleCloseMin: 7 } } })
+    ctx.settings.put({ plugins: { 'claude-code': { idleCloseMin: 7 } } }, 'owner')
     assert.equal(config(ctx).idleCloseMin, 7)
     // the settings store rejects bad values, so write the blob around it
     const raw = JSON.parse(kvGet(ctx.db, 'settings')!)

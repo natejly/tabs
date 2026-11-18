@@ -101,10 +101,10 @@ test('two concurrent clicks: the second is 409 and does not run', async () => {
 test('policy block is 403 and the tool never runs; ask and tainted do not stop a click', async () => {
   const s = mk()
   const e = s.card()
-  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { fake_do: 'block' } })
+  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { fake_do: 'block' } }, 'owner')
   assert.equal((await s.post(e.entryId, 'go')).status, 403)
   assert.deepEqual(ran, [])
-  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { fake_do: 'ask' } })
+  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { fake_do: 'ask' } }, 'owner')
   assert.equal((await s.post(e.entryId, 'go')).status, 200)
   assert.equal(ran.length, 1)
   s.cleanup()

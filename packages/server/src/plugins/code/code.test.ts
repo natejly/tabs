@@ -573,7 +573,7 @@ test('code mode is on for new Bots (no computer needed) and given once to every 
     assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core'])
     const snap = () => buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!, { provider: 'anthropic', session: s.main.currentSessionId })
     assert.ok(snap().defs.some((d) => d.name === 'execute'))
-    s.ctx.settings.put({ loop: { codeMode: false } })
+    s.ctx.settings.put({ loop: { codeMode: false } }, 'owner')
     assert.ok(!snap().defs.some((d) => d.name === 'execute'))
   } finally { s.cleanup() }
 })
@@ -607,7 +607,7 @@ test('a tool hidden by a setting is called: the error names the setting, not "as
   const claude = new FakeClaude([[toolUse('c1', 'execute', { code: 'return 1', description: 'x' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ loop: { ...ctx.settings.get().loop, codeMode: false } })
+    ctx.settings.put({ loop: { ...ctx.settings.get().loop, codeMode: false } }, 'owner')
     const main = ctx.agents.ensureMain()
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
     await ctx.loop.idle(main.id)

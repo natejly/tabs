@@ -71,7 +71,7 @@ live('b. a tool call through the real Loop: the gated tool waits for approval, o
   const counts: Record<string, number> = {}
   const c = createOpenCodeClient({ enabled: () => true })
   const m = makeCtx(c, undefined, [fixtures(counts)])
-  m.ctx.settings.put({ model })
+  m.ctx.settings.put({ model }, 'owner')
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'live'] })
   try {

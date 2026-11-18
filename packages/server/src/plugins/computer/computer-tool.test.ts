@@ -505,7 +505,7 @@ test('loop: a send-like click under Skip with every mode always-allow still asks
         const main = ctx.agents.ensureMain()
         const modes = { computer: 'always-allow', host_read: 'always-allow', host_shell: 'always-allow', outbound: 'always-allow' } as never
         ctx.agents.update(main.id, { skipPermissions: true, approvalModes: modes })
-        ctx.settings.put({ approvalModes: modes, assistant: { decide: true } } as never)
+        ctx.settings.put({ approvalModes: modes, assistant: { decide: true } } as never, 'owner')
         await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
         const pending = () => ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'approval' && b.status === 'pending')
         if (kind) {

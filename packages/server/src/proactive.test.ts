@@ -41,7 +41,7 @@ const withCtx = async (script: Script, fn: (c: { ctx: Ctx; claude: FakeClaude; m
   const claude = new FakeClaude(script)
   const box = new FakeBox()
   const { ctx, cleanup } = makeCtx(claude, box)
-  ctx.settings.put({ timezone: 'UTC' }) // these tests pin wall-clock times
+  ctx.settings.put({ timezone: 'UTC' }, 'owner') // these tests pin wall-clock times
   try {
     await fn({ ctx, claude, main: ctx.agents.ensureMain(), box })
   } finally {
@@ -218,7 +218,7 @@ test('P3: a heartbeat is skipped (not queued) while the Bot is busy, and the sch
   const claude = new FakeClaude([[text('NO_REPLY')], [text('x')]])
   hangFirst(claude)
   const { ctx, cleanup } = makeCtx(claude)
-  ctx.settings.put({ timezone: 'UTC' }) // these tests pin wall-clock times
+  ctx.settings.put({ timezone: 'UTC' }, 'owner') // these tests pin wall-clock times
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u', 'work')
@@ -441,7 +441,7 @@ test('H2: identical calls inside ONE round are not a loop', async () => {
 test('H2: a tool called 40 times gets a note, and 60 calls halt the run; the streak resets on different input', async () => {
   const script: Script = Array.from({ length: 61 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
   await withCtx(script, async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { maxRounds: 100 } }) // the default 60 rounds would end the run first
+    ctx.settings.put({ loop: { maxRounds: 100 } }, 'owner') // the default 60 rounds would end the run first
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
     assert.equal(claude.calls.length, 60)
