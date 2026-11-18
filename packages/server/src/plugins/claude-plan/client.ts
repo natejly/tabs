@@ -33,7 +33,7 @@ const SIGNED_OUT = 'Claude sign-in expired or missing. Go to Settings → Bots &
 const OFF = 'Turn on Claude plan in Settings → Models first.'
 /** Only chats the owner is sitting at. Everything else (routine, heartbeat, agent, voice, meetings, undefined) is refused. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])
-const UNATTENDED = 'Your Claude plan only runs chats you are watching, so it cannot do background work.'
+const UNATTENDED = "Your Claude plan only runs chats you're in."
 const MAX_LIVE = 4
 const MAX_POOL = 3
 const IDLE_MS = 10 * 60_000
