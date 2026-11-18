@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { Avatar, Button } from '../ui'
+import { Avatar, Button, modalOpen } from '../ui'
 import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
@@ -74,7 +74,57 @@ export function ChatStage() {
   const [dragTab, setDragTab] = useState(false) // a tab chip is being dragged: the Stage shows where it would split
   const D = useRef({ strip, drawer }); D.current = { strip, drawer }
   useEffect(() => { if (!strip) setDrawer(false) }, [strip])
-  useEffect(() => { if (strip && drawer) { const t = setTimeout(() => emit('focus-composer'), 60); return () => clearTimeout(t) } }, [strip, drawer]) // the floating chat opens ready to type
+  // The pill morphs into the chat window and back (FLIP on clip-path: paint only, no layout per frame): the window's clip runs from the pill's box to its own, with a little overshoot opening and none closing; the contents rise 5px after 60ms. The composer takes focus when the morph ends (a dialog up keeps focus where it is). Reduced motion: a plain 100ms fade.
+  const wasOpen = useRef(false), morphs = useRef<Animation[]>([])
+  useLayoutEffect(() => {
+    const was = wasOpen.current; wasOpen.current = strip && drawer
+    if (!strip || was === drawer) return
+    const win = document.querySelector<HTMLElement>('.cs-chat.strip .cs-chat-in'), pill = document.querySelector<HTMLElement>('.fp')
+    if (!win || !pill) return
+    morphs.current.forEach((a) => a.cancel()); morphs.current = []
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const W = win.getBoundingClientRect(), P = pill.getBoundingClientRect()
+    const r = getComputedStyle(win).borderTopLeftRadius
+    const small = `inset(${P.top - W.top}px ${W.right - P.right}px ${W.bottom - P.bottom}px ${P.left - W.left}px round ${P.height / 2}px)`, full = `inset(0px 0px 0px 0px round ${r})`
+    // opening leaves no clip behind (it would cut the shadow)
+    const run = (el: Element, k: Keyframe[], o: KeyframeAnimationOptions) => { const a = el.animate(k, { fill: drawer ? 'backwards' : 'forwards', ...o }); morphs.current.push(a); return a }
+    const kids = [...win.children]
+    let main: Animation
+    if (calm) { main = run(win, [{ opacity: drawer ? 0 : 1 }, { opacity: drawer ? 1 : 0 }], { duration: 100 }) }
+    else if (drawer) {
+      main = run(win, [{ clipPath: small }, { clipPath: full }], { duration: 220, easing: 'cubic-bezier(.2,.9,.25,1.05)' })
+      kids.forEach((k) => run(k, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 160, delay: 60, easing: 'cubic-bezier(.2,0,0,1)' }))
+    } else {
+      main = run(win, [{ clipPath: full }, { clipPath: small }], { duration: 160, easing: 'cubic-bezier(.4,0,.6,1)' })
+      kids.forEach((k) => run(k, [{ opacity: 1 }, { opacity: 0 }], { duration: 90 }))
+    }
+    if (drawer) main.finished.then(() => { if (D.current.drawer && !modalOpen()) emit('focus-composer') }).catch(() => {})
+  }, [strip, drawer])
+  // Opened by hovering the pill and never touched (no key, press, scroll inside): it folds back ~500ms after the pointer leaves. Once touched, only a press outside, Esc or ⌘J close it.
+  const hovered = useRef(false), touched = useRef(false)
+  useEffect(() => {
+    if (!strip || !drawer) { hovered.current = false; return }
+    touched.current = false
+    const win = document.querySelector<HTMLElement>('.cs-chat.strip .cs-chat-in')
+    let t: ReturnType<typeof setTimeout> | undefined
+    const arm = (ms: number) => { clearTimeout(t); if (hovered.current && !touched.current) t = setTimeout(() => { if (hovered.current && !touched.current && !win?.matches(':hover')) setDrawer(false) }, ms) }
+    // One capture listener set: a press, key or wheel inside the window marks it touched; a press outside folds it to the pill. Pages are separate processes and swallow the press, but taking focus into a <webview> blurs this window with the webview as activeElement (the signal WebTab's popovers use), so that counts too. Menus and dialogs (any open layer) and the portaled bits of the chat are not "outside".
+    const keep = '.cs-chat-in, .fp, .sel-bar, .bw-pop, .stage-toast, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .toast'
+    const touch = (e: Event) => {
+      const el = e.target as Element | null
+      if (el?.closest?.('.cs-chat-in')) { touched.current = true; clearTimeout(t) }
+      else if (e.type === 'pointerdown' && !modalOpen() && !el?.closest?.(keep)) setDrawer(false)
+    }
+    const evs = ['pointerdown', 'keydown', 'wheel'] as const
+    evs.forEach((n) => document.addEventListener(n, touch, true))
+    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'WEBVIEW' && !modalOpen()) setDrawer(false) }, 0)
+    window.addEventListener('blur', blur)
+    const out = () => arm(500), over = () => clearTimeout(t)
+    win?.addEventListener('pointerleave', out); win?.addEventListener('pointerenter', over)
+    arm(1000) // the pointer may never reach the window (it grows from the pill): give it a moment
+    return () => { clearTimeout(t); window.removeEventListener('blur', blur); evs.forEach((n) => document.removeEventListener(n, touch, true)); win?.removeEventListener('pointerleave', out); win?.removeEventListener('pointerenter', over) }
+  }, [strip, drawer])
+
   const shownAt = useRef(0)
   useEffect(() => { if (st.shown) shownAt.current = Date.now() }, [st.shown, st.current])
   const { owner, bots } = useStageScope()
@@ -108,7 +158,7 @@ export function ChatStage() {
     if (want && want !== S.current.current) { restoring.current = true; stageDispatch({ t: 'focus', id: want, quiet: true }) }
     else if (want) rememberActive(owner, want)
     const sp = splitOf(owner)
-    if (sp && !S.current.split && sp.every(vis)) stageDispatch({ t: 'split', id: sp[0], with: sp[1], side: 'left', focus: want && sp.includes(want) ? want : sp[0], quiet: true })
+    if (sp && !S.current.split && sp.every(vis)) stageDispatch({ t: 'split', id: sp[0], with: sp[1], side: 'left', focus: want ?? sp[0], quiet: true })
   }, [owner]) // eslint-disable-line react-hooks/exhaustive-deps
   const stageW = Math.round(Math.min(Math.max(clampRatio(st.ratio) * w, SIDE_MIN), Math.max(SIDE_MIN, w - SIDE_MIN)))
 
@@ -141,7 +191,7 @@ export function ChatStage() {
       // Esc goes to the innermost thing first: a menu or dialog, the drawer (above), then full screen. Never while a field has focus (a typed Open box, a panel's text, a terminal: the CLI needs Esc); a page keeps Esc itself.
       if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
-        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown) return
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown || !s.current || !s.split.includes(s.current)) return
         if ((e.target as HTMLElement | null)?.closest?.('.ntp')) return // the New tab's field: Esc clears it, then closes the tab (its own rule)
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette')) return // an open popover owns Escape even when focus has left it
         e.preventDefault(); withMotion(() => stageDispatch({ t: 'unsplit' }))
@@ -267,7 +317,7 @@ export function ChatStage() {
               <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
             )}
           </div>
-          {strip && <FullPill open={drawer} onOpen={() => setDrawer(true)} />}
+          {strip && <FullPill open={drawer} onOpen={(by) => { hovered.current = by === 'hover'; setDrawer(true) }} />}
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         <BotWebHost />
@@ -277,6 +327,9 @@ export function ChatStage() {
     </div>
   )
 }
+
+/** Pages whose own toolbar already shows where they are: a split gives them no title header (the chips, ⌘W and the chip menu close and unsplit). */
+const SELF_TITLED = new Set(['web', 'botweb', 'browser', 'newtab'])
 
 /** One item in the Stage: shown in its slot, or parked invisible at full size (a page that stays mounted). */
 const Item = memo(function Item({ item, slot, count, half, stacked, focused }: { item: StageItem; slot: number; count: number; half: number; stacked: boolean; focused: boolean }) {
@@ -304,13 +357,7 @@ const Item = memo(function Item({ item, slot, count, half, stacked, focused }: {
     <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-bot={item.botId} data-kind={item.kind}
       role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...box }}
       onPointerDownCapture={press} onFocusCapture={press}>
-      {count > 1 && !hidden && (
-        <div className="stage-item-head" data-focused={focused || undefined}>
-          <span className="sih-title truncate">{tabTitle(item)}</span>
-          <Button variant="ghost" size="sm" icon="collapse" aria-label="Unsplit" tip="Unsplit" onClick={() => withMotion(() => stageDispatch({ t: 'unsplit' }))} />
-          <Button variant="ghost" size="sm" icon="x" aria-label={`Close ${tabTitle(item)}`} tip="Close" onClick={() => close(item.id)} />
-        </div>
-      )}
+      {count > 1 && !hidden && !SELF_TITLED.has(item.kind) && <div className="stage-item-head" data-focused={focused || undefined}><span className="sih-title truncate">{tabTitle(item)}</span></div>}
       {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><View {...props} /></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
     </div>
   )

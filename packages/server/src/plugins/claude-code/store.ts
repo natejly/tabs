@@ -23,7 +23,7 @@ export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => (
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
-export const MAX_SESSIONS = 3
+export const MAX_SESSIONS = 4
 /** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
 export const SCALAR = {
   maxBudgetUsd: z.number().positive().max(1000),
@@ -73,7 +73,7 @@ const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
 }
 export const saveConfig = (ctx: Ctx, c: CodeConfig): void => {
   configs(ctx).put({ ...c, id: 'main' }) // the collection stays authoritative for rollback builds
-  ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } })
+  ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } }, 'owner')
   kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
 }
 /** Boot: the collection differs from the last copy (first run, or an older build wrote it after a rollback) -> copy its valid keys into settings.plugins['claude-code']. Idempotent; never deletes the collection record. */
@@ -83,7 +83,7 @@ export function syncCodeConfig(ctx: Ctx): void {
   const raw = JSON.stringify(rec)
   if (raw === kvGet(ctx.db, SYNCED)) return
   const m = mirror(ctx, rec)
-  if (Object.keys(m).length) ctx.settings.put({ plugins: { 'claude-code': m } })
+  if (Object.keys(m).length) ctx.settings.put({ plugins: { 'claude-code': m } }, 'owner')
   kvSet(ctx.db, SYNCED, raw)
 }
 export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => config(ctx).repos.find((r) => r.id === idOrLabel || r.label === idOrLabel)
@@ -95,7 +95,7 @@ export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
   sessionId: s.id, title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
   ...(s.step ? { step: s.step } : {}),
   files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
-  ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}),
+  ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), // answerable from the chat card whoever holds it, until the Stage tab can answer it
   ...(s.phase ? { phase: s.phase } : {}), ...(s.editsAuto ? { editsAuto: true as const } : {}), ...(s.error ? { error: s.error.slice(0, 300) } : {}), ...(s.discardedAt ? { discarded: true } : {}), ...resultCard(s.result),
 })
 /** The result facts a card shows; the worker's message is an excerpt (the notice and status carry all of it). */

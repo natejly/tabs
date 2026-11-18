@@ -23,7 +23,7 @@ beforeEach(() => {
   ctx = m.ctx
   cleanup = m.cleanup
   accounts(ctx).put({ id: 'main', email: 'me@x.com', color: '#000', refresh: sealRefresh(ctx, 'r'), connectedAt: 1 })
-  ctx.settings.put({ timezone: 'America/New_York' } as never)
+  ctx.settings.put({ timezone: 'America/New_York' } as never, 'owner')
   net.fetch = async (input) => {
     const u = new URL(String(input))
     if (u.host === 'oauth2.googleapis.com') return json({ access_token: 'a', expires_in: 3600 })

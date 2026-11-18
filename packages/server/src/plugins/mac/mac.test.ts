@@ -113,7 +113,7 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
 
   assert.deepEqual(await prep({ command: 'ls' }), { command: 'ls', device: 'Home Mac', deviceId: 'home' })
 
-  ctx.settings.put({ agentBox: 'm2' })
+  ctx.settings.put({ agentBox: 'm2' }, 'owner')
   const p = await prep({ command: 'ls' })
   assert.deepEqual([p.device, p.deviceId], ['Box Two', 'm2'])
   await tool('host_shell').run(p, c())

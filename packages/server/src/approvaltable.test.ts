@@ -80,7 +80,7 @@ test('approval table golden: gate outcome per built-in tool', () => {
           if (!surfStr) cells.push('nogate') // loop.ts:1587 `if (gateSurface)`: no surface, no gate (planned=false)
           else {
             for (const lvl of AUTONOMY_LEVELS) {
-              ctx.settings.put({ autonomy: lvl, autonomyOverride: false })
+              ctx.settings.put({ autonomy: lvl, autonomyOverride: false }, 'owner')
               const assistant = ctx.settings.get().assistant
               for (const taint of TAINTS) {
                 cells.push(attempt(() => {
@@ -109,7 +109,7 @@ test('approval table golden: gate outcome per built-in tool', () => {
                 }) as string)
               }
             }
-            ctx.settings.put({ autonomy: 'high', autonomyOverride: false })
+            ctx.settings.put({ autonomy: 'high', autonomyOverride: false }, 'owner')
           }
           return { ...facts, cells: cells.join('; ') }
         })()
