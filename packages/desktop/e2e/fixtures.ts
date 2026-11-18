@@ -121,7 +121,9 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     const page = await mainWindow(env.app)
     const errors: string[] = []
     // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault. Same for /api/thumb/: a 404 means "no picture, keep the icon" (thumb.ts), which a text or csv attachment always gets.
-    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(/\/api\/(voice$|thumb\/)/.test(m.location().url) && m.text().includes('404'))) errors.push(m.text()) }
+    // A spec that breaks something on purpose (a route stub that answers garbage) lists the console errors it expects: test.info().annotations.push({ type: 'allow-console-error', description: '<regex source>' }).
+    const expected = (text: string) => testInfo.annotations.some((n) => n.type === 'allow-console-error' && new RegExp(n.description ?? '$^').test(text))
+    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(/\/api\/(voice$|thumb\/)/.test(m.location().url) && m.text().includes('404')) && !expected(m.text())) errors.push(m.text()) }
     const onErr = (e: Error) => errors.push(String(e))
     page.on('console', onConsole)
     page.on('pageerror', onErr)

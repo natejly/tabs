@@ -43,7 +43,6 @@ test('hand-off sheet: task prefilled, Bot select, login checkbox on, Hand off po
     await page.locator('.rail').waitFor()
     await devOn(page) // the owner's Browser tab is Dev mode only until the Stage replaces tabs
     await page.keyboard.press('Meta+t')
-    await page.getByRole('option', { name: /^New browser page/ }).first().click()
     await gotoUrl(page, url)
     await expect(page.locator('.bs-tab', { hasText: 'Lisbon' })).toBeVisible()
     await page.getByRole('button', { name: /^Hand this page to / }).click()
@@ -71,7 +70,6 @@ test('@ this page chip shows while a page is open and fills the composer', async
     await page.locator('.rail').waitFor()
     await devOn(page)
     await page.keyboard.press('Meta+t')
-    await page.getByRole('option', { name: /^New browser page/ }).first().click()
     await gotoUrl(page, url)
     await expect(page.locator('.bs-tab', { hasText: 'Fixture' })).toBeVisible()
     await showChat(page) // 900px: the chat and the Stage take turns

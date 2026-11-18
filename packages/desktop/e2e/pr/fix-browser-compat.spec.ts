@@ -101,7 +101,6 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
   await page.locator('.cs-chat').waitFor()
   await page.keyboard.press(`${MOD}+i`)
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, `${B}/p?k=fx`)
   const guestId = async (part: string): Promise<number> => { for (let t = 0; t < 20_000; t += 300) { const id = await env.app.evaluate(({ webContents }, p: string) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && !w.isDestroyed() && w.getURL().includes(p))?.id ?? 0, part); if (id) return id; await sleep(300) } return 0 }
   const g = await guestId('k=fx')
@@ -118,8 +117,10 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
   expect(id.ua).not.toMatch(/Electron\//); expect(id.ua).not.toMatch(/Boathouse\//i)
   expect(id.ua).toMatch(/Chrome\/\d+/)
 
-  // find in page
-  await page.keyboard.press(`${MOD}+f`)
+  // find in page: ⌘F typed in the page leaves through the guest's before-input-event to the app (a real OS keystroke is not available from automation: wc.sendInputEvent drives the same path)
+  const key = (keyCode: string) => env.app.evaluate(({ webContents }, a: { id: number; keyCode: string }) => { const wc = webContents.fromId(a.id)!; const modifiers = [process.platform === 'darwin' ? 'meta' : 'control'] as any; wc.sendInputEvent({ type: 'keyDown', keyCode: a.keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode: a.keyCode, modifiers }) }, { id: g, keyCode })
+  await focusGuest()
+  await key('f')
   await page.getByRole('textbox', { name: 'Find in page' }).fill('lorem')
   await expect(page.locator('.web-find .hint')).toHaveText(/^\d+ of [1-9]\d*$/, { timeout: 8000 })
   out.find = await page.locator('.web-find .hint').textContent()
@@ -127,7 +128,6 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
 
   // zoom keys through the guest's before-input-event (a real OS keystroke is not available from automation: wc.sendInputEvent drives the same path)
   await focusGuest()
-  const key = (keyCode: string) => env.app.evaluate(({ webContents }, a: { id: number; keyCode: string }) => { const wc = webContents.fromId(a.id)!; const modifiers = [process.platform === 'darwin' ? 'meta' : 'control'] as any; wc.sendInputEvent({ type: 'keyDown', keyCode: a.keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode: a.keyCode, modifiers }) }, { id: g, keyCode })
   const zoom = () => env.app.evaluate(({ webContents, BrowserWindow }, i: number) => ({ guest: +webContents.fromId(i)!.getZoomLevel().toFixed(2), host: BrowserWindow.getAllWindows().map((w) => +w.webContents.getZoomLevel().toFixed(2)) }), g)
   const z0 = await zoom()
   await key('='); await key('='); await sleep(300)
@@ -287,7 +287,6 @@ test('browser compat matrix (records only)', async ({ page, env }) => {
   await page.locator('.cs-chat').waitFor()
   await page.keyboard.press(`${MOD}+i`)
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, url('owner', '/p'))
   gid.owner = await waitGuest('k=owner', 20_000)
   expect(gid.owner, 'owner guest exists').toBeGreaterThan(0)
@@ -849,7 +848,6 @@ test('browser compat real sites (records only)', async ({ page, env }) => {
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(`.rail [data-id="${botId}"]`).first().click(); await page.locator('.cs-chat').waitFor()
   await page.keyboard.press(`${MOD}+i`); await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, `${B}/p?k=owner`)
   for (let i = 0; i < 40 && !gid.owner; i++) { gid.owner = await findG('k=owner'); await sleep(300) }
   await call('POST', '/api/sendPrompt', { agentId: botId, messageId: crypto.randomUUID(), text: 'bc open the page' })
@@ -904,7 +902,6 @@ test('browser compat print (records only)', async ({ page, env }) => {
   const B = `http://127.0.0.1:${port}`
   await page.locator('.rail .rail-bot').first().click(); await page.locator('.cs-chat').waitFor()
   await page.keyboard.press(`${MOD}+i`); await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, `${B}/p?k=owner`)
   await sleep(2500)
   const id = await env.app.evaluate(({ webContents, session }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session === session.fromPartition('persist:boathouse-web'))?.id ?? 0)
