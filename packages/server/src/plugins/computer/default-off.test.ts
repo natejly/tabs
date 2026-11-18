@@ -30,7 +30,7 @@ test('an explicit enable survives and turns the runtime on; app-wide off wins', 
     assert.ok(ctx.agents.get(a.id)!.plugins!.includes('computer'))
     assert.equal(computerWanted(ctx), true)
     assert.ok(names(ctx, a.id).includes('box_shell'))
-    ctx.settings.put({ disabledPlugins: ['computer'] })
+    ctx.settings.put({ disabledPlugins: ['computer'] }, 'owner')
     assert.equal(computerWanted(ctx), false)
   } finally { cleanup() }
 })
