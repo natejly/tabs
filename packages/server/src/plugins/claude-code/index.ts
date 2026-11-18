@@ -15,6 +15,10 @@ import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
+import { needsHuman } from './afterthefact.js'
+import { afterTheFact } from './engines.js'
+
+afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
 /** Per-turn orchestration guidance (here, not in prompt.ts). */
 export const ORCHESTRATE = 'Several independent coding tasks: one code start each in the same round (every session gets its own worktree; up to 4 run at once, past the limit a start is refused). Then code_status with wait any or all returns when they reach needs_you, ready, failed or done, instead of polling. To compare approaches, read each one\'s files and measured diff in code_status and tell the owner which to land. Before code finish ask which result to land, unless they already said. When the owner drives a session (code_status says owner drives) message, finish and stop from you are refused; do not retry them.'
