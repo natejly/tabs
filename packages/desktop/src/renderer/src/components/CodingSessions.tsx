@@ -2,7 +2,7 @@ import type { Task } from '@boathouse/protocol'
 import { useApp } from '../context'
 import { useCodingSessions, type SessionRow } from '../lib/codingSessions'
 import { visibleTasks } from '../lib/tasks'
-import { TaskRow } from './Lists'
+import { api } from '../api'
 import { itemFor, openItem } from '../lib/stage'
 import { formatRelative } from '../lib/format'
 import { useState } from 'react'
@@ -42,7 +42,18 @@ export function CodingSessions({ agentId }: { agentId: string }) {
           <span className="hint">{formatRelative(r.at, now)}</span>
         </button>
       </li>) })),
-    ...shells.map((t) => ({ id: t.id, live: t.status === 'running', at: t.startedAt, node: <TaskRow key={t.id} task={t} now={now} onError={setErr} /> })),
+    ...shells.map((t) => ({ id: t.id, live: t.status === 'running', at: t.startedAt, node: (
+      <li key={t.id} className="item-col pane-tile">
+        <div className="row gap">
+          <button type="button" className="pane-row grow" data-session={t.id} onClick={(e) => openItem(itemFor({ type: 'code', id: `task:${t.id}`, title: `Log · ${t.title}` }, agentId), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
+            <span className={`cs-dot ${t.status === 'running' ? 'running' : t.status === 'failed' ? 'failed' : 'ended'}`} aria-hidden="true" />
+            <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+            <span className="hint">{t.status === 'running' ? 'Running' : t.status === 'done' ? 'Ended' : t.status}</span>
+            <span className="hint">{formatRelative(t.startedAt, now)}</span>
+          </button>
+          {t.status === 'running' && <button type="button" className="btn sm" onClick={() => api.cancelTask(t.id).catch(setErr)}>Cancel</button>}
+        </div>
+      </li>) })),
   ].sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)
   return (
     <section className="cs-sessions" aria-label="Coding sessions">

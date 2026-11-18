@@ -9,6 +9,7 @@ import type { ViewerHost } from './viewer/ViewerHeader'
 const CodeLog = lazy(() => import('../plugins/claude-code/CodeLog').then((m) => ({ default: m.CodeLog })))
 const TerminalLog = lazy(() => import('../plugins/claude-code/CodeLog').then((m) => ({ default: m.TerminalLog })))
 const CodeDiff = lazy(() => import('../plugins/claude-code/CodeDiff').then((m) => ({ default: m.CodeDiff })))
+const TaskLogView = lazy(() => import('./TaskLogView').then((m) => ({ default: m.TaskLogView })))
 const MeetingPage = lazy(() => import('../plugins/meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
 const DocCanvasView = lazy(() => import('../plugins/docs/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
 const PreviewViewer = lazy(() => import('./PreviewViewer').then((m) => ({ default: m.PreviewViewer })))
@@ -32,6 +33,7 @@ export function Viewer(props: ViewerProps) {
   const { item } = props
   const fb = loading(item)
   if (item.type === 'meeting') return <Suspense fallback={fb}><MeetingPage item={item} /></Suspense>
+  if (item.type === 'code' && item.id.startsWith('task:')) return <Suspense fallback={fb}><TaskLogView id={item.id.slice(5)} /></Suspense> // a background job's log: not a coding session
   if (item.type === 'code' && !codingOn) return null
   if (item.type === 'code') return <Suspense fallback={fb}>{item.id.startsWith('diff:') ? <CodeDiff id={item.id.slice(5)} /> : item.id.startsWith('term:') ? <TerminalLog id={item.id.slice(5)} /> : <CodeLog id={item.id} />}</Suspense> // a task's Log (its terminal) or Diff, opened from its card
   if (item.type === 'attachment') return <Suspense fallback={fb}><FileViewer {...props} /></Suspense>

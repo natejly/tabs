@@ -60,7 +60,7 @@ export function StagePanel({ tab }: { tab: StageItem }) {
   const onView = (item: PanelItem) => openItem(itemFor(item, id), modClick ? { beside: true } : {}) // a list item opens as its own tab; ⌘-click opens it beside
   const onTab = (t: PanelName) => openPanel(id, t)
   let body
-  if (crew) body = name === 'Details' ? <CrewDetails crew={crew} onView={onView} fo={fo} /> : name === 'Library' ? <CrewLibrary crew={crew} /> : null
+  if (crew) body = name === 'Details' ? <CrewDetails crew={crew} onView={onView} fo={fo} /> : name === 'Library' ? <CrewLibrary crew={crew} onView={onView} /> : null
   else if (agent) {
     body = name === 'Details' ? <Details agent={agent} plan={info.plan} thread={info.thread} onTab={onTab} />
       : name === 'Library' ? <Library agent={agent} onView={onView} fo={fo} />
@@ -109,8 +109,8 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
   )
 }
 
-function CrewLibrary({ crew }: { crew: Crew }) {
-  return <section className="pane-section"><h3 className="pane-title">Shared files</h3><BotFiles section={crew} /></section>
+function CrewLibrary({ crew, onView }: { crew: Crew; onView(item: PanelItem): void }) {
+  return <section className="pane-section"><h3 className="pane-title">Shared files</h3><BotFiles section={crew} viewOnly onView={onView} /></section>
 }
 
 function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem[]; thread?: ChatInfo['thread']; onTab?: (t: PanelName) => void }) {
@@ -155,7 +155,6 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
 
 function Meetings({ agent }: { agent: Agent }) {
   const rec = useRecorder()
-  const { openBeside } = useApp()
   const m = rec.meeting
   if (!m || m.agentId !== agent.id || rec.phase === 'idle') return <p className="hint">No meeting.</p>
   const state = rec.phase === 'recording' ? 'Recording' : rec.phase === 'processing' ? 'Writing notes' : 'Starting'
@@ -163,7 +162,7 @@ function Meetings({ agent }: { agent: Agent }) {
     <section className="pane-section">
       <h3 className="pane-title">{m.title}</h3>
       <p className="hint">{state}</p>
-      <button className="btn sm" onClick={() => openBeside({ type: 'meeting', id: m.id, title: m.title }, agent.id)}>Open</button>
+      <button className="btn sm" onClick={() => openItem(itemFor({ type: 'meeting', id: m.id, title: m.title }, agent.id), modClick ? { beside: true } : {})}>Open</button>
     </section>
   )
 }
@@ -172,11 +171,8 @@ function Subagents({ agent }: { agent: Agent }) {
   const { tasks } = useApp()
   const now = useNow(1000)
   const running = tasks.filter((t) => t.agentId === agent.id && t.kind === 'subagent' && t.status === 'running')
-  const [openId, setOpenId] = useState<string | null>(null)
-  useEffect(() => setOpenId(null), [agent.id])
-  const opened = tasks.find((t) => t.id === openId && t.kind === 'subagent')
-  if (opened) return <SubagentThread agentId={agent.id} task={opened} sessionId={opened.sessionId ?? agent.currentSessionId} onBack={() => setOpenId(null)} />
-  return <SubagentList tasks={running} now={now} onOpen={(t) => setOpenId(t.id)} />
+  // A subagent opens as a tab of its own after the divider (⌘-click: beside), like every other list item.
+  return <SubagentList tasks={running} now={now} onOpen={(t) => openItem({ kind: 'subagent', ref: t.id, botId: agent.id, title: t.title }, modClick ? { beside: true } : {})} />
 }
 
 function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem): void; fo: FolderState }) {
