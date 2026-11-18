@@ -255,7 +255,7 @@ test('route: unknown is a no-store 204 with no network; a reported visit makes i
   const app = new Hono<{ Variables: { principal: unknown } }>()
   let kind = 'owner'
   app.use('*', async (c, next) => { c.set('principal', { kind }); await next() })
-  mountFavicon(app, dir, w.net, false, (d) => d === 'trusted.example')
+  mountFavicon(app as unknown as Hono, dir, w.net, false, (d) => d === 'trusted.example')
   const miss = await app.request('http://localhost/api/favicon?domain=example.com')
   assert.equal(miss.status, 204)
   assert.equal(miss.headers.get('cache-control'), 'no-store')
