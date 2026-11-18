@@ -422,8 +422,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         {pageCtx && <ComposerPageChip ctx={pageCtx} onChange={(c) => setPageContext(agentId, c)} onRemove={() => setPageContext(agentId, null)} />}
         {reply && (
           <div className="reply-chip" role="status">
-            <span className="hint">Replying to</span>
-            <span className="truncate">{reply.quote}</span>
+            <span className="reply-mini">{reply.quote}</span>
             <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><Icon name="x" size={10} /></button>
           </div>
         )}
