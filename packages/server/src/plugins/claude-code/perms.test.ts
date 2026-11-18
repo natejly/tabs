@@ -167,13 +167,14 @@ t('widget approve and deny resolve the waiting approval; 409 when nothing waits'
   await pending(x)
   assert.ok(x.rec.cardId)
   await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'bogus', {}), /./)
-  await runWidgetAction(x.ctx, x.rec.cardId!, 'approve', {})
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'approve', {}).then(() => assert.fail('an approve without the ask id must be refused'), () => {})
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'approve', { approvalId: x.rec.waiting!.approvalId })
   assert.equal((await p).behavior, 'allow')
   const p2 = x.use('Bash', { command: 'ls' })
   await waitFor(() => !!x.rec.waiting)
-  await runWidgetAction(x.ctx, x.rec.cardId!, 'deny', {})
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'deny', { approvalId: x.rec.waiting!.approvalId })
   assert.equal((await p2).behavior, 'deny')
-  await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'approve', {}), /Nothing is waiting/)
+  await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'approve', { approvalId: 'x' }), /Nothing is waiting/)
 })
 
 test('dangerous: force pushes and hard resets, also across segments', () => {
