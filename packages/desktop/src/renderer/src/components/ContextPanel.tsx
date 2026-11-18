@@ -8,7 +8,7 @@ import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, tocRows,
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
-import { EmptyState, Skeleton, Switch, Button, Select } from '../ui'
+import { EmptyState, Skeleton, Switch, Button, Select, Tip } from '../ui'
 import { SystemPromptView } from './SystemPromptView'
 import type { PanelName as Tab } from '../lib/stage'
 
@@ -174,9 +174,9 @@ function ManifestTab({ panel, open }: { panel: CtxPanelResponse | null; open(i: 
             {g.items.map((i) => (
               <li key={`${i.how}:${i.kind}:${i.id}`}>
                 {targetOf(i) ? (
-                  <button data-nav-item="" className="pane-row" onClick={() => open(i)} title={`Open ${i.kind}`}>
+                  <Tip label={`Open ${i.kind}`}><button data-nav-item="" className="pane-row" onClick={() => open(i)}>
                     <span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span><span className="hint">open</span>
-                  </button>
+                  </button></Tip>
                 ) : <span className="row gap"><span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span></span>}
               </li>
             ))}

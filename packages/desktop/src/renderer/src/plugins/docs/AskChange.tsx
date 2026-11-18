@@ -3,7 +3,7 @@ import { api, errText } from '../../api'
 import { useAppOptional } from '../../context'
 import { askPrompt } from '../../lib/fileReview'
 import { useAskTarget } from '../../components/viewer/SelectionBar'
-import { Button } from '../../ui'
+import { Button, Tip } from '../../ui'
 
 /**
  * "Ask <Bot> to change this" for a selected line range: a chip in the Bot's colour that opens a one-line prompt and sends it to that Bot's chat,
@@ -55,9 +55,9 @@ export function AskChange({ range, file, agentId, disabledWhy }: {
           {typeof state === 'object' && <span className="error-text" role="alert">{state.err}</span>}
         </>
       ) : (
-        <button type="button" className="sel-ask" style={{ background: target.color }} disabled={!!disabledWhy} title={disabledWhy} onClick={() => setHeld(range)}>
+        <Tip label={disabledWhy}><button type="button" className="sel-ask" style={{ background: target.color }} disabled={!!disabledWhy} onClick={() => setHeld(range)}>
           Ask {target.bot.name} to change this ({label})
-        </button>
+        </button></Tip>
       )}
     </div>
   )

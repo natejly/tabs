@@ -44,7 +44,7 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
         <AppIcon icon="sparkle" name={name} size={52} />
         <div className="grow"><h1 className="page-title">{name}</h1><p className="hint">{s?.description}</p></div>
         <div className="page-actions">
-          {s?.source.startsWith('pkg:') ? <Button disabled title="Remove the package in Settings" variant="danger">Remove</Button> : confirming ? <><Button disabled={busy} onClick={remove} variant="danger">Confirm remove</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></>
+          {s?.source.startsWith('pkg:') ? <Button disabled tip="Remove the package in Settings" variant="danger">Remove</Button> : confirming ? <><Button disabled={busy} onClick={remove} variant="danger">Confirm remove</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></>
             : <Button disabled={busy} onClick={remove} variant="danger">Remove</Button>}
         </div>
       </div>
