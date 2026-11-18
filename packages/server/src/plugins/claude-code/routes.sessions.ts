@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CodeEvent, CodeSummary } from '@boathouse/protocol'
+import { controlOf, type CodeControlRefusal, type CodeEvent, type CodeGiveRes, type CodeOwnerSendRes, type CodeSummary, type CodeTakeRes } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -12,7 +12,8 @@ import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
-import { resume, steer, stop } from './runner.js'
+import { ownerGive, ownerTake } from './control.js'
+import { ownerSend, resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
@@ -34,6 +35,8 @@ const Steer = z.object({
   text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
+const Give = z.object({ botId: z.string().min(1).max(100).optional() })
+const Send = z.object({ text: z.string().min(1).max(4000), steer: z.boolean().optional() })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -97,6 +100,24 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     get(c.req.param('id'))
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
     return c.json({ ok: true })
+  })
+  // Control (docs/t3-parity.md section 3). The owner taking or giving needs no card.
+  app.post('/api/claude-code/sessions/:id/take', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json({ control: ownerTake(ctx, get(c.req.param('id'))) } satisfies CodeTakeRes)
+  })
+  app.post('/api/claude-code/sessions/:id/give', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, Give, true)
+    return c.json({ control: ownerGive(ctx, get(c.req.param('id')), b.botId) } satisfies CodeGiveRes)
+  })
+  app.post('/api/claude-code/sessions/:id/send', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, Send)
+    const s = get(c.req.param('id'))
+    if (controlOf(s).holder !== 'owner') return c.json({ error: `The owner does not hold "${s.title}". Take control first.`, control: controlOf(s) } satisfies CodeControlRefusal, 409)
+    const r = await ownerSend(ctx, s.id, b.text, b.steer === true)
+    return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {

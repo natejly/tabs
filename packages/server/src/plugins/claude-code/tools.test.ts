@@ -203,12 +203,12 @@ t('E21: start below 20% free memory is refused with no confirm path; the tool no
   assert.equal(x.fakes.length, 1)
 })
 
-t('E21: a fourth concurrent start is refused naming the cap; maxSessions in the config changes it', hold, async (x) => {
-  for (const n of [1, 2, 3]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: `cap-${n}` }), /Started session/)
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-4' }), /limit of 3 concurrent sessions/)
-  assert.equal(x.fakes.length, 3)
-  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 4 })
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-4' }), /Started session/)
+t('E21: a fifth concurrent start is refused naming the cap; maxSessions in the config changes it', () => [...hold(), [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
+  for (const n of [1, 2, 3, 4]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: `cap-${n}` }), /Started session/)
+  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5' }), /limit of 4 concurrent sessions/)
+  assert.equal(x.fakes.length, 4)
+  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 5 })
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5' }), /Started session/)
 })
 
 t('there is no HTTP route to start a session', hold, async (x) => {
