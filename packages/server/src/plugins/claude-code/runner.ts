@@ -9,11 +9,12 @@ import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { scrubSecrets, stepPhrase, type CodeConfig, type CodeNeedsConfirm, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { engineLabel, scrubSecrets, stepPhrase, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
+import { engineFor, pickEngine } from './engines.js'
 import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, resolveBase, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
@@ -339,7 +340,7 @@ export async function evidenceOfAsync(s: Rec): Promise<string> {
 /** Phone push for a session the Bot will not be woken about (a plan Bot, or a restart). Not for an owner-opened session: it would ping every turn and eat the push budget approvals use. No worker text, no tool names. */
 function pushEnded(ctx: Ctx, s: Rec, what: string): void {
   if (originOf(s) !== 'agent') return
-  void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: 'Claude Code', message: `"${s.title}" ${what.split(/[:;]/)[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {})
+  void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: engineLabel(s), message: `"${s.title}" ${what.split(/[:;]/)[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {})
 }
 
 /** Is this "what" a wait for the owner (the card and approval push already exist) rather than an end? */
@@ -385,7 +386,8 @@ export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   const cut = /^was interrupted by a server restart/.test(what)
   const flat = (x: string, n = 500): string => x.replace(/\s+/g, ' ').trim().slice(0, n) // one line: a title or reason cannot add lines of its own to the notice
   const why = failed ? flat(what.replace(/^failed( to start)?: /, '')) : undefined
-  const head = failed ? `Claude Code ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${flat(s.title, 200)}" (${where})` : cut ? `Claude Code was interrupted by a server restart on "${flat(s.title, 200)}" (${where})` : `Claude Code finished "${flat(s.title, 200)}" (${where})`
+  const who = engineLabel(s)
+  const head = failed ? `${who} ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${flat(s.title, 200)}" (${where})` : cut ? `${who} was interrupted by a server restart on "${flat(s.title, 200)}" (${where})` : `${who} finished "${flat(s.title, 200)}" (${where})`
   const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.'] : []), measuredLine(r), ...[prLine(r)].filter((x): x is string => !!x)]
   const msg = r?.message ?? s.lastText
   return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${quote(msg)}` : ''}`)
@@ -397,7 +399,7 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
   try {
     // No worker text reaches the Bot: the note names only the session and the server's own wording (what is fixed text for ends and restarts; a failure's reason stays in the owner's notice). The Bot reads the report through claude_code_status, which taints the turn.
     const kind = /^failed/.test(what) ? 'failed' : /^was interrupted/.test(what) ? 'was interrupted by a server restart' : 'ended'
-    const note = `Claude Code session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
+    const note = `${engineLabel(s)} session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
     pushEnded(ctx, s, what)
     postInstead(ctx, s.agentId, noticeText(ctx, s, what), note)
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
@@ -455,7 +457,7 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
     for await (const m of l.query) {
       try { handle(ctx, l, m) } catch (e) { log.error('claude-code', '[claude-code] message failed:', { extra: errMsg(e) }) }
     }
-    finish(ctx, l, 'failed', 'The Claude Code process ended unexpectedly')
+    finish(ctx, l, 'failed', `The ${engineLabel(l.rec)} process ended unexpectedly`)
   } catch (e) {
     const err = `${cliError(e)}${l.rec.stderrTail ? `\n${l.rec.stderrTail.trim()}` : ''}`
     finish(ctx, l, 'failed', redactSecrets(ctx.vault?.scrubAll?.(err) ?? err))
@@ -541,25 +543,28 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
 function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   const c = config(ctx)
+  const eng = engineFor(s)
+  if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, `The ${engineLabel(s)} engine is not available`)
   budgetGate(ctx, s, s.model ?? c.model)
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
+  try { eng?.admit(ctx) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let sdkEnv: Record<string, string | undefined>
   // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: a turn's end means the session is finished, so background agents/commands would be lost
-  try { sdkEnv = { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { sdkEnv = eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id } : { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
-  try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  if (!eng) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let text = beginTurn(s, first)
   const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
   if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
-  if (repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
-  const model = s.model ?? c.model
-  const interactive = c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
+  if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
+  const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
+  const interactive = !eng && c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
-    input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
+    input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${eng?.hint ?? CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
@@ -568,14 +573,14 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     }
     assertSafe(options)
     let q: Query
-    try { q = env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
+    try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
   }
   const live = l
   live.activeAt = clock.now()
   livesOf(ctx).set(s.id, live)
   termRegister(ctx, {
-    id: s.id, agentId: s.agentId, cli: 'Claude Code', title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
+    id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
     seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
     ...(live.pty ? { write: (d: string) => live.pty!.write(d), resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })
@@ -773,10 +778,11 @@ const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').re
 export const defaultBranch = (title: string): string => `${slug(title)}-${uid().slice(0, 4)}`
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
+  const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
   const repo = repoOf(ctx, o.repoId)
   if (!repo) throw new HttpError(404, `No such repo "${o.repoId}"`)
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
@@ -806,7 +812,7 @@ export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; 
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent',
+    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   await startSession(ctx, rec)
@@ -940,7 +946,7 @@ export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
   for (const s of sessions(ctx).list()) {
     if (!s.live) continue
     s.live = false
-    if (s.pid && pidAlive(s.pid) && env.isClaude(s.pid)) { env.kill(s.pid); note(ctx, s, 'Stopped the Claude Code process left over from before the restart') }
+    if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { env.kill(s.pid); note(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
     delete s.pid
     const cut = s.state === 'running' || s.state === 'waiting'
     if (cut || s.state === 'idle') s.state = 'idle'
@@ -994,13 +1000,13 @@ export async function watch(ctx: Ctx): Promise<void> {
   const ls = [...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting')
   if (!ls.length) return
   const c = config(ctx)
-  const agents = ls.some((l) => l.rec.sdkSessionId) ? await watchEnv.agents(ctx) : undefined
+  const agents = ls.some((l) => l.rec.sdkSessionId && !engineFor(l.rec)) ? await watchEnv.agents(ctx) : undefined // `claude agents` and Claude transcripts know nothing of another engine's sessions
   for (const l of ls) {
     try {
       const s = l.rec
       if (l.done || (s.state !== 'running' && s.state !== 'waiting')) continue
       const now = clock.now()
-      const sid = s.sdkSessionId
+      const sid = engineFor(s) ? undefined : s.sdkSessionId
       const agent = sid ? agents?.get(sid) : undefined
       const asking = !!s.waiting || !!pendingAsks.get(s)?.length
       if (l.blocked && agents && agent !== 'blocked' && !asking) { delete l.blocked; delete s.step; setState(ctx, s, 'running') }
