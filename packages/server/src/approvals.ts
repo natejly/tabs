@@ -200,6 +200,8 @@ interface Waiter {
   title: string
   summary: string
   intent?: string
+  /** The page tab this call acts on (`ToolDef.tabKey`), so the owner's tab strip can point at the card. */
+  tabKey?: string
   entryId: string
   createdAt: number
   /** Hash of the card as shown; a resolve must echo it. */
@@ -336,6 +338,8 @@ export class Approvals {
     verify?: (nonce: string, proof: string) => boolean
     /** Same key within one run folds a repeat card into the last one (resolved Approve) instead of adding another; each call still asks and keeps its own id. */
     coalesce?: string
+    /** The page tab this call acts on, shown on that tab as a pointer to the card (never as text from the page). */
+    tabKey?: string
     /** Extra fields for the approval card (set by the plugin that asked). */
     card?: Record<string, unknown>
     /** The inputs are secrets: no chat rule, no model-refined intent. */
@@ -505,7 +509,7 @@ export class Approvals {
         resolve({ r, why, edited, always: w?.always, alwaysByOwner: w?.alwaysByOwner })
       }
       const onAbort = () => this.finish(approvalId, 'stopped', 'interrupted', 'mode') // Stop is not the owner saying no
-      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: cardTitle, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: cardTitle, summary: base.summary, intent: base.intent, tabKey: p.tabKey, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
       if (p.signal.aborted) onAbort()
       else if (this.steersFor(t.tAgentId, t.mSessionId).length) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId, t.mSessionId), 'user') // the owner already replied to THIS turn
       else p.signal.addEventListener('abort', onAbort, { once: true })
@@ -627,8 +631,8 @@ export class Approvals {
   }
 
   /** Everything waiting on the owner, newest first: the one list to review or clear. */
-  pending(): { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; intent?: string; createdAt: number; href: string; inline: boolean; actionHash: string; expiresAt?: number }[] {
-    return [...this.waiters].map(([approvalId, w]) => ({ approvalId, agentId: w.agentId, botId: w.botId, toolName: w.toolName, surface: w.surface, title: w.title, summary: w.summary.slice(0, 300), intent: w.intent, createdAt: w.createdAt, href: `chat/${w.homeId}?entry=${w.entryId}`, inline: inlineOk(w), actionHash: w.hash, expiresAt: w.expiresAt })).sort((a, b) => b.createdAt - a.createdAt)
+  pending(): { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; intent?: string; tabKey?: string; createdAt: number; href: string; inline: boolean; actionHash: string; expiresAt?: number }[] {
+    return [...this.waiters].map(([approvalId, w]) => ({ approvalId, agentId: w.agentId, botId: w.botId, toolName: w.toolName, surface: w.surface, title: w.title, summary: w.summary.slice(0, 300), intent: w.intent, tabKey: w.tabKey, createdAt: w.createdAt, href: `chat/${w.homeId}?entry=${w.entryId}`, inline: inlineOk(w), actionHash: w.hash, expiresAt: w.expiresAt })).sort((a, b) => b.createdAt - a.createdAt)
   }
 
   /** H4: turn a pending/expired request into an auto-review allow rule. Executes nothing. */
