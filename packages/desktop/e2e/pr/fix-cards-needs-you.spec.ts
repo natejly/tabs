@@ -20,7 +20,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   const card = page.locator('.approval:not(.resolved)')
   await expect(card).toBeVisible({ timeout: 30_000 })
 
-  // pending card: 720 wide, radius 12, 3px amber bar, title + one summary line, neutral Approve, no key hints at rest
+  // pending card: 960 wide, radius 12, 3px amber bar, title + one summary line, neutral Approve, no key hints at rest
   await area.evaluate((t) => (t as HTMLElement).blur())
   const m = await card.evaluate((c) => {
     const s = getComputedStyle(c), bar = getComputedStyle(c, '::before'), ap = c.querySelector('.ui-btn.primary') as HTMLElement, a = getComputedStyle(ap)
@@ -35,7 +35,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   expect(await pv.evaluate((e) => getComputedStyle(e).fontFamily)).toMatch(/mono|Menlo|Consolas/i)
   await expect(card.locator('.approval-one')).toContainText('ux.txt')
   expect(await card.evaluate((c) => document.activeElement === c), 'a card that just appeared is not auto-focused').toBe(false)
-  expect(m.w).toBe(720); expect(m.r).toBe('12px'); expect(m.bar[0]).toBe('3px')
+  expect(m.w).toBe(960); expect(m.r).toBe('12px'); expect(m.bar[0]).toBe('3px')
   expect(m.bar[1]).not.toBe('rgba(0, 0, 0, 0)')
   expect(m.apH).toBe(32); expect(m.kbd).toBe('none')
   expect(m.eyebrow).toBe(false); expect(m.tech).toBe(0); expect(m.details).toBeLessThanOrEqual(1)
