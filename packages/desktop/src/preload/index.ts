@@ -30,7 +30,7 @@ const api: DesktopApi = {
   pairWithHome: (s) => ipcRenderer.invoke('desktop:pairWithHome', s),
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
-  openInChrome: (url, botId, paired) => ipcRenderer.invoke('desktop:openInChrome', url, botId, paired),
+  openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
   web: {
     onOpen: (cb) => sub('web:open', cb),
     onDownload: (cb) => sub('web:download', cb),
@@ -82,7 +82,6 @@ const api: DesktopApi = {
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
   openInEditor: (file) => ipcRenderer.invoke('desktop:openInEditor', file),
-  showExtensionFolder: () => ipcRenderer.invoke('desktop:showExtensionFolder'),
   perms: { status: () => ipcRenderer.invoke('perms:status'), ask: (k) => ipcRenderer.invoke('perms:ask', k) },
   openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),

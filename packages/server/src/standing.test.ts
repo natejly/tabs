@@ -199,6 +199,7 @@ test('trustedDomains: PUT normalizes and filters; first read seeds from the old 
     kvSet(ctx.db, 'settings', JSON.stringify({ effort: 'low' }))
     kvSet(ctx.db, 'settings_trusted_migrated', '')
     ctx.db.prepare("INSERT INTO web_sites(id, agent_id, data) VALUES('sites', NULL, ?)").run(JSON.stringify({ id: 'sites', sites: ['old.com'] }))
+    ctx.db.exec('CREATE TABLE IF NOT EXISTS chromectl (id TEXT, agent_id TEXT, data TEXT)') // the retired plugin's table: only an upgraded install still has it
     ctx.db.prepare("INSERT INTO chromectl(id, agent_id, data) VALUES('sites', NULL, ?)").run(JSON.stringify({ id: 'sites', sites: ['github.com', 'old.com', 'com'] }))
     assert.deepEqual(new SettingsStore(ctx.db).get().trustedDomains, ['github.com', 'old.com'])
     assert.equal(new SettingsStore(ctx.db).get().effort, 'low')

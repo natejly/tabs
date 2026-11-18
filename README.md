@@ -16,7 +16,7 @@ Plugin ids are in parentheses.
 - Voice (`voice`, `meetings`): dictation (hold fn), hands-free talk, and meeting recording and notes. Transcription uses OpenAI when an OpenAI key is set, otherwise local whisper.cpp (`base.en`, downloaded on first use) and the macOS voice.
 - Coding: Claude Code sessions in your repos with approvals, a live terminal and a worker tree (`claude-code`).
 - A Linux computer per Bot, on Docker or Apple containers, with a watchable screen (`computer`). Build the image with `pnpm box:build`.
-- Chrome: control of your own Chrome (`chromectl`) and login import (`chromeimport`).
+- Browser: Bots browse in their own tabs inside the app (`boathouse-browser`); Chrome login import (`chromeimport`) shares sign-ins per Bot and site.
 - Integrations: Google (Gmail, Calendar, Tasks, Drive, Docs, Sheets), iMessage, remote MCP servers by URL, and Mac local exec.
 - Vault and secrets in the Keychain, backups, device pairing, and autonomy levels with an approval gate. Settings has a "Dev mode" switch for power-user options.
 

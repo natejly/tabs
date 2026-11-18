@@ -1,20 +1,11 @@
 import { execFile } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 
-/** The paired extension's fixed ID (clients/browser-extension manifest key; the server's pair.ts checks the same one). */
-export const EXTENSION_ID = 'ddhfbohjlpendkdhjjbhkbddcnmmfgik'
-
 const isWeb = (raw: string): boolean => { try { return ['http:', 'https:'].includes(new URL(raw).protocol) } catch { return false } }
 
-/**
- * What to hand to Chrome. http/https only. With the extension paired it is the extension's own handoff page, which opens the Bot's
- * side panel (Chrome needs a click for that) and then goes on to `url`; otherwise just the page.
- */
-export function chromeTarget(raw: unknown, botId: unknown, paired: boolean): string | null {
-  if (typeof raw !== 'string' || raw.length > 32_768 || !isWeb(raw)) return null
-  const page = new URL(raw).href
-  if (!paired || typeof botId !== 'string' || !/^[\w-]{1,64}$/.test(botId) || page.length > 2048) return page // the page rides inside the handoff URL: a long one goes straight to Chrome
-  return `chrome-extension://${EXTENSION_ID}/handoff.html?bot=${encodeURIComponent(botId)}&url=${encodeURIComponent(page)}`
+/** What to hand to Chrome: the page itself, http/https only. */
+export function chromeTarget(raw: unknown): string | null {
+  return typeof raw === 'string' && raw.length <= 32_768 && isWeb(raw) ? new URL(raw).href : null
 }
 
 export interface ChromeIo {
@@ -25,11 +16,11 @@ export interface ChromeIo {
 }
 
 /** Owner gesture only (IPC from the app window). Returns what happened so the UI can say so. */
-export async function openInChrome(raw: unknown, botId: unknown, paired: boolean, platform: string, io: ChromeIo): Promise<'chrome' | 'default' | 'bad-url'> {
-  const target = chromeTarget(raw, botId, paired && platform === 'darwin')
+export async function openInChrome(raw: unknown, platform: string, io: ChromeIo): Promise<'chrome' | 'default' | 'bad-url'> {
+  const target = chromeTarget(raw)
   if (!target) return 'bad-url'
   if (platform === 'darwin') { try { await io.chrome(target); return 'chrome' } catch { /* no Chrome: the default browser gets the page */ } }
-  await io.fallback(chromeTarget(raw, null, false)!)
+  await io.fallback(target)
   return 'default'
 }
 
