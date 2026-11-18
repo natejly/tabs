@@ -1,4 +1,5 @@
 import type { Hono } from 'hono'
+import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
@@ -93,6 +94,7 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
   })
   /** Deleting a folder trashes every file in it (nested ones too) and removes the emptied folders. `ids` are the Trash ids, to restore them. Owner-only: Bots use file_delete. */
   app.delete('/api/files/folder', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const r = ref(q(c))
     const p = guard(() => cleanRel(c.req.query('path') ?? ''))
     const inside = store.meta(r.id).filter((f) => !!f.ownerKind === r.shared && (f.path ?? f.name).toLowerCase().startsWith(`${p.toLowerCase()}/`))
@@ -107,6 +109,7 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
   })
   /** Delete one trashed item for good, or (no `tid`) empty the Trash. */
   app.delete('/api/files/trash', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const r = ref(q(c))
     const tid = c.req.query('tid')
     const n = tid ? (store.purgeTrash(r, tid) ? 1 : 0) : store.trash(r).filter((i) => store.purgeTrash(r, i.tid)).length

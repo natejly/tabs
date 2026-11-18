@@ -6,8 +6,7 @@ import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { createApp } from '../../http.js'
-import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
-import { mintLocalDevice } from '../devices/index.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor, mintTestDevice } from '../../testutil.js'
 import insight, { reportInput, weekly } from './index.js'
 import { errorReason, marksOf, prune, runsOf, turnsOf } from './record.js'
 import { buildReport } from './report.js'
@@ -18,7 +17,7 @@ const rig = (script: Script) => {
   const token = ensureToken(root)
   const app = createApp(ctx, token)
   const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
-  const dev = { authorization: `Bearer ${mintLocalDevice(ctx, 'd1', 'Phone', 'ios')!.deviceToken}`, 'content-type': 'application/json' }
+  const dev = { authorization: `Bearer ${mintTestDevice(ctx, 'd1', 'Phone', 'ios').deviceToken}`, 'content-type': 'application/json' }
   const call = async (method: string, p: string, body?: unknown, headers = owner) => {
     const r = await app.fetch(new Request(`http://localhost${p}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }))
     return { status: r.status, body: (await r.json().catch(() => ({}))) as any }
