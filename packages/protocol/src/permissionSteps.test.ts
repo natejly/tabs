@@ -22,6 +22,13 @@ test('chatStep: legacy flags read as steps, an override beats the global level',
   assert.equal(chatStep({ autonomy: 'high' }, 'careful'), 'act')
 })
 
+test('chatStep: Auto is only shown while the reviewer is on (Normal reads as Ask first)', () => {
+  assert.equal(chatStep({ autoMode: false }, 'balanced'), 'ask')
+  assert.equal(chatStep({ autonomy: 'balanced', autoMode: false }, 'high'), 'ask')
+  assert.equal(chatStep({ autonomy: 'balanced', autoMode: true }, 'high'), 'review')
+  assert.equal(chatStep({ autoMode: false }, 'high'), 'act') // Act has no reviewer to be off
+})
+
 test('chatStepPatch drives the enforcement flags', () => {
   assert.deepEqual(chatStepPatch('ask'), { autonomy: 'careful', skipPermissions: false, autoMode: false })
   assert.deepEqual(chatStepPatch('review'), { autonomy: 'balanced', skipPermissions: false, autoMode: true })
