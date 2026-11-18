@@ -24,6 +24,7 @@ const LOCAL = /^(localhost|(\d{1,3}\.){3}\d{1,3}|\[::1\])(:|\/|\?|#|$)/i
 export function webTarget(input: string, engine?: SearchEngineId): { url: string; search: boolean } | null {
   const t = input.trim()
   if (!t) return null
+  if (t === 'about:blank') return { url: t, search: false } // a blank page, as in Chrome
   const search = { url: searchUrl(t, engine), search: true }
   if (/\s/.test(t)) return search
   if (/^https?:\/\//i.test(t)) { try { const u = new URL(t); return isWebUrl(u.href) ? { url: u.href, search: false } : search } catch { return search } }

@@ -34,7 +34,7 @@ const tabs = (page: Page) => page.locator('.bs-tab')
 const tab = (page: Page, t: string) => page.locator('.bs-tab', { hasText: t })
 async function newPage(page: Page): Promise<void> {
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
 }
 async function pickBot(page: Page, name: string): Promise<void> {
@@ -60,7 +60,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
 
   // + opens the Open box into a new page
   await page.getByRole('button', { name: 'New tab' }).click()
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
   await expect(tabs(page)).toHaveCount(4)
 
@@ -325,15 +325,13 @@ test('focus stays in the Open box and the hand-off sheet; the switcher never run
   await page.locator('.rail .rail-bot').first().click()
   // the Open box: Tab never leaves the field
   await page.keyboard.press(`${MOD}+t`)
-  const box = page.getByRole('dialog', { name: 'Open' })
+  const box = page.getByTestId('newtab')
   await expect(box.getByRole('combobox')).toBeFocused()
   for (let i = 0; i < 4; i++) await page.keyboard.press(i % 2 ? 'Shift+Tab' : 'Tab')
   await expect(box.getByRole('combobox')).toBeFocused()
   // a file with a long name makes the switcher wide: it gives way, Open keeps its place
-  await box.getByRole('option', { name: /Open a file/ }).click()
-  await box.getByRole('combobox').fill('notes')
-  await expect(box.getByRole('option').first()).toContainText('notes')
-  await page.keyboard.press('Enter')
+  await box.getByRole('combobox').fill('extra-2')
+  await box.getByRole('option').filter({ hasText: 'extra-2.md' }).click()
   const sw = page.locator('.top-rail .sw-btn'), open = page.locator('.top-rail .stage-open')
   await expect(sw).toBeVisible()
   const a = (await sw.boundingBox())!, b = (await open.boundingBox())!
