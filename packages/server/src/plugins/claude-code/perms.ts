@@ -39,7 +39,7 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
     case 'MultiEdit': return `${p}\n${Array.isArray(i.edits) ? i.edits.length : 0} edits`
     case 'NotebookEdit': return `${p}\n+ ${excerpt(i.new_source)}`
     case 'Read': case 'Glob': case 'Grep': case 'LS': return str(i.file_path) || str(i.path) || JSON.stringify(i) // the exact path, also when outside the folder
-    case 'WebFetch': return str(i.url)
+    case 'WebFetch': return str(i.prompt) ? `${str(i.url)}\nPrompt: ${excerpt(i.prompt)}` : str(i.url)
     case 'WebSearch': return str(i.query)
     case 'ExitPlanMode': return cap(str(i.plan), 4096)
     default: return cap(JSON.stringify(i) ?? '', 4096)
