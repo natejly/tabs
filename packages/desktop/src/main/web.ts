@@ -4,7 +4,7 @@ import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
-import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
@@ -60,6 +60,7 @@ export function installWebGuard(appUrls: () => string[]): void {
       return { action: 'deny' }
     })
     const nav = (e: { preventDefault(): void }, url: string) => { if (!isWebNav(url)) e.preventDefault() }
+    wc.on('dom-ready', () => { void wc.insertCSS(NO_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) }) // no visible scrollbars; wheel, trackpad and keys still scroll
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session)) { // a Bot's visits and favicons never feed the owner's autocomplete
       wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
