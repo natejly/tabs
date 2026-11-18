@@ -23,7 +23,7 @@
 .composer-meta .mode-label { padding: 0 8px; border-radius: 8px; font-weight: 500; color: var(--text-2); }
 .composer-meta .mode-label:hover { background: var(--surface-hover); }
 .composer-meta .mode-chip { gap: 4px; }
-.composer-meta .ui-btn.mode-label { font-size: var(--t-13); line-height: 20px; }
+.composer-meta .ui-btn.mode-label { font-size: var(--t-13); line-height: 20px; transition: none; } /* the chip turns red at once when Skip is on */
 .composer-meta .mode-chip.on { background: var(--surface-hover); color: var(--text); }
 .composer-meta .mode-chip.skip, .composer-meta .mode-chip.skip:hover { color: var(--bad); }
 .composer-meta .ctx-btn { height: 28px; padding: 0 8px; border-radius: 8px; }
