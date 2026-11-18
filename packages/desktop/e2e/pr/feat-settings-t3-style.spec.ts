@@ -63,3 +63,62 @@ test('every Settings page: nav, active state, T3-style rows, no horizontal overf
     if (shots) await page.screenshot({ path: join(shots, `${id.replace('/', '-')}-${info.project.name}.png`) })
   }
 })
+
+test('Models > Connect: one group, each provider a flat row with no inner border or skeleton', async ({ page }) => {
+  await devOn(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Models')
+  await page.locator('.provider-routes > .card').first().waitFor()
+  const m = await page.evaluate(() => {
+    const px = (e: Element, p: string) => parseFloat(getComputedStyle(e).getPropertyValue(p))
+    const group = document.querySelector('.provider-routes')!
+    const cards = [...group.querySelectorAll(':scope > .card')]
+    return {
+      groupPad: [px(group, 'padding-left'), px(group, 'padding-top')],
+      n: cards.length,
+      rows: cards.map((c) => ({ pad: [px(c, 'padding-top'), px(c, 'padding-left')], border: px(c, 'border-top-width'), radius: px(c, 'border-top-left-radius'), bg: getComputedStyle(c).backgroundColor })),
+      skeletons: [...group.querySelectorAll('.skeleton, .skeleton-line')].filter((e) => (e as HTMLElement).offsetParent).length,
+      titleRight: cards.map((c) => { const t = c.querySelector(':scope > .row.gap:first-child'); const b = t?.querySelector('.badge'); return t && b ? Math.round(t.getBoundingClientRect().right - b.getBoundingClientRect().right) : null }),
+      actions: cards.map((c) => { const r = c.querySelector(':scope > .row.gap:not(:first-child)'); return r && r.querySelector('button') ? Math.round(c.getBoundingClientRect().right - px(c, 'padding-right') - r.getBoundingClientRect().right) : null }),
+    }
+  })
+  expect(m.groupPad, 'the group adds no padding of its own').toEqual([0, 0])
+  expect(m.n).toBeGreaterThanOrEqual(4)
+  for (const r of m.rows) { expect(r.pad).toEqual([12, 16]); expect(r.border).toBe(0); expect(r.radius).toBe(0); expect(r.bg).toBe('rgba(0, 0, 0, 0)') }
+  expect(m.skeletons).toBe(0)
+  for (const d of m.titleRight) if (d !== null) expect(d, 'status chip sits at the right edge of the title line').toBeLessThanOrEqual(1)
+  for (const d of m.actions) if (d !== null) expect(d, 'action is right-aligned').toBeLessThanOrEqual(1)
+})
+
+test('General > Get started: the header is a section title above the group, not a row inside it', async ({ page }) => {
+  await devOn(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'General')
+  const m = await page.evaluate(() => {
+    const px = (e: Element, p: string) => parseFloat(getComputedStyle(e).getPropertyValue(p))
+    const head = document.querySelector('.settings-page > .sec > .sec-head')!
+    const first = head.nextElementSibling!
+    return { border: px(head, 'border-top-width') + px(head, 'border-bottom-width'), bg: getComputedStyle(head).backgroundColor, padL: px(head, 'padding-left'), radius: px(first, 'border-top-left-radius'), firstTop: px(first, 'border-top-width'), gap: first.getBoundingClientRect().top - head.getBoundingClientRect().bottom }
+  })
+  expect(m.border).toBe(0)
+  expect(m.bg).toBe('rgba(0, 0, 0, 0)')
+  expect(m.padL).toBe(16)
+  expect(m.radius).toBe(12)
+  expect(m.firstTop).toBe(1)
+  expect(m.gap).toBe(8)
+})
+
+test('no page nests a bordered card or dashed empty box inside a group', async ({ page }) => {
+  test.setTimeout(120_000)
+  await devOn(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  for (const id of PAGES) {
+    await openSettingsPage(page, id)
+    await page.locator('.settings-page > .sec').first().waitFor()
+    await page.waitForTimeout(id === 'advanced/tuning' ? 3000 : 300) // the prompt parts load after the page
+    const bad = await page.evaluate(() => [...document.querySelectorAll('.settings-page > .sec .card, .settings-page > .sec .empty-state')]
+      .filter((e) => (e as HTMLElement).offsetParent && !e.closest('.u-card, .u-head') && !e.parentElement!.matches('.sec') && // a row that also carries .card is the group's own row
+         parseFloat(getComputedStyle(e).borderTopWidth) > 0 && getComputedStyle(e).borderTopStyle !== 'none').map((e) => `${e.tagName}.${e.className}`))
+    expect(bad, `${id}: nested bordered boxes`).toEqual([])
+  }
+})
