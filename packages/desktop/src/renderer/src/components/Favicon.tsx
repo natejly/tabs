@@ -8,6 +8,7 @@ const hue = (s: string): number => { let h = 0; for (const c of s) h = (h * 31 +
 function LetterTile({ url, size }: { url: string; size: number }) {
   let host = ''
   try { host = new URL(url).hostname } catch { return <Icon name="globe" size={size} /> }
+  if (/^[\d.:]+$/.test(host) || host === 'localhost') return <Icon name="globe" size={size} /> // an address with no name has no letter
   const letter = siteName(host).charAt(0).toUpperCase() || '?'
   const h = hue(host.replace(/^www\./, ''))
   return <span className="favicon-tile" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.62), background: `hsl(${h} 45% 38%)`, color: '#fff' }}>{letter}</span>
