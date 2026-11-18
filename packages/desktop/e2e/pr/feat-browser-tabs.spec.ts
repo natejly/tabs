@@ -53,7 +53,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   await expect(tabs(page)).toHaveCount(3)
   expect((await tabs(page).first().boundingBox())!.height).toBe(28)
   expect((await tabs(page).first().boundingBox())!.width).toBeLessThanOrEqual(200)
-  await expect(page.getByRole('tablist', { name: 'Browser tabs' })).toBeVisible()
+  await expect(page.getByRole('tablist', { name: 'Browser tabs' })).toHaveCount(1) // (display: contents: the chips and the + scroll in .bs-scroll)
   await expect(page.locator('.bs [role="tab"][aria-selected="true"]')).toHaveCount(1)
   // a chat or file is never a tab
   await expect(page.locator('.bs-tab[data-kind="file"], .bs-tab[data-kind="canvas"]')).toHaveCount(0)
@@ -95,7 +95,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   const idle = tabs(page).filter({ hasNot: page.locator('.on') }).first()
   expect((await idle.boundingBox())!.width).toBeGreaterThanOrEqual(31.5)
   await expect(page.getByRole('button', { name: 'All tabs' })).toBeVisible()
-  const list = page.getByRole('tablist', { name: 'Browser tabs' })
+  const list = page.locator('.bs-scroll')
   expect(await list.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
 })
 
