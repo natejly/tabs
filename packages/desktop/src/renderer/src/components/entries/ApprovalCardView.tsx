@@ -80,6 +80,13 @@ export function approvalErr(e: unknown): string {
   return errText(e)
 }
 
+/** A target as the owner reads it: percent-escapes decoded (a bad escape just turns %20 into a space), and "a.com on a.com" folded to "a.com". */
+export function plainTarget(t: string): string {
+  let d = t
+  try { d = decodeURIComponent(t) } catch { d = t.replace(/%20/gi, ' ') }
+  return d.replace(/^(\S+) on \1$/i, '$1').trim()
+}
+
 /** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Approved: Fetch a.b": the line is written at approval time, so it states the decision, not an outcome. Verb from the summary, target from the first item or the rest of the summary; `label` is the card title for the Bot. */
 export function resolvedLine(a: Approval, status: Approval['status'], bot: string): string {
   const pres = a.presentation
@@ -89,6 +96,7 @@ export function resolvedLine(a: Approval, status: Approval['status'], bot: strin
   const v = verb.toLowerCase()
   const plain = /^[a-z]+$/i.test(verb)
   let target = (pres?.items?.[0]?.primary || rest.join(' ')).replace(/\s+(?:into\s+)?\[e?\d+\]/g, '').trim()
+  target = plainTarget(target)
   try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
   if (target.length > 80) target = `${target.slice(0, 79)}…`
   // A calendar item carries its time in `secondary`: keep it on the one-liner.
@@ -101,7 +109,7 @@ export function resolvedLine(a: Approval, status: Approval['status'], bot: strin
   switch (status) {
     case 'approved': case 'auto_approved': return `\u2713 Approved: ${done}`
     case 'expired': case 'skipped': case 'stopped': return `${badgeText(a, status)}: ${label}`
-    default: return `\u2715 Denied ${plain && target ? `${v} ${target}` : label.toLowerCase()}`
+    default: return `\u2715 Denied: ${plain && target ? `${v} ${target}` : label.toLowerCase()}`
   }
 }
 

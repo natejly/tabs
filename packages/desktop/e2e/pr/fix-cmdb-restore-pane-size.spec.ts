@@ -9,6 +9,8 @@ test('Cmd-B restores the rail width it had, also across a reload while collapsed
   await page.locator('body').click({ position: { x: 5, y: 5 } }) // focus outside any editor
   await page.keyboard.press('Meta+b')
   await expect.poll(width).toBeLessThan(150)
+  await page.keyboard.press('Meta+b') // icons -> hidden -> wide
+  await expect.poll(width).toBe(0)
   await page.keyboard.press('Meta+b')
   await expect.poll(width).toBe(240)
   await page.keyboard.press('Meta+b') // collapse, reload, expand
@@ -16,6 +18,6 @@ test('Cmd-B restores the rail width it had, also across a reload while collapsed
   await page.reload()
   await expect.poll(width).toBeLessThan(150)
   await page.locator('body').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press('Meta+b')
+  await page.keyboard.press('Meta+b'); await page.keyboard.press('Meta+b') // icons -> hidden -> wide
   await expect.poll(width).toBe(240)
 })

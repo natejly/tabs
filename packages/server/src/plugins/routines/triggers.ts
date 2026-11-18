@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
 import { z } from 'zod'
-import { stripNoReply, type Agent, type Routine, type RoutineResult, type RoutineTrigger } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, stripNoReply, type Agent, type Routine, type RoutineResult, type RoutineTrigger } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
-import { BudgetError, ConfigError, isTransient } from '../../claude.js'
+import { BudgetError, ConfigError, NeedsUnattendedModel, isTransient } from '../../claude.js'
 import { proactiveExtras } from '../../heartbeat.js'
 import { open, seal } from '../../secrets.js'
 import { worthReporting } from '../proactive/decide.js'
@@ -30,7 +30,7 @@ const ERRORS_TO_PAUSE = 5
 export const RETRY_MS = 60_000
 
 /** What the scheduler stores: the public routine plus server-only fields that never leave the server. */
-export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; isolated?: boolean; /** Plugin id whose `routineFeed` supplies each run's data. */ feed?: string }
+export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; isolated?: boolean; /** Plugin id whose `routineFeed` supplies each run's data. */ feed?: string; /** Plumbing the owner did not make (a background job's check-in): runs normally, never listed, searched or announced. */ internal?: boolean }
 
 export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('cron'), cron: z.string().min(1).max(100) }),
@@ -83,7 +83,7 @@ export function needsOf(ctx: Ctx, r: Stored): string | undefined {
 
 /** The API view of a routine: no digest, no sealed secret, no counters. */
 export function pub(ctx: Ctx, r: Stored): Routine {
-  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, isolated: _i, feed: _f, ...rest } = r
+  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, isolated: _i, feed: _f, internal: _n, ...rest } = r
   const needs = needsOf(ctx, r)
   return { ...rest, ...(r.trigger.kind === 'webhook' ? { webhookUrlHint: `/hooks/${r.id}` } : {}), ...(needs ? { needs } : {}) }
 }
@@ -109,9 +109,14 @@ export function reminderFrom(r: Pick<Routine, 'name' | 'prompt' | 'until'>): str
 }
 
 /** Fill the new fields on old documents and give reminder-type routines their stored text. Idempotent. */
+/** The signature scheduleCheckin (feel.ts) gave check-ins before the `internal` flag existed: a one-shot named "Check: ..." whose prompt starts `Background job "..." (task <id>). Tell the owner only if`. */
+export const isOldCheckin = (r: Pick<Stored, 'name' | 'prompt' | 'trigger'>): boolean =>
+  r.trigger?.kind === 'once' && r.name.startsWith('Check: ') && /^Background job ".*" \(task [^)\s]+\)\. Tell the owner only if/s.test(r.prompt)
+
 export function migrateRoutines(ctx: Ctx): void {
   const coll = new Coll<Stored>(ctx.db, 'routines')
   for (const r of coll.list()) {
+    if (!r.internal && isOldCheckin(r)) { coll.put({ ...r, internal: true }); continue } // one-time mark; the flag is the only thing read afterwards
     const reminder = r.reminder ?? reminderFrom(r)
     if (r.trigger && r.state && r.until !== undefined && r.lastResult !== undefined && reminder === r.reminder) continue
     const state = r.state ?? (r.paused ? 'paused' : 'active')
@@ -316,6 +321,7 @@ export class Triggers {
     let timedOut = false
     let errText = ''
     let providerGone = false
+    let needsModel = false // the model cannot do background work: the notice carries a picker
     let over = false
     let retry = false
     // ponytail: interrupt() is per Bot, so it also stops an owner chat turn running at that moment; a per-run signal needs loop.ts.
@@ -336,9 +342,10 @@ export class Triggers {
       failed = !report && !over && !timedOut // a timeout is a stop, not an error streak
       errText = err
       providerGone = e instanceof ConfigError
+      needsModel = e instanceof NeedsUnattendedModel
       // One retry for a blip, and only if the run did nothing a repeat could double: every tool it called only reads.
       retry = failed && !retried && !halted && isTransient(e) && onlyReads(ctx, r.id) && !(((ctx.scheduler.get(r.id) as Stored | undefined)?.nextRunAt ?? Infinity) - this.now() < this.retryMs)
-      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : { at: this.now(), outcome: 'error', text: err }
+      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : { at: this.now(), outcome: 'error', text: err, ...(needsModel ? { code: NEEDS_UNATTENDED_MODEL } : {}) }
       if (timedOut && !report) result = { at: this.now(), outcome: 'error', text: LIMIT_TEXT }
     } finally {
       clearTimeout(cap)
@@ -387,12 +394,13 @@ export class Triggers {
     // The owner hears about a run that did not happen; a good run clears it.
     const paused = state === 'paused' && cur.state === 'active' ? ' Paused after repeated errors.' : ''
     if (over) flag(ctx, this.notifier, cur, 'budget', 'the spending cap was reached', 'The run was cut off when its Bot hit a spending limit.', { href: 'usage' })
+    else if (failed && needsModel) flag(ctx, this.notifier, cur, 'provider', "its model can't do background work", `${errText} Pick a model for background work:${paused}`, { href: 'settings:models', title: `${cur.name} didn't run`, fix: { code: NEEDS_UNATTENDED_MODEL, routineId: cur.id } })
     else if (failed && providerGone) flag(ctx, this.notifier, cur, 'provider', 'the model provider is not set up', `${errText}${paused}`, { href: 'settings:models' })
     else if (failed) flag(ctx, this.notifier, cur, 'failed', 'it failed', `${errText}${paused}`)
     else if (timedOut && !report) flag(ctx, this.notifier, cur, 'timeout', 'it ran past the 30 minute limit', 'The run was stopped.')
     if (skipped.length) flag(ctx, this.notifier, cur, 'approval', 'nobody answered an approval in time', `Skipped: ${skipped.join('; ').slice(0, 200)}`)
     if (!failed && !over && !timedOut && !skipped.length) clearFailures(ctx, cur.id)
-    if (notice) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: notice })
+    if (notice && !(failed && needsModel)) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: notice })
   }
 
   /**

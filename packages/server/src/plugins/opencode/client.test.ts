@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Msg, TurnRequest } from '../../claude.js'
-import { ConfigError } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel } from '../../claude.js'
 import { ProviderError } from '../../providers/wire.js'
 import { TEST_BIN, TEST_HOME } from './cli.js'
 import { botConfig, createOpenCodeClient, mapFailure, ocRef, parseJson } from './client.js'
@@ -215,7 +215,7 @@ test('attended chats only, and only while switched on', real, async () => {
   let on = true
   const c = mk({ enabled: () => on })
   try {
-    for (const source of ['routine', 'heartbeat', 'agent', 'voice', undefined]) await assert.rejects(c.stream(req('hi', { source: source as never }), handlers().h as never), ConfigError, String(source))
+    for (const source of ['routine', 'heartbeat', 'agent', 'voice', undefined]) await assert.rejects(c.stream(req('hi', { source: source as never }), handlers().h as never), NeedsUnattendedModel, String(source))
     assert.equal(c.runsUnattended!('opencode:x/y', 'user'), true)
     assert.equal(c.runsUnattended!('opencode:x/y', 'routine'), false)
     on = false

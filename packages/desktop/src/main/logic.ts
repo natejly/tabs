@@ -47,8 +47,6 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
   const b = entry.body
   if (b.kind === 'approval' && b.status === 'pending')
     return { title: `${agentName} needs approval`, body: clip(b.intent ? `${b.title}: ${b.intent}` : b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending`, approvalId: b.approvalId }
-  if (b.kind === 'task_event' && b.event === 'failed')
-    return { title: `${agentName}: ${b.title} failed`, body: dev ? clip(b.result ?? b.title, 140) : "Didn't finish. Open the chat for details.", key: `${entry.entryId}:failed` }
   if (b.kind === 'task_event' && b.event === 'finished' && b.taskKind === 'subagent')
     return { title: `${agentName}: ${b.title} finished`, body: clip(b.result ?? 'Finished', 140), key: `${entry.entryId}:finished` }
   if (b.kind === 'assistant_text' && b.proactive?.source === 'task' && !b.held && !b.streaming)

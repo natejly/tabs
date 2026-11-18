@@ -8,7 +8,7 @@ import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
 import { errMsg, HttpError, uid } from './util.js'
 
-type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean; feed?: string; /** No "New routine" line in the chat: the owner did not make this one. */ silent?: boolean }
+type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean; feed?: string; /** No "New routine" line in the chat: the owner did not make this one. */ silent?: boolean; /** See Stored.internal. */ internal?: boolean }
 
 const CATCH_UP_MS = 12 * 3_600_000
 
@@ -95,7 +95,7 @@ export class Scheduler {
     checkTrigger(this.ctx, trigger, timezone)
     const r: Stored = {
       id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
-      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.feed ? { feed: i.feed } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
+      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.feed ? { feed: i.feed } : {}), ...(i.internal ? { internal: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
     this.save(r)
@@ -169,7 +169,7 @@ export class Scheduler {
     this.jobs.delete(r.id)
     this.arm(r)
     this.coll.put(r)
-    this.ctx.hub.publish('routine', pub(this.ctx, r))
+    if (!r.internal) this.ctx.hub.publish('routine', pub(this.ctx, r)) // owner-facing views (renderer, iOS) only hear about routines the owner can see
   }
 
   /** Arm the trigger (unless paused or done) and record nextRunAt. */
@@ -195,6 +195,7 @@ export class Scheduler {
   }
 
   private event(r: Routine, event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'done'): void {
+    if ((r as Stored).internal && (event === 'created' || event === 'deleted')) return
     const a = this.ctx.agents.get(r.agentId)
     if (a) this.ctx.tx.add(a.id, a.currentSessionId, { kind: 'routine_event', routineId: r.id, name: r.name, event })
   }
