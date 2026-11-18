@@ -6,26 +6,37 @@
  * Changes: React 18, single value only, no async/loading/multi/virtualised rows or bottom sheet, option model is `{ value, label, disabled }`, list is a Popover (flip and shift in position.ts),
  * a value outside the options reads "Unknown (value)" and can never be typed in (Boathouse rule), skin is ui/primitives.css. See THIRD_PARTY_NOTICES.md.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Icon } from '../components/icons'
 import { findItemIndex } from './focus'
 import { Popover } from './Popover'
 import { createTypeahead, typeaheadPrefixMatch } from './typeahead'
 import { cx } from './util'
 
-export type SelectOption = { value: string; label: string; disabled?: boolean }
+export type SelectOption = { value: string; label: string; disabled?: boolean; /** Options sharing a `group` render under that heading (keep them adjacent). */ group?: string }
 const norm = (o: SelectOption[] | readonly string[]): SelectOption[] => (o as unknown[]).map((x) => (typeof x === 'string' ? { value: x, label: x } : (x as SelectOption)))
 const unknownText = (v: string) => `Unknown (${v})`
 
 function Options({ id, opts, active, value, onPick, onHover, empty }: { id: string; opts: SelectOption[]; active: number; value: string; onPick: (o: SelectOption) => void; onHover: (i: number) => void; empty?: string }) {
   useEffect(() => { document.getElementById(`${id}-o${active}`)?.scrollIntoView?.({ block: 'nearest' }) }, [id, active])
   if (!opts.length) return <div className="ui-option empty" role="option" aria-disabled="true" aria-selected="false">{empty ?? 'No match'}</div>
-  return <>{opts.map((o, i) => (
+  const row = (o: SelectOption, i: number) => (
     <div key={o.value} id={`${id}-o${i}`} role="option" aria-selected={o.value === value} aria-disabled={o.disabled || undefined} data-active={i === active || undefined} className="ui-option"
       onPointerDown={(e) => e.preventDefault() /* keep focus on the trigger or input */} onClick={() => { if (!o.disabled) onPick(o) }} onPointerMove={() => onHover(i)}>
       <span className="ui-option-label">{o.label}</span>{o.value === value && <Icon name="check" size={14} />}
     </div>
-  ))}</>
+  )
+  if (!opts.some((o) => o.group)) return <>{opts.map(row)}</>
+  const out: ReactNode[] = []
+  for (let i = 0; i < opts.length;) { // adjacent options with the same group become one labelled group
+    const g = opts[i]!.group
+    const rows: ReactNode[] = []
+    let j = i
+    while (j < opts.length && opts[j]!.group === g) { rows.push(row(opts[j]!, j)); j++ }
+    out.push(g ? <div key={`g${i}`} role="group" aria-label={g}><div className="ui-group-label" aria-hidden="true">{g}</div>{rows}</div> : <div key={`g${i}`} role="presentation">{rows}</div>)
+    i = j
+  }
+  return <>{out}</>
 }
 
 type Common = { value: string; options: SelectOption[] | readonly string[]; onChange: (v: string) => void; /** Accessible name. */ label: string; disabled?: boolean; invalid?: boolean; id?: string; placeholder?: string; setting?: string; className?: string }
