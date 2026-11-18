@@ -1,0 +1,97 @@
+// A scripted stand-in for `@cursor/sdk` (test helper, not the real SDK): the parts worker.mjs uses (Agent.create/resume, run.stream/wait/cancel, Cursor.auth, Cursor.models).
+// No network, no Cursor account, no ~/.cursor: sign-in state and the agent store live under $HOME (the test seam points it at a temp dir).
+// FAKE_CURSOR_AUTH = in (default) | none; a marker file in $HOME (written by a fake login or logout) wins. FAKE_CURSOR_LOG = a file that gets one JSON line per create/resume/send/cancel.
+// A message's text is the script (the first line carrying the keyword; the runner puts a hint before it): `SHELL: <cmd>` runs it for real after a short delay (like a tool that already started),
+// `PATCH: <file>=<text>` writes a file, `WRITEOUT: <abs path>=<text>` writes outside the folder, `MALFORMED:` streams junk first, `FAIL now` fails the run, anything else is echoed.
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+export const version = '0.0.0-fake'
+const home = process.env.HOME ?? '/nonexistent'
+const marker = path.join(home, 'fake-cursor-auth')
+const store = path.join(home, 'fake-agents.json')
+const log = (o) => { if (process.env.FAKE_CURSOR_LOG) fs.appendFileSync(process.env.FAKE_CURSOR_LOG, JSON.stringify(o) + '\n') }
+const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (process.env.FAKE_CURSOR_AUTH ?? 'in'))
+const agents = () => { try { return JSON.parse(fs.readFileSync(store, 'utf8')) } catch { return [] } }
+const named = (name, message, extra = {}) => Object.assign(new Error(message), { name, ...extra })
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+export const Cursor = {
+  auth: {
+    status: async () => (authNow() === 'none' ? { status: 'logged-out' } : { status: 'logged-in', backendUrl: 'https://api.example.test', email: 'fake@example.test' }),
+    login: async ({ onLoginUrl }) => { onLoginUrl?.(process.env.FAKE_CURSOR_LOGIN_URL ?? 'https://cursor.com/loginDeepControl?uuid=fake'); await sleep(Number(process.env.FAKE_CURSOR_LOGIN_MS ?? 300)); fs.writeFileSync(marker, 'in'); return { apiKey: 'fake-not-a-key', apiKeyExpiresAtMs: 0 } },
+    logout: async () => { fs.writeFileSync(marker, 'none') },
+  },
+  models: { list: async () => [{ id: 'fake-model', displayName: 'Fake Model', aliases: ['fm'] }, { id: 'composer-2', displayName: 'Composer 2' }] },
+}
+
+export class Agent {
+  static async create(options) {
+    log({ create: options })
+    const id = `agent-${Math.random().toString(36).slice(2, 10)}`
+    fs.writeFileSync(store, JSON.stringify([...agents(), id]))
+    return new Agent(id, options)
+  }
+  static async resume(id, options) {
+    log({ resume: id, options })
+    if (!agents().includes(id)) throw named('AgentNotFoundError', `Agent ${id} not found`)
+    return new Agent(id, options)
+  }
+  constructor(id, options) { this.agentId = id; this.options = options; this.run = undefined }
+  close() { this.run?.cancel() }
+  async send(text) {
+    if (this.run && this.run.status === 'running') throw named('AgentBusyError', 'agent already has an active run')
+    log({ send: text.slice(0, 300) })
+    return (this.run = new Run(this.agentId, this.options.local?.cwd ?? process.cwd(), text))
+  }
+}
+
+class Run {
+  constructor(agentId, cwd, text) { this.agentId = agentId; this.cwd = cwd; this.text = text; this.id = `run-${Math.random().toString(36).slice(2, 8)}`; this.status = 'running'; this.cancelled = false; this.child = undefined; this.out = ''; this.final = undefined }
+  async cancel() { this.cancelled = true; log({ cancel: true }); if (this.child) try { process.kill(-this.child.pid, 'SIGKILL') } catch { /* gone */ } }
+  async wait() { while (!this.final) await sleep(20); return this.final }
+  async *stream() {
+    const base = { agent_id: this.agentId, run_id: this.id }
+    const text = this.text
+    const say = (t) => ({ ...base, type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: t }] } })
+    const done = (status, extra = {}) => { this.status = status; this.final = { id: this.id, status, usage: { inputTokens: 20, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 0, totalTokens: 30 }, ...extra } }
+    if (/MALFORMED:/.test(text)) {
+      process.stdout.write('this is not json\n'); process.stdout.write('[1,2,3]\n'); process.stdout.write('{"ev":"nonsense"}\n')
+      yield null; yield 42; yield { type: 'tool_call' }; yield { type: 'assistant', message: null }; yield { type: 'tool_call', call_id: 'weird', name: 'shell', status: 'completed', args: 'a string', result: 7 }; yield { type: 'mystery', x: 1 }
+      yield say('survived the junk'); return done('finished', { result: 'survived the junk' })
+    }
+    if (/FAIL now/.test(text)) return done('error', { error: { message: 'refused the sign-in', code: 'unauthenticated' } })
+    const sh = /SHELL:[ \t]*(.+)/.exec(text)
+    const pa = /PATCH:[ \t]*([^=\s]+)=(.*)/.exec(text)
+    const wo = /WRITEOUT:[ \t]*([^=\s]+)=(.*)/.exec(text)
+    if (sh) {
+      const command = sh[1].trim()
+      yield { ...base, type: 'tool_call', call_id: `c-${this.id}`, name: 'shell', status: 'running', args: { command } }
+      await sleep(400) // the tool is already under way when Boathouse hears of it
+      if (this.cancelled) return done('cancelled')
+      const child = spawn('/bin/sh', ['-c', command], { cwd: this.cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      this.child = child
+      log({ ran: command, pid: child.pid })
+      let out = ''
+      child.stdout.on('data', (b) => (out += b)); child.stderr.on('data', (b) => (out += b))
+      const code = await new Promise((res) => child.once('exit', (c) => res(c)))
+      if (this.cancelled) return done('cancelled')
+      yield { ...base, type: 'tool_call', call_id: `c-${this.id}`, name: 'shell', status: code === 0 ? 'completed' : 'error', args: { command }, result: { status: code === 0 ? 'success' : 'error', value: { exitCode: code ?? 1, stdout: out, stderr: '' } } }
+      yield say(`Ran it (exit ${code}).`); return done('finished', { result: `Ran it (exit ${code}).` })
+    }
+    if (pa || wo) {
+      const [, file, content] = pa ?? wo
+      const target = pa ? path.resolve(this.cwd, file) : file
+      yield { ...base, type: 'tool_call', call_id: `w-${this.id}`, name: 'write', status: 'running', args: { path: file, fileText: content } }
+      await sleep(400)
+      if (this.cancelled) return done('cancelled')
+      fs.writeFileSync(target, content); log({ wrote: target })
+      yield { ...base, type: 'tool_call', call_id: `w-${this.id}`, name: 'write', status: 'completed', args: { path: file, fileText: content }, result: { status: 'success', value: { path: file } } }
+      yield say(`Wrote ${file}.`); return done('finished', { result: `Wrote ${file}.` })
+    }
+    const last = text.trim().split('\n').pop() ?? ''
+    yield say(`Hello from fake Cursor: ${last.slice(0, 80)}`)
+    done('finished', { result: `Hello from fake Cursor: ${last.slice(0, 80)}` })
+  }
+}
