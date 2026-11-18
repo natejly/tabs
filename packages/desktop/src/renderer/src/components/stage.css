@@ -181,6 +181,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .ntp-tile > .truncate { max-width: 100%; padding: 0 4px; }
 .ntp-tile.sel { background: var(--surface); }
 .ntp-tile-ico { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-md); overflow: hidden; }
+.ntp-tile-ico .favicon { border-radius: var(--radius-md); }
 .ntp-row { display: flex; align-items: center; gap: var(--s-3); height: 30px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 15px; color: var(--text); cursor: pointer; }
 .ntp-row.sel { background: var(--surface); }
 .ntp-ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
@@ -209,4 +210,5 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .chat-stage[data-full][data-side='left'] .stage-toast { right: auto; left: var(--s-3); }
 
 .cs-status { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
+.chat-stage[data-full] .ntp { padding-bottom: 150px; } /* the floating composer sits over the bottom of a full-width New tab */
 @media (prefers-reduced-motion: reduce) { .stage-divider::after, .stage-item-x { transition: none; } }

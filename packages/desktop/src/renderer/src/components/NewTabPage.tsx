@@ -121,7 +121,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
               <header className="ntp-head"><h3>{s.title}</h3>{s.more && <button type="button" className="ntp-more" tabIndex={-1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</button>}</header>
-              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={24} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
+              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
               {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
                 <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>
                   <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>

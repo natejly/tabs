@@ -61,5 +61,6 @@ html[data-rail-hidden] .top-rail { padding-left: 84px; } /* the traffic lights s
 .bs-field .ui-btn { height: 24px; width: auto; }
 .bs-field .ui-btn.icon { width: 24px; }
 .bs-tab.field .bs-x { right: 2px; top: 4px; }
+.bs-tab.field:not(:hover) .bs-x:not(:focus-visible) { opacity: 0; } /* a × inside the address reads as "clear": it shows only while the pointer is over the field (⌘W closes the tab) */
 .bs-tab.field .bs-field { padding-right: 24px; }
 .top-rail .bs-more svg { transform: rotate(90deg); }
