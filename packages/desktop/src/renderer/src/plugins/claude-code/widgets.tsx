@@ -29,8 +29,9 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
   }, [])
   const openLog = () => openBeside({ type: 'code', id: d.sessionId, title: `Log · ${d.title}` }, selectedId ?? undefined)
   const openDiff = () => openBeside({ type: 'code', id: `diff:${d.sessionId}`, title: `Diff · ${d.title}` }, selectedId ?? undefined)
+  // approve/deny name the ask this card shows, so a late click never answers the next one
   const run: Record<ActionId, () => void> = {
-    open: openLog, stop: () => void act('stop'), approve: () => void act('approve'), deny: () => void act('deny'), resume: () => void act('resume'),
+    open: openLog, stop: () => void act('stop'), approve: () => void act('approve', { approvalId: d.waiting?.approvalId }), deny: () => void act('deny', { approvalId: d.waiting?.approvalId }), resume: () => void act('resume'),
     open_pr: () => { if (m.pr?.url) void window.desktop.openExternal(m.pr.url) }, open_diff: openDiff,
     // A question or a post-restart card is already in this chat: go to it. A terminal prompt has no card: the Log is where it is answered.
     answer: () => (d.waiting?.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${d.waiting.entryId}`) : openLog()),
