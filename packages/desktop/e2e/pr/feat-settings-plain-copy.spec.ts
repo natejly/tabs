@@ -44,7 +44,7 @@ test.use({ keys: false })
       await expect(row.getByRole('link', { name: 'Get a key' }).or(row.getByRole('button', { name: 'Get a key' })), n).toBeVisible()
     }
     await expect(connect.getByRole('group', { name: 'ChatGPT plan', exact: true }).locator('.badge')).toHaveText('Not connected')
-    await expectEmptyPicker(s, 'Default model', page)
+    await expectEmptyPicker(s, 'Main model', page)
     await s.evaluate((el) => { el.scrollTop = 0 })
     await page.screenshot({ path: shotPath('settings-plain-copy', `models-empty-${theme}-${size.width}.png`) })
     await expectLandsOnModels(page, s.getByRole('button', { name: 'Connect a model provider' }).first())

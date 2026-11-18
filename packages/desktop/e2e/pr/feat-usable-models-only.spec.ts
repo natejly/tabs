@@ -23,5 +23,5 @@ test('composer and settings model pickers hold only usable models', async ({ pag
   expect(routes.filter((g) => LOCKED.test(g))).toEqual([])
   await page.keyboard.press('Escape')
   await openSettingsPage(page, 'models')
-  await check(page.getByRole('combobox', { name: 'Default model', exact: true }).first())
+  await check(page.getByRole('combobox', { name: 'Main model', exact: true }).first())
 })

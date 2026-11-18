@@ -239,7 +239,7 @@ export class Agents {
     kvSet(this.db, 'migrated:autoMode', '1')
   }
 
-  /** Boot-time, idempotent: a Bot on an OpenAI model that is no longer offered moves to gpt-6.1-sol; still-listed models are kept. */
+  /** Boot-time, idempotent: a Bot on an OpenAI model that is no longer offered moves to the OpenAI default; still-listed models are kept. */
   migrateModels(): void {
     for (const a of this.list()) {
       if (!a.model) continue

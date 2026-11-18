@@ -55,7 +55,7 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     await page.getByRole('group', { name: 'Add another provider' }).getByRole('button', { name: 'Cancel' }).click()
 
     // the default-model select (and every other model select) offers its models
-    const dflt = page.getByRole('combobox', { name: 'Default model', exact: true }).first()
+    const dflt = page.getByRole('combobox', { name: 'Main model', exact: true }).first()
     await expect(dflt.locator('option', { hasText: 'chat-a' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'chat-b' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'text-embedding-z' })).toHaveCount(0)

@@ -192,7 +192,7 @@ test('P5: on a non-Anthropic provider the local web_fetch is outbound once the t
 })
 
 
-test('boot migration: removed OpenAI models -> gpt-6.1-sol, old cheap settings -> gpt-6-luna, listed models kept, idempotent', () => {
+test('boot migration: removed OpenAI models -> gpt-6.1-terra, old cheap settings -> gpt-6.1-terra, listed models kept, idempotent', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const a = ctx.agents.create({ name: 'A', model: 'openai:gpt-4.1' })
   const b = ctx.agents.create({ name: 'B', model: 'openai:gpt-5-mini' })
@@ -201,11 +201,11 @@ test('boot migration: removed OpenAI models -> gpt-6.1-sol, old cheap settings -
   for (let i = 0; i < 2; i++) {
     ctx.agents.migrateModels()
     ctx.settings.migrateOpenAiModels()
-    assert.equal(ctx.agents.get(a.id)!.model, 'openai:gpt-6.1-sol')
+    assert.equal(ctx.agents.get(a.id)!.model, 'openai:gpt-6.1-terra')
     assert.equal(ctx.agents.get(b.id)!.model, 'openai:gpt-5-mini')
     assert.equal(ctx.agents.get(c.id)!.model, 'fireworks:some-model')
     const s = ctx.settings.get()
-    assert.deepEqual([s.model, s.reviewerModel], ['openai:gpt-6.1-sol', 'openai:gpt-6-luna'])
+    assert.deepEqual([s.model, s.reviewerModel], ['openai:gpt-6.1-terra', 'openai:gpt-6.1-terra'])
   }
   cleanup()
 })
