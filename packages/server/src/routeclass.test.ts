@@ -203,6 +203,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/errors': 'device',
   'POST /api/events/ticket': 'device',
   'POST /api/exchanges/mute': 'device',
+  'POST /api/favicon/visit': 'owner',
   'POST /api/files': 'device',
   'DELETE /api/files/:id': 'device',
   'PUT /api/files/:id': 'device',
