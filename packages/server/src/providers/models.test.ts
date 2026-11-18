@@ -73,3 +73,15 @@ test('fireworks prices: three exact ids incl. cache read; unknown ids stay unpri
   assert.equal(describeModel('fireworks', 'accounts/fireworks/models/glm-5p3')?.price, '$1.4 / $4.4 per 1M')
   assert.equal(describeModel('fireworks', 'accounts/fireworks/models/llama')?.price, undefined)
 })
+
+test('hardening: junk and unknown ids never throw, and every tier stays on its own provider', () => {
+  for (const p of ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli'] as const) for (const tier of ['medium', 'low'] as const) assert.equal(splitModel(tierModel(p, tier)).provider, p, `${p} ${tier}`)
+  assert.equal(tierModel('opencode', 'low', 'opencode:x/y'), 'opencode:x/y') // no tiers: stays on itself
+  assert.equal(tierModel('mycustom', 'medium', 'mycustom:m'), 'mycustom:m')
+  for (const junk of ['', ':', 'a:', ':a', '::', ' ', 'x'.repeat(5000), '🙂:🙂', 'openai:', 'opencode:', 'fireworks:accounts/', 'claude-cli:', 'a:b:c', '\n']) {
+    assert.doesNotThrow(() => { splitModel(junk); normModel(junk); priceOf(junk); estimateUsd(junk, t); migrateOpenAi(junk); migrateOpenAi(junk, true) }, JSON.stringify(junk.slice(0, 20)))
+    assert.ok(!(estimateUsd(junk, t) < 0))
+  }
+  assert.equal(migrateOpenAi('openai:gone-model'), 'openai:gpt-6.1-terra') // a model the catalog dropped falls to the default, not to nothing
+  assert.equal(migrateOpenAi('opencode:fake/m'), 'opencode:fake/m') // OpenCode ids are the owner's own: never rewritten
+})
