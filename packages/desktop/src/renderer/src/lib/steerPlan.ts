@@ -1,7 +1,7 @@
 import type { Entry, PlanItem } from '@boathouse/protocol'
 import { CALLS, runWord } from './bean'
 
-export type StepStatus = 'done' | 'running' | 'needs' | 'next' | 'skipped' | 'failed'
+export type StepStatus = 'done' | 'running' | 'needs' | 'next' | 'skipped' | 'failed' | 'stopped'
 export type PendingApproval = { /** The approval card's chat entry (the card scrolls to it). */ entryId: string; approvalId: string }
 /** What the owner may do to a step, by its state. */
 export interface StepCan { edit: boolean; skip: boolean; retry: boolean; remove: boolean; up: boolean; down: boolean }
@@ -58,7 +58,9 @@ export function canDo(t: PlanItem, prev?: PlanItem, next?: PlanItem): StepCan {
 }
 
 /** One row per step, in the Bot's order. Only the first running step carries the owner's pending approval. */
-export function stepRows(todos: PlanItem[], approval?: PendingApproval, paused = false): StepRow[] {
+/** Why the server parks a step it took off in_progress when the owner pressed Stop. */
+const STOPPED = 'Stopped before it finished'
+export function stepRows(todos: PlanItem[], approval?: PendingApproval, paused = false, idle = false): StepRow[] {
   let needs = !approval
   return todos.map((t, i) => {
     const id = t.id ?? String(i + 1)
@@ -66,7 +68,9 @@ export function stepRows(todos: PlanItem[], approval?: PendingApproval, paused =
     if (t.status === 'completed') return { ...base, status: 'done', ...(t.result ? { sub: t.result } : {}) }
     if (t.status === 'cancelled') return { ...base, status: 'skipped', sub: t.skipped ? 'Skipped by you' : 'Not needed' }
     if (t.status === 'failed') return { ...base, status: 'failed', ...(t.reason || t.result ? { sub: t.reason ?? t.result } : {}) }
+    if (t.status === 'pending' && t.reason === STOPPED) return { ...base, status: 'stopped', sub: 'Not finished' } // Stop took it off the spinner (server steerplan onInterrupt)
     if (t.status === 'in_progress') {
+      if (idle) return { ...base, status: 'stopped', sub: 'Not finished' } // the run ended with it still marked running: never leave it spinning
       if (!needs) { needs = true; return { ...base, status: 'needs', approval, sub: 'Waiting for your approval' } }
       return { ...base, status: 'running', ...(paused ? { sub: 'Paused after this step' } : t.result ? { sub: t.result } : {}) }
     }
@@ -114,4 +118,4 @@ export const progress = (rows: StepRow[]): { done: number; total: number } => {
 
 /** The card shows while the plan has a step to go or one that failed (so it can be retried, running or not), and while a new plan waits for an answer. */
 export const showCard = (rows: StepRow[], replan?: Replan): boolean =>
-  rows.length > 0 && (!!replan || rows.some((r) => r.status === 'running' || r.status === 'needs' || r.status === 'next' || r.status === 'failed'))
+  rows.length > 0 && (!!replan || rows.some((r) => r.status === 'running' || r.status === 'needs' || r.status === 'next' || r.status === 'failed' || r.status === 'stopped'))

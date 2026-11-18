@@ -41,6 +41,7 @@ import { ToolCard } from './ToolCard'
 import { WidgetCard } from './WidgetCard'
 import { entryRows } from '../../plugins/rows'
 import { msgTime } from '../../lib/msgTime'
+import { PlanRecord } from '../SteerPlan'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -383,7 +384,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       { const Row = entryRows[b.type]; if (Row) return <Row entry={{ ...entry, body: b }} /> }
       return <WidgetCard entry={{ ...entry, body: b }} />
     case 'plan':
-      return null
+      return <PlanRecord todos={b.todos} entry={entry} />
     default: // a kind from a newer server
       return <div className="sysline" role="status">This item needs a newer version of Boathouse.</div>
   }

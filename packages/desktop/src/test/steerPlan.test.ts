@@ -109,3 +109,12 @@ test('the band pill and the plan chip use the same status word for each state', 
   }
   assert.equal(planHead(stepRows(todos, appr), undefined, 'thinking').label, bandStatus({ state: 'working', approval: true }, 'thinking').label)
 })
+
+test('a step Stop took off in_progress, or left running when the run ended, reads Not finished (never spinning)', () => {
+  const stopped = stepRows([{ id: 'a', content: 'a', status: 'completed' }, { id: 'b', content: 'b', status: 'pending', reason: 'Stopped before it finished' }])
+  assert.deepEqual(stopped.map((r) => r.status), ['done', 'stopped'])
+  const ended = stepRows([{ id: 'a', content: 'a', status: 'in_progress' }], undefined, false, true)
+  assert.equal(ended[0]!.status, 'stopped')
+  assert.equal(stepRows([{ id: 'a', content: 'a', status: 'in_progress' }])[0]!.status, 'running')
+  assert.equal(showCard(ended), true)
+})
