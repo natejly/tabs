@@ -1,9 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { offline } from '../../offline.js'
+import { resourcePath } from '../../resources.js'
 import { childEnv } from '../claude-code/term.js'
 import { killGroup } from '../opencode/cli.js'
 
@@ -15,20 +16,37 @@ export { killGroup }
  */
 export const TEST_SDK = 'BOATHOUSE_CURSOR_SDK'
 export const TEST_HOME = 'BOATHOUSE_CURSOR_HOME'
-export const NOT_INSTALLED = 'Cursor is not installed: Boathouse could not load the Cursor SDK. Update or reinstall Boathouse.'
+export const NOT_INSTALLED = 'Cursor is not installed: Boathouse could not load the Cursor SDK. Update or reinstall Boathouse, and make sure Node 22.13 or newer is installed.'
 export const SIGNED_OUT = "Cursor isn't signed in. Open Settings, Models, Cursor and choose Sign in with Cursor."
-const WORKER = path.join(import.meta.dirname, 'worker.mjs')
+/** Source runs use the file beside this one; the packaged app has it at Resources/server/cursor-worker.mjs (scripts/cursor-stage.mjs), where `@cursor/sdk` sits in Resources/server/node_modules. */
+const WORKER = process.env.BOATHOUSE_RESOURCES ? resourcePath('server', 'cursor-worker.mjs') : path.join(import.meta.dirname, 'worker.mjs')
 
 /** A sealed server (BOATHOUSE_FAKE_PROVIDER) never loads the real SDK; only a test that names its own SDK and home gets one. */
 const sealed = (): boolean => offline() && !process.env[TEST_HOME]
 
+const nodeOk = (p: string): boolean => {
+  try { fs.accessSync(p, fs.constants.X_OK); const [a, b] = execFileSync(p, ['-v'], { encoding: 'utf8', timeout: 3000, killSignal: 'SIGKILL' }).trim().replace(/^v/, '').split('.').map(Number); return a! > 22 || (a === 22 && b! >= 13) } catch { return false }
+}
+let nodeBin: string | null | undefined
+/** The Node that runs the worker. In the packaged app `process.execPath` is Electron with the RunAsNode fuse off, so it cannot; a real Node 22.13+ (the SDK's minimum) is looked up like the other CLIs. Undefined = none. */
+export function resolveNode(): string | undefined {
+  if (!process.versions.electron) return process.execPath
+  if (nodeBin !== undefined) return nodeBin ?? undefined
+  const home = os.homedir()
+  const known = ['/opt/homebrew/bin/node', '/usr/local/bin/node', path.join(home, '.volta/bin/node')].find(nodeOk)
+  let found = known
+  if (!found) try { const p = execFileSync(process.env.SHELL || '/bin/zsh', ['-ilc', 'command -v node'], { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], killSignal: 'SIGKILL' }).trim().split('\n').pop(); if (p && path.isAbsolute(p) && nodeOk(p)) found = p } catch { /* none */ }
+  nodeBin = found ?? null
+  return found
+}
+
 /** The worker and the SDK it will load. Undefined = not installed (no SDK in node_modules, or a bundle with no worker beside it). Sync and cheap: the SDK is only loaded inside the worker. */
 export function resolveSdk(): { worker: string; sdk?: string } | undefined {
-  if (!fs.existsSync(WORKER)) return undefined
+  if (!fs.existsSync(WORKER) || !resolveNode()) return undefined
   const t = process.env[TEST_SDK]
   if (t) return fs.existsSync(t) ? { worker: WORKER, sdk: t } : undefined
   if (sealed()) return undefined
-  try { createRequire(import.meta.url).resolve('@cursor/sdk'); return { worker: WORKER } } catch { return undefined }
+  try { createRequire(WORKER).resolve('@cursor/sdk'); return { worker: WORKER } } catch { return undefined }
 }
 
 /**
@@ -37,7 +55,6 @@ export function resolveSdk(): { worker: string; sdk?: string } | undefined {
  */
 export function cursorEnv(base: Record<string, string | undefined>): Record<string, string> {
   const e: Record<string, string | undefined> = { ...childEnv(base), NO_OPEN_BROWSER: '1' }
-  if (process.versions.electron) e.ELECTRON_RUN_AS_NODE = '1' // the packaged server runs inside Electron; the worker must run as plain Node
   const h = process.env[TEST_HOME]
   if (h) {
     const d = (n: string): string => (fs.mkdirSync(path.join(h, n), { recursive: true }), path.join(h, n))
@@ -54,7 +71,7 @@ process.on('exit', () => { for (const w of live) killGroup(w.pid) })
 export function startWorker(mode: 'status' | 'login' | 'logout' | 'session', cwd: string, env: Record<string, string | undefined>, o: { onStderr?: (d: string) => void } = {}): Worker {
   const r = resolveSdk()
   if (!r) throw new Error(NOT_INSTALLED)
-  const proc = spawn(process.execPath, [r.worker, mode, ...(r.sdk ? [r.sdk] : [])], { cwd, env: cursorEnv(env), detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const proc = spawn(resolveNode()!, [r.worker, mode, ...(r.sdk ? [r.sdk] : [])], { cwd, env: cursorEnv(env), detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const pid = proc.pid
   if (!pid) throw new Error('Cursor did not start')
   const exited = new Promise<number | null>((res) => proc.once('exit', (code) => res(code)))
