@@ -24,9 +24,16 @@ export function contractFor(ship: Pick<CodeShip, 'mode' | 'why' | 'base'>, branc
   ].join('\n')
 }
 
-/** The session runs in a task worktree Boathouse created for it (recorded at create time), never the repo checkout or someone else's worktree. Records from before that field fall back to the default layout: `<repo>/.claude/worktrees/<branch>`. */
-export const ownWorktree = (rec: { cwd: string; branch?: string; madeWt?: string }): boolean =>
-  !!rec.branch && (rec.madeWt ? rec.madeWt === rec.cwd : path.basename(rec.cwd) === rec.branch && rec.cwd.includes(`${path.sep}worktrees${path.sep}`))
+/**
+ * The session runs in a task worktree Boathouse created for it. New records say so in `madeWt` (the created path; '' = this session did not make its worktree: an existing path, or the checkout),
+ * and that is the only proof. Records written before the field existed (undefined) fall back to the exact default layout `<repo>/.claude/worktrees/<branch>`; `repoPath` is that repo when the caller has it.
+ */
+export const ownWorktree = (rec: { cwd: string; branch?: string; madeWt?: string }, repoPath?: string): boolean => {
+  if (!rec.branch) return false
+  if (rec.madeWt !== undefined) return rec.madeWt !== '' && rec.madeWt === rec.cwd
+  const root = repoPath ?? path.dirname(path.dirname(path.dirname(rec.cwd)))
+  return rec.cwd === path.join(root, '.claude', 'worktrees', rec.branch)
+}
 
 /** Plain text only outside single quotes: no expansion, redirect, pipe, chaining, glob, escape or comment can hide there. */
 const PLAIN = /^[\w .\/:=@+'"\t-]*$/

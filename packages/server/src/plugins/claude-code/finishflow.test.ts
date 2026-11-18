@@ -7,10 +7,11 @@ import { test } from 'node:test'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { Gate, init, installFake, newRec, say, setup } from './fakesdk.js'
+import { done, Gate, init, installFake, newRec, say, setup } from './fakesdk.js'
 import { fakeGh, fixture, type FakeGh, type Fix } from './gitfix.js'
 import { mem } from './memory.js'
-import { pollPrs } from './finish.js'
+import { cleanupWorktree, pollPrs } from './finish.js'
+import { ownWorktree } from './ship.js'
 import { buildReport } from './report.js'
 import plugin from './index.js'
 import { create, env as runnerEnv, liveRec, recoverAll, save, tick, watch } from './runner.js'
@@ -149,6 +150,33 @@ h('saving config is not blocked by a stale repo path, but a newly typed bad path
   assert.equal((await put({ ...cur, repos: [...cur.repos, { id: 'new', label: 'New', path: path.join(x.fix.dir, 'nope'), base: 'origin/main' }] })).status, 400)
   assert.equal((await put({ ...cur, worktreeLocation: 'folder', worktreeFolder: '/' })).status, 400)
   assert.equal((await put({ ...cur, worktreeLocation: 'folder', worktreeFolder: path.join(x.fix.repo, '.git') })).status, 400)
+})
+
+h('a sibling started on another session\'s worktree does not own it: cleanup and Bot-delete leave the first intact', async (x) => {
+  installFake([[init(), say('a'), done()], [init('sdk-2'), say('b'), done()]])
+  const s1 = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'one', title: 'One' }) as Rec
+  await waitFor(() => !liveRec(x.ctx, s1.id) || x.get(s1.id).state === 'idle')
+  const s2 = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'two', title: 'Two', worktree: s1.cwd }) as Rec
+  assert.equal(x.get(s1.id).madeWt, s1.cwd)
+  assert.equal(x.get(s2.id).madeWt, '')
+  assert.equal(x.get(s2.id).cwd, s1.cwd)
+  assert.equal(ownWorktree(x.get(s2.id)), false)
+  await waitFor(() => !liveRec(x.ctx, s2.id) || x.get(s2.id).state === 'idle')
+  await cleanupWorktree(x.ctx, s2.id)
+  assert.ok(exists(s1), 'S1 worktree survives cleanup of S2')
+  assert.match(String(x.get(s2.id).result?.worktreeKept), /not a task worktree/)
+  const rec2 = x.get(s2.id); sessions(x.ctx).put({ ...rec2, agentId: 'other-bot' })
+  await plugin.onAgentDelete!(x.ctx, 'other-bot')
+  assert.ok(exists(s1), 'S1 worktree survives Bot-delete of S2')
+})
+
+h('cleanup refuses while another live session shares the folder', async (x) => {
+  const { rec, wt } = folderTask(x, 'bh/shared', true)
+  save(x.ctx, newRec(x.agentId, wt, { id: 's-peer', state: 'idle', branch: 'bh/shared', madeWt: '' }), true)
+  x.merged(rec)
+  await pollPrs(x.ctx)
+  assert.ok(fs.existsSync(wt))
+  assert.match(String(x.get(rec.id).result?.worktreeKept), /another session/)
 })
 
 h('PR merged but the worktree is dirty: kept with the reason, still done', async (x) => {
