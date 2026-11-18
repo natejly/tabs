@@ -63,8 +63,9 @@
 .chat .tool-dot.running { animation: dot-pulse 1.4s ease-in-out infinite; }
 .chat .tool-dot.waiting { background: var(--needs); }
 .chat .tool-dot.failed { background: var(--bad); }
-.chat .tool-group-head .chev, .chat .tool-head .chev { margin-left: auto; }
+.chat .tool-group-head .chev:not(.lead-chev) { margin-left: auto; }
 .chat .tool-group-head .tool-group-note + .chev, .chat .tool-group-head .spinner + .chev, .chat .tool-group-head .badge + .chev { margin-left: 0; }
+.chat .tool-group-body { margin-left: 19px; } /* header: 1px border + 12px pad + 7 = icon centre */
 @media (prefers-reduced-motion: reduce) { .chat .tool-dot.running { animation: none; } }
 
 /* thinking / status line: character + call at 14px muted, 24px tall */

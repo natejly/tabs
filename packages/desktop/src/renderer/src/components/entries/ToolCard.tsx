@@ -1,5 +1,5 @@
 import { scrubSecrets, toolLabel, toolWhere, WHERE_LABEL, type EntryBody } from '@boathouse/protocol'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
 import { emit } from '../../lib/bus'
@@ -8,6 +8,7 @@ import { SiteIcon } from '../LinkIcon'
 import { toolIcon } from './toolIcon'
 import { toolAddonOf } from '../../lib/toolAddons'
 import { Button } from '../../ui'
+import { Collapse } from './Collapse'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -107,6 +108,7 @@ function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
 /** Compact, expandable one-line tool row. */
 export function ToolCard({ tool, entryId, agentId }: { tool: Tool; entryId?: string; agentId?: string }) {
   const [open, setOpen] = useState(false)
+  const bodyId = useId()
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
   const where = toolWhere(tool.name)
@@ -115,8 +117,8 @@ export function ToolCard({ tool, entryId, agentId }: { tool: Tool; entryId?: str
   const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
     <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
-      <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span className="tool-ico"><SiteIcon href={str((tool.input as Record<string, unknown> | undefined)?.url)} fallback={<Icon name={toolIcon(tool.name)} size={14} />} /></span>
+      <button type="button" className="tool-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
+        <span className="row-lead swap"><span className="tool-ico"><SiteIcon href={str((tool.input as Record<string, unknown> | undefined)?.url)} fallback={<Icon name={toolIcon(tool.name)} size={14} />} /></span><span className={`chev lead-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={12} /></span></span>
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
         {where && <span className="hint">{WHERE_LABEL[where]}</span>}
@@ -124,19 +126,18 @@ export function ToolCard({ tool, entryId, agentId }: { tool: Tool; entryId?: str
         <span className="spacer" />
         {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
         <StatusGlyph status={tool.status} />
-        <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
       </button>
       {entryId && <div className="tool-undo"><UndoButton tool={tool} entryId={entryId} /></div>}
       {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
       {Addon && !open && <Addon tool={tool} agentId={agentId} />}
       {tool.thumb && !open && <img className="tool-thumb" alt="What the Bot saw" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} onClick={() => emit('open-computer')} />}
-      {open && (
+      <Collapse open={open} lazy id={bodyId}>
         <div className="tool-body">
           <div className="tool-sect">Input</div>
           <pre>{scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')}</pre>
           {out ? (<><div className="tool-sect">Output</div><pre>{scrubSecrets(out)}</pre></>) : null}
         </div>
-      )}
+      </Collapse>
     </div>
   )
 }
