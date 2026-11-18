@@ -36,6 +36,7 @@ import { useVoiceSettings } from '../plugins/voice/voiceApi'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
+import { showToast } from '../lib/toast'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -109,7 +110,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const [idx, setIdx] = useState(0)
   const [closed, setClosed] = useState(false)
   const [armed, setArmed] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const setToast = (m: string) => showToast(m, { ms: 2500 }) // same corner and wording as before: it is not anchored to the composer
   const [chips, setChips] = useState<MentionChip[]>([])
   const [caret, setCaret] = useState(0)
   const pendingCaret = useRef<number | null>(null)
@@ -138,7 +139,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   const active = useRef(true)
   useEffect(() => { if (active.current) area.current?.focus() }, [agentId])
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
   useEffect(() => { setIdx(0); setClosed(false) }, [text])
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
@@ -390,7 +390,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           {surfaceError(error, devMode)}
         </Banner>
       )}
-      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>{`Listening · ${mac ? '⌘D' : 'Ctrl+D'} to insert · Esc to cancel`}</span></div>}
       {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Boathouse</div>}
       {popup && (

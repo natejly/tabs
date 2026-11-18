@@ -6,6 +6,7 @@ import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, join, packDrag, pathOf
 import { getTree, putTree, treeKey } from '../lib/treeCache'
 import { LIBRARY_ACCEPT, LIBRARY_UPLOAD_HINT, libraryUploadError } from '@boathouse/protocol'
 import { displayName } from '../lib/uploads'
+import { showError, showToast } from '../lib/toast'
 import type { PanelItem } from '../lib/panel'
 import { EmptyState, Skeleton, Tip, Button } from '../ui'
 import { FileMenu } from './FileMenu'
@@ -39,7 +40,6 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const [trash, setTrash] = useState<TrashItem[] | null>(null)
   const [showTrash, setShowTrash] = useState(false)
   const [confirmEmpty, setConfirmEmpty] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
   const [viewing, setViewing] = useState<PanelItem | null>(null)
   const pick = useRef<HTMLInputElement>(null)
   const load = useCallback(() => {
@@ -48,10 +48,9 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
       setFiles(t.files)
       setFolders(t.folders)
       setOpen((o) => o ?? autoOpen(t))
-    }).catch((e) => { setToast(errText(e)); setFiles((f) => f ?? []) })
+    }).catch((e) => { showError(errText(e)); setFiles((f) => f ?? []) })
     void api.trash(owner.id, ownerKind).then(setTrash).catch(() => setTrash([]))
   }, [owner.id, ownerKind, tkey])
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t) }, [toast])
   useEffect(() => { const c = getTree(tkey); setFiles(c?.files ?? null); setFolders(c?.folders ?? []); setOpen(initOpen.current ? new Set(initOpen.current) : c ? autoOpen(c) : null); initOpen.current = undefined; void load() }, [load, tkey])
   useEffect(() => subscribeCanvas(() => void load()), [subscribeCanvas, load])
   useEffect(() => { if (open) onOpenChange?.([...open]) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -63,12 +62,12 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
     </div>
   )
 
-  const fail = (e: unknown) => setToast(errText(e))
+  const fail = (e: unknown) => showError(errText(e))
   const upload = async (list: FileList | File[], folder = '') => {
     for (const f of Array.from(list)) {
       const why = libraryUploadError(f.name, f.size)
-      if (why) { setToast(`${displayName(f.name)}: ${why}`); continue }
-      try { await api.uploadFile(owner.id, f, ownerKind, folder || undefined) } catch (e) { setToast(`${displayName(f.name)}: ${errText(e)}`) }
+      if (why) { showError(`${displayName(f.name)}: ${why}`); continue }
+      try { await api.uploadFile(owner.id, f, ownerKind, folder || undefined) } catch (e) { showError(`${displayName(f.name)}: ${errText(e)}`) }
     }
     void load()
   }
@@ -98,7 +97,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
     try { await window.desktop.revealPath(await place(id)) } catch (e) { fail(e) }
   }
   const trashFolder = async (p: string) => {
-    try { const r = await api.deleteFolder(owner.id, p, ownerKind); setToast(`${r.removed} file${r.removed === 1 ? '' : 's'} moved to Trash.`); void load() } catch (e) { fail(e) }
+    try { const r = await api.deleteFolder(owner.id, p, ownerKind); showToast(`${r.removed} file${r.removed === 1 ? '' : 's'} moved to Trash.`, { ms: 5000 }); void load() } catch (e) { fail(e) }
   }
   const makeFolder = async () => {
     const name = (naming ?? '').trim()
@@ -118,7 +117,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
         <div className={`ftree-row${over === `file:${f.id}` ? ' drop-over' : ''}`} draggable={!viewOnly}
           onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: f.id, agentId: owner.id, ownerKind })); e.dataTransfer.effectAllowed = 'copyMove' }}
           onDragOver={(e) => dragOver(e, `file:${f.id}`)} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
-          <FileMenu f={{ type: 'file', id: f.id, name: f.name, version: f.version, agentId: owner.id, ownerKind: f.ownerKind, kind: f.kind }} onChanged={load} onDeleted={() => setToast(`${displayName(f.name)} moved to Trash. Restore it there for 30 days.`)} hide={viewOnly ? ['open'] : []}>
+          <FileMenu f={{ type: 'file', id: f.id, name: f.name, version: f.version, agentId: owner.id, ownerKind: f.ownerKind, kind: f.kind }} onChanged={load} onDeleted={() => showToast(`${displayName(f.name)} moved to Trash. Restore it there for 30 days.`, { ms: 5000 })} hide={viewOnly ? ['open'] : []}>
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
             onClick={() => {
               const item: PanelItem = { type: 'file', id: f.id, title: f.name, version: f.version, kind: /\.md$/i.test(f.name) ? 'md' : f.kind }
@@ -192,7 +191,6 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
         <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
       </div>}
-      {toast && <div className="toast-region" role="alert"><div className="toast">{toast}</div></div>}
       {showTrash ? trashView : (
         <>
           {naming !== null && (
