@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { ipcMain, Notification, powerMonitor, shell, type BrowserWindow } from 'electron'
+import { nativeNote } from './notify'
 import { SEARCH_ENGINES } from '@boathouse/protocol'
 import { commandsDesktop } from '../renderer/src/plugins/commands'
 import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
@@ -69,7 +70,7 @@ export function commandsMainPlugin(d: { handle: IpcHandle; getWindow: () => Brow
       show: (text, ms) => {
         if (notchFlash(text, ms ?? RESULT_MS)) return
         // No pill: a silent notification, for result lines only (a held-key "Listening" has ms set).
-        if (ms === undefined && Notification.isSupported()) new Notification({ title: 'Boathouse', body: text, silent: true }).show()
+        if (ms === undefined && Notification.isSupported()) nativeNote({ title: 'Boathouse', body: text, silent: true }).show()
       },
       clearShow: () => { notchFlash('', 0) },
       locked: () => screenLocked || suspended,

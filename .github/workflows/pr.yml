@@ -9,7 +9,7 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
+        with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       # tsc never parses CSS: a stray selector in styles.css (#734) only broke `electron-vite build`, so build the renderer here (~20 s)

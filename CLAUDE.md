@@ -32,7 +32,7 @@ Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in onl
 
 ## Dev commands
 
-- `pnpm install` (pnpm 9.15.9; CI uses Node 20). `better-sqlite3` is built for the Node that ran the install, so run server tests with that same Node; `ERR_DLOPEN_FAILED` means a mismatch.
+- `pnpm install` (pnpm 9.15.9; CI uses Node 22; `.nvmrc` 22.23.5, `nvm install 22`). `better-sqlite3` is built for the Node that ran the install, so run server tests with that same Node; `ERR_DLOPEN_FAILED` means a mismatch.
 - `pnpm dev`: server (`tsx watch`) and Electron app with hot reload. Use your own `PORT`, `BOATHOUSE_DATA_ROOT` and `--user-data-dir` (see above).
 - `pnpm typecheck`: all packages. One package: `pnpm --filter @boathouse/server typecheck` (also `daemon`, `desktop`, `protocol`; `@siwc/local` has no tests).
 - `pnpm --filter @boathouse/<pkg> test`: that package's unit tests (`node:test` through `tsx`). Server tests are slow.
