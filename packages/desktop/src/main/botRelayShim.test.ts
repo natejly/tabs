@@ -135,11 +135,11 @@ test('acts: a click reports the element box its quads resolved; a focus reports 
   w.debugger.sendCommand = async (m: string, p?: object) => { w.sent.push([m, p]); return m === 'DOM.getContentQuads' ? { quads: [[10, 20, 110, 20, 110, 60, 10, 60]] } : { ran: m } }
   await t.shim.handle({ agentId: A, method: 'DOM.getContentQuads', sessionId, params: { backendNodeId: 7 } })
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await t.shim.handle({ agentId: A, method: 'Input.dispatchMouseEvent', sessionId, params: { type, x: 60, y: 40 } })
-  assert.deepEqual(t.acts, [{ kind: 'click', rect: { x: 10, y: 20, w: 100, h: 40 } }], 'one act per click, with the element box')
+  assert.deepEqual(t.acts, [{ kind: 'click', caption: 'Clicking', rect: { x: 10, y: 20, w: 100, h: 40 } }], 'one act per click, with the element box')
   await t.shim.handle({ agentId: A, method: 'DOM.focus', sessionId, params: { backendNodeId: 9 } })
-  assert.deepEqual(t.acts.at(-1), { kind: 'type', rect: { x: 10, y: 20, w: 100, h: 40 } })
+  assert.deepEqual(t.acts.at(-1), { kind: 'type', caption: 'Typing', rect: { x: 10, y: 20, w: 100, h: 40 } })
   await t.shim.handle({ agentId: A, method: 'Input.dispatchMouseEvent', sessionId, params: { type: 'mousePressed', x: 500, y: 500 } }) // a click outside the box it resolved: a small ring on the point
-  assert.deepEqual(t.acts.at(-1), { kind: 'click', rect: { x: 488, y: 488, w: 24, h: 24 } })
+  assert.deepEqual(t.acts.at(-1), { kind: 'click', caption: 'Clicking', rect: { x: 488, y: 488, w: 24, h: 24 } })
   w.debugger.sendCommand = async (m: string, p?: object) => { w.sent.push([m, p]); if (m === 'DOM.getContentQuads') throw new Error('gone'); return { ran: m } }
   const n = t.acts.length
   assert.deepEqual(await t.shim.handle({ agentId: A, method: 'DOM.focus', sessionId, params: { backendNodeId: 9 } }), { ran: 'DOM.focus' })

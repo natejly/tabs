@@ -9,5 +9,12 @@
 .bw-cap { position: absolute; max-width: 280px; height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); border-radius: var(--radius-sm); background: rgba(26, 26, 34, .92); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bw-cap-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--bot); flex: none; }
 .bw-hint { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); height: 28px; padding: 0 var(--s-3); border-radius: var(--radius-sm); background: rgba(26, 26, 34, .9); color: #fff; font-size: 12px; line-height: 28px; white-space: nowrap; }
+/* Presence: a thin solid Bot-colored edge while it drives (no glow), its cursor with a 12px face, and the stop pill at the bottom centre in browse mode. */
+.bw-edge { position: absolute; inset: 0; box-sizing: border-box; border: 2px solid var(--bot); pointer-events: none; }
+.bw-cursor { position: absolute; width: 16px; height: 20px; pointer-events: none; }
+.bw-cursor svg { display: block; }
+.bw-cursor-face { position: absolute; left: 12px; top: 14px; width: 12px; height: 12px; border-radius: var(--radius-full); overflow: hidden; background: var(--bot); border: 1px solid #fff; box-sizing: content-box; }
+.bw-pill { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); display: flex; align-items: center; gap: var(--s-2); height: 40px; padding: 0 var(--s-2) 0 var(--s-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; pointer-events: auto; white-space: nowrap; }
+.bw-pill-t { padding-right: var(--s-1); }
 .bw-pop { position: absolute; z-index: 3; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .bw-ring { animation: none; } }
