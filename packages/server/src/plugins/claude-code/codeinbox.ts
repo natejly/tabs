@@ -9,8 +9,8 @@ import { repoOf, sessions, type Rec } from './store.js'
 export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   const phase = s.phase
   if (phase !== 'needs_you' && phase !== 'ready' && phase !== 'failed') return undefined
-  // An approval already has its own Inbox item that links to the card: do not duplicate it. Terminal prompts and post-restart cards have none.
-  if (phase === 'needs_you' && s.waiting?.approvalId && ctx.gate.isPending(s.waiting.approvalId)) return undefined
+  // An approval is answered on the session card and is a pending approval entry of its own (notch, unread, push): no second message. It does not check `gate.isPending`: the gate registers its waiter after `onAsk`, so the first save would still post one. Terminal prompts and post-restart cards have no approval and keep theirs.
+  if (phase === 'needs_you' && s.waiting?.kind === 'approval' && s.waiting.approvalId) return undefined
   const r = s.result
   const where = `${repoOf(ctx, s.repoId)?.label ?? s.repoId}${s.branch ? ` · ${s.branch}` : ''}`
   const base = { id: `code:${s.id}`, pluginId: 'claude-code', agentId: s.agentId, actionable: true, href: `chat/${s.agentId}${s.cardId ? `?entry=${s.cardId}` : ''}`, revision: phase }

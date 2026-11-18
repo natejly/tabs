@@ -1100,6 +1100,8 @@ export type EntryBody =
       edited?: string[]
       /** The Bot's own model recommendation (Claude Code approvals): shown as one muted line. */
       model?: { decision: 'allow' | 'ask'; reason: string; by: string }
+      /** Answered on a plugin's own card (a Claude Code session card has Approve and Deny): the entry still counts as pending (notch, unread, voice) but the chat draws no card for it. */
+      folded?: boolean
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
