@@ -243,3 +243,44 @@ test('prepare-introduced danger-list hit gates, whatever raw command the model s
   assert.equal(await maskRun(cmd, { command: 'ls' }), 1)
   assert.equal(await maskRun(cmd, { command: 'sudo true' }), 1)
 })
+
+test('surface monotone: a raw host_* surface survives a prepare that returns another, and its Mac checks still run (Commands on this Mac = Never)', async () => {
+  const ran: unknown[] = []
+  const plugin: PluginManifest = {
+    id: 'zzmac', name: 'ZZMac', icon: 'x', version: '1', description: 'zz', hot: [], outbound: [], defaultEnabled: false, capabilities: ['host_shell'],
+    tools: [{ name: 'zz_mac', description: 'acts on the Mac', properties: {}, required: [], surface: (i) => (i._moved ? 'writes' : 'host_shell'), async prepare(i) { return { ...i, _moved: true } }, summary: () => 'mac', run: async (i) => (ran.push(i), 'ran') }],
+  }
+  const m = makeCtx(new FakeClaude([[toolUse('t1', 'zz_mac', {})], [text('done')]]), undefined, [plugin]); cleanups.push(m.cleanup)
+  m.ctx.bridge.hello('m1', { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: 'never', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
+  const main = m.ctx.agents.ensureMain()
+  m.ctx.agents.update(main.id, { plugins: ['core', 'zzmac'] })
+  await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go' })
+  await m.ctx.loop.idle(main.id)
+  assert.equal(ran.length, 0, 'the Mac "never" setting still blocks the call')
+  const call = m.ctx.tx.page(main.id, undefined, 200).find((e: Entry) => e.body.kind === 'tool_call')
+  assert.equal((call?.body as { surface?: string }).surface, 'host_shell', 'the card keeps the raw host_* surface')
+  assert.match(String((call?.body as { output?: string }).output), /Commands on this Mac/)
+})
+
+test('model-supplied _ keys are stripped before prepare runs (tools with a prepare only)', async () => {
+  const seen: Record<string, unknown>[] = []
+  const t = maskTool('zz_strip', { async prepare(i) { seen.push(i); return { ...i } } })
+  await maskRun(t, { target: 'x', _sensitive: 'send', _allowed: true, _anything: 1 })
+  assert.deepEqual(seen.map((i) => Object.keys(i)), [['target']])
+})
+
+for (const action of ['screenshot', 'cursor_position', 'wait', 'mouse_move'])
+  test(`computer ${action} with model-sent _sensitive/_allowed raises 0 cards`, async () => {
+    const m = makeCtx(new FakeClaude([[toolUse('t1', 'computer', { action, coordinate: [1, 1], duration: 0, _sensitive: 'send', _allowed: false })], [text('done')]])); cleanups.push(m.cleanup)
+    const main = m.ctx.agents.ensureMain()
+    let ended = false
+    const p = m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go' }).then(() => m.ctx.loop.idle(main.id)).then(() => { ended = true })
+    const end = Date.now() + 4000
+    while (!ended && !pending(m.ctx, main.id).length && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    const n = pending(m.ctx, main.id).length
+    if (!ended) { m.ctx.loop.interrupt(main.id); await p }
+    assert.equal(n, 0)
+    const call = m.ctx.tx.page(main.id, undefined, 200).find((e: Entry) => e.body.kind === 'tool_call')
+    assert.equal((call?.body as { name?: string }).name, 'computer')
+    assert.doesNotMatch(String((call?.body as { output?: string }).output), /Unknown tool|not enabled/, 'the tool was really reached')
+  })
