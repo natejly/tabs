@@ -70,7 +70,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.browser-shared', 'Shared with Bots', 'general', { scope: 'mac', kw: ['chrome logins', 'cookies', 'login', 'revoke', 'hand to', 'stop sharing'], was: ['Logins', 'Chrome logins'] }),
   e('general.browser-default', 'Make Boathouse your default browser', 'general', { scope: 'mac', kw: ['links', 'open links'] }),
   e('general.dev-mode', 'Dev mode', 'advanced', { scope: 'mac', kw: ['advanced', 'technical', 'developer'], was: ['Tweaker', 'Advanced mode'] }),
-  e('general.setup', 'Setup', 'advanced', { scope: 'mac', kw: ['onboarding', 'set up again', 'welcome'] }),
+  e('general.setup', 'Get started', 'general', { scope: 'mac', kw: ['onboarding', 'set up again', 'run setup again', 'welcome', 'setup', 'import from chrome', 'connect a model', 'first bot'] }),
 
   // Appearance
   e('appearance.theme', 'Theme', 'general', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
