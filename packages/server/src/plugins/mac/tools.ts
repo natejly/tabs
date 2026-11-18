@@ -1,5 +1,5 @@
 import { presentShell } from '../computer/present.js'
-import { FETCHES_OUTSIDE, isDestructive } from '../../destructive.js'
+import { FETCHES_OUTSIDE, clobbersFiles, isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
 import { parsePid } from '../../jobs.js'
@@ -68,6 +68,7 @@ export const hostTools: ToolDef[] = [
     detail: raw,
     present: presentShell('Run a command on your Mac?'),
     destructive: (i) => isDestructive(String(i.command ?? '')),
+    askFirstDestructive: (i) => clobbersFiles(String(i.command ?? '')),
     async run(i, c) {
       const command = str(i.command, 'command')
       if (c.turn && (UNTRUSTED_STORES.test(command) || FETCHES_OUTSIDE.test(command))) (c.turn.tainted = true, c.turn.sources.add('mac'), c.turn.chat?.add('mac'))
