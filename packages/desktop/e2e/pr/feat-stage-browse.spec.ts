@@ -22,7 +22,7 @@ async function openPage(page: import('@playwright/test').Page, url = base + '/',
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(avoid ? `.rail .rail-bot:not([data-id="${avoid}"])` : '.rail .rail-bot').first().click() // the Bot that will ask is never the one open (its toast hides then)
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await gotoUrl(page, url) // a blank page opens the Open box by itself
   await expect(page.locator('.bs-tab', { hasText: 'Lisbon' })).toBeVisible()
 }
@@ -33,22 +33,26 @@ test('page toolbar (the rail, one row): the address is the Open box (click and �
   await openPage(page)
   const bar = page.locator('.top-rail')
   expect((await bar.boundingBox())!.height).toBe(40)
-  for (const n of ['Back', 'Forward']) await expect(bar.getByRole('button', { name: n })).toBeVisible()
-  await expect(bar.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
+  const wtb = page.locator('.wtb')
+  for (const n of ['Back', 'Forward']) await expect(wtb.getByRole('button', { name: n })).toBeVisible()
+  const omni = wtb.getByTestId('omnibox').getByRole('textbox')
+  await expect(wtb.getByTestId('omnibox')).toContainText('127.0.0.1')
   await shot('toolbar')
-  // click: the Open box on this address; load another page from it
-  await bar.getByRole('button', { name: /^Address: / }).click()
-  const box = page.getByRole('dialog', { name: 'Open' })
-  await expect(box.getByRole('combobox')).toHaveValue(base + '/')
-  await box.getByRole('combobox').fill(base + '/two'); await box.getByRole('combobox').press('Enter')
+  // click: the field holds this address selected; load another page from it
+  await omni.click()
+  await expect(omni).toHaveValue(base + '/')
+  await omni.fill(base + '/two'); await omni.press('Enter')
   await expect(page.locator('.bs-tab', { hasText: 'Second page' })).toBeVisible()
   expect(await page.locator('.stage-item[data-kind="web"]:not(.kept)').count()).toBe(1) // loaded into this page, not a new one
-  // ⌘L: the same box
+  await expect(wtb.getByTestId('omnibox')).toContainText('/two') // the load has settled and the page holds focus
+  // ⌘L: focuses the same field (Playwright's keys go to the page guest while it holds focus and never come back through main, so focus the app first)
+  await page.locator('.wtb').click({ position: { x: 4, y: 4 } })
   await page.keyboard.press(`${MOD}+l`)
-  await expect(box.getByRole('combobox')).toHaveValue(base + '/two')
+  await expect(omni).toBeFocused()
   await page.keyboard.press('Escape')
-  // Hand to <Bot> ▾ opens the hand-off sheet; both buttons are reachable (900x600 included) and Esc is not the only way out
-  await bar.getByRole('button', { name: /^Hand this page to / }).click()
+  // the agent button's menu: Hand this tab to <Bot> opens the hand-off sheet; both buttons are reachable (900x600 included) and Esc is not the only way out
+  await wtb.locator('.wtb-agent').click()
+  await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
   await expect(sheet).toBeVisible()
   await shot('hand-sheet')
@@ -116,7 +120,7 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   await call(env, 'PATCH', `/api/agents/${target.id}`, { plugins: [...new Set([...(t0.plugins ?? []), 'boathouse-browser'])] })
   const row = page.locator(`.rail [data-id="${target.id}"]`).first()
   await row.scrollIntoViewIfNeeded().catch(() => {})
-  await expect(page.locator('.bs-tab.field')).toHaveAttribute('draggable', 'true')
+  await expect(page.locator('.bs-tab[data-kind="web"]')).toHaveAttribute('draggable', 'true')
   // The native drag does not start from Playwright's mouse in Electron: carry the page's id in a real DataTransfer, as the icon's dragstart does.
   const itemId = await page.locator('.stage-item[data-kind="web"]:not(.kept)').getAttribute('data-tab')
   const dt = await page.evaluateHandle((id) => { const d = new DataTransfer(); d.setData('application/x-boathouse-handpage', id!); return d }, itemId)
@@ -129,12 +133,12 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-drag-handoff-${theme}.png` })
   await sheet.getByRole('button', { name: 'Hand off' }).click()
   await expect(sheet).toHaveCount(0)
-  // the page is now the Bot's, in place: no new tab; the owner's same tab shows "Bot 05 is driving this tab" with Take back
+  // the page is now the Bot's, in place: no new tab; the owner's same tab shows "Bot 05 is driving" with Take back
   // 900px: a hand-off brings the Bot's chat back first (the Stage had the window), so open the Stage again to see the tab
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
   await expect(page.locator('.bs-tab[data-kind="browser"]')).toHaveCount(0)
-  const banner = page.locator('.web-handed')
-  await expect(banner).toContainText('Bot 05 is driving this tab')
+  const banner = page.locator('.wtb-drive')
+  await expect(banner).toContainText('Bot 05 is driving')
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-driving-${theme}.png` })
   await banner.getByRole('button', { name: 'Take back' }).click()
   await expect(banner).toHaveCount(0) // the page is yours again
