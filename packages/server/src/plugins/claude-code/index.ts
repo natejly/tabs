@@ -15,6 +15,10 @@ import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
+import { needsHuman } from './afterthefact.js'
+import { afterTheFact } from './engines.js'
+
+afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
 const GUIDE = [
   'Coding sessions are run by you with the code tool (start, message, finish, stop) and code_status; the owner never starts one by hand.',

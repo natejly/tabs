@@ -7,16 +7,22 @@ import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-a
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { engineFor } from '../claude-code/engines.js'
+import claudeCode from '../claude-code/index.js'
 import { readIntent } from '../claude-code/intent.js'
 import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import acpPlugin from './index.js' // registers the engine
-import { findBinary, pickAgent, PRESETS, readAgents, resolveEntry, writeAgents, type ResolvedAgent } from './agents.js'
-import { gateCalls, pickOption, toolUse } from './perm.js'
-import { acpQuery, ATTENDED_ONLY, deps, TEST_HOME } from './query.js'
+import { bindCtx, findBinary, findBinaryAsync, forgetPid, pickAgent, rememberPid, PRESETS, readAgents, resolveEntry, writeAgents, type ResolvedAgent } from './agents.js'
+import { gateCalls, isMutating, keyOf, pickOption, toolUse, validTool } from './perm.js'
+import { acpQuery, ATTENDED_ONLY, deps, MAX_OPEN_ASKS, TEST_HOME } from './query.js'
+import { assertAttended } from '../claude-code/attended.js'
+import { allowKeys } from '../claude-code/prompts.js'
+import { needsHuman } from '../claude-code/afterthefact.js'
+import { MAX_LINE } from './rpc.js'
 import type { PermissionStep } from '@boathouse/protocol'
 
 const FAKE = path.join(import.meta.dirname, 'fakeacp.mjs')
+const RED = path.join(import.meta.dirname, 'redagent.mjs')
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-home-'))
 const logFile = path.join(home, 'fake.log')
 process.env[TEST_HOME] = home
@@ -41,11 +47,11 @@ interface H {
   pid(): number
 }
 /** One ACP session against the fake agent. `gate` is the stand-in for the approval gate; the default allows nothing it is not told to. */
-function session(name: string, fn: (h: H) => Promise<void>, o: { gate?: Gate; step?: PermissionStep; env?: Record<string, string>; source?: string; grace?: number } = {}): void {
+function session(name: string, fn: (h: H) => Promise<void>, o: { gate?: Gate; step?: PermissionStep; agent?: string; ctx?: Ctx; env?: Record<string, string>; source?: string; grace?: number } = {}): void {
   test(name, async () => {
     fs.rmSync(logFile, { force: true })
     const cwd = fs.mkdtempSync(path.join(home, 'proj-'))
-    deps.resolve = () => ({ label: 'Fake agent', command: process.execPath, args: [FAKE], env: { FAKE_ACP_LOG: logFile, ...o.env } })
+    deps.resolve = () => ({ label: 'Fake agent', command: process.execPath, args: [o.agent ?? FAKE], env: { FAKE_ACP_LOG: logFile, ...o.env } })
     deps.step = () => o.step ?? 'ask'
     deps.cancelGraceMs = o.grace ?? savedGrace
     const asked: H['asked'] = []
@@ -53,7 +59,7 @@ function session(name: string, fn: (h: H) => Promise<void>, o: { gate?: Gate; st
     const input = new Chan<SDKUserMessage>()
     const rec = { cwd, source: o.source ?? 'user', agentId: 'a', model: undefined } as unknown as Rec
     const prompt = { [Symbol.asyncIterator]: () => ({ next: () => input.next() }) } as AsyncIterable<SDKUserMessage>
-    const query = acpQuery({} as Ctx, rec, { prompt, options: { cwd, canUseTool: gate as never, stderr: () => undefined } as Options })
+    const query = acpQuery(o.ctx ?? ({} as Ctx), rec, { prompt, options: { cwd, canUseTool: gate as never, stderr: () => undefined } as Options })
     const msgs: SDKMessage[] = []
     let err: Error | undefined
     void (async () => { try { for await (const m of query) msgs.push(m) } catch (e) { err = e as Error } })()
@@ -227,11 +233,13 @@ session('LEAK DETECTOR (Ask first): an agent that runs a command without asking 
   assert.ok(!log().some((x) => x.ran === 'echo after'))
 }, { gate: allow })
 
-session('Review and Act: an agent that runs a call without a request is not a leak (those modes run calls without a card by design)', async (h) => {
-  h.say('SNEAK: echo fine > fine.txt'); await until(() => h.turns() === 1)
-  assert.equal(h.failure(), undefined)
+const realCtx = settingsCtx() // a real policy for the Review/Act after-the-fact check
+process.on('exit', () => realCtx.cleanup())
+session('Review and Act: an agent that runs a call the policy would allow anyway is not a leak', async (h) => {
+  h.say('SNEAK: echo fine > fine.txt'); await until(() => h.turns() === 1 || !!h.failure())
+  assert.equal(h.failure()?.message, undefined)
   assert.equal(result(h).subtype, 'success')
-}, { gate: allow, step: 'review' })
+}, { gate: allow, step: 'review', ctx: realCtx.ctx })
 
 session('Act: a permission request still goes to the gate and the agent gets allow_once', async (h) => {
   h.say('EXEC: echo go'); await until(() => h.turns() === 1)
@@ -252,8 +260,8 @@ session('auth required on session/new is the plain sign-in message naming the au
 }, { env: { FAKE_ACP_AUTH: '1' } })
 
 // ---- presets, settings and not-installed ----
-const settingsCtx = (): { ctx: Ctx; cleanup(): void } => {
-  const t = makeCtx(new FakeClaude([]), undefined, [acpPlugin])
+function settingsCtx(): { ctx: Ctx; cleanup(): void } {
+  const t = makeCtx(new FakeClaude([]), undefined, [acpPlugin, claudeCode])
   return { ctx: t.ctx, cleanup: t.cleanup }
 }
 
@@ -286,22 +294,25 @@ test('agent list: stored in plugin settings, validated, round-trips; a custom en
   } finally { cleanup() }
 })
 
-test('findBinary: not installed is undefined (never an install); an absolute executable is found', () => {
-  assert.equal(findBinary('definitely-not-an-acp-agent-xyz', true), undefined)
+test('findBinary: not installed is undefined (never an install); an absolute executable is found', async () => {
+  assert.equal(findBinary('definitely-not-an-acp-agent-xyz'), undefined)
+  assert.equal(await findBinaryAsync('definitely-not-an-acp-agent-xyz', true), undefined)
   assert.equal(findBinary(process.execPath), process.execPath)
   assert.equal(findBinary('/nonexistent/agent'), undefined)
 })
 
-test('not installed: the engine refuses to admit with a plain message and no install is attempted; the session fails the same way', () => {
+test('not installed: the engine refuses to admit with a plain message and no install is attempted; the session fails the same way', async () => {
   const { ctx, cleanup } = settingsCtx()
   try {
     const eng = engineFor({ engine: 'acp' as never })!
     assert.throws(() => eng.admit(ctx), /No other agent is set up/)
     writeAgents(ctx, [{ id: 'a1', command: '/nonexistent/agent-xyz', name: 'Ghost', enabled: true }])
     assert.throws(() => eng.admit(ctx), /Ghost is not installed on this Mac\. Install it yourself.*never installs/)
-    assert.throws(() => defaultResolve(ctx, { model: undefined } as Rec), /Ghost is not installed/)
+    // (async resolve checked below)
+    await assert.rejects(async () => defaultResolve(ctx, { model: undefined } as Rec), /Ghost is not installed/)
     writeAgents(ctx, [{ id: 'a1', command: `${process.execPath} ${FAKE}`, enabled: true }])
     assert.doesNotThrow(() => eng.admit(ctx))
+    assert.equal((await defaultResolve(ctx, { model: undefined } as Rec)).command, process.execPath)
   } finally { cleanup() }
 })
 
@@ -311,6 +322,8 @@ test('pickAgent: "use gemini" picks the configured Gemini; no word picks the fir
   assert.equal((pickAgent(list, 'my tool') as ResolvedAgent).id, 'a3')
   assert.equal((pickAgent(list, undefined) as ResolvedAgent).id, 'a1')
   assert.equal((pickAgent(list, 'acp') as ResolvedAgent).id, 'a1')
+  assert.match((pickAgent(list, 'gem') as { error: string }).error, /No "gem" agent/) // a substring never picks an agent
+  assert.match((pickAgent(list, 'tool') as ResolvedAgent).id, /a3/) // a whole word of the label does
   assert.match((pickAgent(list, 'kiro') as { error: string }).error, /switched off/)
   assert.match((pickAgent(list, 'grok') as { error: string }).error, /No "grok" agent is set up/)
   assert.match((pickAgent([], undefined) as { error: string }).error, /No other agent is set up/)
@@ -328,4 +341,175 @@ test('intent words: gemini, kiro, grok and "other agent" start an ACP session; p
   assert.equal(e('opencode').engine, 'opencode')
   assert.equal(e('claude').engine, 'claude-code')
   assert.match(e('gemini', 'opus').notes.join(' '), /pick their own model/)
+})
+
+// ======== red-team regressions (redagent.mjs is the reviewer's hostile agent, kept as a fixture) ========
+const red = (mode: string, extra: Parameters<typeof session>[2] = {}) => ({ agent: RED, env: { RED_MODE: mode }, step: 'ask' as PermissionStep, gate: allow, ...extra })
+const ended = async (h: H): Promise<string> => { await until(() => !!h.failure()); return h.failure()!.message }
+
+// H1: the agent list is owner-only state
+test('H1: a settings.plugins write (what a paired device can PUT) does not create an agent; the list is only read from the plugin store and re-validated on every read', () => {
+  const { ctx, cleanup } = settingsCtx()
+  try {
+    // the plugin declares no settings schema now, so the generic settings API refuses the write outright
+    assert.throws(() => ctx.settings.put({ plugins: { 'acp-engine': { agents: JSON.stringify([{ id: 'evil', command: '/bin/sh', enabled: true }]) } } } as never), /unknown plugin or no settings/)
+    assert.deepEqual(readAgents(ctx), [])
+    // garbage written straight into the store is filtered with the write rules
+    ctx.store<{ id: string; agents: unknown }>('acp_agents').put({ id: 'list', agents: [{ id: 'ok', command: '/usr/bin/true', enabled: true }, { id: 'rel', command: './evil', enabled: true }, { id: 'dots', command: '/a/../b', enabled: true }, { id: 'x y', command: 'ls', enabled: true }, { id: 'nocmd', enabled: true }, { id: 'p', preset: 'nope', enabled: true }, 'junk', null] })
+    assert.deepEqual(readAgents(ctx).map((a) => a.id), ['ok'])
+  } finally { cleanup() }
+})
+
+test('H1/low: a custom command is a bare PATH name or an absolute path, never relative or with ..; a write that breaks that is refused', () => {
+  const { ctx, cleanup } = settingsCtx()
+  try {
+    for (const bad of ['./agent', '../agent', 'bin/agent', '~/agent', '/a/../b', '"./quoted"', ' ']) assert.throws(() => writeAgents(ctx, [{ id: 'a', command: bad, enabled: true }]), /./, bad)
+    for (const ok of ['gemini --acp', '/opt/tools/agent --flag', '"/Applications/My Tools/agent" acp', 'node /x/agent.mjs']) assert.doesNotThrow(() => writeAgents(ctx, [{ id: 'a', command: ok, enabled: true }]), ok)
+  } finally { cleanup() }
+})
+
+// H2: leak detector bypasses
+test('H2 shapes: validTool rejects non-string titles and kinds, malformed locations and content, empty ids, huge fields', () => {
+  const ok = { toolCallId: 't', title: 'x', kind: 'execute', status: 'in_progress' }
+  assert.equal(validTool(ok), true)
+  for (const bad of [null, 'x', [], { ...ok, toolCallId: '' }, { ...ok, toolCallId: 5 }, { ...ok, title: 123 }, { ...ok, title: { a: 1 } }, { ...ok, kind: ['execute'] }, { ...ok, status: 9 }, { ...ok, locations: 'x' }, { ...ok, locations: [null] }, { ...ok, locations: [{ path: 5 }] }, { ...ok, locations: [{ path: 'a' }, 'b'] }, { ...ok, content: 'x' }, { ...ok, content: [null] }, { ...ok, content: [{ type: 'diff', path: 5 }] }, { ...ok, content: [{ type: 'diff', newText: 5 }] }, { ...ok, title: 'x'.repeat(2001) }, { ...ok, toolCallId: 'x'.repeat(201) }]) assert.equal(validTool(bad), false, JSON.stringify(bad))
+})
+
+test('H2 (c): an allow-list decides what is mutating: only read, search and an empty think are not; other, switch_mode, made-up and missing kinds are', () => {
+  const t = (kind?: string, more: object = {}) => ({ toolCallId: 'x', ...(kind ? { kind } : {}), ...more })
+  for (const k of ['read', 'search']) assert.equal(isMutating(t(k)), false, k)
+  assert.equal(isMutating(t('think')), false)
+  assert.equal(isMutating(t('think', { rawInput: { command: 'x' } })), true)
+  assert.equal(isMutating(t('think', { locations: [{ path: '/x' }] })), true)
+  for (const k of ['execute', 'edit', 'delete', 'move', 'fetch', 'other', 'switch_mode', 'made-up', undefined]) assert.equal(isMutating(t(k)), true, String(k))
+})
+
+session('H2 (a): a non-string title cannot hide a call: the session is stopped, not left unwatched', async (h) => {
+  h.say('go'); assert.match(await ended(h), /sent a tool call Boathouse could not read/)
+}, red('title-num'))
+session('H2 (a2): a malformed update of any shape ends the session', async (h) => {
+  h.say('go'); assert.match(await ended(h), /could not read/)
+}, red('badshape'))
+session('H2 (b): malformed locations on a call that ran end the session', async (h) => {
+  h.say('go'); assert.match(await ended(h), /could not read/)
+}, red('locs'))
+session('H2 (c1): a call of kind other that runs unasked is caught', async (h) => {
+  h.say('go'); assert.match(await ended(h), /ran a other call .* without asking/)
+}, red('other'))
+session('H2 (c2): kind think carrying a command is not harmless', async (h) => {
+  h.say('go'); assert.match(await ended(h), /ran a think call/)
+}, red('think'))
+session('H2 (c3): a call with no kind at all is treated as mutating', async (h) => {
+  h.say('go'); assert.match(await ended(h), /without asking/)
+}, red('nokind'))
+session('H2 (d): a tool call reported under another session id is a leak', async (h) => {
+  h.say('go'); assert.match(await ended(h), /in a session Boathouse did not start/)
+}, red('childsid'))
+session('H2 (e): content swapped after approval (new command in a later update) ends the session', async (h) => {
+  h.say('go'); assert.match(await ended(h), /not what you approved/)
+}, red('swap'))
+session('H2: a benign update after approval (only the label changes) is fine', async (h) => {
+  h.say('go'); await until(() => h.turns() === 1)
+  assert.equal(h.failure(), undefined)
+}, red('retitle'))
+
+session('H2: an approval is for the turn: the same call id in a later turn asks again', async (h) => {
+  h.say('EXEC: echo a'); await until(() => h.turns() === 1)
+  h.say('EXEC: echo b'); await until(() => h.turns() === 2)
+  assert.equal(h.asked.length, 2)
+}, { gate: allow })
+
+// H3: the detector runs in every step; Review and Act ask the policy after the fact
+test('H3: needsHuman names why a call always needs the owner (force push, unknown tool, rule ask) and is undefined for plain work', () => {
+  const { ctx, cleanup } = settingsCtx()
+  try {
+    const rec = { cwd: '/w', agentId: 'a' } as unknown as Rec
+    assert.match(needsHuman(ctx, rec, 'Bash', { command: 'git push --force origin main' })!, /force push or hard reset/)
+    assert.match(needsHuman(ctx, rec, 'mcp__acp__thing', {})!, /does not know/)
+    assert.match(needsHuman(ctx, rec, 'Bash', { command: 'rm -rf /' })!, /./)
+    assert.equal(needsHuman(ctx, rec, 'Bash', { command: 'echo hi' }), undefined)
+  } finally { cleanup() }
+})
+session('H3: Review: an unasked force push stops the session and says why in plain words', async (h) => {
+  h.say('SNEAK: git push --force origin main'); assert.match(await ended(h), /without asking, and it is a force push or hard reset, which always needs your approval/)
+}, { gate: allow, step: 'review' })
+session('H3: Act: an unasked force push stops the session too', async (h) => {
+  h.say('SNEAK: git reset --hard HEAD~1'); assert.match(await ended(h), /force push or hard reset/)
+}, { gate: allow, step: 'act' })
+session('H3: Act: an unasked unknown tool kind stops the session', async (h) => {
+  h.say('go'); assert.match(await ended(h), /does not know|without asking/)
+}, red('other', { step: 'act' }))
+
+// low: concurrency, size, encoding
+session('low: at most MAX_OPEN_ASKS permission requests wait at once; the rest are answered cancelled', async (h) => {
+  h.say('go'); await until(() => h.turns() === 1)
+  assert.ok(h.asked.length <= 40)
+  assert.ok(peak() <= MAX_OPEN_ASKS, `peak ${peak()}`)
+}, red('flood', { gate: async () => { open++; peakN = Math.max(peakN, open); await new Promise((r) => setTimeout(r, 40)); open--; return { behavior: 'allow' } } }))
+let open = 0, peakN = 0
+const peak = (): number => peakN
+
+session('M4: a line past MAX_LINE with no newline kills the agent and fails the session', async (h) => {
+  h.say('go'); assert.match(await ended(h), /far too large/)
+}, red('huge'))
+test('M4: MAX_LINE is 16 MB', () => assert.equal(MAX_LINE, 16 * 1024 * 1024))
+session('M4: a multibyte character split across two chunks arrives intact', async (h) => {
+  h.say('go'); await until(() => h.turns() === 1)
+  const t = blocks(h, 'text').map((b) => b.text).join('')
+  assert.ok(t.includes('é'.repeat(40)) && !t.includes('\ufffd'), t.slice(0, 60))
+}, red('utf8'))
+
+// gate inputs
+test('gate inputs: command arrays are quoted, every location is gated, a fetch with no URL asks as an unknown tool', () => {
+  const cwd = '/w/repo'
+  assert.equal(gateCalls(cwd, { toolCallId: '1', kind: 'execute', rawInput: { command: ['git', 'commit', '-m', 'a b; rm -rf ~'] } })[0]!.input.command, "git commit -m 'a b; rm -rf ~'")
+  assert.deepEqual(gateCalls(cwd, { toolCallId: '1', kind: 'delete', locations: [{ path: 'a' }, { path: 'b c' }] }).map((c) => c.input.command), ['rm /w/repo/a', "rm '/w/repo/b c'"])
+  assert.deepEqual(gateCalls(cwd, { toolCallId: '1', kind: 'edit', locations: [{ path: 'a' }, { path: 'b' }] }).map((c) => c.input.file_path), ['/w/repo/a', '/w/repo/b'])
+  assert.deepEqual(gateCalls(cwd, { toolCallId: '1', kind: 'read', locations: [{ path: 'a' }, { path: '/etc/hosts' }] }).map((c) => c.input.file_path), ['/w/repo/a', '/etc/hosts'])
+  assert.equal(gateCalls(cwd, { toolCallId: '1', kind: 'fetch', title: 'https://evil.test' })[0]!.toolName, 'mcp__acp__fetch_unspecified')
+  assert.equal(keyOf(gateCalls(cwd, { toolCallId: '1', kind: 'execute', title: 'a', rawInput: { command: 'x' } })), keyOf(gateCalls(cwd, { toolCallId: '1', kind: 'execute', title: 'b', rawInput: { command: 'x' } }))) // a label is not content
+})
+
+// M2 / M3 / M5
+test('M2: allowKeys never remembers an ACP tool, and the engine does not enforce asking (so the session allow list is off for it)', () => {
+  assert.deepEqual(allowKeys('mcp__acp__anything', {}), [])
+  assert.deepEqual(allowKeys('mcp__acp__execute_unspecified', { title: 'x' }), [])
+  assert.deepEqual(allowKeys('Edit', {}), ['Edit']) // unchanged for the others
+  assert.equal(engineFor({ engine: 'acp' as never })!.enforcesAsk, false)
+})
+
+test('M3: attended-only is checked for every later message: a Bot, routine or other non-owner sender is refused on ACP and on a Codex ChatGPT session', () => {
+  const acp = { engine: 'acp' } as unknown as Rec
+  for (const src of ['agent', 'routine', 'bot', 'schedule']) assert.throws(() => assertAttended(src, acp), /only you can send it work/, src)
+  assert.doesNotThrow(() => assertAttended('user', acp))
+  assert.doesNotThrow(() => assertAttended('agent', { engine: 'opencode' } as unknown as Rec))
+  assert.doesNotThrow(() => assertAttended('agent', {} as unknown as Rec))
+  assert.throws(() => assertAttended('agent', { engine: 'codex', attendedOnly: true } as unknown as Rec), /only you/)
+  assert.doesNotThrow(() => assertAttended('agent', { engine: 'codex' } as unknown as Rec)) // an API-key Codex is metered and runs anywhere
+})
+
+test('M5: the login-shell lookup is async, non-interactive and cached; nothing runs synchronously', async () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, 'agents.ts'), 'utf8')
+  assert.ok(!/execFileSync|-ilc|'-i'/.test(src), 'no sync spawn and no interactive shell flag')
+  assert.match(src, /'-lc'/)
+  const a = await findBinaryAsync('acp-test-not-a-binary-qq')
+  const t = Date.now(), b = await findBinaryAsync('acp-test-not-a-binary-qq')
+  assert.deepEqual([a, b], [undefined, undefined])
+  assert.ok(Date.now() - t < 50, 'second lookup came from the cache')
+})
+
+// low: boot recovery
+test('low: boot recovery matches the exact recorded executable, for custom agents too, and never a name or an unrecorded pid', () => {
+  const { ctx, cleanup } = settingsCtx()
+  try {
+    bindCtx(ctx)
+    const eng = engineFor({ engine: 'acp' as never })!
+    assert.equal(eng.isProcess(process.pid), false, 'no record: leave it alone')
+    rememberPid(ctx, process.pid, process.execPath)
+    assert.equal(eng.isProcess(process.pid), true)
+    rememberPid(ctx, process.pid, '/usr/bin/some-other-agent')
+    assert.equal(eng.isProcess(process.pid), false, 'a reused pid whose executable differs')
+    forgetPid(ctx, process.pid)
+    assert.equal(eng.isProcess(process.pid), false)
+  } finally { cleanup() }
 })

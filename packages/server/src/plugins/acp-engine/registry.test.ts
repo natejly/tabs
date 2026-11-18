@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { browse, clearRegistryCache, deps, MAX_ENTRIES, NATIVE_NOTE, parseEntry, parseIndex, validArg, validCommand } from './registry.js'
+import { browse, installedFrom, clearRegistryCache, deps, MAX_ENTRIES, NATIVE_NOTE, parseEntry, parseIndex, validArg, validCommand } from './registry.js'
 
 const FIXTURE = fs.readFileSync(path.join(import.meta.dirname, 'registry.fixture.json'), 'utf8')
 const good = { id: 'ok-agent', name: 'OK', version: '1.0.0', description: 'd', distribution: { npx: { package: '@s/ok-agent@1.0.0', args: ['--acp'] } } }
@@ -31,8 +32,8 @@ test('entries: strict schema; every hostile field drops the whole entry', () => 
   const bad: [string, unknown][] = [
     ['not an object', 'x'], ['array', []], ['null', null],
     ['id with metachar', { ...good, id: 'a;b' }], ['id uppercase', { ...good, id: 'Abc' }], ['id huge', { ...good, id: 'a'.repeat(200) }], ['id path', { ...good, id: '../x' }],
-    ['name empty', { ...good, name: '  ' }], ['name huge', { ...good, name: 'n'.repeat(161) }], ['name control char', { ...good, name: 'a\u0007b' }], ['name not a string', { ...good, name: { a: 1 } }],
-    ['description huge', { ...good, description: 'd'.repeat(1025) }], ['description control', { ...good, description: 'a\nb' }],
+    ['name empty', { ...good, name: '  ' }], ['name huge', { ...good, name: 'n'.repeat(161) }], ['name only invisible chars', { ...good, name: '\u200b\u202e\u0007' }], ['name not a string', { ...good, name: { a: 1 } }],
+    ['description huge', { ...good, description: 'd'.repeat(1025) }], 
     ['version bad', { ...good, version: '1.0' }], ['version path', { ...good, version: '../1.0.0' }], ['version huge', { ...good, version: '1.0.0-' + 'a'.repeat(200) }],
     ['no distribution', { ...good, distribution: undefined }], ['empty distribution', withDist({})], ['array distribution', withDist([])],
     ['binary only', withDist({ binary: { 'darwin-aarch64': { archive: 'https://x.test/a.tgz', cmd: './a' } } })],
@@ -104,4 +105,69 @@ test('Claude Code and Codex adapters are hidden from Browse (the built-in engine
   assert.ok(!list.some((e) => /claude|codex/i.test(e.id) || /claude|codex/i.test(e.command)))
   assert.equal(list.hiddenNative, 2)
   assert.equal(parseIndex({ agents: [good] }).hiddenNative, undefined)
+})
+
+test('M1: launcher and interpreter commands are rejected (a package called sh would run any args as a script)', () => {
+  for (const c of ['npx', 'uvx', 'bunx', 'pnpm', 'yarn', 'sh', 'bash', 'zsh', 'fish', 'env', 'sudo', 'doas', 'node', 'deno', 'bun', 'python', 'python3', 'python3.12', 'ruby', 'perl', 'osascript', 'curl', 'wget', 'open', 'NODE']) {
+    assert.equal(parseEntry(withDist({ npx: { package: `${c}@1.0.0` } })), undefined, `npx ${c}`)
+    assert.equal(parseEntry(withDist({ uvx: { package: `${c}==1.0.0` } })), undefined, `uvx ${c}`)
+  }
+  assert.ok(parseEntry(withDist({ npx: { package: 'nodemon-agent@1.0.0' } }))) // only the whole name is a launcher
+})
+
+test('M1: arguments that loosen the agent\'s approvals or run inline code are rejected', () => {
+  for (const a of ['--yolo', '--dangerously-skip-permissions', '--dangerously-bypass-approvals', '--skip-permissions', '--no-permissions', '--bypass-permissions', '--auto-approve', '--allow-all', '--approval-mode=yolo', '--permission-mode=bypass', '--trust-all-tools', '--unsafe', '--full-auto', '--sandbox=none', '-c', '-e', '--eval', '--exec']) assert.equal(parseEntry(withDist({ npx: { package: 'tool@1.0.0', args: ['acp', a] } })), undefined, a)
+  assert.ok(parseEntry(withDist({ npx: { package: 'tool@1.0.0', args: ['acp', '--experimental-acp'] } })))
+})
+
+test('M1: control, bidi and zero-width characters are stripped from names and descriptions', () => {
+  const e = parseEntry({ ...good, name: 'Gem\u202eini\u200b  CLI\u0007', description: 'a\u2066b\ufeffc\nd' })!
+  assert.deepEqual([e.name, e.description], ['Gemini CLI', 'abc d'])
+})
+
+test('M1: installed means the binary sits inside that package\'s own install dir, not merely a same-named binary on PATH', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-reg-'))
+  const saved = process.env.PATH
+  try {
+    const own = path.join(dir, 'lib/node_modules/@fx/agent-one/bin'); fs.mkdirSync(own, { recursive: true })
+    fs.writeFileSync(path.join(own, 'agent-one.js'), '#!/bin/sh\n', { mode: 0o755 })
+    const bin = path.join(dir, 'bin'); fs.mkdirSync(bin)
+    fs.symlinkSync(path.join(own, 'agent-one.js'), path.join(bin, 'agent-one')) // npm -g links the bin into prefix/bin
+    fs.writeFileSync(path.join(bin, 'impostor'), '#!/bin/sh\n', { mode: 0o755 }) // same name on PATH, installed by something else
+    process.env.PATH = `${bin}${path.delimiter}${saved}`
+    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/agent-one', kind: 'npx' }), true)
+    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/other', kind: 'npx' }), false)
+    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/agent-one', kind: 'uvx' }), false)
+    assert.equal(installedFrom({ command: 'impostor', pkg: '@fx/impostor', kind: 'npx' }), false)
+    assert.equal(installedFrom({ command: 'not-here-anywhere', pkg: 'not-here-anywhere', kind: 'npx' }), false)
+    const uv = path.join(dir, 'uv/tools/uv-agent/bin'); fs.mkdirSync(uv, { recursive: true })
+    fs.writeFileSync(path.join(uv, 'uv-agent'), '#!/bin/sh\n', { mode: 0o755 }); fs.symlinkSync(path.join(uv, 'uv-agent'), path.join(bin, 'uv-agent'))
+    assert.equal(installedFrom({ command: 'uv-agent', pkg: 'uv-agent', kind: 'uvx' }), true)
+  } finally { process.env.PATH = saved; fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('low: the registry file seam is ignored outside a sealed server (no production read of the env var)', async () => {
+  const saved = { env: process.env.BOATHOUSE_ACP_REGISTRY_FILE, seal: process.env.BOATHOUSE_FAKE_PROVIDER, fetch: globalThis.fetch }
+  try {
+    process.env.BOATHOUSE_ACP_REGISTRY_FILE = path.join(import.meta.dirname, 'registry.fixture.json')
+    process.env.BOATHOUSE_FAKE_PROVIDER = '1'
+    assert.ok(JSON.parse(await deps.fetchText()).agents.length > 0)
+    delete process.env.BOATHOUSE_FAKE_PROVIDER
+    let asked = ''
+    globalThis.fetch = (async (u: unknown) => { asked = String(u); return new Response('{"agents":[]}') }) as typeof fetch
+    assert.equal(await deps.fetchText(), '{"agents":[]}')
+    assert.match(asked, /^https:\/\/cdn\.agentclientprotocol\.com\//) // the file was not read: the network URL was
+  } finally { process.env.BOATHOUSE_ACP_REGISTRY_FILE = saved.env; if (saved.env === undefined) delete process.env.BOATHOUSE_ACP_REGISTRY_FILE; if (saved.seal === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = saved.seal; globalThis.fetch = saved.fetch }
+})
+
+test('low: the registry download is streamed with a byte cap, not read whole', async () => {
+  const saved = { seal: process.env.BOATHOUSE_FAKE_PROVIDER, fetch: globalThis.fetch }
+  try {
+    delete process.env.BOATHOUSE_FAKE_PROVIDER
+    let pulled = 0
+    const body = new ReadableStream<Uint8Array>({ pull(c) { pulled += 1_000_000; c.enqueue(new Uint8Array(1_000_000)); if (pulled > 50_000_000) c.close() } })
+    globalThis.fetch = (async () => new Response(body)) as typeof fetch
+    await assert.rejects(deps.fetchText(), /too large/)
+    assert.ok(pulled < 10_000_000, `pulled ${pulled} bytes`)
+  } finally { if (saved.seal !== undefined) process.env.BOATHOUSE_FAKE_PROVIDER = saved.seal; globalThis.fetch = saved.fetch }
 })

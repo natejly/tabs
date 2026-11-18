@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -18,7 +18,6 @@ export const PRESETS = [
 export type PresetId = (typeof PRESETS)[number]['id']
 export const PRESET_IDS = PRESETS.map((p) => p.id) as [PresetId, ...PresetId[]]
 export const MAX_AGENTS = 12
-export const SETTINGS_ID = 'acp-engine'
 
 /** What is stored: a preset (its command is the template's, never the stored text) or a custom local command line. */
 export const AgentEntry = z.object({
@@ -51,45 +50,76 @@ export function resolveEntry(a: StoredAgent): ResolvedAgent | undefined {
   return argv.length ? { id: a.id, ...(a.name ? { name: a.name } : {}), line: a.command, label: a.name || path.basename(argv[0]!), command: argv[0]!, args: argv.slice(1), enabled: a.enabled } : undefined
 }
 
-/** The configured list, invalid entries dropped. Stored as JSON text in settings.plugins['acp-engine'].agents. */
+/**
+ * The agent list lives in this plugin's own collection, which only the owner-only /api/acp/agents route writes. It is NOT in settings.plugins: the generic settings
+ * API accepts a PUT from a paired device, and these entries become commands run as the owner. Every read re-validates with the write rules.
+ */
+const LIST_ID = 'list'
+const list = (ctx: Ctx) => ctx.store<{ id: string; agents: unknown }>('acp_agents')
+/** A custom command's program is a bare name looked up on PATH, or an absolute path: never relative (a relative one would resolve against whatever the server's cwd is). */
+const customOk = (a: StoredAgent): boolean => {
+  if (a.preset) return true
+  const p = splitCommand(a.command ?? '')[0]
+  return !!p && (BARE.test(p) || (p.startsWith('/') && p.length <= 500 && !/[\u0000-\u001f\u007f]/.test(p) && !p.split('/').includes('..')))
+}
+const BARE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+const entries = (raw: unknown): StoredAgent[] => (Array.isArray(raw) ? raw : []).flatMap((x) => { const r = AgentEntry.safeParse(x); return r.success && customOk(r.data) ? [r.data] : [] }).slice(0, MAX_AGENTS)
+
 export function readAgents(ctx: Ctx): ResolvedAgent[] {
-  let raw: unknown = []
-  try { raw = JSON.parse(String(ctx.settings.pluginSetting(SETTINGS_ID, 'agents') ?? '[]')) } catch { /* empty */ }
-  const list = Array.isArray(raw) ? raw.flatMap((x) => { const r = AgentEntry.safeParse(x); return r.success ? [r.data] : [] }) : []
-  const out = list.flatMap((a) => resolveEntry(a) ?? []).slice(0, MAX_AGENTS)
-  known = out
+  let doc: { agents?: unknown } | undefined
+  try { doc = list(ctx).get(LIST_ID) } catch { /* no store */ }
+  const seen = new Set<string>()
+  const out = entries(doc?.agents).filter((a) => !seen.has(a.id) && !!seen.add(a.id)).flatMap((a) => resolveEntry(a) ?? [])
   return out
 }
 
 export function writeAgents(ctx: Ctx, input: unknown): ResolvedAgent[] {
-  const list = AgentList.parse(input)
-  const ids = new Set(list.map((a) => a.id))
-  if (ids.size !== list.length) throw new Error('Duplicate agent id')
-  const clean = list.map((a) => (a.preset ? { id: a.id, preset: a.preset, ...(a.name ? { name: a.name } : {}), enabled: a.enabled } : { id: a.id, ...(a.name ? { name: a.name } : {}), command: a.command, enabled: a.enabled }))
-  ctx.settings.put({ plugins: { [SETTINGS_ID]: { agents: JSON.stringify(clean) } } })
+  const parsed = AgentList.parse(input)
+  if (new Set(parsed.map((a) => a.id)).size !== parsed.length) throw new Error('Duplicate agent id')
+  if (parsed.some((a) => !customOk(a))) throw new Error('A custom command must start with a program name or an absolute path')
+  const clean = parsed.map((a) => (a.preset ? { id: a.id, preset: a.preset, ...(a.name ? { name: a.name } : {}), enabled: a.enabled } : { id: a.id, ...(a.name ? { name: a.name } : {}), command: a.command, enabled: a.enabled }))
+  list(ctx).put({ id: LIST_ID, agents: clean })
   return readAgents(ctx)
 }
 export const newId = (): string => `a-${randomBytes(4).toString('hex')}`
 
-// Pid-reuse guard for boot recovery: the basenames of the commands the owner configured.
-let known: ResolvedAgent[] = []
-export const knownCommandWords = (): string[] => [...new Set([...PRESETS.map((p) => p.command), ...known.flatMap((a) => [a.command, ...a.args.filter((x) => !x.startsWith('-'))])].map((x) => path.basename(x)))]
+// Boot recovery: the exact executable each agent process was started with, kept by pid in its own collection so a restart can still tell an agent from a reused pid.
+let store: Ctx | undefined
+export const bindCtx = (ctx: Ctx): void => void (store = ctx)
+const pids = (ctx: Ctx) => ctx.store<{ id: string; exe: string }>('acp_pids')
+export function rememberPid(ctx: Ctx, pid: number, exe: string): void { try { pids(ctx).put({ id: String(pid), exe }) } catch { /* recovery is best effort */ } }
+export function forgetPid(ctx: Ctx, pid: number): void { try { pids(ctx).del(String(pid)) } catch { /* ignore */ } }
+/** The executable recorded for this pid, or undefined (then boot recovery leaves the process alone). */
+export const exeOf = (pid: number): string | undefined => { try { return store ? pids(store).get(String(pid))?.exe : undefined } catch { return undefined } }
 
 const exe = (p: string): boolean => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
-const cache = new Map<string, { at: number; path: string | undefined }>()
-
-/** Where the command is on this machine, or undefined = not installed. PATH, the usual install dirs (a packaged app has a minimal PATH), then the owner's login shell. Never installs anything. */
-export function findBinary(command: string, fresh = false, quick = false): string | undefined {
-  if (path.isAbsolute(command) || command.includes('/')) return exe(command) ? command : undefined
-  const hit = quick ? undefined : cache.get(command)
-  if (!fresh && hit && Date.now() - hit.at < 30_000) return hit.path
-  const home = os.homedir()
-  const dirs = [...(process.env.PATH ?? '').split(path.delimiter), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.local/bin'), path.join(home, '.opencode/bin'), path.join(home, '.npm-global/bin'), path.join(home, '.bun/bin')].filter(Boolean)
-  let found = dirs.map((d) => path.join(d, command)).find(exe)
-  if (!found && !quick && !offline() && /^[\w.-]+$/.test(command)) {
-    try { const p = execFileSync(process.env.SHELL || '/bin/zsh', ['-ilc', `command -v ${command}`], { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], killSignal: 'SIGKILL' }).trim().split('\n').pop(); if (p && path.isAbsolute(p) && exe(p)) found = p } catch { /* not installed */ }
-  }
-  if (!quick) cache.set(command, { at: Date.now(), path: found })
+const shellHits = new Map<string, { at: number; path: string | undefined }>()
+const SHELL_TTL = 5 * 60_000
+const searchDirs = (): string[] => { const home = os.homedir(); return [...(process.env.PATH ?? '').split(path.delimiter), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.local/bin'), path.join(home, '.opencode/bin'), path.join(home, '.npm-global/bin'), path.join(home, '.bun/bin')].filter(Boolean) }
+/** Sync: an absolute path, PATH and the usual install dirs, plus whatever the login shell already found (the async lookup fills that cache). Never spawns anything. */
+export function findBinary(command: string): string | undefined {
+  if (path.isAbsolute(command)) return exe(command) ? command : undefined
+  if (!BARE.test(command)) return undefined
+  const hit = searchDirs().map((d) => path.join(d, command)).find(exe)
+  if (hit) return hit
+  const c = shellHits.get(command)
+  return c && Date.now() - c.at < SHELL_TTL ? c.path : undefined
+}
+/** Async: the same, then one login shell (`-lc`, not interactive: no rc file prompts or output) for a PATH the app was not started with. Cached; never installs anything. */
+export async function findBinaryAsync(command: string, fresh = false): Promise<string | undefined> {
+  const quick = findBinary(command)
+  if (quick || path.isAbsolute(command) || offline() || !BARE.test(command)) return quick
+  const c = shellHits.get(command)
+  if (!fresh && c && Date.now() - c.at < SHELL_TTL) return c.path
+  const found = await new Promise<string | undefined>((resolve) => {
+    try {
+      execFile(process.env.SHELL || '/bin/zsh', ['-lc', `command -v ${command}`], { timeout: 3000, encoding: 'utf8', killSignal: 'SIGKILL' }, (err, out) => {
+        const p = err ? undefined : String(out).trim().split('\n').pop()
+        resolve(p && path.isAbsolute(p) && exe(p) ? p : undefined)
+      })
+    } catch { resolve(undefined) }
+  })
+  shellHits.set(command, { at: Date.now(), path: found })
   return found
 }
 export const NOT_INSTALLED = (label: string): string => `${label} is not installed on this Mac. Install it yourself, then try again. Boathouse never installs agents.`
@@ -102,10 +132,13 @@ export function pickAgent(list: ResolvedAgent[], word: string | undefined): Reso
   const on = list.filter((a) => a.enabled)
   const w = word?.trim().toLowerCase()
   if (w && w !== 'acp') {
-    const hit = on.find((a) => a.id === w || a.preset === w || a.label.toLowerCase() === w) ?? on.find((a) => a.label.toLowerCase().includes(w))
+    // Exact matches only: the id, the preset, the whole label, or one whole word of the label. A substring ("gem" in "Gemini") never picks an agent.
+    const words = (a: ResolvedAgent): string[] => a.label.toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean)
+    const exact = (a: ResolvedAgent): boolean => a.id === w || a.preset === w || a.label.toLowerCase() === w
+    const hit = on.find(exact) ?? on.find((a) => words(a).includes(w))
     if (hit) return hit
-    const off = list.find((a) => a.preset === w || a.label.toLowerCase() === w)
-    return { error: off ? `${off.label} is switched off in Settings > Models > Other agents.` : `No "${w}" agent is set up. Add it in Settings > Models > Other agents.` }
+    const off = list.find((a) => exact(a) || words(a).includes(w))
+    return { error: off ? `${off.label} is switched off in Settings > Models > Other agents.` : `No "${w.slice(0, 40)}" agent is set up. Add it in Settings > Models > Other agents.` }
   }
   return on[0] ?? { error: 'No other agent is set up. Add one in Settings > Models > Other agents.' }
 }
