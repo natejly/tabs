@@ -412,3 +412,73 @@ export function markPause(ctx: Ctx, agentId: string, sid: string, pause: 'next' 
   if (card && card.body.pause !== pause) ctx.tx.update(card.entryId, { pause } as never)
 }
 
+
+// ---- Plan drift: keep the plan true when the Bot moves on without updating it ----
+
+const DAY = 24 * 3600_000
+const isOpen = (t: { status: string }) => t.status === 'pending' || t.status === 'in_progress'
+/** The chat's newest plan card while it still has unfinished steps (a day or less old, not a replan proposal). */
+export function livePlan(ctx: Ctx, agentId: string, tSid: string): Card | undefined {
+  const card = latestCard(ctx, agentId, tSid)
+  return card && !card.body.replan && card.createdAt > Date.now() - DAY && card.body.todos.some(isOpen) ? card : undefined
+}
+
+const listingOf = (card: Card): string => {
+  const rows = card.body.todos.slice(0, 15).map((t, i) => `${i + 1}. ${t.id ?? i + 1} [${t.status}] ${t.content.slice(0, 100)}`)
+  return rows.join('\n') + (card.body.todos.length > 15 ? `\n(${card.body.todos.length - 15} more)` : '')
+}
+const UPDATE = 'Keep it true with todo_write (the whole list): finished steps completed, steps that no longer apply cancelled, new work added as steps.'
+
+/** A reminder for a turn that starts while the plan is still open: the plan only changes when the model sends it, and a new turn forgets to. */
+export function planReminder(ctx: Ctx, agentId: string, tSid: string): string | undefined {
+  const card = livePlan(ctx, agentId, tSid)
+  return card ? `<open-plan>\nYour plan is still open:\n${listingOf(card)}\n${UPDATE}\n</open-plan>` : undefined
+}
+
+/** The owner steered into a running turn: the next boundary asks for a plan revision, once. */
+const reviseKey = (sid: string) => `planrevise:${sid}`
+export function askRevise(ctx: Ctx, agentId: string, tSid: string): void {
+  if (livePlan(ctx, agentId, tSid)) kvSet(ctx.db, reviseKey(tSid), '1')
+}
+export function takeRevise(ctx: Ctx, agentId: string, tSid: string): string | undefined {
+  if (!kvGet(ctx.db, reviseKey(tSid))) return undefined
+  kvSet(ctx.db, reviseKey(tSid), '')
+  const card = livePlan(ctx, agentId, tSid)
+  return card ? `<plan-check>\nThe owner sent a message while your plan was open. If it changes the work, revise the plan before your next step:\n${listingOf(card)}\n${UPDATE}\n</plan-check>` : undefined
+}
+
+/** worker (or task) id → step id, per plan card. */
+const linkKey = (card: string) => `planlink:${card}`
+const links = (ctx: Ctx, card: string): Record<string, string> => { try { return JSON.parse(kvGet(ctx.db, linkKey(card)) || '{}') } catch { return {} } }
+
+/** A background worker started while a step was running: that step is the worker's. A follow-up to the same worker keeps its step. */
+export function linkTask(ctx: Ctx, task: { agentId: string; sessionId?: string; worker?: string; id: string; kind: string }): void {
+  if (task.kind !== 'subagent') return
+  const sid = task.sessionId ?? ctx.agents.get(task.agentId)?.currentSessionId
+  const card = sid ? livePlan(ctx, task.agentId, sid) : undefined
+  if (!card) return
+  const key = task.worker ?? task.id
+  const have = links(ctx, card.entryId)
+  if (have[key]) return
+  const taken = new Set(Object.values(have))
+  const step = card.body.todos.find((t) => t.status === 'in_progress' && t.id && !taken.has(t.id))
+  if (step?.id) kvSet(ctx.db, linkKey(card.entryId), JSON.stringify({ ...have, [key]: step.id }))
+}
+
+const brief = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 160)
+/** The worker ended: its step, if still running, is done (or failed). Returns the line for the Bot's wake message. */
+export function settleTask(ctx: Ctx, task: { agentId: string; sessionId?: string; worker?: string; id: string; kind: string; result?: string }, status: 'done' | 'failed'): string | undefined {
+  if (task.kind !== 'subagent') return undefined
+  const sid = task.sessionId ?? ctx.agents.get(task.agentId)?.currentSessionId
+  const card = sid ? latestCard(ctx, task.agentId, sid) : undefined
+  const id = card ? links(ctx, card.entryId)[task.worker ?? task.id] : undefined
+  const step = card?.body.todos.find((t) => t.id === id)
+  if (!sid || !card || !id || !step || step.status !== 'in_progress') return undefined
+  try {
+    const p = open(ctx, task.agentId, sid)
+    const result = brief(task.result ?? '') || undefined
+    commit(ctx, task.agentId, sid, p, p.cp.todos.map((t) => (t.id === id && t.status === 'in_progress' ? { ...t, status: status === 'done' ? 'completed' as const : 'failed' as const, ...(result ? { result } : {}) } : t)))
+  } catch { return undefined }
+  const fresh = latestCard(ctx, task.agentId, sid)!
+  return `<plan-update>The worker you started for step ${id} "${step.content.slice(0, 100)}" ${status === 'done' ? 'finished, so the step is marked completed' : 'failed, so the step is marked failed'}. Check its result against the step; if it is not really done, set the step back with todo_write.\n${listingOf(fresh)}\n${UPDATE}\n</plan-update>`
+}
