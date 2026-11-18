@@ -50,7 +50,7 @@ test('composer, bubbles, one column, whole-px type', async ({ page, env, theme }
   const frac = await page.evaluate(() => [...document.querySelectorAll('.chat *')].filter((el) => el.childNodes.length && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())).map((el) => parseFloat(getComputedStyle(el).fontSize)).filter((n) => !Number.isInteger(n)))
   expect(frac).toEqual([])
   const sh = await page.evaluate(() => { const s = document.createElement('span'); s.className = 'shimmer status-flip'; document.body.append(s); const c = getComputedStyle(s); return [c.backgroundImage, c.animationName, c.webkitTextFillColor !== 'rgba(0, 0, 0, 0)'] })
-  expect(sh[0]).toBe('none'); expect(sh[1]).toBe('status-flip')
+  expect(sh[0]).toContain('linear-gradient'); expect(sh[1]).toBe('status-flip, shimmer-text'); expect(sh[2]).toBe(false)
 
   await shoot(page, e, 'bubbles', theme)
 

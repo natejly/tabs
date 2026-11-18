@@ -256,8 +256,10 @@ export const needsActConfirmation = (from: PermissionStep, to: PermissionStep): 
 export function chatStep(a: { autonomy?: Autonomy; skipPermissions?: boolean; autoMode?: boolean } | undefined, global: Autonomy): PermissionStep {
   return a?.skipPermissions ? 'act' : a?.autonomy ? stepOfAutonomy(a.autonomy) : stepOfAutonomy(global)
 }
-/** Agent patch that sets a chat's step: the override plus the two enforcement flags it drives (act = Skip behaviour, review = the Auto classifier). */
-export const chatStepPatch = (s: PermissionStep): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: autonomyOfStep(s), skipPermissions: s === 'act', autoMode: s === 'review' })
+/** Agent patch that sets a chat's step: the override plus the two enforcement flags it drives (review = the Auto classifier). It always clears Skip permissions, which is its own switch (`skipPatch`). */
+export const chatStepPatch = (s: PermissionStep): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: autonomyOfStep(s), skipPermissions: false, autoMode: s === 'review' })
+/** Agent patch for Skip permissions: never asks (the gate's floors still apply). Skip rides on the 'high' level, as the server keeps it when only the flag is patched. */
+export const skipPatch = (): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: 'high', skipPermissions: true, autoMode: false })
 
 export interface ActivitySettings {
   enabled: boolean
