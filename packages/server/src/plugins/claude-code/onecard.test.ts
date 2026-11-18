@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { runWidgetAction } from '../core/widgets.js'
 import { Gate, init, installFake, newRec, setup, toolUse } from './fakesdk.js'
 import { mem } from './memory.js'
 import { startSession, stop } from './runner.js'
@@ -28,6 +29,32 @@ test('a session ask posts no second card and no "Needs you" message; the approva
     assert.equal((await decided)?.behavior, 'deny')
   } finally {
     await stop(ctx, 'x').catch(() => undefined)
+    for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => undefined)
+    fake.restore()
+    mem.level = origLevel
+    cleanup()
+  }
+})
+
+// A click lands on the ask the card showed, never on the next one: a double-click or a slow card update must not approve a call the owner never saw.
+test('the session card answers only the ask it showed: a stale approvalId is refused and that ask stays pending', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  setup(ctx, root, {}, false)
+  const fake = installFake([[init(), toolUse('t1', 'Bash', { command: 'echo a > b' }), { wait: new Gate().promise }]])
+  const origLevel = mem.level
+  mem.level = () => 50
+  try {
+    const agent = ctx.agents.ensureMain()
+    const rec = newRec(agent.id, root, { origin: 'user' })
+    await startSession(ctx, rec)
+    const decided = fake.fakes[0]!.options.canUseTool!('Bash', { command: 'echo a > b' }, { signal: new AbortController().signal, toolUseID: 't1' } as never)
+    await waitFor(() => !!sessions(ctx).get(rec.id)?.waiting?.approvalId && !!sessions(ctx).get(rec.id)?.cardId)
+    const s = sessions(ctx).get(rec.id)!
+    await assert.rejects(runWidgetAction(ctx, s.cardId!, 'approve', { approvalId: 'an-earlier-ask' }, { kind: 'owner' } as never), /asked for something else/)
+    assert.equal(ctx.approvals.isPending(s.waiting!.approvalId!), true) // not answered by the stale click
+    await runWidgetAction(ctx, s.cardId!, 'approve', { approvalId: s.waiting!.approvalId }, { kind: 'owner' } as never)
+    assert.equal((await decided)?.behavior, 'allow')
+  } finally {
     for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => undefined)
     fake.restore()
     mem.level = origLevel

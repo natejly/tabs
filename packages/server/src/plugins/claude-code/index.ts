@@ -32,10 +32,11 @@ const parseCard = (v: unknown): CodeCardData => {
 }
 
 const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCardData).sessionId
-/** Answer the session's pending permission card from its own card. */
-const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['run'] => async (ctx, w) => {
+/** Answer the session's pending permission card from its own card. `approvalId` is the ask the card showed: a click that lands after the next ask replaced it (a double-click, a slow update) must not answer a call the owner never saw. Older clients send none. */
+const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['run'] => async (ctx, w, i) => {
   const rec = liveRec(ctx, sid(w)) ?? sessions(ctx).get(sid(w))
   if (!rec?.waiting?.approvalId) throw new HttpError(409, 'Nothing is waiting for approval')
+  if (typeof i.approvalId === 'string' && i.approvalId !== rec.waiting.approvalId) throw new HttpError(409, 'The session asked for something else since; look at the card again.')
   ctx.gate.settle(rec.waiting.approvalId, resolution)
   return { note }
 }
@@ -71,8 +72,8 @@ const plugin: PluginManifest = {
       actions: {
         stop: { run: act((ctx, w) => stop(ctx, sid(w)), 'Stopped') },
         steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
-        approve: { run: answer('allow-once', 'Approved') },
-        deny: { run: answer('deny', 'Denied') },
+        approve: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('allow-once', 'Approved') },
+        deny: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('deny', 'Denied') },
         refresh: { run: act((ctx, w) => refresh(ctx, sid(w)), 'Refreshed') },
         discard: { confirm: true, run: act((ctx, w) => discard(ctx, sid(w)), 'Discarded') },
         resume: { run: async (ctx, w) => { const r = await resume(ctx, sid(w)); if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Resume it again once memory is free.`); return { note: 'Resumed' } } },
