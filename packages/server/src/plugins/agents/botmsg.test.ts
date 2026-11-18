@@ -277,3 +277,12 @@ test('ask_bot is a persona task: it writes nothing into the target\'s threads', 
   await s.idleAll()
   assert.equal(inThread(s, b.id, B1).length, 0)
 }))
+
+test('the Bot roster marks a Bot whose model refuses background turns, and only that one', run(async (s) => {
+  const { default: agents } = await import('./index.js')
+  const [a, b, c] = s.bots as [S['bots'][0], S['bots'][0], S['bots'][0]]
+  const roster = agents.context!(s.ctx, a, () => true) as string
+  const line = (id: string) => roster.split('\n').find((l) => l.includes(`[${id}]`))!
+  assert.match(line(b.id), /can't be asked or messaged/)
+  assert.doesNotMatch(line(c.id), /can't be asked/)
+}, 3, [1]))

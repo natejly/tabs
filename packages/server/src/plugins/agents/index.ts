@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Crew } from '@boathouse/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
+import { wakeRuns } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { cancelAllTyped, cancelNotice } from './cancelall.js'
@@ -29,7 +30,8 @@ const agents: PluginManifest = {
     if (!bots.length && !crews.length) return
     return [
       'Other Bots (id in brackets). ask_bot {bot, question} waits for a private answer; message_bot {to, text, replyTo?} posts into their chat without waiting:',
-      ...bots.map((a) => `- ${a.name} [${a.id}]: ${roleOf(a)}`),
+      // Say up front which Bots can't be woken, so the Bot doesn't try ask_bot and fail mid-answer.
+      ...bots.map((a) => `- ${a.name} [${a.id}]: ${roleOf(a)}${wakeRuns(ctx, a.id) ? '' : " (can't be asked or messaged: its model only runs chats the owner starts; tell the owner to ask it)"}`),
       ...(crews.length ? ['Crews you can message_bot:', ...crews.map((c) => `- ${c.name} [${c.id}]: ${c.memberIds.map((m) => ctx.agents.get(m)?.name).filter(Boolean).join(', ')}`)] : []),
     ].join('\n')
   },
