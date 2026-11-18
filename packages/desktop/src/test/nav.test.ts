@@ -117,7 +117,7 @@ test('health links keep working whether the server points at settings:health, se
 test('every settings: target a plugin, server string or screen emits opens the page that holds it', () => {
   // grep'd from packages/server (health digest, registry), renderer navigate() calls and palette/ctxpanel targets
   const EMITTED: Record<string, { dev: string; plain: string }> = {
-    'settings:health': { dev: 'advanced/server', plain: 'general' }, // findings render on Server & logs; plain mode shows Needs attention on General
+    'settings:health': { dev: 'advanced/server', plain: 'general' }, // findings render on Server & logs; plain mode has no such page and falls back to General
     'settings:models': { dev: 'models', plain: 'models' },
     'settings:usage': { dev: 'models', plain: 'models' },
     'settings:voice': { dev: 'voice', plain: 'voice' },
