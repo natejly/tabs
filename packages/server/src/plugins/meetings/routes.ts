@@ -3,7 +3,7 @@ import type { Meeting, MeetingSegment, MeetingSpeaker, Principal, UpcomingMeetin
 import type { Hono, MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { trackSession } from '../../auth.js'
+import { denyNonOwner, trackSession } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { calendars, rangeEvents, visible } from '../google/calendar.js'
@@ -148,7 +148,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
 
   app.get('/api/meetings/prefs', (c) => c.json(meetingPrefs(ctx)))
   app.get('/api/meetings/classifier', (c) => c.json(classifierStatus()))
-  app.put('/api/meetings/prefs', async (c) => c.json(setMeetingPrefs(ctx, await c.req.json().catch(() => null))))
+  app.put('/api/meetings/prefs', async (c) => denyNonOwner(c) ?? c.json(setMeetingPrefs(ctx, await c.req.json().catch(() => null))))
   app.post('/api/meetings/ask', async (c) => {
     const b = z.object({ q: z.string().trim().min(1).max(1000), meetingIds: z.array(z.string().max(100)).max(50).optional(), agentId: z.string().max(100).optional() }).parse(await c.req.json().catch(() => ({})))
     return c.json(await askMeetings(ctx, b))

@@ -29,16 +29,19 @@ export function skillRoutes(app: Hono, ctx: Ctx): void {
   }
   app.get('/api/skills/import-claude', async (c) => c.json(await importClaude(undefined)))
   app.post('/api/skills/import-claude', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = importBody.parse(await c.req.json().catch(() => ({})))
     return c.json(await importClaude(b.names, b.replace))
   })
   app.get('/api/skills/:name', (c) => (ctx.skills.verified(c.req.param('name')), c.json(ctx.skills.detail(c.req.param('name')))))
   app.post('/api/skills/:name/accept-changes', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const s = ctx.skills.acceptChanges(c.req.param('name'))
     ctx.audit.log('skill_repinned', undefined, { name: s.name, hash: s.hash })
     return c.json(s)
   })
   app.delete('/api/skills/:name', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const name = c.req.param('name')
     const src = ctx.skills.get(name)?.source
     if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
@@ -51,6 +54,12 @@ export function skillRoutes(app: Hono, ctx: Ctx): void {
     const status = c.req.query('status')
     return c.json(ctx.suggestions.list(c.req.query('agentId') || undefined, status === 'open' || status === 'accepted' || status === 'dismissed' ? status : undefined))
   })
-  app.post('/api/suggestions/:id/accept', async (c) => c.json(await ctx.suggestions.accept(c.req.param('id'))))
+  // A phone may accept only what leaves plugins, skills, tools and autonomy alone: a routine, or a crew of existing Bots. Integration, Bot (carries plugins) and skill cards are the Mac's.
+  app.post('/api/suggestions/:id/accept', async (c) => {
+    const p = ctx.suggestions.get(c.req.param('id'))?.payload
+    const safe = p && (p.kind === 'routine' || ((p.kind === 'group_chat' || p.kind === 'crew') && !p.memberIds.some((m) => m.startsWith('new:'))))
+    if (p && !safe) { const no = denyNonOwner(c, 'Accept this on your Mac'); if (no) return no }
+    return c.json(await ctx.suggestions.accept(c.req.param('id')))
+  })
   app.post('/api/suggestions/:id/dismiss', (c) => c.json(ctx.suggestions.dismiss(c.req.param('id'))))
 }

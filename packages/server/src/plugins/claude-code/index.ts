@@ -6,6 +6,7 @@ import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
 import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
+import { prune, startCheckpoints } from './checkpoint.js'
 import { codeRoutes } from './routes.js'
 import { haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
@@ -15,6 +16,10 @@ import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
+import { needsHuman } from './afterthefact.js'
+import { afterTheFact } from './engines.js'
+
+afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
 /** Per-turn orchestration guidance (here, not in prompt.ts). */
 export const ORCHESTRATE = 'Several independent coding tasks: one code start each in the same round (every session gets its own worktree; up to 4 run at once, past the limit a start is refused). Then code_status with wait any or all returns when they reach needs_you, ready, failed or done, instead of polling. To compare approaches, read each one\'s files and measured diff in code_status and tell the owner which to land. Before code finish ask which result to land, unless they already said. When the owner drives a session (code_status says owner drives) message, finish and stop from you are refused; do not retry them.'
@@ -107,7 +112,8 @@ const plugin: PluginManifest = {
     }, 15_000)
     t.unref()
     const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
-    return () => (clearInterval(t), off())
+    const offCk = startCheckpoints(ctx)
+    return () => (clearInterval(t), off(), offCk())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
@@ -117,6 +123,7 @@ const plugin: PluginManifest = {
       if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
+      if (repo && ownWorktree(s, repo.path)) await prune(repo.path, s.id) // from the repo, even when the folder is already gone
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
     }

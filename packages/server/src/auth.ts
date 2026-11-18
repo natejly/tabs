@@ -53,8 +53,8 @@ export function makeAuthenticate(ctx: Ctx, ownerToken: string): (token?: string)
 
 /** Policy: paired devices act as the owner for chat-level controls (settings, Skip mode, terminal input); host-level config (code runner config, skill installs, vault writes) is Mac-only.
  * The same check for a single handler (a route-level `ownerOnly` would count as a second declaration of the route): `const no = denyNonOwner(c); if (no) return no`. */
-export const denyNonOwner = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined =>
-  (c.get('principal') as Principal | undefined)?.kind === 'owner' ? undefined : c.json({ error: 'Only the home device can do that' }, 403)
+export const denyNonOwner = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'Only the home device can do that'): Response | undefined =>
+  (c.get('principal') as Principal | undefined)?.kind === 'owner' ? undefined : c.json({ error: msg }, 403)
 
 /** Device management and other home-only routes: a paired device's token is not enough. */
 export const ownerOnly: MiddlewareHandler = async (c, next) => {

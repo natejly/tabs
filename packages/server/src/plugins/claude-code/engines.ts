@@ -12,6 +12,10 @@ export interface CodeEngine {
   id: CodeEngineId
   /** The first message of a new session carries this instead of Claude Code's approval-card hint. */
   hint: string
+  /** For an engine that runs a command the owner configured: which one will run, for the Bot-start card (`name` and the command line). undefined = use the engine's label. */
+  describe?(ctx: Ctx, model?: string): { name: string; runs: string } | undefined
+  /** Turns only run when the owner started them (an agent's own sign-in may be a subscription). Checked again for every later message to the session. */
+  attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
   enforcesAsk: boolean
   /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */
@@ -23,6 +27,9 @@ export interface CodeEngine {
   /** How boot recovery ends such a process (default: SIGTERM to its group). An engine whose server can hang past SIGTERM says SIGKILL here. */
   kill?(pid: number): void
 }
+
+/** Filled by the plugin that owns the approval policy (claude-code). An engine whose agent decides what it asks asks it, after the fact, whether a call it did not ask about is one the policy would always have wanted a card for: a reason in plain words, or undefined. */
+export const afterTheFact: { needsHuman?: (ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>) => string | undefined } = {}
 
 const engines = new Map<string, CodeEngine>()
 export const registerEngine = (e: CodeEngine): void => void engines.set(e.id, e)

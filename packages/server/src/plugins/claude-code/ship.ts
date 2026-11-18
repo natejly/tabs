@@ -1,24 +1,27 @@
 import path from 'node:path'
-import type { CodeShip } from '@boathouse/protocol'
+import type { CodeForge, CodeShip } from '@boathouse/protocol'
 import { parse } from '../../destructive.js'
-import { ghProblem } from './gh.js'
+import { createAllowed, forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
+import { git } from './git.js'
 
-/** What can this task do at the end? 'pr' needs a task branch we created, an origin remote, and gh installed and signed in. Anything else ends on the branch, with a plain reason. */
-export async function resolveShip(o: { freshBranch: boolean; hasOrigin: boolean; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }): Promise<CodeShip> {
-  const keep = { ...(o.base ? { base: o.base } : {}), ...(o.baseSha ? { baseSha: o.baseSha } : {}), ...(o.baseStale ? { baseStale: true } : {}) }
-  const why = !o.freshBranch ? 'This is an existing checkout, not a task branch Boathouse made' : !o.hasOrigin ? 'There is no origin remote' : await ghProblem()
+/** What can this task do at the end? 'pr' needs a task branch we created, an origin remote, and that git host's CLI (gh, glab, az, tea) installed and signed in. Anything else ends on the branch, with a plain reason. */
+export async function resolveShip(o: { freshBranch: boolean; hasOrigin: boolean; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean; /** The repo folder and its forge setting: which git host origin is, for the right CLI. Absent = GitHub. */ cwd?: string; forge?: CodeForge }): Promise<CodeShip> {
+  const url = o.cwd && o.freshBranch && o.hasOrigin ? await git(o.cwd, ['remote', 'get-url', 'origin']).catch(() => undefined) : undefined
+  const kind = forgeKindFor(url, o.forge)
+  const keep = { ...(o.base ? { base: o.base } : {}), ...(o.baseSha ? { baseSha: o.baseSha } : {}), ...(o.baseStale ? { baseStale: true } : {}), ...(kind !== 'github' ? { forge: kind } : {}) }
+  const why = !o.freshBranch ? 'This is an existing checkout, not a task branch Boathouse made' : !o.hasOrigin ? 'There is no origin remote' : await forgeProblem(url, o.forge)
   return why ? { mode: 'branch', why, ...keep } : { mode: 'pr', ...keep, ...(o.authorised ? { authorised: true } : {}) }
 }
 
 const baseName = (b?: string): string => (b ?? '').replace(/^origin\//, '')
 
 /** The fixed block appended to the first brief of a session. */
-export function contractFor(ship: Pick<CodeShip, 'mode' | 'why' | 'base'>, branch: string): string {
+export function contractFor(ship: Pick<CodeShip, 'mode' | 'why' | 'base' | 'forge'>, branch: string): string {
   const base = baseName(ship.base)
   return [
     `Work only on branch ${branch} in this worktree. Commit your work.`,
     ship.mode === 'pr'
-      ? `When the work is ready: \`git push -u origin ${branch}\` then \`gh pr create --base ${base} --head ${branch} --title '<short title>' --body '<summary>'\` (single-quote the title and body; no backticks or $( ) in them). Do not push anywhere else, never force-push, never push ${base}.`
+      ? `When the work is ready: \`git push -u origin ${branch}\` then ${forgeOf(ship.forge).contract(base, branch)} (single-quote the title and body; no backticks or $( ) in them). Do not push anywhere else, never force-push, never push ${base}.`
       : `${ship.why ?? 'Pushing is not possible here'}. Do not push. Commit, then end by naming the branch and say plainly that nothing was pushed.`,
     'End your final message with: the PR URL (or the branch name), then a short summary of what changed, then what you verified and what you did not verify. Do not claim anything you did not do.',
   ].join('\n')
@@ -38,11 +41,10 @@ export const ownWorktree = (rec: { cwd: string; branch?: string; madeWt?: string
 /** Plain text only outside single quotes: no expansion, redirect, pipe, chaining, glob, escape or comment can hide there. */
 const PLAIN = /^[\w .\/:=@+'"\t-]*$/
 const isPlain = (cmd: string): boolean => PLAIN.test(cmd.replace(/'[^']*'/g, "''").replace(/"[^"$`\\!]*"/g, '""'))
-const GH_FLAGS = new Set(['--base', '--head', '--title', '--body', '--draft'])
 
 /**
  * The only two commands the owner's start approval pre-authorises, for a session in its own task worktree:
- * `git push [-u|--set-upstream] origin <task branch>` and `gh pr create` with --base <base> [--head <task branch>] [--title/--body/--draft].
+ * `git push [-u|--set-upstream] origin <task branch>` and the task forge's create command (`gh pr create` with --base <base> [--head <task branch>] [--title/--body/--draft]; the other forges' shapes are in forge/).
  * Anything else (force, base, other remotes, refspecs, `gh pr merge`, other flags) returns false and takes the normal path.
  */
 export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string; ship?: CodeShip }, toolName: string, input: Record<string, unknown>): boolean {
@@ -59,17 +61,5 @@ export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string
     if (a[0] === '-u' || a[0] === '--set-upstream') a.shift()
     return a.length === 2 && a[0] === 'origin' && a[1] === branch
   }
-  if (bin === 'gh' && sub === 'pr' && a[0] === 'create') {
-    const seen = new Set<string>()
-    for (let i = 1; i < a.length; i++) {
-      const f = a[i]!
-      if (!GH_FLAGS.has(f) || seen.has(f)) return false
-      seen.add(f)
-      if (f === '--draft') continue
-      const v = a[++i]
-      if (v === undefined || (f === '--base' && v !== base) || (f === '--head' && v !== branch)) return false
-    }
-    return seen.has('--base')
-  }
-  return false
+  return createAllowed(forgeOf(ship.forge).create, cmds[0]!, base, branch) // gh pr create, glab mr create, az repos pr create, tea pulls create: one shape per forge
 }
