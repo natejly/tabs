@@ -51,7 +51,7 @@ test.beforeEach(async ({ page }) => {
       if (m) {
         const r = m[1]!
         if (r === 'diff') return json(branch)
-        if (r === 'checkpoints') return json({ turns: [1, 2].map((turn) => ({ turn, at: Date.now() - (3 - turn) * 60_000 })), latest: 2, redo: redo ? { at: Date.now() } : null })
+        if (r === 'checkpoints') return json({ turns: [1, 2].map((turn) => ({ turn, at: Date.now() - (3 - turn) * 60_000 })), latest: 2, redo: redo ? { at: Date.now(), turn: 2 } : null })
         if (r.startsWith('undo-plan')) return json(plan)
         if (r === 'commits') return json({ commits: commits })
         let t = r.match(/^diff\/turn\/(\d+)$/)
@@ -139,7 +139,8 @@ test('the diff switches between Branch, Turn and Commits, and Undo turn asks fir
   await expect(dlg).toContainText('src/c.ts')
   await expect(dlg).toContainText('src/b.ts')
   await expect(dlg).toContainText('.env (ignored by .gitignore: left alone)')
-  await expect(dlg).toContainText('Deleted (created during the turn)')
+  await expect(dlg).toContainText('Removed (created during the turn)')
+  await expect(dlg).toContainText('Put back as before the turn')
   await expect(dlg).toContainText('can be reversed with Redo')
   await expect(dlg).toContainText("aren't covered")
   await settled(page)
@@ -158,6 +159,7 @@ test('the diff switches between Branch, Turn and Commits, and Undo turn asks fir
   await snap(panel, 'redo', theme, size)
   await panel.getByRole('button', { name: 'Redo', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('Redo the undone turn?')
+  await expect(page.getByRole('dialog')).toContainText('Put back as the turn left them')
   await settled(page)
   await snap(page.locator('body'), 'redo-dialog', theme, size)
   await page.getByRole('dialog').getByRole('button', { name: 'Redo the undone turn' }).click()

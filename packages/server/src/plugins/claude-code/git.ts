@@ -43,10 +43,11 @@ const SHAPES: Pat[][] = [
   ['commit-tree', ref, '-m', (a) => /^[\w .:-]{1,200}$/.test(a)],
   // undo planning: modes and full shas per path, what is staged, whether a path is ignored, a blob, and the index entries reset for the paths an undo restores
   ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', ref, ref], ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z'],
+  ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], ['hash-object', '-w', '--', pathArg],
   ['check-ignore', '--no-index', '-q', '--', pathArg], ['cat-file', 'blob', ref], ['reset', '-q', ref, '--', pathArg],
 ]
-/** `<n>-pre` is the state when turn n began, `<n>-end` when it ended; `undo-<ms>` is the state just before an undo (the Redo target) and `undone-<ms>` the state just after; `bk-<ms>` is the backup a Redo takes before it writes. */
-export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end)|(undo|undone|bk)-\d{10,15})$/
+/** `<n>-pre` is the state when turn n began (`<n>-prot` is a blob listing the untracked paths ignored or too big to snapshot then), `<n>-end` when it ended; `undo-<ms>` is the state just before an undo (the Redo target) and `undone-<ms>` the state just after; `bk-<ms>` is the backup a Redo takes before it writes. */
+export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end|prot)|(undo|undone|bk)-\d{10,15})$/
 const CKPT_PREFIX = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/$/
 /** Index-writing git, allowed ONLY against a private temp index (GIT_INDEX_FILE): the owner's real index is never named. */
 const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree'], ['checkout-index', '-f', '--', pathArg]]

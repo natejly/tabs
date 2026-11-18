@@ -21,7 +21,7 @@ import { codeBus, repoOf, sessions, type Rec } from './store.js'
  *
  *  Known gaps: the turn-begin snapshot runs from the session's `running` status event, so a worker that edits a file within milliseconds of the turn starting can land in `pre` (runner.ts is another PR's file; a synchronous hook belongs there).
  *  Nested .gitignore files are not consulted when undo decides whether a path is ignored (only the checkpoint's and the current root one). */
-export interface Ref { leaf: string; sha: string; at: number; head: string }
+export interface Ref { leaf: string; sha: string; at: number; head: string; subject: string }
 export interface Turn { turn: number; pre?: Ref; end?: Ref }
 export interface Plan {
   restore: string[]; remove: string[]; skipped: { path: string; reason: string }[]; conflicts: { path: string; reason: string }[]; notes: string[]
@@ -49,29 +49,30 @@ export async function refs(cwd: string, sid: string): Promise<Ref[]> {
   const out: Ref[] = []
   for (const l of (await git(cwd, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(creatordate:unix)%09%(contents:subject)', PREFIX(sid)])).split('\n')) {
     const [name, sha, at, subject = ''] = l.split('\t')
-    if (name && sha) out.push({ leaf: name.slice(PREFIX(sid).length), sha, at: Number(at) * 1000, head: /head (\S+)$/.exec(subject)?.[1] ?? 'none' })
+    if (name && sha) out.push({ leaf: name.slice(PREFIX(sid).length), sha, at: Number(at) * 1000, head: /head (\S+)$/.exec(subject)?.[1] ?? 'none', subject })
   }
   return out
 }
 export function turnsOf(rs: Ref[]): Turn[] {
   const m = new Map<number, Turn>()
   for (const r of rs) {
-    const x = /^(\d+)-(pre|end)$/.exec(r.leaf)
+    const x = /^(\d+)-(pre|end)$/.exec(r.leaf) // `<n>-prot` is not a checkpoint
     if (x) { const t = m.get(Number(x[1])) ?? { turn: Number(x[1]) }; t[x[2] as 'pre' | 'end'] = r; m.set(t.turn, t) }
   }
   return [...m.values()].sort((a, b) => a.turn - b.turn)
 }
-/** The Redo target, if an undo is waiting to be reversed: the newest undo/undone pair. */
-export function redoOf(rs: Ref[]): { before: Ref; after: Ref; at: number } | undefined {
+/** The Redo target, if an undo is waiting to be reversed: the newest undo/undone pair (its `undone-` ref goes once redone). `turn` is the one it undid. Older pairs stay as backups until the session is pruned. */
+export function redoOf(rs: Ref[]): { before: Ref; after: Ref; at: number; turn: number } | undefined {
   const after = rs.filter((r) => r.leaf.startsWith('undone-')).sort((a, b) => b.leaf.localeCompare(a.leaf))[0]
   const before = after && rs.find((r) => r.leaf === `undo-${after.leaf.slice(7)}`)
-  return before && after ? { before, after, at: after.at } : undefined
+  const turn = Number(/turn (\d+)/.exec(before?.subject ?? '')?.[1])
+  return before && after && turn ? { before, after, at: after.at, turn } : undefined
 }
 
 const tmpIndex = (): string => path.join(os.tmpdir(), `bh-ckpt-${process.pid}-${Math.random().toString(36).slice(2)}`)
 const prefixed = (p: string) => (p.startsWith('-') || p.startsWith(':') ? `./${p}` : p)
 /** The tree of everything in the worktree now (tracked, plus untracked and not ignored, none over 5 MB), via a throwaway index. */
-async function worktreeTree(cwd: string): Promise<string> {
+async function worktreeTree(cwd: string, bigOut?: string[]): Promise<string> {
   const idx = tmpIndex(), t0 = Date.now()
   const left = () => { const r = BUDGET_MS - (Date.now() - t0); if (r <= 0) throw new Error('The snapshot took too long'); return r }
   try {
@@ -81,7 +82,7 @@ async function worktreeTree(cwd: string): Promise<string> {
     await gitIndexed(cwd, idx, ['add', '-u'], {}, left())
     const keep = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: left() })).split('\0').filter((p) => {
       if (!p) return false
-      try { const st = fs.lstatSync(path.join(cwd, p)); return !(st.isFile() && st.size > BIG) } catch { return false }
+      try { const st = fs.lstatSync(path.join(cwd, p)); if (st.isFile() && st.size > BIG) { bigOut?.push(p); return false } return true } catch { return false }
     })
     for (let i = 0; i < keep.length; i += 200) await gitIndexed(cwd, idx, ['add', '--', ...keep.slice(i, i + 200).map(prefixed)], {}, left())
     return (await gitIndexed(cwd, idx, ['write-tree'], {}, left())).trim()
@@ -100,7 +101,19 @@ async function commitRef(cwd: string, sid: string, leaf: string, tree: string, s
   await git(cwd, ['update-ref', `${PREFIX(sid)}${leaf}`, sha])
   return sha
 }
-const take = async (cwd: string, sid: string, leaf: string) => commitRef(cwd, sid, leaf, await worktreeTree(cwd), `${leaf} head ${await headOf(cwd)}`.replace(/[^\w .:-]/g, ' '))
+const take = async (cwd: string, sid: string, leaf: string) => {
+  const big: string[] = []
+  const tree = await worktreeTree(cwd, big)
+  if (leaf.endsWith('-pre')) { // what existed untracked and out of the snapshots when the turn began: an undo never deletes these, whatever the turn did to .gitignore
+    const ign = (await git(cwd, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'])).split('\0').filter(Boolean)
+    const f = tmpIndex()
+    try {
+      fs.writeFileSync(f, [...ign, ...big].join('\0'))
+      await git(cwd, ['update-ref', `${PREFIX(sid)}${leaf.replace('-pre', '-prot')}`, (await git(cwd, ['hash-object', '-w', '--', f])).trim()])
+    } finally { fs.rmSync(f, { force: true }) }
+  }
+  return commitRef(cwd, sid, leaf, tree, `${leaf} head ${await headOf(cwd)}`.replace(/[^\w .:-]/g, ' '))
+}
 const dropRefs = async (cwd: string, sid: string, leaves: string[]) => { for (const l of leaves) await git(cwd, ['update-ref', '-d', `${PREFIX(sid)}${l}`]).catch(() => {}) }
 
 /** A turn begins: take its `<n>-pre`. A turn still open (its end never came) is closed first. A failed snapshot leaves no ref, so numbering never shifts. */
@@ -109,7 +122,6 @@ export function beginTurn(cwd: string, sid: string): Promise<void> {
   return serial(sid, async () => {
     const rs = await refs(cwd, sid), ts = turnsOf(rs), last = ts[ts.length - 1]
     if (last?.pre && !last.end) await take(cwd, sid, `${last.turn}-end`)
-    await dropRefs(cwd, sid, rs.filter((r) => r.leaf.startsWith('undo')).map((r) => r.leaf)) // an undo cannot be redone over a newer turn
     await take(cwd, sid, `${(last?.turn ?? 0) + 1}-pre`)
   })
 }
@@ -156,7 +168,7 @@ function obstacle(root: string, p: string): { kind: 'skip' | 'block'; reason: st
 }
 
 /** Dry run: how to move the worktree from `expect` (what it should equal on the touched paths) to `target`. Writes nothing. */
-async function plan(cwd: string, expect: string, target: string, since?: number): Promise<Plan> {
+async function plan(cwd: string, expect: string, target: string, opt: { /** Untracked paths (or `dir/`) that existed ignored or too big when the turn began: never deleted. */ protectedPaths?: string[]; redo?: boolean } = {}): Promise<Plan> {
   const p: Plan = { restore: [], remove: [], skipped: [], conflicts: [], notes: [] }
   const root = path.resolve(cwd)
   const moves = await raw(cwd, expect, target) // old = expect, new = target
@@ -182,15 +194,16 @@ async function plan(cwd: string, expect: string, target: string, since?: number)
   // On disk but in no snapshot (an untracked file over 5 MB): an undo or redo would overwrite what no backup holds.
   const expectHas = new Map(moves.map((m) => [m.path, sha(m.oldSha) !== undefined]))
   const uncovered = (f: string) => fs.existsSync(path.join(root, f)) && !(now.has(f) ? sha(now.get(f)!.newSha) !== undefined : expectHas.get(f))
-  // A file the turn did not create (older than the turn start, or unknown age) is never deleted as "created by the turn".
-  const fresh = (f: string) => { try { const b = fs.lstatSync(path.join(root, f)).birthtimeMs; return b <= 0 || b < since! } catch { return false } }
+  // A path that was already there when the turn began, ignored or too big for a snapshot, is not something the turn created: never deleted, even if the turn un-ignored it.
+  const protectedHit = (f: string) => (opt.protectedPaths ?? []).some((q) => f === q || (q.endsWith('/') && f.startsWith(q)))
   try {
     for (const it of items) {
-      const ign = await git(cwd, ['check-ignore', '--no-index', '-q', '--', it.path], { env }).then(() => true, (e) => (e as { code?: unknown }).code !== 1) // exit 1: not ignored; anything else: unsure, so leave it
+      const restoredByRedo = opt.redo && it.expect === undefined && it.present // the undo removed it: Redo puts it back whatever the rules say now
+      const ign = !restoredByRedo && await git(cwd, ['check-ignore', '--no-index', '-q', '--', it.path], { env }).then(() => true, (e) => (e as { code?: unknown }).code !== 1) // exit 1: not ignored; anything else: unsure, so leave it
       if (ign) { p.skipped.push({ path: it.path, reason: 'ignored by .gitignore: left alone' }); continue }
       const ob = obstacle(root, it.path)
       if (!ob && uncovered(it.path)) { p.conflicts.push({ path: it.path, reason: 'a file is there that the safety copy cannot hold (a large new file), so it is not covered by a backup' }); continue }
-      if (!ob && !it.present && since !== undefined && fresh(it.path)) { p.skipped.push({ path: it.path, reason: 'existed before the turn began: left alone' }); continue }
+      if (!ob && !it.present && protectedHit(it.path)) { p.skipped.push({ path: it.path, reason: 'existed before the turn began (ignored or large): left alone' }); continue }
       if (ob?.kind === 'skip') p.skipped.push({ path: it.path, reason: ob.reason })
       else if (ob) p.conflicts.push({ path: it.path, reason: ob.reason })
       else ok.push(it)
@@ -242,21 +255,24 @@ export interface Opts { /** Read inside the serialized section, after the undoin
 
 async function move(cwd: string, sid: string, kind: 'undo' | 'redo', n: number | undefined, o: Opts, dry: boolean): Promise<Plan & { done?: boolean }> {
   const rs = await refs(cwd, sid)
-  let expect: string, target: string, subject: string, since: number | undefined
+  let expect: string, target: string, subject: string, protectedPaths: string[] | undefined
   if (kind === 'undo') {
     const ts = turnsOf(rs), last = [...ts].reverse().find((t) => t.end)
     const t = ts.find((x) => x.turn === n)
     if (!t?.pre || !t.end) throw new Error(`No checkpoints for turn ${n}`)
     if (t.turn !== last?.turn) throw new Error('Only the latest turn can be undone.')
     if ((await headOf(cwd)) !== t.pre.head) throw new Error('The branch moved since that turn began (a commit or a branch switch), and undoing files alone would not put that right. Undo only covers uncommitted changes on the same commit.')
-    expect = t.end.sha; target = t.pre.sha; subject = `undo turn ${t.turn}`; since = t.pre.at
+    expect = t.end.sha; target = t.pre.sha; subject = `undo turn ${t.turn}`
+    const prot = rs.find((x) => x.leaf === `${t.turn}-prot`)
+    if (!prot) throw new Error('This turn has no record of which files existed before it, so undo cannot tell which ones it created.')
+    protectedPaths = (await git(cwd, ['cat-file', 'blob', prot.sha])).split('\0').filter(Boolean)
   } else {
     const r = redoOf(rs)
     if (!r) throw new Error('There is nothing to redo.')
     expect = r.after.sha; target = r.before.sha; subject = 'redo'
   }
   if (o.isShared()) throw new Error('Another session uses this folder, so its files are not undone from here.')
-  const pl = await plan(cwd, expect, target, since)
+  const pl = await plan(cwd, expect, target, { protectedPaths, redo: kind === 'redo' })
   if (dry || pl.conflicts.length) return pl
   const mv = pl._move!
   const ts = Date.now()
@@ -274,7 +290,10 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo', n: number |
     throw new Error(`${errMsg(e).slice(0, 160)}. Files already written were put back; a copy of the files it changes is in the backup ref.`.trim())
   }
   if (kind === 'undo') await commitRef(cwd, sid, `undone-${ts}`, await worktreeTree(cwd), `${subject} done head ${mv.head}`.replace(/[^\w .:-]/g, ' '))
-  else await dropRefs(cwd, sid, rs.filter((r) => r.leaf.startsWith('undo')).map((r) => r.leaf))
+  else await dropRefs(cwd, sid, [redoOf(rs)!.after.leaf]) // redone: the pair is spent, the backups stay
+  // Backups stay (the next turn does not drop them) until the session is pruned, newest five of each kind.
+  const all = await refs(cwd, sid)
+  for (const k of ['undo-', 'undone-', 'bk-']) await dropRefs(cwd, sid, all.filter((r) => r.leaf.startsWith(k)).map((r) => r.leaf).sort().reverse().slice(5))
   return { ...pl, done: true }
 }
 
