@@ -42,7 +42,7 @@
     "components/composer/BodyEditor.tsx": 2,
     "components/composer/EmailComposer.tsx": 7,
     "components/composer/RecipientField.tsx": 1,
-    "components/entries/ApprovalCardView.tsx": 3,
+    "components/entries/ApprovalCardView.tsx": 4,
     "components/entries/BotCards.tsx": 2,
     "components/entries/DigestCard.tsx": 1,
     "components/entries/EntryView.tsx": 6,
