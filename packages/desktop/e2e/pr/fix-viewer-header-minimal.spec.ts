@@ -1,8 +1,13 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { inflateSync } from 'node:zlib'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { shotPath } from '../shot'
 import { dismissAddress } from '../stage'
+import { openLibraryFile } from '../library'
 
 const TSX = `import { Section } from 'boathouse/canvas'\nexport default function Canvas() {\n  return (<Section id="s1" title="Sunset tasks" />)\n}\n`
 const TIME = /\b\d{1,2}:\d{2}\s?[AP]M\b/g
@@ -109,6 +114,17 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   }
 })
 
+/** The rendered colour at a CSS pixel (screenshot of 1px, first pixel of an 8-bit RGB(A) PNG: no filter can change a first pixel). */
+async function pixel(page: Page, x: number, y: number): Promise<[number, number, number]> {
+  const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } })
+  let o = 8, idat = Buffer.alloc(0)
+  while (o < png.length) { const n = png.readUInt32BE(o), t = png.toString('ascii', o + 4, o + 8); if (t === 'IDAT') idat = Buffer.concat([idat, png.subarray(o + 8, o + 8 + n)]); o += 12 + n }
+  const raw = inflateSync(idat)
+  return [raw[1]!, raw[2]!, raw[3]!]
+}
+const lum = ([r, g, b]: number[]) => { const f = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!) }
+const contrast = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05) }
+
 const PANEL_PATH = 'M2.5 3h11v10h-11zM10 3v10' // icons.tsx `panel`
 async function newPage(page: Page) {
   await page.keyboard.press('ControlOrMeta+t')
@@ -145,6 +161,12 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
       expect(j.bg, `${name}: tab background matches the Stage`).toBe(j.stage)
       expect(j.bw).toBe('0px')
       expect(Math.abs(j.bottom - j.rail), `${name}: tab foot meets the Stage`).toBeLessThanOrEqual(1)
+      // Rendered colours: the bar (padding above the tab) against the lit tab. Dark needs a visible step (>= 1.15); the measured value is logged.
+      const tb = (await on.boundingBox())!
+      const bar = await pixel(page, tb.x + tb.width / 2, tb.y - 4), tab = await pixel(page, tb.x + 3, tb.y + tb.height - 6)
+      const ratio = contrast(bar, tab)
+      console.log(`rail vs lit tab (${theme}, ${name}): bar rgb(${bar}) tab rgb(${tab}) contrast ${ratio.toFixed(3)}`)
+      if (theme === 'dark') expect(ratio, `${name}: dark bar vs active tab`).toBeGreaterThanOrEqual(1.15)
     }
     await page.screenshot({ path: shotPath('viewer-header-minimal', `${tag}-rail-${name}.png`) })
   }
@@ -171,4 +193,59 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
   await page.waitForTimeout(400)
   await page.screenshot({ path: shotPath('viewer-header-minimal', `${tag}-rail-8tabs.png`) })
   await env.app.evaluate(({ BrowserWindow }, [w, h]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(w!, h!) }, [size.width, size.height])
+})
+
+// With the switcher gone every Stage item has a tab: a preview and an old thread too.
+test('preview and history items have their own tabs; no switcher in any layout', async ({ page, env, boot, theme, size }) => {
+  const tag = `${size.width > 1000 ? 'large' : 'small'}-${theme}`
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const bots = await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; name: string }[]
+  const bot = bots.find((b) => b.name === 'Bot 02')!
+  await fetch(`${env.url}/api/files`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: bot.id, name: 'vh-page.html', text: '<h1 id="x">Preview me</h1>' }) })
+  // One chat per Bot: an old thread only exists from before, so seed one the way feat-one-chat-per-bot does.
+  const Database = createRequire(join(dirname(fileURLToPath(import.meta.url)), '../../../server/package.json'))('better-sqlite3')
+  const db = new Database(join(env.root, 'data', 'server.db'))
+  const now = Date.now()
+  db.prepare('INSERT OR REPLACE INTO bot_threads(id, agent_id, data) VALUES(?,?,?)').run('vh-old-thread', bot.id, JSON.stringify({ id: 'vh-old-thread', agentId: bot.id, title: 'Planning the offsite', createdAt: now - 9e6, lastActivityAt: now - 8e6, lastMessage: 'Book the venue' }))
+  const entry = (seq: number, kind: string, body: unknown) => db.prepare('INSERT OR REPLACE INTO entries(entry_id, agent_id, session_id, seq, updated_seq, kind, data) VALUES(?,?,?,?,?,?,?)').run(`vh-e${seq}`, bot.id, 'vh-old-thread', 9_100_000 + seq, 9_100_000 + seq, kind, JSON.stringify({ seq: 9_100_000 + seq, updatedSeq: 9_100_000 + seq, entryId: `vh-e${seq}`, agentId: bot.id, sessionId: 'vh-old-thread', body, createdAt: now - 8e6 + seq }))
+  entry(1, 'user_message', { kind: 'user_message', text: 'Can you plan the offsite?', initiator: 'user' })
+  entry(2, 'assistant_text', { kind: 'assistant_text', text: 'Sure. First step: book the venue.', streaming: false })
+  db.close()
+  await boot()
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
+  const rail = page.locator('.top-rail')
+  await rail.locator('.chat-id').click()
+  await page.getByRole('menuitem', { name: /^Past threads/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: /Planning the offsite/ }).click()
+  const hist = rail.locator('.bs-tab[data-kind="history"]')
+  await expect(hist).toHaveCount(1)
+  await expect(hist).toHaveClass(/\bon\b/)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: shotPath('viewer-header-minimal', `${tag}-history-tab.png`) })
+  // a preview, from an .html file's More menu
+  const pane = await openLibraryFile(page, 'Bot 02', 'vh-page.html')
+  const moreBtn = pane.getByRole('button', { name: 'More', exact: true })
+  await moreBtn.focus(); await page.keyboard.press('Enter') // by keyboard: the header is still animating in
+  await page.getByRole('menuitem', { name: 'Preview' }).click()
+  const prev = rail.locator('.bs-tab[data-kind="viewer"]')
+  await expect(prev).toHaveCount(1)
+  await expect(prev).toHaveClass(/\bon\b/)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: shotPath('viewer-header-minimal', `${tag}-preview-tab.png`) })
+  // switch away and back to each by its tab
+  const file = rail.locator('.bs-tab[data-kind="file"]')
+  await file.click(); await expect(file).toHaveClass(/\bon\b/); await expect(prev).not.toHaveClass(/\bon\b/)
+  await hist.click(); await expect(hist).toHaveClass(/\bon\b/)
+  await prev.click(); await expect(prev).toHaveClass(/\bon\b/)
+  await expect(page.locator('.stage-item[data-kind="viewer"]:not(.kept)')).toBeVisible()
+  await hist.click(); await expect(page.locator('.stage-item[data-kind="history"]:not(.kept)')).toBeVisible()
+  // no switcher anywhere, in every layout
+  const seen = new Set<string>()
+  for (let i = 0; i < 4 && seen.size < 3; i++) {
+    seen.add((await rail.getAttribute('data-layout'))!)
+    await expect(page.locator('.sw, .sw-btn, .sw-menu')).toHaveCount(0)
+    await expect(rail.getByRole('button', { name: /\d+ open$/ })).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+Shift+b'); await page.waitForTimeout(300)
+  }
+  expect(seen.size).toBeGreaterThanOrEqual(2)
 })

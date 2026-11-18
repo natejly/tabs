@@ -60,20 +60,13 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await expect(page.locator('.stage-item.split')).toHaveCount(2) // open beside: two at most
   await page.locator('.top-rail .bs-tab[data-kind="newtab"] .bs-x').click() // beside leaves the New tab open: close it (that ends the split)
 
-  // All tabs lists everything open, grouped, with a close ×; the count in the rail is all of it (the page and the two files).
-  const sw = page.locator('.top-rail .sw-btn')
+  // Every open item is a tab with a close ×: the page and the two files.
   await shot('split')
-  await expect(sw).toHaveAttribute('aria-label', /, 3 open$/)
-  await sw.click()
-  const menu = page.getByRole('menu', { name: 'Open on the Stage' })
-  await expect(menu.getByRole('group', { name: 'Yours' }).locator('.sw-row')).toHaveCount(3)
-  await shot('switcher')
+  await expect(page.locator('.top-rail .bs-body')).toHaveCount(3)
   await page.locator('.top-rail .bs-tab', { hasText: 'New page' }).locator('.bs-body').click() // select it (an idle tab shows no × in a narrow rail)
   await page.getByRole('button', { name: /^Close tab New page/ }).click() // the page is a tab: its × closes it
-  await expect(sw).toHaveAttribute('aria-label', /, 2 open$/)
-  await page.keyboard.press('Escape') // the menu first
-  await expect(menu).toHaveCount(0)
-  await page.keyboard.press('Escape') // then leaves the split
+  await expect(page.locator('.top-rail .bs-body')).toHaveCount(2)
+  await page.keyboard.press('Escape') // leaves the split
   await expect(page.locator('.stage-item.split')).toHaveCount(0)
 
   // ⌘[ ⌘] step, Ctrl+Tab goes to the most recent; the details panel is an item on the Stage.
@@ -94,13 +87,13 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await page.locator('.top-rail [data-pin="details"]').click()
   await page.reload(); await page.locator('.rail').waitFor()
   await expect(page.locator('.top-rail [data-pin="details"]')).toHaveAttribute('aria-selected', 'true') // remembered per Bot
-  await expect(page.locator('.top-rail .sw-btn')).toBeVisible()
+  await expect(page.locator('.top-rail .bs-body').first()).toBeVisible()
 
   // ⌘I hides and shows the panel; items stay open. ⌘W closes the current item, then the Stage hides when none are left; the chat stays.
   await page.locator('.cs-chat').click({ position: { x: 4, y: 120 } }) // focus on the app, not a page: ⌘I is the app's, never a page's (italic)
   await page.keyboard.press(`${MOD}+i`)
   await expect(stage).toHaveAttribute('data-stage', 'off')
-  await expect(page.locator('.top-rail .sw-btn')).toBeVisible() // all tabs stay one click away
+  await expect(page.locator('.top-rail .tr-layout')).toBeVisible() // the layout button brings the tabs back
   await page.keyboard.press(`${MOD}+i`)
   await expect(stage).toHaveAttribute('data-stage', 'on')
   for (let i = 0; i < 8; i++) { await page.keyboard.press(`${MOD}+w`); if (await stage.getAttribute('data-stage') === 'off') break }
@@ -144,9 +137,8 @@ test('Stage at 900px: the Stage has the window, the chat is a tab of the rail', 
   await page.locator('.top-rail .chat-id').click() // the Chat tab: back to the chat
   await expect(page.locator('.cs-chat')).toBeVisible()
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
-  await expect(page.locator('.top-rail .sw-btn')).toBeVisible() // the page is still open: all tabs brings it back
-  await page.locator('.top-rail .sw-btn').click()
-  await page.getByRole('menuitem', { name: /New page/ }).first().click()
+  await page.getByRole('button', { name: /^Layout/ }).click() // the page is still open: the layout button brings the Stage and its tabs back
+  await page.locator('.top-rail .bs-body', { hasText: /New page/ }).first().click()
   await expect(page.locator('.stage')).toBeVisible()
 })
 
@@ -161,7 +153,7 @@ test('Deep links open files on the Stage and old workbench state migrates', asyn
   await page.reload(); await page.locator('.rail').waitFor()
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
   expect(await page.evaluate(() => localStorage.getItem('boathouse.workbench'))).toBeNull() // read once, then replaced
-  await expect(page.locator('.top-rail .sw-btn')).toHaveAttribute('aria-label', /, 1 open$/) // the "new" tab did not map and is gone
+  await expect(page.locator('.top-rail .bs-body')).toHaveCount(1) // the "new" tab did not map and is gone
 })
 
 test('Details from a crew folder opens that crew\'s panel, not the open Bot\'s', async ({ page }) => {

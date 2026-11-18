@@ -71,8 +71,9 @@
   --glass-bg: color-mix(in srgb, var(--surface-2) 72%, transparent);
   --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
   --bg-sunk: #101010; /* the rail and tab strip: darker than the panel */
+  --stage-bg: #202020; /* the Stage and its active tab: one surface, lighter than the near-black rail above it */
   /* Liquid glass, the top rail and its tabs only: a translucent rail that blurs what scrolls under it, a frosted raised layer for the active tab. */
-  --rail-glass-bg: color-mix(in oklab, var(--bg-sunk) 56%, transparent);
+  --rail-glass-bg: color-mix(in oklab, #000 88%, transparent); /* near-black so the active tab (the Stage's own surface) reads against it: relative luminance contrast >= 1.15 */
   --rail-glass-blur: 20px;
   --rail-glass-sat: 1.4;
   --tab-raised-bg: color-mix(in oklab, var(--surface) 80%, transparent);
@@ -156,6 +157,7 @@
   --overlay-bg: var(--surface);
   --overlay-shadow: 0 8px 24px rgba(20, 22, 26, 0.14);
   --bg-sunk: #edebe6;
+  --stage-bg: var(--bg);
   --rail-glass-bg: color-mix(in oklab, var(--bg-sunk) 72%, transparent);
   --tab-raised-bg: color-mix(in oklab, var(--surface) 80%, transparent);
   --tab-highlight: inset 0 1px 0 rgb(255 255 255 / 0.5);

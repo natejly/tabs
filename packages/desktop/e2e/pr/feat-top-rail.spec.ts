@@ -49,9 +49,7 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
   const bg = (sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundColor)
   expect(await bg('.top-rail')).not.toBe(await bg('.stage-body'))
   await newPage(page)
-  const sw = rail.locator('.sw-btn')
-  await expect(sw).toHaveText('2') // the count is every tab open, and it is one number
-  await expect(sw).toHaveAttribute('aria-label', /, 2 open$/)
+  await expect(rail.locator('.bs-body')).toHaveCount(2) // every open item is a tab
   await shot('split-tabs')
   // the pill opens the chat's menu
   await rail.locator('.chat-id').click()

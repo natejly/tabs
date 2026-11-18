@@ -158,7 +158,6 @@ test('needs-you: the switcher shows the Bot\'s face with an amber dot, and a toa
     const tb = (await toast.boundingBox())!, sb = (await page.locator('aside.stage').boundingBox())!
     expect(tb.x - sb.x).toBeLessThan(24) // at the Stage's left edge
     expect(sb.y + sb.height - (tb.y + tb.height)).toBeLessThan(24) // and its bottom
-    await expect(page.locator('.top-rail .sw-btn .sw-needs')).toBeVisible() // the amber dot on the switcher's face
     await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-needs-you-${theme}.png` })
     await toast.getByRole('button', { name: 'Open' }).click()
     await expect(page.getByRole('region', { name: 'Chat with Bot 11' })).toBeVisible() // its chat card
