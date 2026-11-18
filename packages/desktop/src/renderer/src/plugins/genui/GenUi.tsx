@@ -1,7 +1,7 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@boathouse/protocol'
 import { errText } from '../../api'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
-import { Combobox, Switch, Button as UiButton } from '../../ui'
+import { Combobox, Switch, Button as UiButton, Checkbox as UiCheckbox } from '../../ui'
 import { Image, Link, useOpen } from './safe'
 import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
 import { bag, cleanData, coerceBind, seedState, sendPayload, show, type BindKind, type Vars } from './logic'
@@ -171,7 +171,7 @@ const Slider = ({ el, p, ctx }: CP) => {
 }
 const Checkbox = ({ el, p, ctx }: CP) => {
   const b = useBind(el, ctx, 'bool')
-  return <label className="check gu-check"><input type="checkbox" checked={b.value === true} disabled={!b.bound} onChange={(e) => b.set(e.target.checked)} /><span>{show(p.label)}</span></label>
+  return <UiCheckbox disabled={!b.bound} className="gu-check" checked={b.value === true} onChange={(v) => b.set(v)} label={<><span>{show(p.label)}</span></>} />
 }
 const SwitchC = ({ el, p, ctx }: CP) => {
   const b = useBind(el, ctx, 'bool')

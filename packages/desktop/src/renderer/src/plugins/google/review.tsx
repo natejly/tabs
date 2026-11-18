@@ -5,7 +5,7 @@ import { AccountChip } from './accounts'
 import { ComposeReview } from './composeReview'
 import { CalGrid, type Proposed } from './calview'
 import { zoneOf } from './cal'
-import { Button, Select } from '../../ui'
+import { Button, Checkbox, Select } from '../../ui'
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 480]
 const durLabel = (m: number) => (m < 60 ? `${m} min` : `${m / 60 === Math.floor(m / 60) ? m / 60 : (m / 60).toFixed(1)} h`)
@@ -120,7 +120,7 @@ export const EventEditor: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
         <label className="cr-f"><span>Calendar</span>
           <Select label="Calendar" value={f.calendarId} disabled={!editable || locked.calendar || cals.length < 2} onChange={(v) => set({ calendarId: v })} options={[...(cals.some((c) => c.id === f.calendarId) ? [] : [{ value: f.calendarId, label: f.calendarId === 'primary' ? 'Main calendar' : f.calendarId }]), ...cals.map((c) => ({ value: c.id, label: c.name }))]} />
         </label>
-        <label className="check cr-meet"><input type="checkbox" checked={f.meet} disabled={!editable || locked.meet} onChange={(e) => set({ meet: e.target.checked })} /><span>Google Meet link</span></label>
+        <Checkbox disabled={!editable || locked.meet} className="cr-meet" checked={f.meet} onChange={(v) => set({ meet: v })} label={<><span>Google Meet link</span></>} />
       </div>
     </div>
   )

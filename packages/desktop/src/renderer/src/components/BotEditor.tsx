@@ -14,7 +14,7 @@ import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Crewmate } from './crewmate/Crewmate'
 import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
-import { askConfirm, Field, Modal, Spinner, Switch, Button, Tip } from '../ui'
+import { askConfirm, Field, Modal, Spinner, Switch, Button, Tip, Checkbox } from '../ui'
 import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
@@ -151,7 +151,7 @@ function BotApps({ agentId }: { agentId: string }) {
       {err && <span className="error-text" role="alert">{err}</span>}
       {rows && apps.length === 0 && <span className="hint">No apps connected.</span>}
       {apps.map((r) => (
-        <label key={r.id} className="check"><input type="checkbox" checked={r.usedBy.includes(agentId)} onChange={(e) => void toggle(r, e.target.checked)} />{r.name}</label>
+        <Checkbox key={r.id} checked={r.usedBy.includes(agentId)} onChange={(v) => void toggle(r, v)} label={<>{r.name}</>} />
       ))}
     </fieldset>
   )
@@ -487,7 +487,7 @@ export function BotEditor() {
                     {[...new Set(TOOL_CHOICES.map((c) => c.section))].map((s) => (
                       <div key={s} className="stack"><span className="hint">{s === 'Apps' ? 'Apps' : `Core: ${s}`}</span>
                         {TOOL_CHOICES.filter((c) => c.section === s).map((c) => (
-                          <label key={c.id} className="check"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
+                          <Checkbox key={c.id} checked={shownTools.includes(c.id)} onChange={(v) => toggleTool(c.id, v)} label={<>{c.label}</>} />
                         ))}</div>
                     ))}
                   </fieldset>
