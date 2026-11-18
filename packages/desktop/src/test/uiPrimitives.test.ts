@@ -10,7 +10,7 @@ import { findItemIndex, rovingTarget, tabTarget } from '../renderer/src/ui/focus
 import { computePosition } from '../renderer/src/ui/position'
 import { createTypeahead, findTypeaheadMatch, foldForTypeahead, nextTypeaheadBuffer, typeaheadPrefixMatch } from '../renderer/src/ui/typeahead'
 import { dialogSize, menuFromLegacy } from '../renderer/src/ui/legacy'
-import { Button, Checkbox, Combobox, RadioGroup, SegmentedControl, Select, Switch } from '../renderer/src/ui/index'
+import { Button, Tabs, Checkbox, Combobox, RadioGroup, SegmentedControl, Select, Switch } from '../renderer/src/ui/index'
 
 const first = (labels: string[], typed: string) => { const i = findTypeaheadMatch(labels.map((_, k) => k), (k) => labels[k], typed); return i >= 0 ? labels[i] : null }
 
@@ -108,6 +108,16 @@ test('SegmentedControl: radiogroup, one tab stop on the selected radio, disabled
   assert.match(fallback, /data-value="a"[^>]*tabindex="0"/) // unknown value: the first enabled one is the stop
   const icons = html(h(SegmentedControl, { label: 'V', value: 'a', icons: true, onChange: () => {}, options: [{ value: 'a', label: 'Chat', icon: 'chat' }, { value: 'b', label: 'Plan', icon: 'tasks' }] }))
   assert.match(icons, /aria-label="Chat"/); assert.match(icons, /ui-seg icons/)
+})
+test('Tabs: tablist with a tab per item, one tab stop on the selected tab, disabled tabs not in the order, aria-controls', () => {
+  const m = html(h(Tabs, { label: 'Sections', value: 'b', onChange: () => {}, panelId: 'pnl', tabs: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }, { value: 'c', label: 'C', disabled: true }] }))
+  assert.match(m, /role="tablist" aria-label="Sections"/)
+  assert.equal((m.match(/role="tab"/g) ?? []).length, 3)
+  assert.equal((m.match(/tabindex="0"/g) ?? []).length, 1)
+  assert.match(m, /aria-selected="true"[^>]*aria-controls="pnl"[^>]*tabindex="0"[^>]*>B</)
+  assert.match(m, /disabled=""[^>]*data-value="c"|data-value="c"[^>]*disabled=""/)
+  const fb = html(h(Tabs, { label: 'S', value: 'zzz', onChange: () => {}, tabs: [{ value: 'a', label: 'A', disabled: true }, { value: 'b', label: 'B' }] }))
+  assert.match(fb, /data-value="b"[^>]*tabindex="0"/) // unknown value: the first enabled tab is the stop
 })
 test('Checkbox, Switch, RadioGroup use native inputs with the right roles', () => {
   const c = html(h(Checkbox, { checked: false, onChange: () => {}, label: 'Select all' }))
