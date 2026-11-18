@@ -129,7 +129,7 @@ test('file viewer (expanded) and side panel use the same heading scale', async (
     await shot(testInfo, page, 'viewer-expanded')
     await page.keyboard.press('Escape')
     await pane.getByRole('button', { name: 'Close', exact: true }).click()
-    await page.getByRole('button', { name: 'Hide details' }).click({ timeout: 1000 }).catch(() => {})
+    if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
   } finally { await resize(env, page, size.width, size.height).catch(() => {}) }
 })
 

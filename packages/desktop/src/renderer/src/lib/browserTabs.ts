@@ -1,11 +1,13 @@
 import type { BrowserStep } from '@boathouse/protocol'
-import type { StageItem } from './stage'
+import { PINNED_PANELS, type StageItem } from './stage'
 
 /**
  * The Browser segment's tab strip: pure helpers (the UI is components/BrowserStrip.tsx). Only web pages are tabs, never chats or files:
  * `web` (yours), `botweb` (a page a Bot opened) and `browser` (a Bot's browser as one followed page).
  */
 export const isPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'web' || i.kind === 'botweb' || i.kind === 'browser'
+/** A tab after the rail's divider: a page, a file, a canvas or a session log, or a panel that is not pinned (Context, Meetings, Subagents). A pinned icon is a list; what you open from it is the tab. The pinned panels have their own icon slots, so they are never tabs here. */
+export const isTab = (i: Pick<StageItem, 'kind' | 'ref'>): boolean => isPage(i) || i.kind === 'file' || i.kind === 'canvas' || i.kind === 'viewer' || (i.kind === 'pane' && !(PINNED_PANELS as readonly string[]).includes(i.ref))
 /** What the Stage shows for the open chat: your own pages always, everything else only when it belongs to the Bot (a crew: its members). */
 export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => i.kind === 'web' || bots.has(i.botId)
 
@@ -17,7 +19,7 @@ const write = (k: string, v: unknown, st?: Store): void => { try { (st ?? localS
 /** Tabs to draw: your pages and the owner's Bot pages. A Bot's followed `browser` item hides while that Bot has page tabs of its own (the strip lights the one it acted on), unless it was handed over. */
 export function stripTabs(items: readonly StageItem[], bots: ReadonlySet<string>, handed: (id: string) => boolean = () => false): StageItem[] {
   const own = new Set(items.filter((i) => i.kind === 'botweb').map((i) => i.botId))
-  return items.filter((i) => isPage(i) && visibleFor(i, bots) && !(i.kind === 'browser' && own.has(i.botId) && !handed(i.id)))
+  return items.filter((i) => isTab(i) && visibleFor(i, bots) && !(i.kind === 'browser' && own.has(i.botId) && !handed(i.id)))
 }
 /** The tab to light for `current`: a hidden followed `browser` item lights its Bot's page the Bot last acted on (`acted`), else the first. */
 export function lit(current: string | null, items: readonly StageItem[], tabs: readonly StageItem[], acted: (botId: string) => string | undefined): string | null {
@@ -92,6 +94,12 @@ export function foldSteps(steps: readonly BrowserStep[]): StepLine[] {
 }
 
 const NOW: [RegExp, string][] = [[/^Opened /, 'Opening '], [/^Clicked /, 'Clicking '], [/^Pressed /, 'Pressing '], [/^Scrolled /, 'Scrolling '], [/^Took /, 'Taking '], [/^Closed /, 'Closing '], [/^Switched /, 'Switching '], [/^Checked /, 'Checking ']]
+const WANT: [RegExp, string][] = [[/^Clicked /, 'click '], [/^Opened /, 'open '], [/^Pressed /, 'press '], [/^Scrolled /, 'scroll '], [/^Typing /, 'type ']]
+/** A step ("Clicked Add to cart") as what the Bot is asking to do ("click Add to cart"), for "<Bot> wants to ..."; null for a step that is not an action. */
+export function wantsFromStep(text: string): string | null {
+  for (const [re, to] of WANT) if (re.test(text)) return text.replace(re, to)
+  return null
+}
 /** A step ("Clicked Add to cart") as what the Bot is doing now ("Clicking Add to cart"), for the caption on the page. */
 export function presentTense(text: string): string {
   for (const [re, to] of NOW) if (re.test(text)) return text.replace(re, to)

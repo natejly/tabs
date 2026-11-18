@@ -10,7 +10,7 @@ import { browserWho, botBrowserTab, lastWebBot, markHanded, openWebBeside, regis
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
-import { replaceItem, stageDispatch, useStage } from '../lib/stage'
+import { replaceItem, stageDispatch } from '../lib/stage'
 import { Avatar, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { Favicon } from './Favicon'
@@ -195,7 +195,6 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
-  const full = useStage().full
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
   return (
     <div className="wb-item web">
@@ -272,7 +271,6 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
             </div>
           </div>
         )}
-        <Tip label={full ? 'Leave focus page' : 'Focus page'}><button type="button" className={`btn ghost icon${full ? ' on' : ''}`} aria-label={full ? 'Leave focus page' : 'Focus page'} aria-pressed={full} onClick={() => stageDispatch({ t: 'full' })}><Icon name="expand" size={16} /></button></Tip>
       </div>
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (

@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
-import { gotoUrl, showChat } from '../stage'
+import { gotoUrl, openStagePanel, showChat } from '../stage'
 
 // PR A2: the page toolbar (the address is the Open box), Focus page, the needs-you toast, a page's icon dragged onto a Bot, and the hand-off flow
 // into "Bots are using". Local fixture pages only: never the internet.
@@ -18,9 +18,9 @@ test.afterAll(() => { srv.close() })
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => { if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`); return r.json() as Promise<any> })
 
-async function openPage(page: import('@playwright/test').Page, url = base + '/') {
+async function openPage(page: import('@playwright/test').Page, url = base + '/', avoid?: string) {
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').first().click()
+  await page.locator(avoid ? `.rail .rail-bot:not([data-id="${avoid}"])` : '.rail .rail-bot').first().click() // the Bot that will ask is never the one open (its toast hides then)
   await page.keyboard.press(`${MOD}+t`)
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, url) // a blank page opens the Open box by itself
@@ -67,31 +67,31 @@ test('page toolbar: 40px, the address is the Open box (click and ⌘L), lock, Ha
   await expect(sheet).toHaveCount(0)
 })
 
-test('Focus page: the Stage fills the window, the chat is a 48px strip, ⌘J slides it over as a drawer, ⌘\\ hides the rail', async ({ page, theme, size: vp }) => {
+test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘J slides it over as a drawer, ⌘\\ hides the rail', async ({ page, theme, size: vp }) => {
   await openPage(page)
   const shot = async (n: string) => { await page.waitForTimeout(600); return page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` }) }
   const stage = page.locator('.chat-stage')
-  await page.getByRole('button', { name: 'Focus page' }).click()
+  await page.getByTestId('fullscreen').click()
   if (vp.width < 1000) { // 900px: the Stage already has the window, there is no strip to make
     await expect(stage).not.toHaveAttribute('data-full', /.*/)
     return
   }
   await expect(stage).toHaveAttribute('data-full', 'true')
-  expect(Math.round((await page.locator('.cs-chat').boundingBox())!.width)).toBe(48)
-  await expect(page.locator('.cs-strip')).toBeVisible() // the Bot's face
+  expect(Math.round((await page.locator('.cs-chat').boundingBox())!.width)).toBe(0) // the chat is the rail's first tab now
+  await expect(page.locator('.top-rail .tr-chat-tab')).toBeVisible() // the Bot's face
   const st = (await page.locator('aside.stage').boundingBox())!, cs = (await stage.boundingBox())!
   expect(st.width).toBeGreaterThan(cs.width - 60)
   await shot('focus-page')
   // ⌘J brings the chat over the page, again closes it
   await page.keyboard.press(`${MOD}+j`)
-  await expect(page.locator('.cs-chat.drawer')).toBeVisible()
+  await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await page.waitForTimeout(400) // the slide has finished
   await shot('focus-drawer')
   await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await page.locator('.cs-strip').click() // the strip opens it too; Esc closes it
-  await expect(page.locator('.cs-chat.drawer')).toBeVisible()
+  await page.locator('.top-rail .tr-chat-tab').click() // the Chat tab opens it too; Esc closes it
+  await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
   // ⌘\ hides the rail
@@ -99,11 +99,11 @@ test('Focus page: the Stage fills the window, the chat is a 48px strip, ⌘J sli
   await expect(page.locator('html')).toHaveAttribute('data-rail-hidden', /.*/)
   await page.keyboard.press(`${MOD}+\\`)
   // leave: the button, and a double-click on the toolbar gets in again
-  await page.getByRole('button', { name: 'Leave focus page' }).click()
+  await page.getByTestId('fullscreen').click()
   await expect(stage).not.toHaveAttribute('data-full', /.*/)
   await page.getByRole('toolbar', { name: 'Browser' }).dispatchEvent('dblclick') // a double-click on the toolbar itself (not a control)
   await expect(stage).toHaveAttribute('data-full', 'true')
-  await page.getByRole('button', { name: 'Leave focus page' }).click()
+  await page.getByTestId('fullscreen').click()
 })
 
 test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with that Bot preselected; Hand off moves the page to "Bots are using" with Take back', async ({ page, env, theme, size: vp }) => {
@@ -151,14 +151,14 @@ test('needs-you: the switcher shows the Bot\'s face with an amber dot, and a toa
   try {
     writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'sbrowse-need': { match: 'sbrowse need', tool: 'box_write_file', input: { path: 'sbrowse.txt', content: 'hello' } } }, null, 2))
     await call(env, 'PUT', '/api/settings', { ...cfg, autonomyOverride: true, assistant: { ...cfg.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(cfg.approvalModes).map((k) => [k, 'needs-approval'])) })
-    await openPage(page) // on another Bot's page
+    await openPage(page, undefined, need.id) // on another Bot's page
     await call(env, 'POST', '/api/sendPrompt', { agentId: need.id, messageId: crypto.randomUUID(), text: 'sbrowse need' })
     const toast = page.getByTestId('needs-toast')
     await expect(toast).toContainText('Bot 11 needs you', { timeout: 30_000 })
     const tb = (await toast.boundingBox())!, sb = (await page.locator('aside.stage').boundingBox())!
     expect(tb.x - sb.x).toBeLessThan(24) // at the Stage's left edge
     expect(sb.y + sb.height - (tb.y + tb.height)).toBeLessThan(24) // and its bottom
-    await expect(page.locator('.stage .sw-btn .sw-needs')).toBeVisible() // the amber dot on the switcher's face
+    await expect(page.locator('.top-rail .sw-btn .sw-needs')).toBeVisible() // the amber dot on the switcher's face
     await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-needs-you-${theme}.png` })
     await toast.getByRole('button', { name: 'Open' }).click()
     await expect(page.getByRole('region', { name: 'Chat with Bot 11' })).toBeVisible() // its chat card
@@ -177,7 +177,7 @@ test('⌘. stops the run in Focus page, exactly as everywhere: it never opens th
     writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'sbrowse-hold': { match: 'sbrowse hold', tool: 'calendar_list', input: {}, holdMs: 25_000 } }, null, 2))
     await openPage(page)
     const id = (await page.locator('.rail .rail-bot').first().getAttribute('data-id'))!
-    await page.getByRole('button', { name: 'Focus page' }).click()
+    await page.getByTestId('fullscreen').click()
     await call(env, 'POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'sbrowse hold' })
     const status = async () => ((await call(env, 'GET', '/api/agents')) as { id: string; status: string }[]).find((a) => a.id === id)!.status
     await expect.poll(status, { timeout: 20_000 }).not.toBe('idle') // the run is going
@@ -191,11 +191,11 @@ test('radius scale: Open and the Library Upload button are 8px controls, not pil
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   const r = (l: ReturnType<typeof page.locator>) => l.evaluate((e) => getComputedStyle(e).borderRadius)
-  expect(await r(page.locator('.cs-float .stage-open'))).toBe('8px')
+  expect(await r(page.locator('.top-rail .stage-open'))).toBe('8px')
   await page.keyboard.press(`${MOD}+i`)
-  await page.locator('.stage-seg').getByRole('button', { name: 'Library' }).click()
-  await expect(page.locator('.stage-seg-body').getByRole('button', { name: 'Upload' })).toBeVisible()
-  expect(await r(page.locator('.stage-seg-body').getByRole('button', { name: 'Upload' }))).toBe('8px')
-  expect(await r(page.locator('.stage-bar .stage-open'))).toBe('8px')
+  await openStagePanel(page, 'Library')
+  await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)').getByRole('button', { name: 'Upload' })).toBeVisible()
+  expect(await r(page.locator('.stage-item[data-kind="pane"]:not(.kept)').getByRole('button', { name: 'Upload' }))).toBe('8px')
+  expect(await r(page.locator('.top-rail .stage-open'))).toBe('8px')
   void vp
 })

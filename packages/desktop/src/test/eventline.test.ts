@@ -3,7 +3,7 @@ const mem = new Map<string, string>()
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { noteSelected } from '../renderer/src/lib/bus'
-import { segmentOf, stageGet, stageReset } from '../renderer/src/lib/stage'
+import { stageGet, stageReset } from '../renderer/src/lib/stage'
 import { openEventLine } from '../renderer/src/lib/eventline'
 
 test('event line clicks open Settings or the side panel', () => {
@@ -17,7 +17,7 @@ test('event line clicks open Settings or the side panel', () => {
   assert.deepEqual(go, ['settings:bots', 'settings:memory'])
   assert.deepEqual(reveal, ['routine-r1'])
   openEventLine({ kind: 'todo' }, nav, see)
-  assert.equal(segmentOf('b1'), 'Details') // a segment of the Stage panel, which shows
+  assert.equal(stageGet().current, 'pane:b1:Details') // Details is a tab of the Stage, in front
   assert.equal(stageGet().shown, true)
   openEventLine({ kind: 'subagent', id: 's1' }, nav, see)
   assert.equal(stageGet().current, 'pane:b1:Subagents')

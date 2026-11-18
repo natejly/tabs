@@ -1,32 +1,41 @@
 import type { Locator, Page } from '@playwright/test'
 
-/** The Stage is the ⌘I panel: segments Browser · Computer · Details · Context. Shows the Stage if hidden, switches to the segment, returns its `.stage-panel` region. */
-export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 'Context' = 'Details'): Promise<Locator> {
-  const panel = page.locator('.stage-seg-body').getByRole('region', { name, exact: true })
+/** A Bot's panels: Details, Computer and Library are pinned icon tabs in the top rail; Context opens as an ordinary tab from the context ring (Dev mode). The shown panel item: */
+export const PANEL = '.stage-item[data-kind="pane"]:not(.kept)'
+
+/** Shows the Stage if hidden and the panel `name`: a pinned panel from its icon, Context from the context ring. Returns its `.stage-panel` region. */
+export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 'Library' | 'Context' = 'Details'): Promise<Locator> {
+  const panel = page.locator(PANEL).getByRole('region', { name, exact: true })
   if (await panel.isVisible().catch(() => false)) return panel
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.stage-seg').getByRole('button', { name, exact: true }).click()
+  if (name === 'Context') await page.getByRole('button', { name: /^Context \d+% full/ }).click()
+  else await page.locator(`.top-rail [data-pin="${name.toLowerCase()}"]`).click()
   await panel.waitFor()
   return panel
 }
 
-/** The visible Bot panel's body (replaces the old right pane): count 0 when the Stage is on Browser or hidden. */
-export const PANE = '.stage-seg-body .stage-panel'
+/** The visible Bot panel's body (replaces the old right pane): count 0 when no panel tab is in front. */
+export const PANE = `${PANEL} .stage-panel`
 
-/** The segments after Browser (Computer for Bots with a computer, Details, Context in Dev mode). Opens the Stage if needed. */
+/** The panels offered, in the old segment order: Computer (when the Bot has a box or sessions), Details, Library, Context (Dev mode). Reads the pinned tabs. */
 export async function panelNames(page: Page): Promise<string[]> {
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  const rail = page.locator('.top-rail')
+  await rail.locator('[data-pin="details"]').waitFor()
   // Computer joins once the Bot's /box answers: read until two reads agree.
-  const read = async () => (await page.locator('.stage-seg button').allInnerTexts()).map((t) => t.trim()).filter((t) => t !== 'Browser')
+  const read = async () => (await rail.locator('[data-pin]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? '')))
   let names = await read()
   for (let i = 0; i < 6; i++) { await page.waitForTimeout(300); const next = await read(); if (next.join() === names.join() && i > 0) break; names = next }
-  return names
+  const dev = await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))
+  const all = [...names, ...(dev ? ['Context'] : [])]
+  return ['Computer', 'Details', 'Library', 'Context'].filter((n) => all.includes(n))
 }
 
-/** At 900px the chat and the Stage take turns: bring the chat back when the Stage has the window (a no-op at larger sizes). */
+/** At 900px the chat and the Stage take turns: the rail's Chat tab brings the chat back when the Stage has the window (a no-op at larger sizes). */
 export async function showChat(page: Page): Promise<void> {
-  const back = page.getByRole('button', { name: 'Back to chat' })
-  if (await back.isVisible().catch(() => false)) await back.click()
+  if ((await page.locator('.chat-stage[data-narrow]').count()) === 0) return
+  const tab = page.locator('.top-rail .tr-chat-tab')
+  if (await tab.isVisible().catch(() => false)) await tab.click()
 }
 
 /** The address is the Open box: open it from the page's toolbar (unless it is already up), type an address or a search, Enter. */

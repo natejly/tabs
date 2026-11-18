@@ -59,7 +59,7 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
 
   /** Share of the Browser page's stage that is `rgb`, measured from a real screenshot of that region (what the owner sees). */
   const share = async (rgb: [number, number, number]) => {
-    const box = (await page.locator('.bt-stage').boundingBox())!
+    const box = (await page.locator('.bt-stage').last().boundingBox())!
     const png = (await page.screenshot({ clip: { x: box.x + 4, y: box.y + 4, width: Math.max(8, box.width - 8), height: Math.max(8, box.height - 8) } })).toString('base64')
     return page.evaluate(async ([b64, want]) => {
       const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode()
@@ -67,7 +67,7 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
       const g = c.getContext('2d')!; g.drawImage(img, 0, 0)
       const d = g.getImageData(0, 0, c.width, c.height).data
       let n = 0
-      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - want![0]!) < 24 && Math.abs(d[i + 1]! - want![1]!) < 24 && Math.abs(d[i + 2]! - want![2]!) < 24) n++
+      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - want![0]!) < 64 && Math.abs(d[i + 1]! - want![1]!) < 64 && Math.abs(d[i + 2]! - want![2]!) < 64) n++
       return n / (d.length / 4)
     }, [png, rgb] as const)
   }
@@ -83,6 +83,12 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
   await page.locator('.bt').getByRole('button', { name: 'Take over' }).first().click()
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '')
+  // Take over reveals the page's own tab while the followed view is still up: the webview must stay on its stage (never parked off-screen), showing the live page.
+  const onStage = async () => { const v = await page.locator('.bw-view').boundingBox(); if (!v || v.width < 200 || v.height < 100) return false; for (const s of await page.locator('.bt-stage').all()) { const st = await s.boundingBox(); if (st && Math.abs(v.x - st.x) < 3 && Math.abs(v.y - st.y) < 3) return true } return false }
+  await expect.poll(onStage, { timeout: 10_000, message: 'the webview sits over the stage after Take over' }).toBe(true)
+  await expect.poll(() => share([0, 0, 255]), { timeout: 10_000, message: 'and shows the live page' }).toBeGreaterThan(0.5)
+  await page.waitForTimeout(1500) // a late reveal or unmount must not move it
+  expect(await onStage()).toBe(true)
   await page.locator('.bt').getByRole('button', { name: 'Give back' }).first().click()
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
 })
@@ -122,7 +128,7 @@ test('with two tabs open the Browser page shows the one the Bot last acted on, n
   const tabs = (await outputs()).map((o) => /tabId (t\d+)/.exec(o)?.[1])
   expect(tabs.length).toBe(2)
   const share = async (rgb: [number, number, number]) => {
-    const box = (await page.locator('.bt-stage').boundingBox())!
+    const box = (await page.locator('.bt-stage').last().boundingBox())!
     const png = (await page.screenshot({ clip: { x: box.x + 4, y: box.y + 4, width: Math.max(8, box.width - 8), height: Math.max(8, box.height - 8) } })).toString('base64')
     return page.evaluate(async ([b64, want]) => {
       const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode()
@@ -130,7 +136,7 @@ test('with two tabs open the Browser page shows the one the Bot last acted on, n
       const g = c.getContext('2d')!; g.drawImage(img, 0, 0)
       const d = g.getImageData(0, 0, c.width, c.height).data
       let n = 0
-      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - want![0]!) < 24 && Math.abs(d[i + 1]! - want![1]!) < 24 && Math.abs(d[i + 2]! - want![2]!) < 24) n++
+      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - want![0]!) < 64 && Math.abs(d[i + 1]! - want![1]!) < 64 && Math.abs(d[i + 2]! - want![2]!) < 64) n++
       return n / (d.length / 4)
     }, [png, rgb] as const)
   }

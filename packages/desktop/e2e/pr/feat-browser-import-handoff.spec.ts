@@ -45,7 +45,7 @@ test('hand-off sheet: task prefilled, Bot select, login checkbox on, Hand off po
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^New browser page/ }).first().click()
     await gotoUrl(page, url)
-    await expect(page.locator('.stage .sw-btn')).toContainText('Lisbon')
+    await expect(page.locator('.bs-tab', { hasText: 'Lisbon' })).toBeVisible()
     await page.getByRole('button', { name: /^Hand this page to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to .*\?$/ })
     await expect(sheet.getByLabel(/^What should .* do\?$/)).toHaveValue('Finish this for me')
@@ -73,7 +73,7 @@ test('@ this page chip shows while a page is open and fills the composer', async
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^New browser page/ }).first().click()
     await gotoUrl(page, url)
-    await expect(page.locator('.stage .sw-btn')).toContainText('Fixture')
+    await expect(page.locator('.bs-tab', { hasText: 'Fixture' })).toBeVisible()
     await showChat(page) // 900px: the chat and the Stage take turns
     const chip = page.getByRole('button', { name: '@ this page' })
     await expect(chip).toBeVisible()

@@ -61,7 +61,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
         await openStagePanel(page, 'Details'); await settle()
         await shot('chat-rightpane')
         m.rightPane = await inventory(page, '.chat')
-        await page.getByRole('button', { name: 'Hide details' }).click()
+        if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
       })
       await soft('editor', async () => {
         await page.getByRole('button', { name: 'Search', exact: true }).click()

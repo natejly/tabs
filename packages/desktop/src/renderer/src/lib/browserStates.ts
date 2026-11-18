@@ -33,10 +33,28 @@ export const busy = (s: string | undefined): boolean => s === 'working' || s ===
 export const pendingFor = (list: readonly PendingApproval[], agentId: string): PendingApproval | undefined =>
   list.filter((p) => p.agentId === agentId).sort((a, b) => a.createdAt - b.createdAt)[0]
 
-/** "wants to ..." line: the plain intent, else the title, lower-cased at the start (it follows "<Bot> wants to"). */
-export function wantsTo(p: Pick<PendingApproval, 'intent' | 'title' | 'summary'>, presTitle?: string): string {
-  const t = (presTitle || p.intent || p.title || p.summary || 'continue').split('\n')[0]!.trim().replace(/[.]+$/, '').slice(0, 140)
+/** "wants to ..." from the approval's own words: the plain intent, else its title, lower-cased at the start (it follows "<Bot> wants to"). Null when all it says is a question ("Use the Bot's browser?"). */
+export function wantsTo(p: Pick<PendingApproval, 'intent' | 'title' | 'summary'>, presTitle?: string): string | null {
+  const t = [p.intent, presTitle, p.title].map((x) => (x ?? '').split('\n')[0]!.trim().replace(/[.]+$/, '')).find((x) => x && !x.endsWith('?'))?.slice(0, 140)
+  if (!t) return null
   return t.includes(' ') && /^[A-Z][a-z]+$/.test(t.split(' ')[0]!) ? t[0]!.toLowerCase() + t.slice(1) : t // "Click X" follows "wants to"; a bare name keeps its capital
+}
+
+/** `[e1] button "Add to cart"` lines of a read_page result as ref -> label (page text: used as words only). */
+export function refLabels(output: string | undefined): Record<string, string> {
+  const m: Record<string, string> = {}
+  for (const x of (output ?? '').matchAll(/\[(\w+)\] [\w-]+ "([^"\n]{1,80})"/g)) m[x[1]!] = x[2]!
+  return m
+}
+/** The approval's own action row ("Click [e1]") in plain words with the element's name ("click Add to cart"), and its site. Null when it carries neither. */
+export function actionOf(fields: readonly { label: string; value: string }[] | undefined, labels: Record<string, string> = {}): { action: string; site?: string } | null {
+  const a = fields?.find((f) => /^action$/i.test(f.label))?.value
+  if (!a) return null
+  if ([...a.matchAll(/\[(\w+)\]/g)].some((m) => !labels[m[1]!])) return null // it names an element we cannot name
+  const named = a.replace(/\s*\[(\w+)\]/g, (_m, r: string) => (labels[r] ? ` ${labels[r]}` : '')).replace(/\s+/g, ' ').trim()
+  if (!named || /\[/.test(named)) return null
+  const site = fields?.find((f) => /^site$/i.test(f.label))?.value
+  return { action: /^[A-Z][a-z]+(?: |$)/.test(named) ? named[0]!.toLowerCase() + named.slice(1) : named, ...(site ? { site } : {}) }
 }
 
 export interface Draft { to: string[]; subject: string; body: string; init: ComposerState }
