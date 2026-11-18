@@ -4,7 +4,7 @@ import path from 'node:path'
 
 /**
  * A local OpenAI-compatible chat server for tests: OpenCode is pointed at it as a custom provider, so no test ever reaches a real model provider.
- * The last user message steers it: `SHELL: <cmd>`, `WRITE: <path>|<text>`, `READ: <path>`, `FETCH: <url>` each make one tool call; `FAILNOW` answers 401.
+ * The last user message steers it: `SHELL: <cmd>`, `WRITE: <path>|<text>`, `READ: <path>`, `FETCH: <url>` each make one tool call; `CALLS: <tool name regex>|<json args>;...` calls any listed tools (MCP ones included) in one step; `FAILNOW` answers 401.
  * After a tool result it says what the tool returned; anything else gets a greeting.
  */
 export interface FakeOpenAI { url: string; port: number; /** Every chat request body, in order. */ requests: { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[]; close(): Promise<void> }
@@ -35,9 +35,23 @@ export function startFakeOpenAI(port = 0): Promise<FakeOpenAI> {
         send({}, 'tool_calls')
         return true
       }
+      /** One step with several tool calls: `CALLS: name|{json};name|{json}`. */
+      const many = (): boolean => {
+        const m = /CALLS:(.*)/.exec(u)
+        if (!m || last?.role === 'tool') return false
+        const calls = m[1]!.split(';').map((c) => c.trim()).filter(Boolean).flatMap((c, i) => {
+          const [re, ...rest] = c.split('|')
+          const fn = (j.tools ?? []).map((t) => t.function.name).find((t) => new RegExp(re!.trim()).test(t))
+          return fn ? [{ index: i, id: `call_${n++}`, type: 'function', function: { name: fn, arguments: rest.join('|') || '{}' } }] : []
+        })
+        if (!calls.length) return false
+        send({ role: 'assistant', tool_calls: calls })
+        send({}, 'tool_calls')
+        return true
+      }
       if (title) { send({ role: 'assistant', content: 'Fake title' }); send({}, 'stop') }
       else if (last?.role === 'tool') { send({ role: 'assistant', content: `tool said: ${u.slice(0, 300)}` }); send({}, 'stop') }
-      else if (!(tool(/SHELL:(.*)/, /^shell$/, (m) => ({ command: m[1]!.trim(), description: 'fake' })) || tool(/WRITE:([^|]*)\|(.*)/, /^write$/, (m) => ({ path: m[1]!.trim(), content: m[2] })) || tool(/READ:(.*)/, /^read$/, (m) => ({ path: m[1]!.trim() })) || tool(/FETCH:(.*)/, /^webfetch$/, (m) => ({ url: m[1]!.trim() })))) { send({ role: 'assistant', content: 'Hello from the fake provider.' }); send({}, 'stop') }
+      else if (!(many() || tool(/SHELL:(.*)/, /^shell$/, (m) => ({ command: m[1]!.trim(), description: 'fake' })) || tool(/WRITE:([^|]*)\|(.*)/, /^write$/, (m) => ({ path: m[1]!.trim(), content: m[2] })) || tool(/READ:(.*)/, /^read$/, (m) => ({ path: m[1]!.trim() })) || tool(/FETCH:(.*)/, /^webfetch$/, (m) => ({ url: m[1]!.trim() })))) { send({ role: 'assistant', content: 'Hello from the fake provider.' }); send({}, 'stop') }
       res.write(`data: ${JSON.stringify({ id: 'u', object: 'chat.completion.chunk', created: 1, model: 'fake-1', choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`)
       res.end('data: [DONE]\n\n')
     })
