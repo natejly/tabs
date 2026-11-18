@@ -1,5 +1,6 @@
-import { createElement, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
+import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
 import { wantsText } from '../../../shared/sitePermLabels'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -12,7 +13,7 @@ import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
 import { replaceItem, stageDispatch } from '../lib/stage'
-import { Avatar, Tip } from '../ui'
+import { Avatar, Button, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { setWebBar, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
@@ -55,6 +56,17 @@ const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
  * The address opens the Open box (⌘L); "Hand to <Bot>" moves the page to the Bot's own browser; "@ this page" in the composer sends it as data.
  * ponytail: driving this same session together with the Bot (CDP into the webview, one shared login) is a later phase; today the Bot gets its own browser.
  */
+/** Plain words for the usual load failures; the raw net:: code is not something the owner can act on. */
+const FAIL_WORDS: [RegExp, string][] = [
+  [/UNSAFE_PORT|UNSAFE_REDIRECT/, 'The browser blocks this address for safety.'],
+  [/NAME_NOT_RESOLVED|DNS/, 'That address was not found. Check the spelling or your connection.'],
+  [/INTERNET_DISCONNECTED|NETWORK_CHANGED/, 'You are offline.'],
+  [/CONNECTION_REFUSED|CONNECTION_FAILED|ADDRESS_UNREACHABLE/, 'The site did not answer.'],
+  [/TIMED_OUT/, 'The site took too long to answer.'],
+  [/CERT|SSL/, 'The site has a certificate problem, so it was not opened.'],
+]
+const failReason = (d: string): string => FAIL_WORDS.find(([re]) => re.test(d))?.[1] ?? 'The page failed to load.'
+
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const { agents, toast, settings, select } = useApp()
   const wv = useRef<Webview | null>(null)
@@ -104,6 +116,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => { if (!perm) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') dismissPerm() }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k) }, [perm, dismissPerm]) // a bar, not a popover: a click into the page must not answer it
   useEffect(() => window.desktop.web?.onPermission((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPerm({ reqId: e.reqId, origin: e.origin, kinds: e.kinds }) }), [])
   useEffect(() => window.desktop.web?.onPermissionEnd((e) => setPerm((p) => (p?.reqId === e.reqId ? null : p))), [])
+  // Electron draws no "Press Esc to exit" for pointer lock or a page's fullscreen: show ours (lib/lockHint.ts).
+  const [lh, setLh] = useReducer(lockHintStep, { fs: false, lock: false })
+  useEffect(() => window.desktop.web?.onPointerLock((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setLh('lock') }), [])
+  useEffect(() => { if (!lh.lock) return; const t = setTimeout(() => setLh('lock-end'), LOCK_HINT_MS); return () => clearTimeout(t) }, [lh.lock])
   const closeSheet = useCallback(() => setSheet(false), [])
   useDismiss(pop, popRef, closePop)
   const closeMore = useCallback(() => setMore(false), [])
@@ -136,6 +152,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (!ready.current) { pending.current = u; return }
     wv.current?.loadURL(u).catch(() => {}) // a refused or failed load shows through did-fail-load
   }, [])
+  const focusedRef = useRef(focused)
+  focusedRef.current = focused
   const sync = useCallback(() => {
     const el = wv.current
     if (!el || !ready.current) return
@@ -152,10 +170,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const on: [string, (e: Event) => void][] = [
       ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
       ['did-start-loading', () => setLoading(true)],
-      ['did-stop-loading', () => { setLoading(false); sync() }],
-      ['did-navigate', sync], ['did-navigate-in-page', sync],
+      // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
+      ['did-stop-loading', () => { setLoading(false); sync(); if (focusedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
+      ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
+      ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
-      ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean }; if (f.isMainFrame && f.errorCode !== -3) setFail(f.errorDescription || 'The page failed to load.') }],
+      ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean }; if (f.isMainFrame && f.errorCode !== -3) setFail(failReason(f.errorDescription)) }],
       ['found-in-page', (e) => { const r = (e as Event & { result: { activeMatchOrdinal: number; matches: number } }).result; setFinding((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)) }],
     ]
     for (const [n, h] of on) el.addEventListener(n, h)
@@ -227,7 +247,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         const paired = await api.chromeControlStatus().then((s) => s.extensionPaired === true).catch(() => false)
         const d = window.desktop
         const r = d.openInChrome ? await d.openInChrome(url, bot?.id ?? tab.botId, paired) : (await d.openExternal(url), 'default')
-        toast(r === 'chrome' ? (paired ? 'Opened in Chrome. Click the button there to bring this Bot\u2019s chat along' : 'Opened in Chrome') : 'Opened in your browser')
+        toast(r === 'bad-url' ? 'That address cannot be opened outside Boathouse' : r === 'chrome' ? (paired ? 'Opened in Chrome. Click the button there to bring this Bot\u2019s chat along' : 'Opened in Chrome') : 'Opened in your browser')
       })().catch(() => toast('Could not open the page'))
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
@@ -251,6 +271,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
   return (
     <div className="wb-item web">
+      {hintOn(lh) && <div className="web-esc-hint" role="status">Press Esc to exit</div>}
       {perm && (
         <div className="web-perm-bar" role="alertdialog" aria-label="Site permission">
           <span className="web-perm-t"><Icon name="lock" size={14} /> {permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in Settings, Browser.</span></span>
@@ -278,7 +299,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
-        {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span></div>}
+        {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>
       {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
     </div>

@@ -15,8 +15,10 @@ const saved = { ...tuning }
 const sent: Record<string, unknown>[] = []
 /** A send tool that does what the real ones do for the gate: outbound, so it asks (even Allow always asks once the turn is tainted). */
 const sender: PluginManifest = {
-  id: 'testsend', name: 'Test send', icon: 'mail', version: '1.0.0', description: 'test', hidden: true, suggestable: false, defaultEnabled: false, alwaysOn: true, hot: ['send_note', 'fetch_note'], outbound: ['send_note'],
+  id: 'testsend', name: 'Test send', icon: 'mail', version: '1.0.0', description: 'test', hidden: true, suggestable: false, defaultEnabled: false, alwaysOn: true, hot: ['send_note', 'fetch_note', 'wipe_note'], outbound: ['send_note'],
   tools: [{ name: 'send_note', description: 'Send a note', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'], summary: (i) => `Send ${i.to}`, run: async (i) => { sent.push(i); return 'sent' } } as ToolDef,
+    // a gated, non-floor effect: Skip would waive its card
+    { name: 'wipe_note', description: 'Delete a note', properties: { to: { type: 'string' } }, required: ['to'], surface: 'box_shell', summary: (i) => `Wipe ${i.to}`, run: async (i) => { sent.push(i); return 'wiped' } } as ToolDef,
     // runs unasked in a clean turn; once the turn is tainted it counts as outbound and asks
     { name: 'fetch_note', description: 'Fetch', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'], outboundWhenTainted: true, summary: (i) => `Fetch ${i.to}`, run: async (i) => { sent.push(i); return 'fetched' } } as ToolDef],
 }
@@ -440,4 +442,38 @@ test('patching: steps are editable only while planning or reviewing the plan; bu
   assert.equal(late.status, 409)
   const budget = await app.request(`/api/missions/${id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ budget: { totalUsd: 9 } }) })
   assert.deepEqual(((await budget.json()) as MissionView).budget, { totalUsd: 9, dailyUsd: 2 })
+}))
+
+const del = (s: S, id: string) => createApp(s.ctx, 'tok').request(`/api/agents/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })
+
+test('hardening: a crew member deleted mid-mission fails their step with a reason and never wedges the mission', run(async (s) => {
+  const id = await launch(s, [planStep('One', 'Ann'), planStep('Two', 'Ben')], { review: false })
+  assert.equal((await del(s, s.a.id)).status, 200)
+  await tick(s.ctx)
+  assert.equal(s.step(id, 's1').status, 'failed')
+  assert.match(s.step(id, 's1').error ?? '', /not available/)
+  assert.equal(s.step(id, 's2').status === 'running' || s.step(id, 's2').status === 'pending', true) // the other member is not held up
+  // the failed step is the lead's to replan around, or the owner's: never silently stuck on a dead assignee
+  await tick(s.ctx)
+  const m = s.get(id)
+  assert.ok(m.wakes.pending === 'replan' || m.status === 'needs_you', `${m.status} ${m.wakes.pending}`)
+}))
+
+test('hardening: the lead deleted mid-mission puts the mission at the owner, with no wake loop and no thrown tick', run(async (s) => {
+  const id = await launch(s, [planStep('One', 'Ann'), planStep('Two', 'Ben', { dependsOn: ['One'] })], { review: false })
+  s.cast.say(s.a.id, { text: 'nothing' }, { text: 'still nothing' }) // step One fails twice -> a replan is due from the lead
+  assert.equal((await del(s, s.lead.id)).status, 200)
+  for (let i = 0; i < 40 && s.get(id).status === 'running'; i++) { await tick(s.ctx); await new Promise((r) => setTimeout(r, 90)) }
+  const m = s.get(id)
+  assert.equal(m.status, 'needs_you', `${m.status} pending=${m.wakes.pending} need=${m.need?.kind}`)
+  assert.equal(m.wakes.pending, undefined)
+}))
+
+test('Skip permissions on a Bot does not reach its mission steps: the effectful call is refused, never run unasked', run(async (s) => {
+  s.ctx.agents.update(s.c.id, { skipPermissions: true }) // the owner skipped cards in Cy's own chat
+  s.cast.say(s.c.id, { tool: { name: 'wipe_note', input: { to: 'x' } } }, done('could not wipe'))
+  const id = await launch(s, [planStep('Wipe', 'Cy')], { review: false })
+  await waitFor(() => s.step(id, 's1').status === 'done' || sent.length > 0)
+  assert.equal(sent.length, 0) // never ran
+  assert.ok(!s.ctx.audit.list({ limit: 200 }).some((e) => e.kind === 'approval_skipped'))
 }))

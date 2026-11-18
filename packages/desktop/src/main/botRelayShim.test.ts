@@ -55,6 +55,8 @@ test('method allowlist: anything not carried is refused before it touches a page
   const { sessionId } = await t.shim.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
   const n = t.opened[0]!.sent.length
   for (const m of ['Browser.close', 'Network.getAllCookies', 'Fetch.enable', 'Page.printToPDF', 'Emulation.setUserAgentOverride', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger', 'Debugger.enable', 'Security.setIgnoreCertificateErrors', 'Page.setDownloadBehavior', 'Browser.setDownloadBehavior', 'Input.dispatchTouchEvent']) await assert.rejects(t.shim.handle({ agentId: A, method: m, sessionId }), /not available/, m)
+  // a Bot must never answer its own site-permission prompt or fake its location (main/sitePermsMain.ts)
+  for (const m of ['Browser.grantPermissions', 'Browser.setPermission', 'Browser.resetPermissions', 'Emulation.setGeolocationOverride', 'Page.setGeolocationOverride', 'Page.addScriptToEvaluateOnNewDocument', 'Target.exposeDevToolsProtocol']) await assert.rejects(t.shim.handle({ agentId: A, method: m, sessionId }), /not available/, m)
   assert.equal(t.opened[0]!.sent.length, n)
 })
 

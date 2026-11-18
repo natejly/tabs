@@ -229,10 +229,11 @@ export async function snapshot(s: Session, epoch: number, o: { tabId?: string; q
 }
 
 /** Why a ref cannot be used, or the element. A stale id is refused so the Bot never clicks the wrong thing. */
-export function refOf(s: Session, epoch: number, snapshotId: unknown, ref?: string): { backend: number; role: string; name: string; targetId: string } {
+export function refOf(s: Session, epoch: number, snapshotId: unknown, ref?: string, tab?: string): { backend: number; role: string; name: string; targetId: string } {
   const sn = s.snap
   if (!sn) throw new Error('You have no snapshot of this page. Call read_page, then use its snapshotId and ref.')
   if (typeof snapshotId !== 'string' || snapshotId !== sn.id || sn.epoch !== epoch) throw new Error('That snapshotId is stale (the page changed or the owner used the browser). Call read_page again and use the new snapshotId and ref.')
+  if (tab && sn.targetId !== tab) throw new Error('That snapshotId is from another tab. Call read_page on this tab and use its snapshotId and ref.') // else tab B's allowlist/hold verdict would gate an action on tab A
   const el = ref ? sn.refs.get(ref) : undefined
   if (!el) throw new Error(`No element ${ref ?? ''} in that snapshot. Call read_page again.`)
   return { ...el, targetId: sn.targetId }

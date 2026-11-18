@@ -13,6 +13,18 @@ export interface OwnerLogin { id: string; origin: string; username: string; pass
 export type HistoryRow = OwnerSite & { visits: number; imported?: boolean }
 export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string> }
 export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], logins: [], bookmarks: [], history: [], icons: {} })
+/** The store read back from disk, forced to its shape: arrays that are arrays, rows that are objects with string titles and addresses. A hand-edited or half-written file costs its bad rows, never the New tab. */
+export function cleanStore(raw: unknown): OwnerStore {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [])
+  const site = (x: Record<string, unknown>): OwnerSite | null => (typeof x.url === 'string' && x.url ? { kind: x.kind === 'bookmark' ? 'bookmark' : 'visited', title: typeof x.title === 'string' ? x.title : String(x.url), url: x.url, at: Number(x.at) || 0, ...(x.bar ? { bar: true } : {}) } : null)
+  const bookmarks = rows(r.bookmarks).flatMap((x) => { const s = site(x); return s ? [s] : [] })
+  const history = rows(r.history).flatMap((x): HistoryRow[] => { const s = site(x); return s ? [{ ...s, visits: Math.max(1, Number(x.visits) || 1), ...(x.imported ? { imported: true } : {}) }] : [] })
+  const logins = rows(r.logins).filter((x): x is Record<string, unknown> & OwnerLogin => ['id', 'origin', 'username', 'password'].every((k) => typeof x[k] === 'string'))
+  const cookies = rows(r.cookies).filter((x): x is Record<string, unknown> & { url: string; name: string } => typeof x.url === 'string' && typeof x.name === 'string')
+  const icons = r.icons && typeof r.icons === 'object' && !Array.isArray(r.icons) ? Object.fromEntries(Object.entries(r.icons).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {}
+  return { importedAt: Number(r.importedAt) || 0, cookies, logins, bookmarks, history, icons }
+}
 export const HISTORY_DAYS = 90
 export const CAPS = { cookies: 50_000, logins: 5_000, bookmarks: 5_000, history: 5_000, recorded: 20_000 }
 

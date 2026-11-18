@@ -44,8 +44,8 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
     const t = await B.tabOf(s, typeof input.tabId === 'string' ? input.tabId : undefined)
     const epoch = epochOf(ctx, id, t.targetId)
     let targetId = t.targetId
-    if (action === 'click' || action === 'type') { const r = B.refOf(s, epoch, input.snapshotId, typeof input.ref === 'string' ? input.ref : undefined); backend = r.backend; targetId = r.targetId }
-    else if (action === 'key' && input.snapshotId !== undefined) B.refOf(s, epoch, input.snapshotId, [...(s.snap?.refs.keys() ?? [])][0])
+    if (action === 'click' || action === 'type') { const r = B.refOf(s, epoch, input.snapshotId, typeof input.ref === 'string' ? input.ref : undefined, t.targetId); backend = r.backend; targetId = r.targetId }
+    else if (action === 'key' && input.snapshotId !== undefined) B.refOf(s, epoch, input.snapshotId, [...(s.snap?.refs.keys() ?? [])][0], t.targetId)
     url = t.url
     if (action === 'click' || action === 'type' || action === 'key') target = await B.factsOf(s, targetId, backend)
     if (action === 'click' || action === 'type') targetName = (typeof input.ref === 'string' ? s.snap?.refs.get(input.ref)?.name : undefined) || target?.text
@@ -261,7 +261,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         }
         case 'scroll': await B.scroll(s, t.targetId, String(args.direction ?? 'down'), typeof args.amount === 'number' ? args.amount : 1); return 'Scrolled.'
         case 'click': case 'type': {
-          const r = B.refOf(s, epoch, args.snapshotId, typeof args.ref === 'string' ? args.ref : undefined)
+          const r = B.refOf(s, epoch, args.snapshotId, typeof args.ref === 'string' ? args.ref : undefined, t.targetId)
           if (act === 'type') {
             const text = str(args.text, 'text')
             await B.typeInto(s, r.targetId, r.backend, text, args.append === true)

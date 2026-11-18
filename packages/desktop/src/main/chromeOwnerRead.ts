@@ -18,7 +18,7 @@ export interface ReadOpts {
   now?: () => number
 }
 export interface Want { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
-export interface Read { cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's favicons for the bookmarked and recent sites (origin to data: URL). */ icons: Record<string, string> }
+export interface Read { /** Parts whose database could not be read (corrupt, locked, unreadable): the rest of the import still stands. */ failed: (keyof Want)[]; cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's favicons for the bookmarked and recent sites (origin to data: URL). */ icons: Record<string, string> }
 export const KEYCHAIN_DENIED = 'Keychain access was denied.'
 
 export const chromeRoot = (): string => join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome')
@@ -57,18 +57,18 @@ export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, 
   const dir = join(root, profile)
   if (!existsSync(dir)) throw new Error('Chrome has no data for that profile.')
   const key = want.cookies || want.passwords ? deriveKey(await (o.keychain ?? defaultKeychain)()) : undefined
-  const out: Read = { cookies: [], skippedCookies: 0, logins: [], bookmarks: [], history: [], icons: {} }
+  const out: Read = { failed: [], cookies: [], skippedCookies: 0, logins: [], bookmarks: [], history: [], icons: {} }
   if (want.cookies && key) {
     onStep('cookies')
     const r = await withCopy([join(dir, 'Network', 'Cookies'), join(dir, 'Cookies')], tmp, async (db) => ({
       rows: await sqlite(db, 'SELECT host_key, name, value, hex(encrypted_value) AS enc, path, expires_utc, is_secure, is_httponly, samesite FROM cookies'),
       version: Number((await sqlite(db, "SELECT value FROM meta WHERE key = 'version'").catch(() => []))[0]?.value) || 0,
-    }))
+    })).catch(() => { out.failed.push('cookies'); return undefined })
     if (r) { const c = cookiesFromRows(r.rows, key, r.version, nowMs / 1000); out.cookies = c.cookies; out.skippedCookies = c.skipped }
   }
   if (want.passwords && key) {
     onStep('passwords')
-    const rows = await withCopy([join(dir, 'Login Data')], tmp, (db) => sqlite(db, 'SELECT origin_url, username_value, hex(password_value) AS enc, blacklisted_by_user FROM logins'))
+    const rows = await withCopy([join(dir, 'Login Data')], tmp, (db) => sqlite(db, 'SELECT origin_url, username_value, hex(password_value) AS enc, blacklisted_by_user FROM logins')).catch(() => { out.failed.push('passwords'); return undefined })
     if (rows) out.logins = loginsFromRows(rows, key)
   }
   if (want.bookmarks) {
@@ -78,7 +78,7 @@ export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, 
   if (want.history) {
     onStep('history')
     const since = Math.round((nowMs / 1000 - HISTORY_DAYS * 86_400 + 11_644_473_600) * 1_000_000) // WebKit microseconds
-    const rows = await withCopy([join(dir, 'History')], tmp, (db) => sqlite(db, `SELECT url, title, visit_count, last_visit_time FROM urls WHERE last_visit_time > ${since} ORDER BY last_visit_time DESC LIMIT 20000`))
+    const rows = await withCopy([join(dir, 'History')], tmp, (db) => sqlite(db, `SELECT url, title, visit_count, last_visit_time FROM urls WHERE last_visit_time > ${since} ORDER BY last_visit_time DESC LIMIT 20000`)).catch(() => { out.failed.push('history'); return undefined })
     if (rows) out.history = historyOf(rows, nowMs)
   }
   if (want.bookmarks || want.history) { // Chrome's own icons for those sites, so a favorite shows its icon without a fetch; a profile without the file just has none
