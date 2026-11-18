@@ -45,7 +45,7 @@ test('H1: caps refuse before the call, usage is recorded, routines stay active, 
     const a = ctx.agents.ensureMain()
     const b = ctx.agents.create({ name: 'B' })
     const routine = ctx.scheduler.create(a.id, { name: 'r', prompt: 'p', cron: '0 9 * * *' })
-    ctx.settings.put({ budget: { dailyUsdPerBot: 5, dailyUsdTotal: 20 } })
+    ctx.settings.put({ budget: { dailyUsdPerBot: 5, dailyUsdTotal: 20 } }, 'owner')
 
     await ctx.claude.stream(sonnet(a.id), h.handlers)
     await ctx.claude.stream(sonnet(a.id, 'routine'), h.handlers) // $6 spent by A, still allowed (check is before the call)
@@ -76,7 +76,7 @@ test('H1: caps refuse before the call, usage is recorded, routines stay active, 
     assert.ok(brows.some((r) => r.source === 'reviewer' && Math.abs(r.usd - 0.1) < 1e-9))
     assert.ok(brows.some((r) => r.source === 'prewarm' && Math.abs(r.usd - 2.5) < 1e-9)) // cache write 1.25x
     await assert.rejects(ctx.claude.review({ model: 'claude-haiku-5-5', system: '', user: '', schema: {}, agentId: a.id }), /Daily spend limit/)
-    ctx.settings.put({ budget: { dailyUsdTotal: 1 } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 1 } }, 'owner')
     await assert.rejects(ctx.claude.prewarm!(sonnet(b.id, 'prewarm')), /\$\d+\.\d\d of \$1\.00/)
   } finally {
     cleanup()
@@ -90,7 +90,7 @@ test('H1: the day rolls over by settings.timezone', async () => {
     const t0 = Date.parse('2026-03-10T23:30:00Z')
     const t1 = Date.parse('2026-03-11T00:30:00Z')
     assert.equal(dayOf(t0, 'UTC'), '2026-03-10')
-    ctx.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'UTC' })
+    ctx.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'UTC' }, 'owner')
     ctx.usage.now = () => t0
     await ctx.claude.stream(sonnet(a.id), h.handlers)
     await assert.rejects(ctx.claude.stream(sonnet(a.id), h.handlers), /Daily spend limit/)
@@ -102,7 +102,7 @@ test('H1: the day rolls over by settings.timezone', async () => {
     const { ctx: c2, cleanup: clean2 } = makeCtx(new MeteredClaude())
     try {
       const a2 = c2.agents.ensureMain()
-      c2.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'Pacific/Auckland' })
+      c2.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'Pacific/Auckland' }, 'owner')
       c2.usage.now = () => t0
       await c2.claude.stream(sonnet(a2.id), h.handlers)
       c2.usage.now = () => t1

@@ -89,8 +89,8 @@ export async function runCase(c: ReplayCase, o: { client: ClaudeClient; real: bo
   const { ctx, cleanup } = makeCtx(o.client)
   const res: CaseResult = { id: c.id, steps: [], ok: true }
   try {
-    ctx.settings.put((c.settings ?? {}) as never)
-    if (o.model) ctx.settings.put({ model: o.model })
+    ctx.settings.put((c.settings ?? {}) as never, 'owner')
+    if (o.model) ctx.settings.put({ model: o.model }, 'owner')
     if (o.real) {
       const graded = c.steps.some((s) => s.grade)
       const models = [ctx.settings.get().model, ...c.steps.map((s) => s.model), ...(graded ? [o.grader ?? ctx.settings.lowModel()] : [])].filter(Boolean) as string[]

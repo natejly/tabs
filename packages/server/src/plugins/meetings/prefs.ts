@@ -24,7 +24,7 @@ export function setMeetingPrefs(ctx: Ctx, patch: unknown): MeetingPrefs {
   const next = { ...meetingPrefs(ctx), ...Patch.parse(patch) }
   const json = JSON.stringify(next)
   kvSet(ctx.db, KEY, json)
-  ctx.settings.put({ plugins: { meetings: next } })
+  ctx.settings.put({ plugins: { meetings: next } }, 'owner')
   kvSet(ctx.db, SYNCED, json)
   return next
 }
@@ -36,6 +36,6 @@ export function syncMeetingPrefs(ctx: Ctx): void {
   let kv: unknown
   try { kv = JSON.parse(raw) } catch { return }
   const ok = valid(kv)
-  if (Object.keys(ok).length) ctx.settings.put({ plugins: { meetings: ok } })
+  if (Object.keys(ok).length) ctx.settings.put({ plugins: { meetings: ok } }, 'owner')
   kvSet(ctx.db, SYNCED, raw)
 }
