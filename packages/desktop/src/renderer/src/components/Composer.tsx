@@ -18,7 +18,7 @@ import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { askConfirm, Avatar, Banner, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
+import { askConfirm, Avatar, Banner, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ComposerModel } from './ComposerModel'
 import { ComposerMode } from './ComposerMode'
@@ -87,6 +87,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const area = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   // The wrap is height:0 and floats over the transcript; chat-fidelity.css paints an opaque backing as tall as the form plus its footer row.
   useLayoutEffect(() => {
     const w = wrap.current, chat = w?.closest<HTMLElement>('.chat')
@@ -393,21 +394,24 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>{`Listening · ${mac ? '⌘D' : 'Ctrl+D'} to insert · Esc to cancel`}</span></div>}
       {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Boathouse</div>}
       {popup && (
-        <ul id={listId} className="slash-pop" role="listbox" aria-label={mq ? 'Mention a Bot or crew' : 'Commands'}>
-          {items.map((it, i) => (
-            <li key={it.key} id={`slash-${i}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
-              onMouseMove={() => setIdx(i)} onMouseDown={(e) => { e.preventDefault(); it.pick(true) }}>
-              {it.lead && <span className="pop-lead">{it.lead}</span>}
-              <span className={it.lead ? 'truncate' : 'mono'}>{it.left}</span>
-              <span className="hint truncate">{it.right}</span>
-            </li>
-          ))}
-          {mq && !inCrew && <li role="presentation" className="pop-foot hint">Invites a Bot to reply here once</li>}
-        </ul>
+        <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? 'Mention a Bot or crew' : 'Commands'} id={listId} takeFocus={false} className="slash-list">
+          <div className="slash-opts" onMouseDown={(e) => e.preventDefault() /* the text field keeps focus */}>
+            {items.map((it, i) => (
+              <div key={it.key} id={`slash-${i}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
+                onMouseMove={() => setIdx(i)} onClick={() => it.pick(true)}>
+                {it.lead && <span className="pop-lead">{it.lead}</span>}
+                <span className={it.lead ? 'truncate' : 'mono'}>{it.left}</span>
+                <span className="hint truncate">{it.right}</span>
+              </div>
+            ))}
+            {mq && !inCrew && <div role="presentation" className="pop-foot hint">Invites a Bot to reply here once</div>}
+          </div>
+        </Popover>
       )}
       {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
       {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
       <form
+        ref={formRef}
         className={`composer${dragging ? ' dragging' : ''}${plan ? ' mode-plan' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >
