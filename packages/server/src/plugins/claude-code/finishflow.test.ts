@@ -100,19 +100,55 @@ h('autoCleanup off: a merged PR still marks done but the worktree and branch sta
   assert.equal(x.get(r.id).result?.worktreeGone, undefined)
 })
 
-h('autoCleanup on: a prefixed branch in a custom folder is removed after merge', async (x) => {
+const folderTask = (x: X, name: string, own: boolean): { rec: Rec; wt: string; out: string } => {
   const out = fs.mkdtempSync(path.join(x.fix.dir, 'out-'))
-  saveConfig(x.ctx, { ...config(x.ctx), worktreeLocation: 'folder', worktreeFolder: out })
-  const wt = path.join(out, 'Repo-r1', 'pf')
-  x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', 'bh/pf', wt, 'origin/main')
-  fs.writeFileSync(path.join(wt, 'pf.txt'), 'x\n'); x.fix.g(wt, 'add', '.'); x.fix.g(wt, 'commit', '-q', '-m', 'pf'); x.fix.g(wt, 'push', '-q', '-u', 'origin', 'bh/pf')
-  const rec = newRec(x.agentId, wt, { id: 's-pf', state: 'idle', branch: 'bh/pf', title: 'pf', ship: { mode: 'pr', base: 'origin/main', authorised: true }, result: { at: 1, branch: 'bh/pf', base: 'origin/main', pushed: true } })
+  const wt = path.join(out, 'Repo-abc', name.split('/').pop()!)
+  x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', name, wt, 'origin/main')
+  fs.writeFileSync(path.join(wt, 'pf.txt'), 'x\n'); x.fix.g(wt, 'add', '.'); x.fix.g(wt, 'commit', '-q', '-m', 'pf'); x.fix.g(wt, 'push', '-q', '-u', 'origin', name)
+  const rec = newRec(x.agentId, wt, { id: `s-${name.replace(/\W/g, '')}`, state: 'idle', branch: name, title: 'pf', ...(own ? { madeWt: wt } : {}), ship: { mode: 'pr', base: 'origin/main', authorised: true }, result: { at: 1, branch: name, base: 'origin/main', pushed: true } })
   save(x.ctx, rec, true)
+  return { rec, wt, out }
+}
+
+h('autoCleanup on: a prefixed branch in a custom folder is removed after merge, even after the location setting changed back', async (x) => {
+  const { rec, wt, out } = folderTask(x, 'bh/pf', true)
+  saveConfig(x.ctx, { ...config(x.ctx), worktreeLocation: 'folder', worktreeFolder: out })
+  saveConfig(x.ctx, { ...config(x.ctx), worktreeLocation: 'repo' }) // changed since the session was made
   x.merged(rec)
   await pollPrs(x.ctx)
   assert.equal(fs.existsSync(wt), false)
   assert.doesNotMatch(branches(x), /bh\/pf/)
   assert.equal(x.get(rec.id).result?.worktreeGone, true)
+})
+
+h('a worktree Boathouse did not record is not treated as its own outside the default layout', async (x) => {
+  const { rec, wt } = folderTask(x, 'bh/foreign', false)
+  x.merged(rec)
+  await pollPrs(x.ctx)
+  assert.ok(fs.existsSync(wt))
+  assert.match(String(x.get(rec.id).result?.worktreeKept), /not a task worktree/)
+})
+
+h('deleting the Bot prunes its folder-mode worktree and branch', async (x) => {
+  const { rec, wt } = folderTask(x, 'bh/botdel', true)
+  await plugin.onAgentDelete!(x.ctx, x.agentId)
+  assert.equal(fs.existsSync(wt), false)
+  assert.doesNotMatch(branches(x), /bh\/botdel/)
+  assert.equal(sessions(x.ctx).get(rec.id), undefined)
+})
+
+h('saving config is not blocked by a stale repo path, but a newly typed bad path or hostile folder is refused', async (x) => {
+  const put = (c: unknown) => x.app().request('/api/claude-code/config', { method: 'PUT', body: JSON.stringify(c), headers: { 'content-type': 'application/json' } })
+  const stale = path.join(x.fix.dir, 'gone')
+  fs.mkdirSync(path.join(stale, '.git'), { recursive: true })
+  saveConfig(x.ctx, { ...config(x.ctx), repos: [...config(x.ctx).repos, { id: 'old', label: 'Old', path: stale, base: 'origin/main' }] })
+  fs.rmSync(stale, { recursive: true })
+  const cur = config(x.ctx)
+  assert.equal((await put({ ...cur, autoCleanup: false })).status, 200)
+  assert.equal(config(x.ctx).autoCleanup, false)
+  assert.equal((await put({ ...cur, repos: [...cur.repos, { id: 'new', label: 'New', path: path.join(x.fix.dir, 'nope'), base: 'origin/main' }] })).status, 400)
+  assert.equal((await put({ ...cur, worktreeLocation: 'folder', worktreeFolder: '/' })).status, 400)
+  assert.equal((await put({ ...cur, worktreeLocation: 'folder', worktreeFolder: path.join(x.fix.repo, '.git') })).status, 400)
 })
 
 h('PR merged but the worktree is dirty: kept with the reason, still done', async (x) => {
