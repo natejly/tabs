@@ -5,7 +5,7 @@
  *
  * Utilities (also applied below by selector, so no component needs editing):
  *   .glass          regular material, blurs what is behind it
- *   .glass-strong   floating, text-bearing material (menus, sheets, toasts): 90% fill + layered shadow
+ *   .glass-strong   floating, text-bearing material (menus, sheets): 90% fill + layered shadow
  *   .glass-capsule  .glass with a pill radius
  * Blur is spent only where something can scroll or sit behind the element. In-flow controls (buttons, chips, segments, inputs)
  * get the glass look (soft edge, top highlight, tint) without a backdrop-filter, because a solid page is all they would blur.
@@ -22,7 +22,7 @@
   border: 1px solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
 }
-.palette, .toast, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .selection-quote, .thread-menu, .mp-pop, .cc-menu {
+.palette, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .selection-quote, .thread-menu, .mp-pop, .cc-menu {
   background: var(--overlay-bg);
   border: 1px solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
@@ -38,7 +38,7 @@
 
 /* Concentric corners: outer radius minus the padding between it and the child. */
 .palette { border-radius: var(--radius-xl); }
-.toast, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename { border-radius: var(--radius-lg); }
+.bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename { border-radius: var(--radius-lg); }
 .quick-card { border-radius: var(--radius-xl); }
 .palette-list li { border-radius: calc(var(--radius-xl) - var(--s-2)); }
 .slash-pop li, .bot-picker li, .cmp-suggest li, .bar-pop button, .thread-opt { border-radius: calc(var(--radius-lg) - var(--s-2)); } /* menu 16, inset 8, item 8 */
@@ -121,7 +121,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
     --glass-blur: 0px;
     --glass-saturate: 1;
   }
-  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .toast, .bar-pop, .slash-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop, .chat-float .ui-btn {
+  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .bar-pop, .slash-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop, .chat-float .ui-btn {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }
