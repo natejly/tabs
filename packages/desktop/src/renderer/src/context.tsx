@@ -22,6 +22,7 @@ import { appKey } from './lib/inEditor'
 import { setThreads } from './lib/threads'
 import { itemFor, openItem, stageDispatch, stageGet, useStage, viewingItem } from './lib/stage'
 import { failedAfter, type FailedChat } from './lib/failedChats'
+import { showError, showToast, ToastLayer } from './lib/toast'
 
 
 export type { View }
@@ -30,13 +31,11 @@ export type CanvasMsg = { type: 'updated'; id: string; version: number; by?: 'ag
 export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: BotTab; /** Open the General tab's "More" group (a search result for the model or permissions row). */ more?: boolean }
 export const nameForId = (agents: Agent[], crews: Crew[], id?: string): string => agents.find((a) => a.id === id)?.name ?? crews.find((c) => c.id === id)?.name ?? 'Bot'
 
-// Set by AppProvider so non-component code can `.catch(notifyError)`.
-let toastSink: ((m: string, ms?: number) => void) | null = null
-/** Toast an action failure (4s). */
-export function notifyError(e: unknown) { toastSink?.(errText(e), 4000) }
+/** Toast an action failure; it stays until dismissed. For non-component code: `.catch(notifyError)`. */
+export function notifyError(e: unknown) { showError(errText(e)) }
 
 interface AppState {
-  /** Transient bottom toast (4s for errors via notifyError, 2s otherwise). `undo` adds a button; give it a longer `ms`. */
+  /** Transient bottom-right toast (`ms` default 4s). `undo` adds a button; give it a longer `ms`. Failures use notifyError. */
   toast: (msg: string, opts?: { ms?: number; undo?: { label: string; run(): void } }) => void
   agents: Agent[]
   /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
@@ -187,13 +186,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [failedChats, setFailedChats] = useState<Record<string, FailedChat>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
   const [devMode, setDevModeState] = useState(false)
-  const [toast, setToast] = useState<{ text: string; undo?: { label: string; run(): void } } | null>(null)
-  const [toastMs, setToastMs] = useState(2000)
-  // The toast leaves the way it came: `toastOn` drops first (motion.css slides it out), the text clears once that has played.
-  const [toastOn, setToastOn] = useState(false)
-  useEffect(() => { if (!toast) return; setToastOn(true); const t = setTimeout(() => setToastOn(false), toastMs); return () => clearTimeout(t) }, [toast, toastMs])
-  useEffect(() => { if (toastOn || !toast) return; const t = setTimeout(() => setToast(null), 200); return () => clearTimeout(t) }, [toastOn, toast])
-  useEffect(() => { toastSink = (m, ms = 2000) => { setToastMs(ms); setToast({ text: m }) }; return () => { toastSink = null } }, [])
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
   })
@@ -345,7 +337,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setAdvRef = useRef(setDevMode)
   setAdvRef.current = setDevMode
   // One path for the ⌘⇧T keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
-  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => { setToastMs(2000); setToast({ text: on ? 'Dev mode on' : 'Dev mode off' }) }).catch(() => {}) }
+  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => showToast(on ? 'Dev mode on' : 'Dev mode off')).catch(() => {}) }
   const toggleRef = useRef(toggleDevMode)
   toggleRef.current = toggleDevMode
   useEffect(() => {
@@ -419,7 +411,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [connected, ready])
 
   const value = useMemo<AppState>(() => ({
-    toast: (m, o) => { setToastMs(o?.ms ?? 2000); setToast({ text: m, undo: o?.undo }) },
+    toast: showToast,
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
     reloadSettings: refreshSettings,
     patchSettings: async (patch) => { // sends only the patch: a whole-object PUT would revert writes other clients/endpoints made meanwhile
@@ -475,7 +467,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <>
       {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
-      {toast && <div className="toast-region" role="status"><div className={toastOn ? 'toast' : 'toast leaving'}>{toast.text}{toast.undo && <Button type="button" onClick={() => { const u = toast.undo!; setToastOn(false); u.run() }} variant="ghost" size="sm" className="toast-undo">{toast.undo.label}</Button>}</div></div>}
+      <ToastLayer />
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />

@@ -43,11 +43,12 @@ test('modal-like surfaces are opaque and share one scrim', async ({ page, theme 
   await page.locator('.mp-trigger').first().click()
   await surface(page, 'model-picker', '.mp-pop', theme)
   await esc()
-  // toast + tooltip, built from the real classes
-  await page.evaluate(() => {
-    const r = document.querySelector('.toast-region') ?? Object.assign(document.createElement('div'), { className: 'toast-region' })
-    if (!r.isConnected) document.body.append(r)
-    r.append(Object.assign(document.createElement('div'), { className: 'toast', textContent: 'Saved. Everything is up to date.' }))
-  })
-  await surface(page, 'toast', '.toast', theme)
+  // toast: sileo draws the surface as an SVG fill, so check the fill is opaque rather than a CSS background
+  await page.keyboard.press('ControlOrMeta+Shift+t')
+  const pill = page.locator('[data-sileo-toast] [data-sileo-pill]').first()
+  await expect(page.locator('[data-sileo-toast]').first()).toBeVisible()
+  await page.waitForTimeout(700) // spring finishes
+  if (dir) { mkdirSync(join(dir), { recursive: true }); await page.screenshot({ path: join(dir, `toast-${theme}.png`) }) }
+  expect.soft(alpha(await pill.evaluate((e) => getComputedStyle(e).fill)), 'toast fill is opaque').toBe(1)
+  await page.keyboard.press('ControlOrMeta+Shift+t') // Dev mode back off
 })
