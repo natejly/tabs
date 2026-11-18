@@ -100,8 +100,9 @@ const lines = (s: string | undefined, k = 2): string | undefined => s?.split('\n
 export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel {
   const phase = phaseOfCard(d)
   // the branch is noise until there is something to review
+  // one word for one state: the step says Starting, so the chip does too
   const base = {
-    phase, chip: PHASE_VOCAB[phase], title: d.title, where: d.branch && !['running', 'needs_you'].includes(phase) ? `${d.repo} · ${d.branch}` : d.repo, clock: false, steer: false, actions: [] as CardModel['actions'], menu: [] as CardModel['menu'],
+    phase, chip: phase === 'running' && (!d.step || d.step === 'Starting') ? { label: 'Starting', tone: PHASE_VOCAB.running.tone } : PHASE_VOCAB[phase], title: d.title, where: d.branch && !['running', 'needs_you'].includes(phase) ? `${d.repo} · ${d.branch}` : d.repo, clock: false, steer: false, actions: [] as CardModel['actions'], menu: [] as CardModel['menu'],
     ...(o.dev ? { dev: { costUsd: d.costUsd, turns: d.turns } } : {}),
   }
   const edits = d.editsAuto && (phase === 'running' || phase === 'needs_you' || phase === 'ready') ? { editsLine: 'Edits are approved automatically' } : {}
