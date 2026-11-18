@@ -134,6 +134,16 @@ test('Bot tab: menu has no open-in-tab or search; DevTools coexist with the rela
     await expect.poll(() => bot<boolean>('(wc) => !!wc')).toBe(true)
 
     await env.app.evaluate(({ Menu }) => { const g = globalThis as any; g.__menus = []; g.__popup ??= Menu.prototype.popup; Menu.prototype.popup = function () { g.__menus.push(this); return undefined as never } })
+    // A Bot drives its tab over CDP (the relay's wc.debugger): its right-click and its Alt+Cmd+I must pop nothing on the owner's screen
+    // (isFocused() cannot tell the two apart: Bot focus emulation reports guest and window focused, so the relay's wc.debugger.sendCommand stamps Input.*.)
+    expect(await env.app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('k=bot'))!.isFocused()), 'Bot focus emulation').toBe(true)
+    await bot('(wc) => { globalThis.__menus.length = 0; wc.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", x: 50, y: 30, button: "right", clickCount: 1 }); wc.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", x: 50, y: 30, button: "right", clickCount: 1 }) }')
+    await bot('(wc) => { for (const t of ["rawKeyDown", "keyUp"]) wc.debugger.sendCommand("Input.dispatchKeyEvent", { type: t, modifiers: process.platform === "darwin" ? 5 : 10, key: "i", code: "KeyI", windowsVirtualKeyCode: 73 }) }')
+    await new Promise((r) => setTimeout(r, 2000))
+    expect(await env.app.evaluate(() => (globalThis as any).__menus.length), 'a CDP right-click builds no menu').toBe(0)
+    expect(await bot<boolean>('(wc) => wc.isDevToolsOpened()'), 'a CDP Alt+Cmd+I opens no DevTools').toBe(false)
+
+    // The owner took over (real input, no Bot command in flight): the menu and the shortcut work.
     await bot('(wc) => { globalThis.__menus.length = 0; for (const t of ["mouseDown", "mouseUp"]) wc.sendInputEvent({ type: t, x: 50, y: 30, button: "right", clickCount: 1 }) }')
     await expect.poll(() => env.app.evaluate(() => (globalThis as any).__menus.length)).toBe(1)
     expect(await env.app.evaluate(() => (globalThis as any).__menus[0].items.map((i: any) => (i.type === 'separator' ? '|' : i.label)))).toEqual(['Copy link address', '|', 'Inspect'])
