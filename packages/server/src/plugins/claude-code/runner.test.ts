@@ -1199,9 +1199,9 @@ t('E17: repoShipsRules sees permissions.allow or hooks in .claude/settings*.json
   assert.ok(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'note' && e.text === REPO_RULES_WARNING))
 })
 
-t('E21: admit refuses the fourth live session naming the cap', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
-  for (let n = 0; n < 3; n++) await x.start()
-  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p4', worktree: 'none' }), /limit of 3 concurrent sessions/)
+t('E21: admit refuses the fifth live session naming the cap', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
+  for (let n = 0; n < 4; n++) await x.start()
+  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p5', worktree: 'none' }), /limit of 4 concurrent sessions/)
 })
 
 t('E19: halted refuses start, resume and steer; status and stop stay open; resuming Boathouse restores them', [[init(), { wait: new Gate().promise }]], async (x) => {
