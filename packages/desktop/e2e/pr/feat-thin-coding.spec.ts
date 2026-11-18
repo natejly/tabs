@@ -124,7 +124,8 @@ test('the card shows only its current phase: one chip word, the right sections a
   // Running: step, ticking clock, Stop, a labelled steer input. Nothing measured.
   const run = wg(page, 'Add hello route')
   await expect(chip('Add hello route')).toHaveText('Running')
-  await expect(run).toContainText('api · cc/running')
+  await expect(run).toContainText('api')
+  await expect(run).not.toContainText('cc/running') // the branch shows once there is something to review
   await expect(run).toContainText('Editing src/hello.ts')
   const clock = () => run.locator('.tnum').textContent() // not innerText: an offscreen transcript row has no layout in a short window
   const t0 = await clock()
@@ -334,7 +335,7 @@ test('Settings › Claude Code: Base branch is a select of the repo branches; th
 test('Settings › Claude Code: File edits is a select that saves permissionMode; the card says edits are auto-approved', async ({ page, env, theme, size }) => {
   await load(page, env, { cards: [card('auto', 'Add hello route', { phase: 'running', state: 'running', live: true, step: 'Editing src/hello.ts', editsAuto: true }), card('plain', 'Plain task', { phase: 'running', state: 'running', live: true })] })
   await expect(page.locator('.wg')).toHaveCount(2, { timeout: 20_000 })
-  const LINE = 'File edits auto-approved in this worktree'
+  const LINE = 'Edits are approved automatically'
   await expect(wg(page, 'Add hello route')).toContainText(LINE)
   await expect(wg(page, 'Plain task')).not.toContainText(LINE)
   await snap(wg(page, 'Add hello route'), 'card-edits-auto', theme, size)

@@ -99,11 +99,12 @@ const lines = (s: string | undefined, k = 2): string | undefined => s?.split('\n
 /** Every phase to a card: chip, the sections it shows, its one primary action and the overflow. The view renders this and decides nothing. */
 export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel {
   const phase = phaseOfCard(d)
+  // the branch is noise until there is something to review
   const base = {
-    phase, chip: PHASE_VOCAB[phase], title: d.title, where: d.branch ? `${d.repo} · ${d.branch}` : d.repo, clock: false, steer: false, actions: [] as CardModel['actions'], menu: [] as CardModel['menu'],
+    phase, chip: PHASE_VOCAB[phase], title: d.title, where: d.branch && !['running', 'needs_you'].includes(phase) ? `${d.repo} · ${d.branch}` : d.repo, clock: false, steer: false, actions: [] as CardModel['actions'], menu: [] as CardModel['menu'],
     ...(o.dev ? { dev: { costUsd: d.costUsd, turns: d.turns } } : {}),
   }
-  const edits = d.editsAuto && (phase === 'running' || phase === 'needs_you' || phase === 'ready') ? { editsLine: 'File edits auto-approved in this worktree' } : {}
+  const edits = d.editsAuto && (phase === 'running' || phase === 'needs_you' || phase === 'ready') ? { editsLine: 'Edits are approved automatically' } : {}
   const b = { ...base, ...edits }
   switch (phase) {
     case 'running':

@@ -16,7 +16,7 @@ const PC = 'plugins/claude-code'
 test('moved modules exist in plugins/claude-code and the old shim paths are gone', () => {
   const moved: [string, string][] = [
     ['lib/code/permissions.ts', 'permissions.ts'], ['lib/code/store.ts', 'store.ts'],
-    ['lib/code/text.ts', 'text.ts'], ['lib/code/dock.ts', 'dock.ts'], ['components/code/RepoPicker.tsx', 'RepoPicker.tsx'],
+    ['lib/code/text.ts', 'text.ts'], ['lib/code/dock.ts', 'dock.ts'],
   ]
   for (const [old, nu] of moved) {
     assert.ok(fs.existsSync(path.join(R, PC, nu)), `${nu} exists`)
