@@ -1510,7 +1510,8 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 /* Crew tile: the grey avatar fills the tile (no tinted ring); selected = stronger border, not color. */
 .rail-folder, .rail-folder:hover, .rail-folder.active { background: none; color: var(--sec); }
 .rail-folder:hover .crew-ava { background: color-mix(in srgb, var(--text) 14%, transparent); }
-.rail-folder.active .crew-ava { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
+.rail-folder .crew-ava { border-color: transparent; } /* the rail tile has no outline: selection is the tint */
+.rail-folder.active .crew-ava { background: var(--accent-soft); }
 .folder-grid { display: grid; grid-template-columns: 17px 17px; gap: 4px; }
 .folder-more { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--sec) 28%, transparent); color: var(--text); font-size: 9px; font-weight: 600; line-height: 1; }
 .rail-label { max-width: 62px; font-size: var(--fs-0); line-height: 16px; color: var(--text-3); text-align: center; margin-bottom: var(--s-1); }

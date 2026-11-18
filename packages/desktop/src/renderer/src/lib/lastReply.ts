@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Entry } from '@boathouse/protocol'
+import { replyText } from './visibility'
 
 /** The Bot's latest reply in the open thread, for the floating card in full screen. Chat (always mounted) feeds it. */
 export interface LastReply { id: string; text: string; streaming: boolean }
@@ -11,7 +12,8 @@ export function replyOf(entries: readonly Entry[]): LastReply | null {
   for (let i = entries.length - 1; i >= 0; i--) {
     const b = entries[i]!.body
     if (b.kind === 'user_message') return null
-    if (b.kind === 'assistant_text' && b.text.trim()) return { id: entries[i]!.entryId, text: b.text, streaming: b.streaming }
+    // the same extraction the transcript uses: a reply that echoes the <msg id/> scaffolding (or is only NO_REPLY) shows without it
+    if (b.kind === 'assistant_text') { const text = replyText(b); if (text.trim()) return { id: entries[i]!.entryId, text, streaming: b.streaming } }
   }
   return null
 }
