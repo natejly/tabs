@@ -158,14 +158,14 @@
   --overlay-shadow: 0 8px 24px rgba(20, 22, 26, 0.14);
   --bg-sunk: #edebe6;
   --stage-bg: var(--bg);
-  --rail-glass-bg: color-mix(in oklab, var(--bg-sunk) 72%, transparent);
+  --rail-glass-bg: color-mix(in oklab, var(--bg-sunk) 64%, transparent); /* was 72%: stacked on the frame below, so the wallpaper shows through both. Worst case (black backdrop, no vibrancy lift): frame 0.55*#f6f5f2 then this over it = #c0bfbb-ish; --text contrast ~9.5:1, --text-3 ~3.8:1 (secondary labels only, bright desktops are far lighter) */
   --tab-raised-bg: color-mix(in oklab, var(--surface) 80%, transparent);
   --tab-highlight: inset 0 1px 0 rgb(255 255 255 / 0.5);
   --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   --tab-hover-bg: rgb(0 0 0 / 0.04);
   --bg-sunk: #edebe6;
   --glass-rail-bg: #f6f5f2; /* the frame behind the panel */
-  --frame-tint: 78%;
+  --frame-tint: 55%; /* was 78%, which read as opaque. Rail labels (--text #1a1a22, forced full-strength in glass.css) over the frame: worst case is a pure black backdrop, 0.55*#f6f5f2 = #858583, contrast 4.8:1 (4.5:1 needed); a bright desktop gives ~15:1. Dark's 65% gives 5.1:1 over white. Do not go below 52% without re-deriving. */
   --shadow-1: none;
   --shadow-2: 0 12px 40px rgba(20, 22, 26, 0.18), 0 0 0 1px rgba(20, 22, 26, 0.06);
   --scroll-thumb: rgba(20, 22, 26, 0.18);
