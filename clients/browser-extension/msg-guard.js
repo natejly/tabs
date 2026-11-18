@@ -73,3 +73,12 @@ function bhCleanBrowsing(bots) {
   }
   return out;
 }
+
+/** The handoff page's query (from Open in Chrome in the desktop app): a Bot id and an http(s) page. null when either is off. */
+function bhParseHandoff(search) {
+  const q = new URLSearchParams(search);
+  const bot = q.get('bot'), url = q.get('url');
+  if (!BH_ID(bot) || !BH_STR(url, 2048)) return null;
+  try { if (!['http:', 'https:'].includes(new URL(url).protocol)) return null; } catch { return null; }
+  return { bot, url };
+}
