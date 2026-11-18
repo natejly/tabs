@@ -4,7 +4,7 @@ import { api, ApiError, errText } from '../../api'
 import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from './lib'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Banner, EmptyState, Field, Modal, Switch } from '../../ui'
+import { Banner, EmptyState, Field, Modal, Switch, Button } from '../../ui'
 import { Icon } from '../../components/icons'
 
 const KINDS = Object.keys(KIND_LABELS) as SecretKind[]
@@ -59,7 +59,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
 
   return (
     <Modal title={secret ? `Edit ${secret.name}` : 'Add secret'} onClose={onClose} footer={
-      <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !valid} aria-busy={busy} onClick={() => void save()}>Save</button></>
+      <><Button onClick={onClose}>Cancel</Button><Button disabled={busy || !valid} loading={busy} onClick={() => void save()} variant="primary">Save</Button></>
     }>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <Field label="Name" error={name && !SLUG.test(name) ? 'Use a-z, 0-9, - or _ (up to 40)' : undefined}>
@@ -87,17 +87,17 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
               {(id) => <input id={id} className="input mono" type={d.secret && !shown ? 'password' : 'text'} value={fieldVals[d.key] ?? ''} autoComplete="off" spellCheck={false} onChange={(e) => setFieldVals((v) => ({ ...v, [d.key]: e.target.value }))} />}
             </Field>
           ))}
-          {defs.some((d) => d.secret) && <button type="button" className="btn sm" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>}
+          {defs.some((d) => d.secret) && <Button type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown} size="sm">{shown ? 'Hide' : 'Show'}</Button>}
         </fieldset>
       ) : (
         <Field label="Value">
           {(id) => replace ? (
             <div className="row gap">
               <input id={id} className="input grow mono" type={shown ? 'text' : 'password'} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
-              <button type="button" className="btn" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>
+              <Button type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</Button>
             </div>
           ) : (
-            <div className="row gap"><span id={id} className="hint grow">Unchanged {secret?.hint}{secret?.fields ? ` (${secret.fields.join(', ')})` : ''}</span><button type="button" className="btn" onClick={() => setReplace(true)}>Replace</button></div>
+            <div className="row gap"><span id={id} className="hint grow">Unchanged {secret?.hint}{secret?.fields ? ` (${secret.fields.join(', ')})` : ''}</span><Button type="button" onClick={() => setReplace(true)}>Replace</Button></div>
           )}
         </Field>
       )}
@@ -153,11 +153,11 @@ function Row({ s, canReveal, onEdit, onDeleted, onError }: { s: SecretRow; canRe
         {confirm && <span className="hint" role="status">Tasks that use {`{{vault:${s.name}}}`} will fail.</span>}
       </div>
       <div className="row gap">
-        {canReveal && <button className="btn ghost sm" aria-label={`Reveal ${s.name}`} onClick={() => void reveal()}><Icon name="fingerprint" size={14} /></button>}
-        <button className="btn sm" onClick={onEdit}>Edit</button>
+        {canReveal && <Button aria-label={`Reveal ${s.name}`} onClick={() => void reveal()} variant="ghost" size="sm"><Icon name="fingerprint" size={14} /></Button>}
+        <Button onClick={onEdit} size="sm">Edit</Button>
         {confirm
-          ? <><button className="btn danger primary sm" onClick={() => void del()}>Delete {s.name}</button><button className="btn sm" onClick={() => setConfirm(false)}>Keep</button></>
-          : <button className="btn danger sm" onClick={() => void del()}>Delete</button>}
+          ? <><Button onClick={() => void del()} variant="danger" size="sm">Delete {s.name}</Button><Button onClick={() => setConfirm(false)} size="sm">Keep</Button></>
+          : <Button onClick={() => void del()} variant="danger" size="sm">Delete</Button>}
       </div>
     </li>
   )
@@ -195,7 +195,7 @@ export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
   useEffect(load, [load])
   useEffect(() => { window.desktop.touchid?.available().then(setTouch).catch(() => setTouch(false)) }, [])
   return (
-    <Sec title="Secrets" setting={setting} actions={<button className="btn primary" onClick={() => setDlg('new')}><Icon name="plus" size={14} /> Add secret</button>}>
+    <Sec title="Secrets" setting={setting} actions={<Button onClick={() => setDlg('new')} variant="primary"><Icon name="plus" size={14} /> Add secret</Button>}>
       <p className="hint">The Bot can use these without ever seeing them. Turn Vault on for a Bot under "Used by".</p>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows && rows.length === 0 && <EmptyState title="No secrets yet" />}

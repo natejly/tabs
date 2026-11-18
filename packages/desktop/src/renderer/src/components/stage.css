@@ -84,8 +84,8 @@ html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 /* Browser tab (WebTab.tsx) */
 .wb-item.web { display: flex; flex-direction: column; min-height: 0; position: relative; }
 .web-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 40px; box-sizing: border-box; border-bottom: 1px solid var(--border); container-type: inline-size; }
-.web-bar .btn { height: 32px; min-height: 32px; box-sizing: border-box; border-radius: 8px; }
-.web-bar .btn.icon { width: 32px; flex: none; }
+.web-bar .btn, .web-bar .ui-btn { height: 32px; min-height: 32px; box-sizing: border-box; border-radius: 8px; }
+.web-bar .btn.icon, .web-bar .ui-btn.icon { width: 32px; flex: none; }
 .web-slot { display: contents; }
 .web-flip { display: flex; transform: rotate(180deg); }
 .web-addr { flex: 1 1 160px; min-width: 120px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); position: relative; box-sizing: border-box; }
@@ -107,9 +107,9 @@ html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 .web-pop-t { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; }
 .web-pop-s { font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
 .web-pop-link { align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12.5px; text-decoration: underline; cursor: pointer; }
-.web-bar .btn.icon.on { background: var(--surface-2); color: var(--text); }
+.web-bar .btn.icon.on, .web-bar .ui-btn.icon.on { background: var(--surface-2); color: var(--text); }
 .web-bot { display: flex; align-items: center; gap: 8px; flex: none; }
-.web-bot .btn { font-weight: 600; white-space: nowrap; gap: 4px; } /* "Ask Coding" reads as one label */
+.web-bot .btn, .web-bot .ui-btn { font-weight: 600; white-space: nowrap; gap: 4px; } /* "Ask Coding" reads as one label */
 .web-split { display: flex; align-items: stretch; position: relative; }
 .web-split .web-hand-btn { border-radius: 8px 0 0 8px; border-right: 0; padding: 0 12px; }
 .web-split .web-hand-btn.solo { border-radius: 8px; border-right: 1px solid var(--border-strong); }
@@ -129,7 +129,7 @@ html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 .web-sheet-title { font-size: 16px; font-weight: 600; }
 .web-sheet-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
 .web-sheet-act { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; }
-.web-sheet-act .btn { height: 34px; border-radius: 8px; padding: 0 16px; font-weight: 600; }
+.web-sheet-act .btn, .web-sheet-act .ui-btn { height: 34px; border-radius: 8px; padding: 0 16px; font-weight: 600; }
 .web-hand-login input { accent-color: var(--bot); }
 .web-hand-login.off { color: var(--text-3); }
 .web-ask { background: var(--bot); color: var(--bot-contrast); border-color: transparent; padding: 0 16px; }
@@ -172,8 +172,8 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .web-addr.web-addr input, .web-addr.web-addr input:hover:not(:disabled), .web-addr.web-addr input:focus-visible { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0; height: 100%; min-height: 0; }
 
 /* Radius scale: controls on the Stage are 8, never pills. */
-.stage .btn, .stage .btn.sm, .stage-panel .btn, .stage-panel .btn.sm, .top-rail .btn, .stage-toast .btn { border-radius: var(--radius-sm); }
-.btn.stage-open { border-radius: var(--radius-sm); }
+.stage .btn, .stage .btn.sm, .stage-panel .btn, .stage-panel .btn.sm, .top-rail .btn, .stage-toast .btn, .stage .ui-btn, .stage .ui-btn.sm, .stage-panel .ui-btn, .stage-panel .ui-btn.sm, .top-rail .ui-btn, .stage-toast .ui-btn { border-radius: var(--radius-sm); }
+.btn.stage-open, .ui-btn.stage-open { border-radius: var(--radius-sm); }
 
 /* A page's icon dragged over a Bot in the rail. */
 .rail [data-hand-over] { outline: 2px solid var(--text-2); outline-offset: 2px; }

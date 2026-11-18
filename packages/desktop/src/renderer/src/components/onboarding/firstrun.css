@@ -68,5 +68,5 @@
   .setup-shell .cis-want { padding: 4px 12px; }
 }
 
-.setup-shell .btn { border-radius: 8px; }
+.setup-shell .btn, .setup-shell .ui-btn { border-radius: 8px; }
 .setup-shell select:focus-visible, .setup-shell input:focus-visible { border-color: var(--control-border); } /* one ring: the 2px outline, not outline plus a recoloured border */

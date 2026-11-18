@@ -8,6 +8,7 @@ import { ChromeImportSheet } from './ChromeImportSheet'
 import { fmt, STAYS_LOCAL } from './ownerLib'
 import { useOwnerData } from './OwnerImport'
 import './chromeimport.css'
+import { Button } from '../../ui'
 
 const MORE = 8
 
@@ -44,14 +45,14 @@ export function BrowserSettings() {
             </div>
             <p className="hint">Last import: {formatRelative(s.importedAt, Date.now())}.</p>
             <div className="bset-act">
-              <button type="button" className="btn sm" disabled={!d.available} onClick={() => setSheet(true)}>Import again</button>
-              <button type="button" className="btn sm danger" onClick={() => void d.removeAll().then(loadShares)}>Remove imported data</button>
+              <Button type="button" disabled={!d.available} onClick={() => setSheet(true)} size="sm">Import again</Button>
+              <Button type="button" onClick={() => void d.removeAll().then(loadShares)} variant="danger" size="sm">Remove imported data</Button>
             </div>
           </>
         ) : (
           <>
             <p className="hint">Nothing imported yet.</p>
-            <div className="bset-act"><button type="button" className="btn sm" disabled={!d.available} onClick={() => setSheet(true)}>Import from Chrome…</button></div>
+            <div className="bset-act"><Button type="button" disabled={!d.available} onClick={() => setSheet(true)} size="sm">Import from Chrome…</Button></div>
           </>
         )}
       </div>
@@ -59,21 +60,21 @@ export function BrowserSettings() {
         <h3>Saved passwords</h3>
         <p className="hint">{rows.length ? 'Passwords fill only when you click the key on a page. This list shows the site and username only.' : 'None. Passwords are filled only when you click the key on a page.'}</p>
         {rows.map((l) => (
-          <div key={l.id} className="bset-row"><div><strong>{l.host}</strong><span className="hint">{l.username || 'No username'}</span></div><button type="button" className="btn sm danger" aria-label={`Remove password for ${l.host}`} onClick={() => void d.removeLogin(l)}>Remove</button></div>
+          <div key={l.id} className="bset-row"><div><strong>{l.host}</strong><span className="hint">{l.username || 'No username'}</span></div><Button type="button" aria-label={`Remove password for ${l.host}`} onClick={() => void d.removeLogin(l)} variant="danger" size="sm">Remove</Button></div>
         ))}
         {d.logins.length > MORE && <p className="hint">And {fmt(d.logins.length - MORE)} more.</p>}
       </div>
       <div className="bset-block" data-setting="general.browser-history">
         <h3>Browsing history</h3>
         <p className="hint">{s && s.history > 0 ? `${fmt(s.history)} pages kept on this Mac, used for address suggestions.` : '0 pages. Pages you visit here are kept on this Mac for address suggestions.'}</p>
-        <div className="bset-act"><button type="button" className="btn sm" disabled={!s || s.history === 0} onClick={() => void d.clearHistory()}>Clear browsing history</button></div>
+        <div className="bset-act"><Button type="button" disabled={!s || s.history === 0} onClick={() => void d.clearHistory()} size="sm">Clear browsing history</Button></div>
       </div>
       <div className="bset-block" data-setting="general.browser-shared">
         <h3>Shared with Bots</h3>
         {shares.length === 0
           ? <p className="hint">Nothing right now. Bots browse in their own browser and never touch yours. When you hand a page to a Bot with your login for that one site, it is listed here and you can stop sharing any time.</p>
           : shares.map((g) => (
-            <div key={g.id} className="bset-row"><div><strong>{g.agentName}</strong><span className="hint">Your login for {g.site} · shared {formatRelative(g.importedAt, Date.now())}</span></div><button type="button" className="btn sm danger" aria-label={`Revoke ${g.agentName}'s login for ${g.site}`} onClick={() => void revoke(g)}>Revoke</button></div>
+            <div key={g.id} className="bset-row"><div><strong>{g.agentName}</strong><span className="hint">Your login for {g.site} · shared {formatRelative(g.importedAt, Date.now())}</span></div><Button type="button" aria-label={`Revoke ${g.agentName}'s login for ${g.site}`} onClick={() => void revoke(g)} variant="danger" size="sm">Revoke</Button></div>
           ))}
         <p className="hint">{STAYS_LOCAL}</p>
       </div>

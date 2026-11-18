@@ -7,6 +7,7 @@ import { Icon, type IconName } from '../icons'
 import { SiteIcon } from '../LinkIcon'
 import { toolIcon } from './toolIcon'
 import { toolAddonOf } from '../../lib/toolAddons'
+import { Button } from '../../ui'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -99,10 +100,7 @@ function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
   if (tool.undo?.done || state === 'done') return <span className="hint">Undone</span>
   if (!undoOpen(tool)) return null
   return (
-    <button
-      type="button" className="btn sm" aria-busy={state === 'busy'} title={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label}
-      onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }}
-    >{state === 'failed' ? 'Retry undo' : 'Undo'}</button>
+    <Button type="button" loading={state === 'busy'} title={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label} onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }} size="sm">{state === 'failed' ? 'Retry undo' : 'Undo'}</Button>
   )
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react'
 import { extractOutline, OUTLINE_MIN } from '../../lib/outline'
 import { Icon } from '../icons'
+import { Button } from '../../ui'
 
 // Remembered for this window's session, not on disk.
 const KEY = 'boathouse.viewerOutline'
@@ -41,7 +42,7 @@ export function Outline({ md, scroller }: { md: string; scroller: RefObject<HTML
   const go = (i: number) => nodes()[i]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   return (
     <aside className={`outline${open ? ' open' : ''}`} aria-label="Outline">
-      <button type="button" className="btn sm ghost icon outline-toggle" aria-label={open ? 'Hide outline' : 'Show outline'} aria-expanded={open} onClick={() => set(!open)}><Icon name="tasks" size={14} /></button>
+      <Button type="button" aria-label={open ? 'Hide outline' : 'Show outline'} aria-expanded={open} onClick={() => set(!open)} variant="ghost" size="sm" className="icon outline-toggle"><Icon name="tasks" size={14} /></Button>
       {open && (
         <nav>
           <div className="outline-title">Outline</div>

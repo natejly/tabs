@@ -10,7 +10,7 @@ import { ProviderLogo } from '../components/ProviderLogo'
 import { Icon } from '../components/icons'
 import { modelName, useProviders } from '../components/ModelSelect'
 import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS } from '../lib/format'
-import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch } from '../ui'
+import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch, Button } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
 import { ErrorBanner, Sec } from './common'
 
@@ -106,12 +106,12 @@ export function Usage({ onBack }: { onBack?(): void } = {}) {
 
   return (
     <>
-      {onBack && <button type="button" className="btn ghost sm back" onClick={onBack}><span className="chev chev-back"><Icon name="chevron" size={11} /></span> Models</button>}
+      {onBack && <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> Models</Button>}
       <div className="page-head">
         <h2 className="sec-title">Usage</h2>
         <div className="page-actions">
           <Segmented label="Period" value={range} options={RANGE_OPTIONS} onChange={setRange} />
-          <button className="btn" onClick={() => { setRep(null); void load() }}>Refresh</button>
+          <Button onClick={() => { setRep(null); void load() }}>Refresh</Button>
         </div>
       </div>
 
@@ -295,7 +295,7 @@ export function DevCaps() {
         <div className="row gap">
           <span className="grow" />
           {saved && <span className="hint">Saved</span>}
-          <button className="btn primary" onClick={save} disabled={busy || !dirty} aria-busy={busy}>Save caps</button>
+          <Button onClick={save} disabled={busy || !dirty} loading={busy} variant="primary">Save caps</Button>
         </div>
       </div>
     </Sec>

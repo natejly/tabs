@@ -5,7 +5,7 @@ import { fileUrl } from '../lib/canvasUrl'
 import { pushedFor } from '../lib/fileview'
 import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import { Icon } from './icons'
-import { Tip } from '../ui'
+import { Tip, Button } from '../ui'
 
 /** The subset of Electron's <webview> element this view uses. */
 interface Webview extends HTMLElement {
@@ -112,21 +112,21 @@ function PreviewBody({ url, fileId, agentId, title }: { url?: string; fileId?: s
     <div className="preview">
       <div className="preview-bar" role="toolbar" aria-label="Preview">
         {url && <>
-          <Tip label="Back"><button type="button" className="btn sm ghost icon" aria-label="Back" disabled={!nav.back} onClick={() => wv.current?.goBack()}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={14} /></span></button></Tip>
-          <Tip label="Forward"><button type="button" className="btn sm ghost icon" aria-label="Forward" disabled={!nav.fwd} onClick={() => wv.current?.goForward()}><Icon name="chevron" size={14} /></button></Tip>
+          <Tip label="Back"><Button type="button" aria-label="Back" disabled={!nav.back} onClick={() => wv.current?.goBack()} variant="ghost" size="sm" className="icon"><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={14} /></span></Button></Tip>
+          <Tip label="Forward"><Button type="button" aria-label="Forward" disabled={!nav.fwd} onClick={() => wv.current?.goForward()} variant="ghost" size="sm" className="icon"><Icon name="chevron" size={14} /></Button></Tip>
         </>}
-        <Tip label="Reload"><button type="button" className="btn sm ghost icon" aria-label="Reload" onClick={reload}><Icon name="routines" size={14} /></button></Tip>
+        <Tip label="Reload"><Button type="button" aria-label="Reload" onClick={reload} variant="ghost" size="sm" className="icon"><Icon name="routines" size={14} /></Button></Tip>
         <div className="preview-addr truncate" title={url ? cur : title}>{url ? previewLabel(cur) : title ?? 'File preview'}</div>
         <div className="preview-widths" role="group" aria-label="Device width">
-          {WIDTHS.map((x) => <button key={x.label} type="button" className={`btn sm ghost${width === x.w ? ' on' : ''}`} aria-pressed={width === x.w} onClick={() => setWidth(x.w)}>{x.label}</button>)}
+          {WIDTHS.map((x) => <Button key={x.label} type="button" aria-pressed={width === x.w} onClick={() => setWidth(x.w)} variant="ghost" size="sm" className={`${width === x.w ? ' on' : ''}`}>{x.label}</Button>)}
         </div>
-        {url && <Tip label="Open in browser"><button type="button" className="btn sm ghost icon" aria-label="Open in browser" onClick={() => void window.desktop.openExternal(cur).catch(() => {})}><Icon name="popout" size={14} /></button></Tip>}
-        {agentId && <button type="button" className="btn sm" aria-expanded={ask !== null} onClick={() => setAsk((a) => (a === null ? '' : null))}>{sent ? 'Sent' : `Ask ${botName} about this`}</button>}
+        {url && <Tip label="Open in browser"><Button type="button" aria-label="Open in browser" onClick={() => void window.desktop.openExternal(cur).catch(() => {})} variant="ghost" size="sm" className="icon"><Icon name="popout" size={14} /></Button></Tip>}
+        {agentId && <Button type="button" aria-expanded={ask !== null} onClick={() => setAsk((a) => (a === null ? '' : null))} size="sm">{sent ? 'Sent' : `Ask ${botName} about this`}</Button>}
       </div>
       {ask !== null && (
         <form className="preview-ask" onSubmit={(e) => { e.preventDefault(); void sendAsk() }}>
           <input autoFocus value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={`What should ${botName} look at?`} aria-label={`Ask ${botName} about this preview`} />
-          <button type="submit" className="btn sm primary">Send{url ? ' with screenshot' : ''}</button>
+          <Button type="submit" variant="primary" size="sm">Send{url ? ' with screenshot' : ''}</Button>
         </form>
       )}
       <div className={`preview-status ${status_.s}`} role="status"><span className="preview-dot" aria-hidden="true" />{text}</div>

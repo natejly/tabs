@@ -10,6 +10,7 @@ import { CALL_VIEW, callClock, callStage, ringScale, type CallStage } from '../.
 import { usePanel } from '../../lib/talk/panel'
 import { waveLevels, waveSource } from '../../lib/talk/wave'
 import { VoiceLog } from './VoiceLog'
+import { Button } from '../../ui'
 
 type WaveWin = Window & { __voiceMockAudio?: boolean; __voiceWave?: { mic?: number; out?: number } }
 const BARS = 21
@@ -109,7 +110,7 @@ export function CallScreen({ agent, ended, drawer, onDrawer, onText, onSettings,
           <div className="call-who"><b>Voice call with {agent.name}</b><span>Voice thread · stays out of the main chat</span></div>
           <span className="call-clock">{callClock(ms)}</span>
           <span className="call-live" data-tone={v.live.tone}><i />{v.live.text}</span>
-          <button type="button" className="btn ghost icon" aria-label="Voice settings" onClick={onSettings}><Icon name="settings" size={18} /></button>
+          <Button type="button" aria-label="Voice settings" onClick={onSettings} variant="ghost" className="icon"><Icon name="settings" size={18} /></Button>
           {!drawer && <button type="button" className="call-btn small" onClick={onDrawer}>Show transcript</button>}
         </header>
         {settings}
@@ -136,7 +137,7 @@ export function CallScreen({ agent, ended, drawer, onDrawer, onText, onSettings,
       </div>
       {drawer && (
         <aside className="call-drawer" aria-label="Transcript">
-          <div className="call-drawer-head"><b>Transcript</b><button type="button" className="btn ghost icon" aria-label="Collapse transcript" onClick={onDrawer}><Icon name="chevron" size={16} /></button></div>
+          <div className="call-drawer-head"><b>Transcript</b><Button type="button" aria-label="Collapse transcript" onClick={onDrawer} variant="ghost" className="icon"><Icon name="chevron" size={16} /></Button></div>
           <VoiceLog lines={s.lines} />
           <p className="call-drawer-note">The last few turns of this call. Quick questions are answered here; real work is posted to the main chat as one line.</p>
         </aside>

@@ -16,6 +16,7 @@ import { findExt, highlight, mdKeys, runSel, showFind, theme } from './cm'
 import { FileBody } from './FileBody'
 import { FindBar } from './FindBar'
 import { LiveDoc, type LiveApi } from './LiveDoc'
+import { Button } from '../../ui'
 
 export type DocView = 'live' | 'split' | 'source'
 
@@ -276,8 +277,8 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
         <div className="editor-conflict" role="alert">
           <div className="row gap">
             <strong className="grow">Updated by agent. Review its version</strong>
-            <button type="button" className="btn sm" onClick={() => choose('mine')}>Keep mine</button>
-            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Reload</button>
+            <Button type="button" onClick={() => choose('mine')} size="sm">Keep mine</Button>
+            <Button type="button" onClick={() => choose('theirs')} variant="primary" size="sm">Reload</Button>
           </div>
           <pre className="diff-pre editor-diff" aria-label="Their version compared with yours">
             {diff.map((l, i) => <span key={i} className={`diff d-${l.op}`}>{l.op === 'add' ? '+ ' : l.op === 'del' ? '- ' : '  '}{l.text}{'\n'}</span>)}

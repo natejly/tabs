@@ -2,7 +2,7 @@ import type { AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { formatRelative } from '../../lib/format'
-import { Banner, Field, Spinner, Switch } from '../../ui'
+import { Banner, Field, Spinner, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 
 // Client types for /api/apps/backup. Kept in one place so they are easy to align with the server plugin.
@@ -55,7 +55,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
       <ul className="stack">{snaps.map((s) => (
         <li key={`${s.repo}/${s.id}`} className="stack">
           <span className="row gap"><span>{new Date(s.at).toLocaleString()}</span>{!s.current && <span className="badge">From another install</span>}
-            <button className="btn sm" onClick={() => { setPick(pick === s.id ? null : s.id); setDest(''); setPp('') }}>Restore</button></span>
+            <Button onClick={() => { setPick(pick === s.id ? null : s.id); setDest(''); setPp('') }} size="sm">Restore</Button></span>
           {pick === s.id && (
             <div className="card stack">
               <Field label="Restore into a new folder (absolute path)">
@@ -65,8 +65,8 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
                 <Field label="Passphrase (optional)">{(id) => <input id={id} type="password" className="input" autoComplete="off" value={pp} onChange={(e) => setPp(e.target.value)} />}</Field>
               )}
               <span className="row gap">
-                <button className="btn sm" onClick={() => void window.desktop.pickFolder().then((p) => { if (p) setDest(p) }).catch(() => {})}>Choose folder</button>
-                <button className="btn primary sm" disabled={busy || !dest.startsWith('/')} aria-busy={busy} onClick={() => void restore(s)}>Restore here</button>
+                <Button onClick={() => void window.desktop.pickFolder().then((p) => { if (p) setDest(p) }).catch(() => {})} size="sm">Choose folder</Button>
+                <Button disabled={busy || !dest.startsWith('/')} loading={busy} onClick={() => void restore(s)} variant="primary" size="sm">Restore here</Button>
               </span>
               <span className="hint desc">The folder must be new or empty. Your live data is never overwritten.</span>
             </div>
@@ -143,9 +143,9 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
             <option value="">None</option>{st.cloudFolders.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
         </Field>
         <span className="row gap">
-          <button className="btn primary" disabled={busy || !passOk} aria-busy={busy} onClick={() => void save()}>Save</button>
-          <button className="btn" disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); return 'Backup finished.' })}>Back up now</button>
-          <button className="btn" disabled={busy || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>Verify</button>
+          <Button disabled={busy || !passOk} loading={busy} onClick={() => void save()} variant="primary">Save</Button>
+          <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); return 'Backup finished.' })}>Back up now</Button>
+          <Button disabled={busy || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>Verify</Button>
         </span>
         {note && <span className="badge ok" role="status">{note}</span>}
       </div>

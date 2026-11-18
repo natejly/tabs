@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { buildCron, FREQUENCIES, pluginEvents, WEEKDAYS, type Frequency } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
-import { Field } from '../ui'
+import { Field, Button } from '../ui'
 import { triggerFields } from './triggerFields'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
@@ -55,7 +55,7 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
-  if (!open) return <div className="row add-routine-btn" data-setting={setting}><button className="btn sm" onClick={() => setOpen(true)}>Add routine</button></div>
+  if (!open) return <div className="row add-routine-btn" data-setting={setting}><Button onClick={() => setOpen(true)} type="submit" size="sm">Add routine</Button></div>
   return (
     <form className="card stack add-routine" aria-label="Add routine" data-setting={setting} onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
@@ -113,8 +113,8 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
             <p className="hint">Runs are silent unless the Bot decides you should know.</p>
           </>}
       <div className="row gap">
-        <button type="submit" className="btn primary" disabled={busy || !name.trim() || !(reminderMode ? reminder : prompt).trim() || !bot} aria-busy={busy}>Add</button>
-        <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
+        <Button type="submit" disabled={busy || !name.trim() || !(reminderMode ? reminder : prompt).trim() || !bot} loading={busy} variant="primary">Add</Button>
+        <Button type="button" onClick={() => setOpen(false)}>Cancel</Button>
       </div>
     </form>
   )

@@ -92,10 +92,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .approval-intent { font-size: var(--fs-1); }
 .approval.pending .badge.pending { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .approval-actions { justify-content: flex-end; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding-top: var(--s-3); border-top: 1px solid var(--border); }
-.approval-actions .btn { border-radius: var(--radius-sm); }
-.approval-actions .btn.primary { order: 3; }
-.approval-actions .btn:not(.primary):not(.ghost) { order: 2; }
-.approval-actions .btn.ghost { order: 1; }
+.approval-actions .btn, .approval-actions .ui-btn { border-radius: var(--radius-sm); }
+.approval-actions .btn.primary, .approval-actions .ui-btn.primary { order: 3; }
+.approval-actions .btn:not(.primary):not(.ghost), .approval-actions .ui-btn:not(.primary):not(.ghost) { order: 2; }
+.approval-actions .btn.ghost, .approval-actions .ui-btn.ghost { order: 1; }
 .approval-more { order: 0; margin-left: 0; margin-right: auto; }
 .approval-actions .kbd { font-family: var(--mono); font-size: 11px; }
 .approval.resolved { animation: fade 0.22s var(--ease-out); max-width: 672px; }

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useAppOptional } from '../../context'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { useSourceBot } from './ViewerHeader'
+import { Button } from '../../ui'
 
 /** The Bot that made the file, else the chat's Bot, else an anonymous character: the face of every in-viewer state. */
 function Face({ agentId, mood, size = 48 }: { agentId?: string; mood: string; size?: number }) {
@@ -28,8 +29,8 @@ export const ViewerLoading = ({ name, agentId }: { name: string; agentId?: strin
 export function ViewerError({ name, message, agentId, onRetry, onDownload }: { name: string; message?: string; agentId?: string; onRetry?(): void; onDownload?(): void }) {
   return (
     <State agentId={agentId} mood="error" role="alert" title={`Could not open ${name}`} desc={message ?? 'The file is still in the Library, but the preview did not load.'}>
-      {onRetry && <button type="button" className="btn sm primary" onClick={onRetry}>Retry</button>}
-      {onDownload && <button type="button" className="btn sm" onClick={onDownload}>Download</button>}
+      {onRetry && <Button type="button" onClick={onRetry} variant="primary" size="sm">Retry</Button>}
+      {onDownload && <Button type="button" onClick={onDownload} size="sm">Download</Button>}
     </State>
   )
 }
@@ -38,7 +39,7 @@ export function ViewerError({ name, message, agentId, onRetry, onDownload }: { n
 export function ViewerEmpty({ name, agentId, botName, onAsk }: { name: string; agentId?: string; botName?: string; onAsk?(): void }) {
   return (
     <State agentId={agentId} mood="idle" title={`${name} is empty`} desc={`Start typing${botName ? `, or ask ${botName} to draft it` : ''}.`}>
-      {onAsk && botName && <button type="button" className="btn sm" onClick={onAsk}>Ask {botName} to draft</button>}
+      {onAsk && botName && <Button type="button" onClick={onAsk} size="sm">Ask {botName} to draft</Button>}
     </State>
   )
 }

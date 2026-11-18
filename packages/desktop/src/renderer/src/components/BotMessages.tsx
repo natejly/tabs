@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { exchangeStatus, filterExchanges, mutedFor } from '../lib/exchanges'
 import { formatRelative } from '../lib/format'
-import { Avatar, EmptyState, useNow } from '../ui'
+import { Avatar, EmptyState, useNow, Button } from '../ui'
 import { Icon } from './icons'
 
 /**
@@ -49,7 +49,7 @@ export function BotMessages({ crewId }: { crewId?: string }) {
                 <Icon name="chevron" size={11} />
                 {avatar(p.to)}<span className="truncate">{who(p.to)?.name ?? 'Deleted Bot'}</span>
                 <span className="spacer" />
-                <button type="button" className="btn sm" onClick={() => unmute(p.from, p.to)}>Unmute</button>
+                <Button type="button" onClick={() => unmute(p.from, p.to)} size="sm">Unmute</Button>
               </li>
             ))}
           </ul>

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { badgeOf, baseName } from '../lib/library'
 import { counter, excerpt, mediaType, previewMode, qlKey, when } from '../lib/quicklook'
-import { Avatar, modalOpen } from '../ui'
+import { Avatar, modalOpen, Button } from '../ui'
 import { Markdown } from './Markdown'
 import { saveFile, TrashDialog } from './FileMenu'
 import { thumbUrl } from './FileThumb'
@@ -108,7 +108,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
             <span className="ql-meta">{bot && <Avatar agent={bot} size={20} />}<span className="truncate">{[bot?.name, when(i.updatedAt)].filter(Boolean).join(' · ')}</span></span>
           </div>
           <span className="ql-count tnum" aria-live="polite">{counter(index, list.length)}</span>
-          <button type="button" className="btn sm ghost icon" aria-label="Close" title="Close (Esc)" onClick={onClose}><Icon name="x" size={16} /></button>
+          <Button type="button" aria-label="Close" title="Close (Esc)" onClick={onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={16} /></Button>
         </header>
         <div className="ql-body">
           <button type="button" className="ql-nav prev" aria-label="Previous file" disabled={index <= 0} onClick={() => onStep(-1)}><span className="chev-back"><Icon name="chevron" size={16} /></span></button>
@@ -116,12 +116,12 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
           <button type="button" className="ql-nav next" aria-label="Next file" disabled={index >= list.length - 1} onClick={() => onStep(1)}><Icon name="chevron" size={16} /></button>
         </div>
         <footer className="ql-actions">
-          <button type="button" className="btn" onClick={() => onBeside(i)}><Icon name="panel" size={14} />Open beside chat</button>
-          <button type="button" className="btn ql-ask" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} title={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)}><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : 'Ask about this'}</button>
+          <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />Open beside chat</Button>
+          <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} title={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : 'Ask about this'}</Button>
           <span className="grow" />
           {err && <span className="error-text ql-err" role="alert">{err}</span>}
-          {o.type !== 'doc' && <button type="button" className="btn ghost" onClick={() => void saveFile(ref).catch((e) => setErr(errText(e)))}><Icon name="arrowIn" size={14} />Download</button>}
-          <button type="button" className="btn ghost danger" onClick={() => setTrash(true)}><Icon name="trash" size={14} />Delete</button>
+          {o.type !== 'doc' && <Button type="button" onClick={() => void saveFile(ref).catch((e) => setErr(errText(e)))} variant="ghost"><Icon name="arrowIn" size={14} />Download</Button>}
+          <Button type="button" onClick={() => setTrash(true)} variant="danger"><Icon name="trash" size={14} />Delete</Button>
         </footer>
       </div>
       {trash && <TrashDialog f={ref} onClose={() => setTrash(false)} done={(p) => void p.then(onChanged).catch((e) => setErr(errText(e)))} />}
