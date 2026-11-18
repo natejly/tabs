@@ -99,7 +99,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     version: '1.0.0',
     description: 'Dictation and voice calls',
     tools: [speakTool, handbackTool],
-    settings: { fields: [{ key: 'voiceAckMs', kind: 'number', label: 'Spoken acknowledgement delay (ms)', min: 0, max: 5000, default: 1200, legacy: 'voiceAckMs' }] },
+    settings: { fields: [{ key: 'voiceAckMs', kind: 'number', label: 'Spoken acknowledgement delay (ms)', min: 0, max: 5000, default: 1200, legacy: 'voiceAckMs', device: true }] },
     guide: GUIDE,
     hot: [],
     outbound: [],

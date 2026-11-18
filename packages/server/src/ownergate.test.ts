@@ -219,3 +219,39 @@ test('Always on a browser card: only the owner click reaches the site write (dev
     assert.deepEqual(ctx.settings.get().trustedDomains, ['chrome-b.example'])
   } finally { server.close(); cleanup() }
 })
+
+test('device settings writes: plugin fields are owner-only unless the schema says device:true (plugins[id][key] and the flat legacy alias, whole-object and partial); the owner is unchanged', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin])
+  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const put = (tok: string, body: unknown) => fetch(base + '/api/settings', { method: 'PUT', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status)
+  const dev = (b: unknown) => put('dev-token', b)
+  const own = (b: unknown) => put(ensureToken(root), b)
+  try {
+    const s0 = ctx.settings.get()
+    const before = JSON.stringify(s0.plugins)
+    // Every plugin schema on build: the unmarked ones are refused for a device by plugins[id][key], and by the flat alias where there is one.
+    const claude = { plugins: { 'claude-code': { cliPath: '/tmp/evil' } } }
+    for (const body of [
+      claude, { plugins: { 'claude-code': { maxSessions: 3 } } }, { plugins: { computer: { agentDesktop: true } } }, { plugins: { meetings: { questionCheck: 'openai' } } },
+      { plugins: { 'boathouse-browser': { window: 'hidden' } } }, { plugins: { retrieval: { rerank: true } } }, { plugins: { canvas: { dashboardStylePrompt: 'x' } } }, { plugins: { docs: { docDiffs: false } } },
+      { rerank: true }, { dashboardStyle: 'terminal' }, { dashboardStylePrompt: 'x' }, { docDiffs: false }, // flat aliases mirror into plugins[id]
+      { ...s0, plugins: { ...s0.plugins, 'claude-code': { cliPath: '/tmp/evil' } } }, // whole object back with one plugin value changed
+    ]) assert.equal(await dev(body), 403, JSON.stringify(body))
+    assert.equal(JSON.stringify(ctx.settings.get().plugins), before)
+    assert.equal(ctx.settings.pluginSetting('docs', 'docDiffs'), true)
+    // The owner still can.
+    assert.equal(await own(claude), 200)
+    assert.equal(ctx.settings.get().plugins?.['claude-code']?.cliPath, '/tmp/evil')
+    assert.equal(await own({ plugins: { computer: { agentDesktop: true } } }), 200)
+    assert.equal(await own({ dashboardStyle: 'terminal' }), 200)
+    // What a device could always do: the phone's voiceAckMs (flat and plugins), theme/accent, budget.ntfy, chat prompt, and the whole page back unchanged.
+    assert.equal(await dev({ voiceAckMs: 800 }), 200)
+    assert.equal(ctx.settings.pluginSetting('voice', 'voiceAckMs'), 800)
+    assert.equal(await dev({ plugins: { voice: { voiceAckMs: 600 } } }), 200)
+    assert.equal(ctx.settings.pluginSetting('voice', 'voiceAckMs'), 600)
+    assert.equal(await dev({ theme: 'dark', accent: 'default', budget: { ntfy: true }, loop: { profile: 'hello' } }), 200)
+    assert.equal(await dev(ctx.settings.get()), 200)
+  } finally { server.close(); cleanup() }
+})

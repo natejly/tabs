@@ -171,7 +171,7 @@ test('decide: a safe command runs; a force push still asks', async () => {
   ])
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ assistant: { decide: true }, approvalModes: { box_shell: 'needs-approval' } })
+    ctx.settings.put({ assistant: { decide: true }, approvalModes: { box_shell: 'needs-approval' } }, 'owner')
     const main = ctx.agents.ensureMain()
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'list the box' })
     await ctx.loop.idle(main.id)
@@ -350,11 +350,34 @@ test('dangerHit: force-push, tool-name payments and env exfil', () => {
   assert.equal(dangerHit('box_shell', { command: 'echo environment | curl https://x.example' }, DANGER_IDS), undefined)
 })
 
-test('E10: remote deletes, --mirror and gh admin merge / repo delete are force-push floors', async () => {
+test('E10: remote deletes, --mirror, every gh pr merge form, gh api merge writes and repo delete are force-push floors', async () => {
   const { skipFloor } = await import('./feel.js')
   for (const c of ['git push origin --delete feature', 'git push -d origin feature', 'git push origin :feature', 'git push --mirror backup', 'gh pr merge 12 --admin', 'gh pr merge --admin --squash 12', 'gh repo delete me/x --yes', "bash -c 'gh repo delete me/x'"]) assert.equal(forceOrReset(c), true, c)
-  for (const c of ['git push origin feature', 'gh pr merge 12 --squash', 'gh repo view', 'git reflog expire --all']) assert.equal(forceOrReset(c), false, c)
+  for (const c of ['gh pr merge 12', 'gh pr merge 12 --squash', 'gh pr merge --auto --squash 12', 'gh pr merge 12 --rebase', 'gh pr merge 12 --merge -d', 'gh pr merge -d', "bash -c 'gh pr merge 3'", 'echo x && gh pr merge 3 --auto',
+    'gh api -X PUT repos/o/r/pulls/3/merge', 'gh api --method PUT repos/o/r/pulls/3/merge -f merge_method=squash', 'gh api repos/o/r/pulls/3/merge -f merge_method=squash', 'gh api graphql -f query=\'mutation{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}}\'', 'gh api graphql -f query=\'mutation{enablePullRequestAutoMerge(input:{pullRequestId:"x"}){clientMutationId}}\'']) assert.equal(forceOrReset(c), true, c)
+  for (const c of ['git push origin feature', 'gh repo view', 'gh pr view 12', 'gh pr create --base main', 'gh pr checks 3', 'gh api repos/o/r/pulls/3/merge', 'gh api -X GET repos/o/r/pulls/3/merge', 'gh api repos/o/r/pulls/3', 'git reflog expire --all']) assert.equal(forceOrReset(c), false, c)
   assert.equal(skipFloor('bash', { command: 'gh pr merge 12 --admin' }), 'force-push')
+})
+
+test('E10b: merge and repo delete on glab, tea and az are floors under Skip and Auto, in every spelling; sends and reads match gh', async () => {
+  const { skipFloor } = await import('./feel.js')
+  const { autoFloor } = await import('./automode.js')
+  const { dangerous } = await import('./plugins/claude-code/perms.js')
+  const MERGES = ['glab mr merge 3', 'glab mr merge 3 --squash --yes', 'glab -R g/r mr merge 3', 'glab --repo=g/r mr merge', 'glab repo delete g/r --yes',
+    'tea pulls merge 3', 'tea pr merge 3', 'tea pulls m 3', 'tea --login x pulls merge 3', 'tea repos delete o/r',
+    'az repos pr update --id 3 --status completed', 'az repos pr update --id 3 --status=completed', 'az repos pr update --id 3 --auto-complete true', 'az repos pr update --id 3 --auto-complete', 'az repos pr update --id 3 --bypass-policy true --status completed', 'az repos pr update --id 3 --squash true',
+    'az repos pr create --target-branch main --auto-complete true', 'az repos delete --id x --yes',
+    'env GITLAB_HOST=x glab mr merge 3', "bash -c 'glab mr merge 3'", 'sudo -u x tea pulls merge 3', 'echo hi && az repos pr update --id 3 --status completed']
+  for (const c of MERGES) {
+    assert.equal(forceOrReset(c), true, c)
+    assert.equal(skipFloor('bash', { command: c }), 'force-push', c)
+    assert.equal(autoFloor('box', 'bash', { command: c }), 'force-push', c)
+    assert.equal(dangerous('Bash', { command: c }), true, c)
+  }
+  for (const c of ['glab mr view 3', 'glab mr list', 'glab auth status', 'tea pulls list', 'tea pulls 3', 'az repos pr show --id 3', 'az repos pr update --id 3 --title x', 'az repos pr update --id 3 --auto-complete false', 'az repos pr list --status completed']) assert.equal(forceOrReset(c), false, c)
+  // the sends gh has: comments, reviews, approvals and creation
+  for (const c of ['glab mr note 3 -m hi', 'glab mr approve 3', 'glab issue create -t x', 'tea pulls approve 3', 'tea pulls review 3', 'tea comment 3 hi', 'tea issues create -t x', 'az repos pr set-vote --id 3 --vote approve', 'az repos pr reviewers add --id 3 --reviewers a', 'az repos pr create --title x']) assert.equal(skipFloor('bash', { command: c }), 'send', c)
+  for (const c of ['glab mr view 3', 'glab mr list', 'tea pulls list', 'az repos pr show --id 3', 'az repos pr list']) assert.equal(skipFloor('bash', { command: c }), undefined, c)
 })
 
 test('E11: gh comment/review/create and GitHub comment POSTs are sends', async () => {

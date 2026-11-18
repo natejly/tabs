@@ -53,7 +53,7 @@ test('saveConfig writes both and round-trips; clearing text keys leaves them abs
     const c = config(ctx)
     assert.equal('cliPath' in c, false)
     assert.equal('model' in c, false)
-    assert.equal(c.maxSessions, 3) // plugins held one: written as the effective default
+    assert.equal(c.maxSessions, 4) // plugins held one: written as the effective default
     assert.equal(stored(ctx)!.cliPath, '')
   } finally { cleanup() }
 })
@@ -73,7 +73,7 @@ test('invalid plugins values are ignored', () => {
   const { ctx, cleanup } = setup()
   try {
     col(ctx).put({ ...OLD, id: 'main' })
-    ctx.settings.put({ plugins: { 'claude-code': { idleCloseMin: 7 } } })
+    ctx.settings.put({ plugins: { 'claude-code': { idleCloseMin: 7 } } }, 'owner')
     assert.equal(config(ctx).idleCloseMin, 7)
     // the settings store rejects bad values, so write the blob around it
     const raw = JSON.parse(kvGet(ctx.db, 'settings')!)

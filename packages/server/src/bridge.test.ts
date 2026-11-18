@@ -85,7 +85,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
 
     // No machine yet -> `mac` is unavailable: its tools are not offered, so the call is refused
     const main = ctx.agents.ensureMain()
-    ctx.settings.put({ approvalModes: { host_shell: 'always-allow' } })
+    ctx.settings.put({ approvalModes: { host_shell: 'always-allow' } }, 'owner')
     const noMachine = new FakeClaude([[toolUse('h0', 'host_shell', { command: 'x' })], [text('ok')]])
     ctx.claude = noMachine
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'pre', text: 'try' })
