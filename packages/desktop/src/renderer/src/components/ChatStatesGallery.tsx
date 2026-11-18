@@ -9,6 +9,7 @@ import { Button } from '../ui'
 import { ChatEntries } from './entries/reactions'
 import { EntryView } from './entries/EntryView'
 import { ToolGroup } from './entries/ToolGroup'
+import { ApprovalPlaceholder } from './entries/ApprovalCard'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { SteerDock } from './SteerPlan'
 import { Presence } from './Presence'
@@ -101,7 +102,7 @@ export function ChatStatesGallery() {
   return (
     <StaticAppProvider value={app}>
       <ChatEntries.Provider value={{ entries: all }}>
-        <div className="cs-page bot-scope" id="chat-states" style={botStyle(fx.BOT.color)}>
+        <div className="cs-page chat bot-scope" id="chat-states" style={botStyle(fx.BOT.color)}>
           <header className="cs-bar">
             <h1>Chat states</h1>
             <Button size="sm" aria-pressed={theme === 'light'} onClick={() => setTheme('light')}>Light</Button>
@@ -124,10 +125,21 @@ export function ChatStatesGallery() {
             <Section id="tool-group-failed" title="Tool group, one failed"><Col>{group(fx.tools.failed)}</Col></Section>
             <Section id="tool-card-long-command" title="Single tool card, long command"><Col>{group(fx.tools.single)}</Col></Section>
 
+ 
+            <Section id="tool-group-failed-many" title="Tool group, two failed"><Col>{group(fx.tools.failedMany)}</Col></Section>
+            <Section id="tool-group-red-bot" title="Red Bot: done group, then a failed group (the dots differ)">
+              <div className="bot-scope" style={botStyle('#e5484d')}><Col>{group(fx.tools.done)}{group(fx.tools.failed)}</Col></div>
+            </Section>
+
             <Section id="approval-pending" title="Approval, pending"><Col>{item(fx.approvals.pending)}</Col></Section>
             <Section id="approval-approved" title="Approval, approved"><Col>{item(fx.approvals.approved)}</Col></Section>
             <Section id="approval-denied" title="Approval, denied"><Col>{item(fx.approvals.denied)}</Col></Section>
             <Section id="approval-expired" title="Approval, expired"><Col>{item(fx.approvals.expired)}</Col></Section>
+ 
+            <Section id="approval-browser-named" title="Approval, approved browser click (server form)"><Col>{item(fx.approvals.browserNamed)}</Col></Section>
+            <Section id="approval-browser-legacy" title="Approval, approved browser click (saved row with a ref)"><Col>{item(fx.approvals.browserLegacy)}</Col></Section>
+            <Section id="approval-placeholder" title="Approval, placeholder while the card loads"><Col><ApprovalPlaceholder /></Col></Section>
+            <Section id="approval-placeholder-resolved" title="Approval, placeholder (resolved one-liner)"><Col><ApprovalPlaceholder resolved /></Col></Section>
             <Section id="approval-browser" title="Approval, browser step"><Col>{item(fx.approvals.browser)}</Col></Section>
 
             <Section id="plan-record" title="Plan card in the transcript"><Col>{item(fx.planEntry(fx.plans.expanded.todos))}</Col></Section>
