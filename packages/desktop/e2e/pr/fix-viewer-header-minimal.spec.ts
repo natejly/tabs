@@ -128,7 +128,7 @@ const contrast = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b
 const PANEL_PATH = 'M2.5 3h11v10h-11zM10 3v10' // icons.tsx `panel`
 async function newPage(page: Page) {
   await page.keyboard.press('ControlOrMeta+t')
-  const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter')
+  const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter')
   await dismissAddress(page)
 }
 
@@ -150,7 +150,7 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
     const o = (await open.boundingBox())!
     expect(o.x + o.width, `${name}: Open inside the window`).toBeLessThanOrEqual(page.viewportSize()?.width ?? 1e5)
     if ((await layout()) !== 'hidden') {
-      const edge = await rail.locator('.bs-list').evaluate((l) => Math.min(l.getBoundingClientRect().right, (l.lastElementChild as HTMLElement).getBoundingClientRect().right))
+      const edge = await rail.locator('.bs').evaluate((b) => Math.min(b.getBoundingClientRect().right, ...[...b.children].map((c) => c.getBoundingClientRect().right).filter((r) => r > 0).slice(-1))) // the strip's last control: the last tab, or the All tabs chevron when they overflow
       expect(o.x - edge, `${name}: Open sits right after the last tab`).toBeGreaterThanOrEqual(0)
       expect(o.x - edge, `${name}: Open sits right after the last tab`).toBeLessThanOrEqual(12)
     }
@@ -163,7 +163,7 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
       expect(Math.abs(j.bottom - j.rail), `${name}: tab foot meets the Stage`).toBeLessThanOrEqual(1)
       // Rendered colours: the bar (padding above the tab) against the lit tab. Dark needs a visible step (>= 1.15); the measured value is logged.
       const tb = (await on.boundingBox())!
-      const bar = await pixel(page, tb.x + tb.width / 2, tb.y - 4), tab = await pixel(page, tb.x + 3, tb.y + tb.height - 6)
+      const bar = await pixel(page, tb.x + tb.width / 2, tb.y - 4), tab = await pixel(page, tb.x + tb.width / 2, tb.y + tb.height - 3)
       const ratio = contrast(bar, tab)
       console.log(`rail vs lit tab (${theme}, ${name}): bar rgb(${bar}) tab rgb(${tab}) contrast ${ratio.toFixed(3)}`)
       if (theme === 'dark') expect(ratio, `${name}: dark bar vs active tab`).toBeGreaterThanOrEqual(1.15)
@@ -188,8 +188,9 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
   // 8+ tabs: every one is reachable (the strip shrinks to 64px, then scrolls).
   const tabs = rail.locator('.bs-tab')
   expect(await tabs.count()).toBeGreaterThanOrEqual(8)
-  await tabs.last().click(); await expect(tabs.last()).toHaveClass(/\bon\b/)
-  await tabs.first().click(); await expect(tabs.first()).toHaveClass(/\bon\b/)
+  await dismissAddress(page) // a blank page asks where to go: close the box before clicking tabs
+  await tabs.last().locator('[role="tab"]').first().click(); await expect(tabs.last()).toHaveClass(/\bon\b/); await dismissAddress(page)
+  await tabs.first().locator('[role="tab"]').first().click(); await expect(tabs.first()).toHaveClass(/\bon\b/)
   await page.waitForTimeout(400)
   await page.screenshot({ path: shotPath('viewer-header-minimal', `${tag}-rail-8tabs.png`) })
   await env.app.evaluate(({ BrowserWindow }, [w, h]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(w!, h!) }, [size.width, size.height])
