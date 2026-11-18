@@ -1,10 +1,9 @@
 import type { Effort, ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
-import { createPortal } from 'react-dom'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
-import { Tip } from '../ui'
+import { Button, Popover, Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
 import { groupModels, modelName, useProviders } from './ModelSelect'
@@ -70,11 +69,10 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [err, setErr] = useState('')
-  const [at, setAt] = useState<{ bottom: number; right: number } | null>(null)
+  const [lift, setLift] = useState(4) // gap between the trigger and the popover: clears the whole composer, so it never sits on the text field
   const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
   const root = useRef<HTMLSpanElement>(null)
-  const pop = useRef<HTMLDivElement>(null)
-  const search = useRef<HTMLInputElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const uid = useId()
 
   const agent = agents.find((a) => a.id === agentId)
@@ -98,32 +96,21 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   }, [current, alwaysEffort])
   const hasEffort = alwaysEffort || !!caps?.reasoning
 
-  useEffect(() => {
-    if (!open) return
-    const away = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node)) setOpen(false) }
-    // Esc closes from anywhere (focus may be on the trigger or a row, not the search box); outside click and a resize close it too.
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
-    const shut = () => setOpen(false)
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', esc, true)
-    window.addEventListener('resize', shut)
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); window.removeEventListener('resize', shut) }
-  }, [open])
-  useEffect(() => { if (open) search.current?.focus() }, [open])
   useEffect(() => { document.getElementById(`${uid}-o${active}`)?.scrollIntoView({ block: 'nearest' }) }, [active, uid, open])
 
   const toggle = () => {
     if (open) return setOpen(false)
     if (routes.length === 0) return emit('navigate', 'settings:models') // nothing connected: the picker is a way to connect one
     const r = curRow?.route ?? routes[0]?.key ?? ''
-    // Anchor above the whole composer (not the footer row), so the popover never sits on the text field.
-    const box = (root.current?.closest('.composer-meta')?.parentElement?.querySelector('.composer') ?? root.current)?.getBoundingClientRect()
-    if (box) setAt({ bottom: window.innerHeight - box.top + 8, right: Math.max(8, window.innerWidth - box.right) })
+    // Sit above the whole composer (not the footer row): lift by the distance from the trigger to the composer's top edge.
+    const box = root.current?.closest('.composer-meta')?.parentElement?.querySelector('.composer')?.getBoundingClientRect()
+    const at = trigger.current?.getBoundingClientRect()
+    setLift(box && at ? Math.max(4, at.top - box.top + 8) : 4)
     setRoute(r); setQ(''); setErr('')
     setActive(Math.max(0, rows.filter((x) => x.route === r).findIndex((x) => x.id === current)))
     setOpen(true)
   }
-  const close = () => { setOpen(false); root.current?.querySelector<HTMLElement>('.mp-trigger')?.focus() } // Tip owns the trigger's ref, so find it by class
+  const close = () => setOpen(false) // Popover returns focus to the trigger
   const pick = (id: string) => {
     // The global default is stored as '' so the Bot keeps following it.
     api.updateAgent(agentId, { model: id === defaultId ? '' : id }).then(() => refreshAgents()).catch((e) => setErr(e instanceof Error ? e.message : 'Could not change the model'))
@@ -139,25 +126,25 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   return (
     <span className="mp" ref={root}>
       <Tip label={tipText} side="top">
-        <button type="button" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
+        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
           disabled={!list} title={list && routes.length === 0 ? 'Connect a model provider' : undefined} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
           {hasEffort && <span className="mp-effort">{cap(settings.effort)}</span>}
-        </button>
+        </Button>
       </Tip>
-      {open && shown && createPortal(
-        <div ref={pop} className="mp-pop" role="dialog" aria-label="Choose a model" style={at ?? undefined} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
+      {open && shown && (
+        <Popover anchor={trigger} onClose={close} side="top" align="end" offset={lift} role="dialog" label="Choose a model" className="mp-card">
           <div className="mp-rail" role="group" aria-label="Where the model runs">
             {routes.map((r) => (
-              <button key={r.key} type="button" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} title={r.tip} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><ProviderLogo model={RAIL_LOGO[r.key]} size={16} fallback={<Mark id={r.mark} size={16} />} /><span className="mp-route-name">{r.title}</span></button>
+              <Button key={r.key} variant="ghost" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><ProviderLogo model={RAIL_LOGO[r.key]} size={16} fallback={<Mark id={r.mark} size={16} />} /><span className="mp-route-name">{r.title}</span></Button>
             ))}
             <span className="spacer" />
-            <button type="button" className="mp-route" title="Connect another provider" aria-label="Connect another provider" onClick={() => { setOpen(false); emit('navigate', 'settings:models') }}><Icon name="plus" size={16} /><span className="mp-route-name">Add</span></button>
+            <Button variant="ghost" className="mp-route" aria-label="Connect another provider" onClick={() => { setOpen(false); emit('navigate', 'settings:models') }}><Icon name="plus" size={16} /><span className="mp-route-name">Add</span></Button>
           </div>
           <div className="mp-main">
             <div className="mp-head"><strong>{needle ? 'All models' : shown.title}</strong><span className="mp-sub">{needle ? 'Every connected route' : sub}</span></div>
-            <input ref={search} type="search" className="mp-search" placeholder="Search models" aria-label="Search models" role="combobox" aria-expanded aria-controls={`${uid}-list`} aria-activedescendant={visible[active] ? `${uid}-o${active}` : undefined}
+            <input data-autofocus type="search" className="mp-search" placeholder="Search models" aria-label="Search models" role="combobox" aria-expanded aria-controls={`${uid}-list`} aria-activedescendant={visible[active] ? `${uid}-o${active}` : undefined}
               value={q} onChange={(e) => { setQ(e.target.value); setActive(0) }}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (visible.length) setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + visible.length) % visible.length) }
@@ -184,8 +171,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               </div>
             )}
           </div>
-        </div>,
-        document.body,
+        </Popover>
       )}
     </span>
   )

@@ -133,16 +133,17 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 
 /* The page chip (composer and sent bubble): one compact pill, like the other attachment chips. */
 .page-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; height: 28px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-1); }
-.page-chip-main { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 10px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; cursor: pointer; }
-.page-chip-main:hover { color: var(--text); background: var(--surface-hover); }
+.ui-btn.page-chip-main { flex: 0 1 auto; gap: 0; min-width: 0; height: 100%; padding: 0 10px; border-radius: inherit; color: inherit; font-size: var(--fs-1); line-height: normal; }
+.ui-btn.page-chip-main .ui-btn-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.ui-btn.page-chip-main:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
 .page-chip-label { flex: none; color: var(--text); font-weight: 600; }
 .page-chip-host { min-width: 0; color: var(--text-2); }
-.page-chip-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: 2px; padding: 0; border: 0; border-radius: var(--radius-full); background: none; color: var(--text-3); cursor: pointer; }
-.page-chip-x:hover { color: var(--text); background: var(--surface-hover); }
+.ui-btn.page-chip-x { flex: none; width: 24px; height: 24px; margin-right: 2px; padding: 0; border-radius: var(--radius-full); color: var(--text-3); }
+.ui-btn.page-chip-x:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
 .page-chip-main + .page-chip-x { margin-left: -4px; }
 .favicon { flex: none; border-radius: 3px; object-fit: contain; }
 .page-chip-wrap { position: relative; display: inline-flex; align-self: flex-start; max-width: 100%; margin: 0 var(--s-1) var(--s-1); }
-.page-chip-pop { position: absolute; z-index: 30; left: 0; bottom: calc(100% + 6px); width: 280px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-2); color: var(--text); font-size: var(--fs-2); }
+[data-ui-layer].page-chip-card { display: flex; flex-direction: column; gap: 8px; width: 280px; padding: 12px; font-size: var(--fs-2); }
 .page-chip-title { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .page-text-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .page-text-toggle .hint { margin-left: auto; }

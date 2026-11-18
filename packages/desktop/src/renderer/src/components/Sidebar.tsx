@@ -1,6 +1,6 @@
 import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { prefetchChat } from '../lib/chatCache'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
@@ -17,7 +17,7 @@ import { CALLS } from '../lib/bean'
 import './rail-bots.css'
 import './rail-fidelity.css'
 import { BotCrewmate } from './crewmate/BotCrewmate'
-import { ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
+import { ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -68,15 +68,10 @@ function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
   anchor: string; label: string; initial: string; saveOnBlur: boolean; onSubmit(name: string): void; onDone(): void
 }) {
   const [name, setName] = useState(initial)
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const [tile] = useState(() => ({ current: document.querySelector<HTMLElement>(`.rail [data-id="${anchor}"]`) })) // the rail tile or row it hangs off, found once
   const input = useRef<HTMLInputElement>(null)
   const done = useRef(false)
-  useLayoutEffect(() => {
-    const r = document.querySelector(`.rail [data-id="${anchor}"]`)?.getBoundingClientRect()
-    setAt(r ? { x: r.right + 10, y: r.top + r.height / 2 } : { x: 80, y: 120 })
-  }, [anchor])
-  useEffect(() => { input.current?.select() }, [at])
-  if (!at) return null
+  useEffect(() => { input.current?.select() }, [])
   const finish = (save: boolean) => {
     if (done.current) return
     done.current = true
@@ -84,11 +79,15 @@ function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
     if (save && n && n !== initial) onSubmit(n)
     onDone()
   }
+  // Popover closes on Escape and on an outside press: Escape cancels, an outside press saves (as blur does), so tell them apart by the event that is running.
+  const dismiss = () => finish((window.event as KeyboardEvent | undefined)?.key === 'Escape' ? false : saveOnBlur)
   return (
-    <form className="rail-rename" style={{ left: at.x, top: at.y }} onSubmit={(e) => { e.preventDefault(); finish(true) }} role="dialog" aria-label={label}>
-      <input ref={input} autoFocus value={name} maxLength={60} aria-label={label} placeholder="Crew name" onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(false) } }} onBlur={() => finish(saveOnBlur)} />
-    </form>
+    <Popover anchor={tile.current ? tile : { x: 80, y: 120 }} onClose={dismiss} side="right" align="center" offset={10} role="dialog" label={label} className="rail-rename-card">
+      <form onSubmit={(e) => { e.preventDefault(); finish(true) }}>
+        <input ref={input} data-autofocus value={name} maxLength={60} aria-label={label} placeholder="Crew name" onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(false) } }} onBlur={() => finish(saveOnBlur)} />
+      </form>
+    </Popover>
   )
 }
 
