@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import { Button, Checkbox, Combobox, ContextMenu, Dialog, Menu, MenuTrigger, Popover, PopoverTrigger, RadioGroup, SegmentedControl, Select, Switch, ToastHost, Tooltip, toast } from '../ui/index'
+import { Button, Checkbox, Combobox, ContextMenu, Dialog, Menu, MenuTrigger, Popover, PopoverTrigger, RadioGroup, SegmentedControl, Select, Switch, Tooltip } from '../ui/index'
 import type { MenuEntry } from '../ui/index'
 import { askConfirm, ConfirmHost } from '../ui'
 import { useRef } from 'react'
+import { showError, showToast, ToastLayer } from '../lib/toast'
 
 const MODELS = ['Balanced', 'Fast', 'Deep']
 const ZONES = ['Berlin', 'Lisbon', 'London', 'Madrid', 'New York', 'Oslo', 'Paris', 'Rome', 'Tokyo', 'Vienna']
 
 /** `#primitives` dev gallery: every shared primitive mounted for the e2e spec and the screenshots. Reached only by hash. */
+const LONG_NOTE = "Moved 12 files to Trash. Restore them from Trash within 30 days; after that they are deleted for good and can't be recovered."
+const LONG_ERR = "Couldn't reach the model provider after 3 retries: 529 overloaded_error (request req_011CV8). Check your connection, or pick another model in Settings > Models."
 export function PrimitivesGallery() {
   const [seg, setSeg] = useState('chat')
   const [model, setModel] = useState('Balanced')
@@ -76,8 +79,11 @@ export function PrimitivesGallery() {
         <Button data-testid="p-confirm-danger" onClick={() => void askConfirm({ title: 'Delete this chat?', body: 'This cannot be undone.', confirmLabel: 'Delete', danger: true }).then((ok) => setLast(ok ? 'confirmed' : 'cancelled'))}>Confirm danger</Button>
         <Button data-testid="p-confirm" onClick={() => void askConfirm({ title: 'Send this reply?', confirmLabel: 'Send' }).then((ok) => setLast(ok ? 'confirmed' : 'cancelled'))}>Confirm</Button>
         <Button data-testid="p-dlg-bare" onClick={() => setBare(true)}>Dialog bare</Button>
-        <Button data-testid="p-toast" onClick={() => toast('Chat archived', { action: { label: 'Undo', onClick: () => setLast('Undo') } })}>Toast</Button>
-        <Button data-testid="p-toast-err" onClick={() => toast('Could not send', { kind: 'error', action: { label: 'Retry', onClick: () => setLast('Retry') } })}>Error toast</Button>
+        <Button data-testid="p-toast" onClick={() => showToast('Chat archived', { undo: { label: 'Undo', run: () => setLast('Undo') } })}>Toast</Button>
+        <Button data-testid="p-toast-err" onClick={() => showError('Could not send')}>Error toast</Button>
+        <Button data-testid="p-toast-long" onClick={() => showToast(LONG_NOTE)}>Long toast</Button>
+        <Button data-testid="p-toast-long-err" onClick={() => showError(LONG_ERR)}>Long error</Button>
+        <textarea data-testid="p-ta" aria-label="Scratch" rows={1} />
         <Tooltip label="Hover or focus me" shortcut="⌘K"><Button data-testid="p-tip-btn" variant="ghost" icon="info" aria-label="Info" /></Tooltip>
       </section>
       {dlg && (
@@ -88,7 +94,7 @@ export function PrimitivesGallery() {
       )}
       {bare && <Dialog bare label="Command palette" className="palette" scrimClassName="palette-backdrop" onClose={() => setBare(false)}><input aria-label="Search" placeholder="Open anything" /></Dialog>}
       <ConfirmHost />
-      <ToastHost />
+      <ToastLayer />
     </div>
   )
 }

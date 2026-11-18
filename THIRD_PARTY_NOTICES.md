@@ -31,3 +31,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## sileo
+
+Toasts (`packages/desktop/src/renderer/src/lib/toast.tsx`) use the [sileo](https://github.com/hiaaryan/sileo)
+npm package, MIT licensed (`sileo@0.1.6`; the package ships no separate LICENSE file). It depends on `motion`
+(Framer Motion, MIT).

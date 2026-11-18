@@ -36,7 +36,7 @@ const open = async (page: Page, name: string) => {
 }
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const say = async (page: Page, text: string) => { await box(page).fill(text); await box(page).press('Enter') }
-const toast = (page: Page, text: string) => expect(page.locator('.toast-region .toast, .composer .toast').filter({ hasText: text }).first()).toBeVisible()
+const toast = (page: Page, text: string) => expect(page.locator('[data-sileo-toast]').filter({ hasText: text }).first()).toBeVisible()
 const shot = async (page: Page, target: ReturnType<Page['locator']>, name: string, env: { theme: string; size: { width: number } }) => {
   if (!SHOTS) return
   mkdirSync(SHOTS, { recursive: true })
