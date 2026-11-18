@@ -332,7 +332,7 @@ export async function createMission(ctx: Ctx, b: CreateInput): Promise<MissionVi
   if (!crew) throw new HttpError(404, 'No such crew')
   if (missions(ctx).list().some((x) => x.crewId === crew.id && isActive(x))) throw new HttpError(409, 'This crew already has an active mission')
   const members = crew.memberIds.filter((id) => ctx.agents.get(id))
-  const leadId = b.leadId ?? (members.includes(crew.leadId) ? crew.leadId : members[0])
+  const leadId = b.leadId ?? members[0] // crews have no fixed lead since the group-chat redesign
   if (!leadId || !members.includes(leadId)) throw new HttpError(400, b.leadId ? 'The lead must be a crew member' : 'The crew has no members')
   const goal = b.goal.trim()
   const title = goal.split('\n')[0]!.trim()

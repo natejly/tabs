@@ -49,7 +49,7 @@ export function save(ctx: Ctx, m: Mission): Mission {
 /** A side thread of the Bot, shown as a tab. The Bot's open chat is left alone. */
 export function createThread(ctx: Ctx, agentId: string, title: string): string {
   const id = uid(), at = Date.now()
-  threadStore(ctx).put({ id, agentId, title: title.slice(0, 80), createdAt: at, lastActivityAt: at, lastReplyAt: 0, seenAt: at })
+  threadStore(ctx).put({ id, agentId, title: title.slice(0, 80), createdAt: at, lastActivityAt: at })
   pushThreads(ctx, agentId)
   return id
 }
