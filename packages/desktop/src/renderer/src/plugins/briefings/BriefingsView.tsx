@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { errText, req } from '../../api'
 import { useApp } from '../../context'
 import { ErrorBanner, Sec as CSec } from '../../pages/common'
-import { Field, Switch, Button } from '../../ui'
+import { Field, Switch, Button, Select } from '../../ui'
 
 interface Config {
   agentId: string | null
@@ -66,9 +66,7 @@ export function BriefingsView({ setting }: { setting?: string; plugin?: AppRow; 
       <Sec title="Daily brief and meeting cards" setting={setting}>
         <p className="hint">The daily brief is a routine on your main Bot: run, pause or delete it in its Routines list, or ask the Bot to change its time or what it covers.</p>
         <Field label="Post meeting cards in">{(id) => (
-          <select id={id} value={bot} onChange={(e) => save({ ...cfg, agentId: bots.find((a) => a.id === e.target.value)?.isMain ? null : e.target.value })}>
-            {bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
+          <Select id={id} label="Post meeting cards in" value={bot} onChange={(v) => save({ ...cfg, agentId: bots.find((a) => a.id === v)?.isMain ? null : v })} options={bots.map((a) => ({ value: a.id, label: a.name }))} />
         )}</Field>
       </Sec>
       <Sec title="Before meetings" off={!t.enabled}>
@@ -76,9 +74,7 @@ export function BriefingsView({ setting }: { setting?: string; plugin?: AppRow; 
         {t.enabled && (
           <>
             <Field label="Lead time">{(id) => (
-              <select id={id} value={t.leadMinutes} onChange={(e) => setT({ leadMinutes: Number(e.target.value) })}>
-                {(LEADS.includes(t.leadMinutes) ? LEADS : [t.leadMinutes, ...LEADS]).map((x) => <option key={x} value={x}>{x} minutes before</option>)}
-              </select>
+              <Select id={id} label="Lead time" value={String(t.leadMinutes)} onChange={(v) => setT({ leadMinutes: Number(v) })} options={(LEADS.includes(t.leadMinutes) ? LEADS : [t.leadMinutes, ...LEADS]).map((x) => ({ value: String(x), label: `${x} minutes before` }))} />
             )}</Field>
             <Toggle title="Show related notes" checked={t.related} onChange={(v) => setT({ related: v })} />
             <Toggle title="Also buzz my phone" checked={t.notify} onChange={(v) => setT({ notify: v })} />

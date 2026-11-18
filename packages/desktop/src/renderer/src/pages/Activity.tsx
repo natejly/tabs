@@ -7,7 +7,7 @@ import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAud
 import { formatRelative } from '../lib/format'
 import { isMock, mockAudit } from '../lib/mock'
 import { useDevMode } from '../lib/devMode'
-import { Avatar, EmptyState, SkeletonList, Switch, useNow, Button } from '../ui'
+import { Avatar, EmptyState, SkeletonList, Switch, useNow, Button, Select } from '../ui'
 import { BotMessages } from '../components/BotMessages'
 import { ErrorBanner, Sec } from './common'
 import { takeAutomated } from '../lib/tour'
@@ -112,10 +112,7 @@ export function Activity() {
       {!unavailable && (
       <div className="activity-filters">
         <div className="activity-toolbar">
-        <select aria-label="Bot" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-          <option value="">All Bots</option>
-          {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
+        <Select label="Bot" className="inline" value={agentId} onChange={setAgentId} options={[{ value: '', label: 'All Bots' }, ...agents.map((a) => ({ value: a.id, label: a.name }))]} />
         <input type="search" aria-label="Search activity" placeholder="Search activity…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <div className="chip-row" role="group" aria-label="Kind">
