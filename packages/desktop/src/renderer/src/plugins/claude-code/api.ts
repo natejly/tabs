@@ -15,6 +15,7 @@ export const codeApi = {
   /** The repo's origin branches (`origin/main`), for the Base select. */
   branches: async (repoId: string) => (await req<{ branches: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/branches`)).branches,
   session: (id: string) => req<CodeSession>('GET', `${B}/sessions/${id}`),
+  stop: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/stop`),
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
   /** The task's changes against its base, per file with a capped patch. 409 with a plain reason when the folder is gone. */
   diff: (id: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff`),

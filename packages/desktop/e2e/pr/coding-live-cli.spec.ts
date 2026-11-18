@@ -47,9 +47,9 @@ test('typing into a live interactive Claude Code log sends input directly', asyn
   }, { agentId: env.throwaway, sessionId })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   const card = page.locator('.wg').filter({ hasText: 'refactor' })
-  await card.locator('.cc-more > summary').click()
-  await card.getByRole('button', { name: 'Log', exact: true }).click()
-  await page.locator('.stage-item[data-kind="viewer"]').getByTestId('code-term').click()
+  await card.getByRole('button', { name: 'Open', exact: true }).click()
+  await page.locator('.stage-item[data-kind="code"]').getByRole('button', { name: 'Take over' }).click() // watch-only until Take over
+  await page.locator('.stage-item[data-kind="code"]').getByTestId('code-term').click()
   await page.keyboard.type('y')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))).toContain('y')
 })
