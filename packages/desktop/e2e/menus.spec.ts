@@ -129,6 +129,7 @@ test.describe('select-like controls', () => {
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
     const tabs = page.locator('.set-nav [role=tab]')
+    await tabs.first().waitFor() // the nav renders a beat after the click
     const count = await tabs.count()
     expect(count).toBeGreaterThan(5)
     let selects = 0

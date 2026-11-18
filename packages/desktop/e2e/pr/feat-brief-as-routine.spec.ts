@@ -73,7 +73,7 @@ test('the Details pane menu has Edit, and it edits instructions in place', async
   await page.keyboard.press('ControlOrMeta+i')
   const pane = await openStagePanel(page, 'Details')
   await pane.getByRole('button', { name: 'More for Pane edit', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Bot settings' }).click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click() // the routine row's own menu (not the Bot's)
   await pane.getByLabel('Instructions').fill('new words')
   await pane.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(async () => ((await call('GET', '/api/routines')) as any[]).find((x) => x.id === r.id)?.prompt).toBe('new words')

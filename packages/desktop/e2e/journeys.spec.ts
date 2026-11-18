@@ -247,7 +247,7 @@ test('journey 4: genui card in chat, open in panel', async ({ page, env }, info)
   await page.keyboard.press('Escape')
 })
 
-test('journey 5: settings, bubbles, dev budget, google permissions, backup', async ({ page, env }, info) => {
+test('journey 5: settings, no bubbles row, dev budget, google permissions, backup', async ({ page, env }, info) => {
   const shot = shooter(page, 'settings', info)
   execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO google_account(id, agent_id, data) VALUES('acct1', NULL, '${JSON.stringify({ id: 'acct1', email: 'sam@example.com', color: 'blue', refresh: 'x', connectedAt: Date.now(), perms: { gmail: 'read', calendar: 'read', drive: 'read' } })}')`])
   await page.reload()
@@ -261,13 +261,9 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await expect(page.getByRole('tab', { name: 'Agent tuning' })).toHaveCount(0)
   await openSettingsPage(page, 'Advanced') // the Dev mode switch is on Advanced
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.getByRole('tab', { name: 'General', exact: true }).click() // Message bubbles live on General, under More
-  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
-  const bubbles = page.getByLabel('Message bubbles')
-  await bubbles.selectOption('off')
-  await expect(bubbles).toHaveValue('off')
+  await page.getByRole('tab', { name: 'General', exact: true }).click()
+  await expect(page.getByLabel('Message bubbles')).toHaveCount(0) // removed: one fixed look (settings-registry REMOVED)
   await shot('bubbles-off')
-  await bubbles.selectOption('auto')
   await page.getByRole('tab', { name: 'Agent tuning' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
