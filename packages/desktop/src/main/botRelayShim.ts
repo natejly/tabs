@@ -13,7 +13,7 @@ export interface BotWc {
   debugger: { isAttached(): boolean; attach(version?: string): void; sendCommand(method: string, params?: object): Promise<unknown> }
 }
 export interface CdpCookie { name: string; value: string; domain?: string; path?: string; expires?: number; size?: number; httpOnly?: boolean; secure?: boolean; session?: boolean; sameSite?: string; url?: string }
-export interface ActEvent { kind: 'click' | 'type'; rect: { x: number; y: number; w: number; h: number } }
+export interface ActEvent { kind: 'click' | 'type'; /** "Clicking" or "Typing": generic, never page data. */ caption: string; rect: { x: number; y: number; w: number; h: number } }
 interface Rect { x: number; y: number; w: number; h: number }
 /** Bounding box of a CDP quad (8 numbers), or null when it is not one. */
 export function quadRect(q: unknown): Rect | null {
@@ -134,11 +134,11 @@ export class BotShim {
       if (method === 'Input.dispatchMouseEvent' && p.type === 'mousePressed') {
         const x = Number(p.x), y = Number(p.y)
         const r = t.rect && x >= t.rect.x - 1 && x <= t.rect.x + t.rect.w + 1 && y >= t.rect.y - 1 && y <= t.rect.y + t.rect.h + 1 ? t.rect : { x: x - 12, y: y - 12, w: 24, h: 24 }
-        this.host.act(agentId, t.wc, { kind: 'click', rect: r })
+        this.host.act(agentId, t.wc, { kind: 'click', caption: 'Clicking', rect: r })
       } else if (method === 'DOM.focus' && typeof p.backendNodeId === 'number') {
         const q = await t.wc.debugger.sendCommand('DOM.getContentQuads', { backendNodeId: p.backendNodeId }) as { quads?: unknown[] }
         const r = quadRect(q.quads?.[0])
-        if (r) this.host.act(agentId, t.wc, { kind: 'type', rect: r })
+        if (r) this.host.act(agentId, t.wc, { kind: 'type', caption: 'Typing', rect: r })
       }
     } catch { /* best effort: the ring is a courtesy */ }
   }
