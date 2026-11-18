@@ -11,6 +11,7 @@ import { checkUrl } from './net.js'
 import { disposeView, pokeAll, viewUpgrades } from './view.js'
 import { disposePeek, peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
+import { askPermission, PermissionBody } from './permission.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
@@ -18,7 +19,7 @@ const ready = () => { try { findBrowser(); return { state: 'ready' as const } } 
 const boathouseBrowser: PluginManifest = {
   id: B.ID, name: 'Boathouse browser', icon: 'globe', version: '1.0.0',
   description: "The Bot's own Chrome on this Mac, with its own profile. You can watch it and take over.",
-  capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'host_shell'], // host_shell: chromectl/tool.js -> pair.ts -> devices/index.ts reads ctx.bridge (as chromectl declares); no host_* tool surface, so the gate is unchanged
+  capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'host_shell', 'gate'], // host_shell: chromectl/tool.js -> pair.ts -> devices/index.ts reads ctx.bridge (as chromectl declares); no host_* tool surface, so the gate is unchanged
   tools: [browserTool], hot: [], outbound: [],
   // Off by default. Page content is untrusted; the site allowlist and the `browser` approval surface are the gate (same as `chrome`).
   defaultEnabled: false, suggestable: false, listed: true,
@@ -55,6 +56,8 @@ const boathouseBrowser: PluginManifest = {
     const live = (id: string) => { const s = B.browsersOf(ctx).sessions.get(id); if (!s) throw new HttpError(404, "That Bot's browser is not running"); return s }
     app.get('/api/boathouse-browser/status', async (c) => c.json({ browsers: await Promise.all([...B.browsersOf(ctx).sessions.values()].map(async (s) => ({
       agentId: s.agentId, name: ctx.agents.get(s.agentId)?.name ?? '', held: controlFor(ctx).active(s.agentId), url: (await B.pages(s).catch(() => []))[0]?.url ?? '', startedAt: s.startedAt }))) }))
+    // A Bot's tab asked for the camera, microphone or location (desktop main holds the request): an approval card in that Bot's chat, allow-once or deny. Anything else is a deny.
+    app.post('/api/boathouse-browser/permission', async (c) => c.json({ allow: await askPermission(ctx, bot, PermissionBody.parse(await c.req.json().catch(() => ({}))), c.req.raw.signal) }))
     app.post('/api/boathouse-browser/:id/control', async (c) => {
       const id = bot(c.req.param('id')).id
       const { on, note } = z.object({ on: z.boolean(), note: z.string().max(500).optional() }).parse(await c.req.json())
