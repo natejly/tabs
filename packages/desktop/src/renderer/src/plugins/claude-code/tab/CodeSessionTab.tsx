@@ -10,7 +10,7 @@ import { Banner, Button, Skeleton, Tip } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
-import { PHASE_VOCAB } from '../cardModel'
+import { phaseChip } from '../cardModel'
 import { usd } from '../text'
 import { tabApi } from './api'
 import { CodeComposer } from './Composer'
@@ -73,7 +73,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const ctl = controlView(s, botName)
   const phase = phaseOf(s)
-  const chip = PHASE_VOCAB[phase]
+  const chip = phaseChip(phase, s.step)
   const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>, fail: string) => {
@@ -92,7 +92,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         <div className="ct-row">
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <strong className="ct-title truncate" title={s.title}>{s.title}</strong>
-          <Chip tone={chip.tone}>{s.step && phase === 'running' && s.step !== 'Starting' ? s.step : chip.label}</Chip>
+          <Chip tone={chip.tone}>{chip.label}</Chip>
+          {s.step && phase === 'running' && s.step !== 'Starting' && <span className="hint truncate">{s.step}</span>}
           <span className="grow" />
           <span className="ct-cost tnum" title="Cost so far">{usd(s.costUsd)}</span>
         </div>

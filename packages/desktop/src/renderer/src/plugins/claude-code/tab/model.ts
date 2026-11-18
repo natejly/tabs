@@ -107,8 +107,12 @@ export const queueAfter = (queued: number, ev: { turnsEnded: number; live: boole
 
 /** A pending approval as the card component wants it, built from the session's wait plus what the gate says is pending (it has the hash the answer must echo). */
 export function approvalFor(w: NonNullable<CodeSession['waiting']>, p: PendingApproval): Approval {
+  const detail = (w.detail ?? '').trim()
+  const summary = (p.intent ?? '').trim() || p.summary || w.title // the why, when the gate has one, is the card's line (not folded behind Details)
+  // The command or change is the card's inline preview. Nothing is left to disclose, so the card has no Details.
+  const presentation = { title: p.title || w.title, summary, ...(detail && !summary.includes(detail) ? { fields: [{ label: w.toolName === 'Bash' ? 'Command' : 'Change', value: detail }] } : {}) }
   return {
-    kind: 'approval', approvalId: w.approvalId!, toolUseId: '', surface: p.surface, title: p.title || w.title, summary: p.summary || w.title, ...(p.intent ? { intent: p.intent } : {}),
-    detail: w.detail && !(p.summary || '').includes(w.detail.trim()) ? w.detail : '', status: 'pending', actionHash: p.actionHash, ...(p.expiresAt ? { expiresAt: p.expiresAt } : {}), ...(w.canAlways ? { remember: 'Always allow for this session' } : {}),
+    kind: 'approval', approvalId: w.approvalId!, toolUseId: '', surface: p.surface, title: p.title || w.title, summary: p.summary || w.title,
+    detail: '', presentation, status: 'pending', actionHash: p.actionHash, ...(p.expiresAt ? { expiresAt: p.expiresAt } : {}), ...(w.canAlways ? { remember: 'Always allow for this session' } : {}),
   } as Approval
 }
