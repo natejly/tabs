@@ -14,8 +14,6 @@ export interface HandoffData {
   resume?: string
   /** The owner pressed Approve and resume; the next card of this chat updates this one. */
   resuming?: true
-  /** Nothing finished and a step failed (an approved write that errored): the card says so instead of "Partly done". */
-  failedOnly?: true
 }
 
 export interface HandoffInput {
@@ -57,22 +55,19 @@ export function buildHandoff(i: HandoffInput): HandoffData {
     ...(i.reasons.includes('question') ? ['your answer to the question above'] : []),
     ...(i.reasons.includes('denials_stop') && !expired.length && !denied.length ? ['an approval it could not get'] : []),
   ]
-  // A failed step with nothing else wrong reads as what it is, not as a half-finished job.
-  const failedOnly = status === 'partial' && i.failed.length > 0 && !done.length && notDone.length === i.failed.length && !needs.length
   return {
     status, files: i.files, done, notDone, needs,
-    ...(failedOnly ? { failedOnly: true as const } : {}),
     ...(expired[0] ? { resume: one(expired[0].title, 120) } : {}),
   }
 }
+
+/** A partial turn whose only trouble is failed steps (nothing done, nothing waiting on the owner): the chat's own reply says so, so no card. */
+export const failedOnly = (d: HandoffData, nFailed: number): boolean => d.status === 'partial' && nFailed > 0 && !d.done.length && d.notDone.length === nFailed && !d.needs.length
 
 /** "a; b; c +2". */
 export const joinMax = (items: string[], max = 3): string => items.slice(0, max).join('; ') + (items.length > max ? ` +${items.length - max}` : '')
 
 export const STATUS_CHIP: Record<HandoffStatus, string> = { done: 'Done', partial: 'Partly done', needs: 'Needs you', unverified: 'Not verified' }
-/** The card's chip: a failure-only turn says so plainly. */
-export const chipOf = (d: Pick<HandoffData, 'status' | 'failedOnly'>): string => (d.failedOnly ? "Didn't finish" : STATUS_CHIP[d.status])
-
 /** The same lines for the card's text fallback and iOS. */
 export function lines(d: HandoffData): string[] {
   return [d.done.length && `Done: ${joinMax(d.done)}`, d.notDone.length && `Not done: ${joinMax(d.notDone)}`, d.needs.length && `Needs you: ${joinMax(d.needs)}`].filter(Boolean) as string[]
