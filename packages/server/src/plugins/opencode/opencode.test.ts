@@ -182,7 +182,7 @@ t('Skip permissions waives the card exactly as for Claude Code', async (x) => {
 })
 
 t('the Coding permission list allows a command; a tainted session still asks', async (x) => {
-  saveConfig(x.ctx, { ...config(x.ctx), permissions: { mode: 'allowed', allowedTools: ['echo'], skipPermissions: false } })
+  saveConfig(x.ctx, { ...config(x.ctx), permissions: { mode: 'allowed', allowedTools: ['echo'], skipPermissions: false, agentDecides: true } })
   const a = await x.start({ prompt: 'SHELL: echo allowed-by-list' })
   await idle(x, a)
   assert.ok(toolSaw('allowed-by-list')) // ran without a card

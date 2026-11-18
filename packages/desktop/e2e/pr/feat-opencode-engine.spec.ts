@@ -96,7 +96,7 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   expect((await sessions()).find((x) => x.title === 'OpenCode approve')?.waiting?.detail).toContain('echo e2e-approved') // the exact command is what the owner is asked about
   await expect(card).toContainText('OpenCode: Bash') // the card names the engine
   await shot(page, 'session-waiting', theme)
-  await card.getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.getByRole('button', { name: 'Approve', exact: true }).first().click() // the only open approval
   await expect.poll(() => existsSync(join(repo, 'approved.txt')), { timeout: 60_000 }).toBe(true)
   expect(readFileSync(join(repo, 'approved.txt'), 'utf8').trim()).toBe('e2e-approved')
 
@@ -113,7 +113,8 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await started('OpenCode deny')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'OpenCode deny')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
   const card2 = page.getByRole('group', { name: /^Needs you: OpenCode deny/ })
-  await card2.getByRole('button', { name: 'Deny', exact: true }).click()
+  await expect(card2).toBeVisible()
+  await page.getByRole('button', { name: 'Deny', exact: true }).first().click() // the only open approval
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'OpenCode deny')?.state, { timeout: 60_000 }).toBe('idle')
   expect(existsSync(join(repo, 'denied.txt'))).toBe(false)
   await shot(page, 'session-denied', theme)
