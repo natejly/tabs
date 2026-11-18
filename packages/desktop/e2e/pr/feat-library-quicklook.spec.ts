@@ -35,6 +35,7 @@ async function open(page: Page, env: Env, name: string) {
   fd.set('file', new Blob([png()], { type: 'image/png' }), 'c-venue.png')
   await call(env, 'POST', '/api/files/upload', fd)
   await call(env, 'POST', '/api/files', { agentId: bot.id, name: 'd-notes.txt', text: 'Plain notes.\nSecond line.\n' })
+  await page.reload(); await page.locator('.rail').waitFor() // the new Bot reaches the window's list by push; a reload makes sure it is there before the Library rail is read
   await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
   await page.locator('.lib-rail .lib-row', { hasText: name }).click()
   await expect(page.locator('.lib-grid > .lib-card')).toHaveCount(4)

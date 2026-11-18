@@ -93,8 +93,8 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
 
   await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
-  const pane = await openStagePanel(page, 'Computer')
-  await pane.getByRole('button', { name: 'Screen', exact: true }).click()
+  const pane = await openStagePanel(page, 'Computer') // the Computer panel is the live screen itself (no Screen sub-tab)
+  await expect(pane.locator('.screen-card')).toBeVisible()
   // A shared React key used to leak another Screen card on each poll. Hold the count.
   await page.waitForTimeout(6000)
   await expect(page.locator('.screen-card')).toHaveCount(1)
@@ -112,7 +112,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   }
   await expect(page.locator('.rail-sec-head', { hasText: 'Crews' })).toBeVisible()
   await expect(page.locator('.rail-row-crew').first()).toBeVisible()
-  await expect(page.locator('.rail-row', { has: page.locator('b', { hasText: /^Bot 06$/ }) })).toHaveCount(0) // by title: a crew row's preview line can name Bot 06 once an earlier spec has posted in the crew
+  await expect(page.locator('.rail-row', { has: page.locator('b', { hasText: /^Bot 06$/ }) })).toHaveCount(1) // a crew is only a room: its members stay listed as Bots (railModel); by title, since a crew row's preview line can name Bot 06 once an earlier spec has posted in the crew
   await shot(page, 'sidebar-crews')
 
   await page.locator('.rail-row-crew').first().click()
