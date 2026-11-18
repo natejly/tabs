@@ -6,7 +6,7 @@ import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
 import { killGroup } from '../opencode/cli.js'
 import type { PluginManifest } from '../types.js'
-import { bindCtx, exeOf, findBinary, findBinaryAsync, newId, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
+import { bindCtx, findBinary, isRecordedProcess, findBinaryAsync, newId, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
 import { acpQuery } from './query.js'
 import { browse } from './registry.js'
 
@@ -25,7 +25,7 @@ registerEngine({
   query: acpQuery,
   kill: killGroup,
   // Pid-reuse guard: the process line must start with the exact executable recorded when this pid was spawned (agents and custom commands alike). No record = leave it alone.
-  isProcess: (pid) => { const exe = exeOf(pid); if (!exe) return false; try { const c = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }).trim(); return c === exe || c.startsWith(`${exe} `) } catch { return false } },
+  isProcess: (pid) => { try { return isRecordedProcess(pid, execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' })) } catch { return false } },
 })
 
 const view = async (a: ResolvedAgent, fresh: boolean): Promise<AcpAgentView> => {

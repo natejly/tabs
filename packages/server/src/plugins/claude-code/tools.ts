@@ -70,7 +70,7 @@ const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.b
 
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
 async function deliver(c: ToolCtx, s: Rec, text: string): Promise<string> {
-  assertAttended(c.source, s)
+  await assertAttended(c.ctx, c.source, s)
   mark(c, s)
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
     const r = await resume(c.ctx, s.id, text)
