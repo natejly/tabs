@@ -187,11 +187,16 @@ const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
 const seq = (a: string[], ...w: string[]): boolean => a.some((_, i) => w.every((x, k) => a[i + k] === x))
 const flagOn = (a: string[], f: string): boolean => a.some((x, i) => x === f && !/^(false|no|0)$/i.test(a[i + 1] ?? '')) || a.some((x) => x.startsWith(`${f}=`) && !/=(false|no|0)$/i.test(x))
 /** Merge (any form) on gh, glab, tea and az, by CLI and by API write: the owner's on every forge. Leading flags (`-R x`) do not hide the subcommand. */
+/** The verb is one of the first two words after the group (known value flags skipped); when an unknown flag comes first its value cannot be told from the verb, so every word is searched. Over-flooring is safe. */
+const hasVerb = (a: string[], groups: string[], verbs: string[]): boolean => {
+  const w = wordsAfter(a, groups)
+  return !!w && (w.odd ? w.words : w.words.slice(0, 2)).some((x) => verbs.includes(x))
+}
 function mergeArgs(name: string, a: string[]): boolean {
   const api = a.indexOf('api') >= 0 ? a.slice(a.indexOf('api') + 1) : undefined
   if (api && ['gh', 'glab', 'tea'].includes(name) && (apiMergeWrite(api) || (name === 'gh' && graphqlFromFile(api)))) return true
   // the verb is one of the first two words after the group: flags and their values (`-R o/r`, `--login x`) between them never hide it. Over-flooring is safe.
-  const verb = (groups: string[], verbs: string[]): boolean => !!wordsAfter(a, groups)?.words.slice(0, 2).some((w) => verbs.includes(w))
+  const verb = (groups: string[], verbs: string[]): boolean => hasVerb(a, groups, verbs)
   if (name === 'gh') return verb(['pr'], ['merge'])
   if (name === 'glab') return verb(['mr'], ['merge', 'accept'])
   if (name === 'tea') return verb(['pulls', 'pull', 'pr', 'prs'], ['merge', 'm'])
@@ -203,7 +208,7 @@ function mergeArgs(name: string, a: string[]): boolean {
   return false
 }
 const repoDelete = (name: string, a: string[]): boolean => {
-  const verb = (groups: string[]): boolean => !!wordsAfter(a, groups)?.words.slice(0, 2).includes('delete')
+  const verb = (groups: string[]): boolean => hasVerb(a, groups, ['delete'])
   return (name === 'gh' && verb(['repo'])) || (name === 'glab' && verb(['repo'])) || (name === 'tea' && verb(['repos', 'repo'])) || (name === 'az' && verb(['repos']))
 }
 const anyCmd = (cmd: string, hit: (name: string, a: string[]) => boolean): boolean => parse(cmd).some((argv) => {
