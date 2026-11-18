@@ -6,8 +6,8 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { applyMove, beginTurn, canCheckpoint, diffTurn, endTurn, noteFor, previewMove, prune, redoOf, refs, startCheckpoints, takeUndoNote, turnsOf, undoGuard, type Opts } from './checkpoint.js'
-import { commitsSince, diffCommit, git, GitRefused, gitIndexed } from './git.js'
-import { addEvent, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
+import { commitsSince, diffCommit, env as gitEnv, git, GitRefused, gitIndexed } from './git.js'
+import { addEvent, events, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
@@ -359,4 +359,30 @@ test('the pre checkpoint records the ignored and big untracked paths that exist 
   await beginTurn(wt, 'pr1')
   const prot = (await refs(wt, 'pr1')).find((x) => x.leaf === '1-prot')!
   assert.deepEqual(g(repo, 'cat-file', 'blob', prot.sha).split('\0').sort(), ['.env', 'dump.bin'])
+})
+
+test('a checkpoint that cannot be taken says so once in the session log, and the ignored listing may exceed the default output limit', opts, async () => {
+  const { repo, wt } = fixture()
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const off = startCheckpoints(ctx)
+  try {
+    saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', path: repo, label: 'R', base: 'main' }] })
+    const base: Omit<Rec, 'id' | 'cwd'> = { agentId: ctx.agents.ensureMain().id, repoId: 'r1', branch: 'task', title: 't', prompt: 'p', source: 'user', state: 'queued', live: true, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1 }
+    sessions(ctx).put({ ...base, id: 'bad1', cwd: wt, madeWt: wt })
+    fs.writeFileSync(path.join(wt, '.git'), 'gitdir: /nonexistent/gitdir\n') // git can no longer read this folder
+    const state = (st: string) => addEvent(ctx, 'bad1', { kind: 'status', state: st } as never)
+    state('running'); state('idle'); state('running')
+    await new Promise((res) => setTimeout(res, 1500))
+    const notes = events(ctx, 'bad1').filter((e) => e.kind === 'note' && /Turn checkpoints are off for this repo: /.test((e as { text: string }).text))
+    assert.equal(notes.length, 1)
+  } finally { off(); cleanup() }
+  // the raised limit reaches git for the ignored listing only
+  const seen: number[] = []
+  const orig = gitEnv.execFile
+  gitEnv.execFile = async (_f, a, o) => (seen.push(o.maxBuffer), orig(_f, a, o))
+  try {
+    const { wt: wt2 } = fixture()
+    await beginTurn(wt2, 'mb')
+    assert.ok(seen.includes(256 * 1024 * 1024) && seen.includes(8 * 1024 * 1024))
+  } finally { gitEnv.execFile = orig }
 })

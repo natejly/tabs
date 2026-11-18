@@ -158,11 +158,11 @@ test('the diff switches between Branch, Turn and Commits, and Undo turn asks fir
   await expect(panel.locator('.cd-path')).toHaveCount(0) // the undone turn's diff is not shown as current
   await snap(panel, 'redo', theme, size)
   await panel.getByRole('button', { name: 'Redo', exact: true }).click()
-  await expect(page.getByRole('dialog')).toContainText('Redo the undone turn?')
+  await expect(page.getByRole('dialog')).toContainText('Redo turn 2?')
   await expect(page.getByRole('dialog')).toContainText('Put back as the turn left them')
   await settled(page)
   await snap(page.locator('body'), 'redo-dialog', theme, size)
-  await page.getByRole('dialog').getByRole('button', { name: 'Redo the undone turn' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Redo turn 2' }).click()
   await expect.poll(() => page.evaluate(() => (window as any).__undos)).toEqual([{ kind: 'undo-turn', turn: 2 }, { kind: 'redo-turn' }])
   await expect(panel.getByRole('button', { name: 'Undo turn 2' })).toBeVisible()
 })

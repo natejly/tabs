@@ -6,7 +6,7 @@ import { log } from '../../log.js'
 import { HttpError, errMsg } from '../../util.js'
 import { diffRange, git, gitIndexed } from './git.js'
 import { ownWorktree } from './ship.js'
-import { codeBus, repoOf, sessions, type Rec } from './store.js'
+import { addEvent, codeBus, repoOf, sessions, type Rec } from './store.js'
 
 /** Per-turn checkpoints: the session worktree's files, kept as hidden refs `refs/boathouse/checkpoints/<session>/<leaf>`.
  *  `<n>-pre` is the state when turn n began (owner edits between turns are in it), `<n>-end` when it ended.
@@ -20,7 +20,7 @@ import { codeBus, repoOf, sessions, type Rec } from './store.js'
  *  (The git allowlist in git.ts has no push shape at all.) `git log --all` does list them; git has no way to hide a ref namespace from it.
  *
  *  Known gaps: the turn-begin snapshot runs from the session's `running` status event, so a worker that edits a file within milliseconds of the turn starting can land in `pre` (runner.ts is another PR's file; a synchronous hook belongs there).
- *  Nested .gitignore files are not consulted when undo decides whether a path is ignored (only the checkpoint's and the current root one). */
+ *  What undo may delete is decided without any .gitignore reading: the `<n>-prot` record lists the ignored and big untracked paths at turn start. Whether a path is ignored matters only when undo would overwrite one: that check uses git itself, so every current .gitignore applies, plus the root one being restored. */
 export interface Ref { leaf: string; sha: string; at: number; head: string; subject: string }
 export interface Turn { turn: number; pre?: Ref; end?: Ref }
 export interface Plan {
@@ -105,7 +105,7 @@ const take = async (cwd: string, sid: string, leaf: string) => {
   const big: string[] = []
   const tree = await worktreeTree(cwd, big)
   if (leaf.endsWith('-pre')) { // what existed untracked and out of the snapshots when the turn began: an undo never deletes these, whatever the turn did to .gitignore
-    const ign = (await git(cwd, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'])).split('\0').filter(Boolean)
+    const ign = (await git(cwd, ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], { maxBuffer: 256 * 1024 * 1024 })).split('\0').filter(Boolean)
     const f = tmpIndex()
     try {
       fs.writeFileSync(f, [...ign, ...big].join('\0'))
@@ -322,7 +322,7 @@ export async function prune(cwd: string, sid: string): Promise<void> {
 
 /** Session state changes take the checkpoints: `<n>-pre` when a turn starts running (or waits first), `<n>-end` when it ends. Returns the unsubscribe. */
 export function startCheckpoints(ctx: Ctx): () => void {
-  const last = new Map<string, string>()
+  const last = new Map<string, string>(), warned = new Set<string>()
   const busy = (x?: string) => x === 'running' || x === 'waiting'
   const on = (sid: string, ev: { kind: string; state?: string }): void => {
     if (ev.kind !== 'status' || !ev.state) return
@@ -333,7 +333,10 @@ export function startCheckpoints(ctx: Ctx): () => void {
     if (!begin && !end) return
     const s = sessions(ctx).get(sid)
     if (!s || !canCheckpoint(ctx, s)) return
-    void (begin ? beginTurn(s.cwd, sid) : endTurn(s.cwd, sid)).catch((e) => log.error('claude-code', '[claude-code] checkpoint failed', { extra: errMsg(e) }))
+    void (begin ? beginTurn(s.cwd, sid) : endTurn(s.cwd, sid)).catch((e) => {
+      log.error('claude-code', '[claude-code] checkpoint failed', { extra: errMsg(e) })
+      if (!warned.has(sid)) { warned.add(sid); addEvent(ctx, sid, { kind: 'note', text: `Turn checkpoints are off for this repo: ${errMsg(e).replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 160)}` }) } // said once, in the session log, not only in the server log
+    })
   }
   codeBus.on('event', on)
   return () => codeBus.off('event', on)
