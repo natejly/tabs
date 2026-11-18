@@ -241,7 +241,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         const paired = await api.chromeControlStatus().then((s) => s.extensionPaired === true).catch(() => false)
         const d = window.desktop
         const r = d.openInChrome ? await d.openInChrome(url, bot?.id ?? tab.botId, paired) : (await d.openExternal(url), 'default')
-        toast(r === 'chrome' ? (paired ? 'Opened in Chrome. Click the button there to bring this Bot\u2019s chat along' : 'Opened in Chrome') : 'Opened in your browser')
+        toast(r === 'bad-url' ? 'That address cannot be opened outside Boathouse' : r === 'chrome' ? (paired ? 'Opened in Chrome. Click the button there to bring this Bot\u2019s chat along' : 'Opened in Chrome') : 'Opened in your browser')
       })().catch(() => toast('Could not open the page'))
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },

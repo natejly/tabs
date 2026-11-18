@@ -28,3 +28,13 @@ test('openInChrome: Chrome on macOS, the default browser when Chrome is missing 
   assert.equal(await openInChrome('file:///x', 'b1', true, 'darwin', io()), 'bad-url')
   assert.equal(log.length, n)
 })
+
+test('a long address (a search result, an OAuth link) still opens: only the extension wrapper has a length limit', async () => {
+  const long = `https://example.com/search?q=${'x'.repeat(5000)}`
+  assert.equal(chromeTarget(long, 'b1', true), long, 'too long to carry in the handoff URL: the page itself')
+  assert.equal(chromeTarget(long, 'b1', false), long)
+  assert.equal(chromeTarget(`https://example.com/?q=${'y'.repeat(40_000)}`, 'b1', false), null, 'beyond any sane address')
+  log.length = 0
+  assert.equal(await openInChrome(long, 'b1', true, 'darwin', io()), 'chrome')
+  assert.deepEqual(log, [`chrome ${long}`])
+})
