@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SitePermissions } from '@boathouse/protocol'
 import { wantsText } from '../shared/sitePermLabels'
-import { checkAllowed, cleanSitePerms, decide, dismissKey, forgetSite, kindsOf, MAX_DISMISSALS, permOrigin, rememberAnswer, setSitePerm } from './sitePerms'
+import { checkAllowed, cleanSitePerms, decide, dismissKey, forgetSite, kindsOf, MAX_DISMISSALS, permOrigin, rememberAnswer, sameOrigin, setSitePerm } from './sitePerms'
 
 const H = 'https://meet.example'
 const ask = (who: 'owner' | 'bot', p: string, d: object = {}, stored = {}, dismissals = {}) => decide(who, p, { requestingUrl: `${H}/room`, ...d }, stored, `${H}/room`, dismissals)
@@ -158,4 +158,11 @@ test('prompt wording', () => {
   assert.equal(wantsText(['geolocation']), 'use your location')
   assert.equal(wantsText(['notifications']), 'show notifications')
   assert.equal(wantsText(['clipboard-read']), 'read your clipboard')
+})
+
+test('a queued request only runs while the page is still on the origin that asked', () => {
+  assert.equal(sameOrigin('https://a.example/x', 'https://a.example/y#z'), true)
+  assert.equal(sameOrigin('https://a.example/', 'https://b.example/'), false, 'the page moved on while the request waited behind a prompt')
+  assert.equal(sameOrigin('http://a.example/', 'http://a.example/'), false, 'not a secure origin: never prompted')
+  assert.equal(sameOrigin(undefined, 'https://a.example/'), false)
 })
