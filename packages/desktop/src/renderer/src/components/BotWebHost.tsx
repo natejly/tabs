@@ -5,9 +5,9 @@ import { webLabel } from '../../../shared/webUrl'
 import { api } from '../api'
 import { useApp } from '../context'
 import { Avatar, Button } from '../ui'
-import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, hasBotWeb, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { addBotWeb, botWebLayer, clearBotWebPresence, setBotWebPrompt, botWebSlot, hasBotWeb, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
-import { useBrowserFeed } from '../lib/browserFeed'
+import { feedSend, useBrowserFeed } from '../lib/browserFeed'
 import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import './botweb.css'
@@ -70,7 +70,7 @@ const RING_MS = 2200
 /** What the Bot is doing on its page, drawn above the webview (the page is a separate surface, so this lives in the same layer): a Bot-colored ring on the element it acts on, one short caption, and the hint while you only watch. */
 function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number; width: number; height: number } }) {
   const { agents } = useApp()
-  const { acts, hover, held, down } = useBotWeb()
+  const { acts, hover, held, down, prompt } = useBotWeb()
   const full = useStage().full
   const { state } = useBrowserFeed(e.agentId, true)
   const bot = agents.find((a) => a.id === e.agentId)
@@ -79,6 +79,7 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
   useEffect(() => { if (!act) return; const t = setTimeout(() => tick((n) => n + 1), Math.max(0, RING_MS - (Date.now() - act.at)) + 20); return () => clearTimeout(t) }, [act])
   const lit = !!state?.desktop && e.wc !== undefined && `t${e.wc}` === state.tabId // the tab the Bot last acted on
   const mine = !!held[e.key]
+  const tab = e.wc !== undefined ? `t${e.wc}` : undefined
   const working = bot?.status === 'working' || bot?.status === 'thinking'
   const fresh = !!act && Date.now() - act.at < RING_MS
   const step = state?.steps.find((s) => s.state === 'current')
@@ -88,6 +89,15 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
   const caption = !down && lit && !mine && (fresh || working) ? (acting ? presentTense(acting.text) : step ? presentTense(step.text) : act ? act.caption : '') : ''
   const rect = !down && lit && !mine && fresh && act ? { x: Math.max(0, act.rect.x - 2), y: Math.max(0, act.rect.y - 2), w: Math.min(box.width, act.rect.w + 4), h: Math.min(box.height, act.rect.h + 4) } : null
   const hint = !!hover[e.key] && !mine && !!state?.desktop
+  const ask = prompt[e.key]
+  const takeOver = () => { setBotWebPrompt(e.key, null); feedSend(e.agentId, { t: 'control', on: true, ...(tab ? { tab } : {}) }) }
+  useEffect(() => { if (ask && !driving) setBotWebPrompt(e.key, null) }, [ask, driving, e.key]) // the Bot stopped or you took over: the prompt has nothing left to say
+  useEffect(() => {
+    if (!ask) return
+    const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.stopPropagation(); setBotWebPrompt(e.key, null) } }
+    document.addEventListener('keydown', k, true)
+    return () => document.removeEventListener('keydown', k, true)
+  }, [ask, e.key])
   if (!caption && !rect && !hint && !driving) return null
   const below = rect ? rect.y + rect.h + 40 < box.height : true
   const cap: CSSProperties = rect
@@ -109,7 +119,13 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
       {driving && full && <div className="bw-pill" data-testid="stop-pill" role="group" aria-label={`${name} is driving`}>
         {bot && <Avatar agent={bot} size={16} />}
         <span className="bw-pill-t">{name} is driving</span>
+        <Button size="sm" variant="secondary" onClick={takeOver}>Take over</Button>
         <Button size="sm" variant="secondary" aria-label={`Stop ${name}`} onClick={() => { api.interrupt(e.agentId).catch(() => {}) }}>Stop</Button>
+      </div>}
+      {ask && driving && <div className="bw-take" data-testid="take-over-prompt" role="group" aria-label={`${name} is driving`} style={{ left: Math.min(Math.max(0, ask.x), Math.max(0, box.width - 280)), top: Math.min(Math.max(0, ask.y), Math.max(0, box.height - 56)) }}>
+        <span className="bw-take-t">{name} is driving.</span>
+        <Button size="sm" variant="primary" autoFocus onClick={takeOver}>Take over</Button>
+        <Button size="sm" variant="ghost" onClick={() => setBotWebPrompt(e.key, null)}>Keep watching</Button>
       </div>}
     </div>
   )

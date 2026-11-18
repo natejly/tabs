@@ -8,7 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { getSites, hostAllowed, siteOf } from '../chromectl/policy.js'
-import { controlFor, handBack } from './control.js'
+import { claimedTabs, handBack, handoffPending, heldTabs, holds, take } from './control.js'
 import { checkUrl } from './net.js'
 import * as B from './session.js'
 import { stepsFor } from './steps.js'
@@ -20,11 +20,11 @@ const BACKLOG = 2_000_000
 
 /** Everything the tab shows besides the picture. Page strings (url, title) are page data: the client renders them as text only. */
 export function viewState(ctx: Ctx, id: string, page?: { tabId?: string; url?: string; title?: string; canBack?: boolean; canForward?: boolean }): Extract<BrowserServerMsg, { t: 'state' }> {
-  const ctl = controlFor(ctx)
+  const cur = page?.tabId ?? B.browsersOf(ctx).sessions.get(id)?.current // the tab this state is about
   const url = page?.url ?? ''
   const site = siteOf(url) ?? ''
   return {
-    t: 'state', running: B.browsersOf(ctx).sessions.has(id), held: ctl.active(id), handoff: ctl.handoffPending(id), visible: B.limits(ctx).visible || !!B.browsersOf(ctx).sessions.get(id)?.l.desktop, desktop: !!B.browsersOf(ctx).sessions.get(id)?.l.desktop,
+    t: 'state', running: B.browsersOf(ctx).sessions.has(id), held: holds(ctx, id, cur), handoff: handoffPending(ctx, id, cur) || handoffPending(ctx, id), heldTabs: heldTabs(ctx, id), claimedTabs: claimedTabs(ctx, id), visible: B.limits(ctx).visible || !!B.browsersOf(ctx).sessions.get(id)?.l.desktop, desktop: !!B.browsersOf(ctx).sessions.get(id)?.l.desktop,
     ...(page?.tabId && B.browsersOf(ctx).sessions.get(id)?.l.desktop ? { tabId: page.tabId } : {}), url: url.slice(0, 2048), title: (page?.title ?? '').slice(0, 200), site, allowed: !!site && hostAllowed(site, getSites(ctx)),
     canBack: !!page?.canBack, canForward: !!page?.canForward, steps: stepsFor(ctx).snapshot()[id]?.steps ?? [],
   }
@@ -50,9 +50,11 @@ class Feed {
     if (this.viewers.size === 1) { this.timer = setInterval(() => void this.tick(), TICK_MS); this.timer.unref(); stepsFor(this.ctx).onChange = () => pokeAll(this.ctx) }
     void this.tick()
   }
-  remove(ws: WebSocket, took = false): void {
+  /** `took`: the tab this viewer took over (`true`: the Bot's whole browser). A closed Browser tab hands that back, not the Bot's other tabs. */
+  remove(ws: WebSocket, took?: string | true): void {
     this.viewers.delete(ws)
-    if (took && controlFor(this.ctx).active(this.id) && handBack(this.ctx, this.id)) {
+    const tab = typeof took === 'string' ? took : undefined
+    if (took && holds(this.ctx, this.id, tab) && handBack(this.ctx, this.id, undefined, tab)) {
       this.ctx.audit.log('browser_control', this.id, { agentId: this.id, on: false, reason: 'tab closed' })
       pokeAll(this.ctx)
     }
@@ -137,7 +139,7 @@ class Feed {
 
   /** Owner input. Dropped unless the owner holds the browser; the Bot is held for as long (controlFor). */
   async input(m: BrowserClientMsg): Promise<void> {
-    if (!controlFor(this.ctx).active(this.id)) return
+    if (!holds(this.ctx, this.id, this.target?.targetId)) return
     const s = B.browsersOf(this.ctx).sessions.get(this.id)
     if (!s || !this.target || s.l.desktop) return // a desktop tab takes the owner's own keys and clicks
     const sid = this.target.sid
@@ -193,13 +195,13 @@ export function viewUpgrades(ctx: Ctx) {
       if (feed.viewers.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
       wss.handleUpgrade(req, socket, head, (ws) => {
         const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
-        let took = false
+        let took: string | true | undefined
         feed.add(ws)
         ws.on('error', () => {})
         ws.on('message', (raw) => {
           let msg: BrowserClientMsg
           try { msg = JSON.parse(String(raw)) } catch { return }
-          if (msg?.t === 'control') { void control(ctx, id, msg.on, msg.note).then((held) => { took = held; pokeAll(ctx) }).catch(() => {}); return }
+          if (msg?.t === 'control') { void control(ctx, id, msg.on, msg.note, typeof msg.tab === 'string' ? msg.tab.slice(0, 64) : undefined).then((held) => { took = held ? (msg.tab ?? B.browsersOf(ctx).sessions.get(id)?.current ?? true) : undefined; pokeAll(ctx) }).catch(() => {}); return }
           void feed.input(msg).catch(() => {})
         })
         ws.once('close', () => {
@@ -213,9 +215,11 @@ export function viewUpgrades(ctx: Ctx) {
 }
 
 /** Take over / hand back, same effect and audit as `POST /:id/control`. Returns whether the owner now holds the browser. */
-export async function control(ctx: Ctx, id: string, on: boolean, note?: string): Promise<boolean> {
-  if (on) { controlFor(ctx).start(id); B.browsersOf(ctx).sessions.get(id) && (B.browsersOf(ctx).sessions.get(id)!.snap = undefined) }
-  else handBack(ctx, id, note)
+export async function control(ctx: Ctx, id: string, on: boolean, note?: string, tab?: string): Promise<boolean> {
+  const s = B.browsersOf(ctx).sessions.get(id)
+  const at = tab ?? s?.current // the tab the owner means; none known is a Bot-wide hold
+  if (on) { take(ctx, id, at); if (s) s.snap = undefined }
+  else handBack(ctx, id, note, at)
   ctx.audit.log('browser_control', id, { agentId: id, on, via: 'tab' })
-  return controlFor(ctx).active(id)
+  return holds(ctx, id, at)
 }
