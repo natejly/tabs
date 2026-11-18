@@ -28,7 +28,7 @@ test('model picker: bounded, above the composer, plain words, Esc closes', async
   await page.locator('.rail-bot').first().click()
   const trigger = page.locator('.mp-trigger').first()
   await trigger.click()
-  const pop = page.locator('.mp-pop')
+  const pop = page.locator('.mp-card')
   await expect(pop).toBeVisible()
   await page.waitForTimeout(300)
   const m = await pop.evaluate((e) => { const r = e.getBoundingClientRect(); const c = document.querySelector('.composer')!.getBoundingClientRect(); return { w: r.width, h: r.height, gap: c.top - r.bottom, radius: getComputedStyle(e).borderTopLeftRadius } })
