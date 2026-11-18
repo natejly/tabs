@@ -15,7 +15,7 @@ import { cx } from './util'
 import type { Align, Side } from './position'
 
 /** One selectable menu row. `checked` makes it a checkbox item with a check mark; `danger` tints it red; `keepOpen` leaves the menu open after selecting. */
-export type MenuLeaf = { label: string; icon?: IconName; shortcut?: string; danger?: boolean; checked?: boolean; disabled?: boolean; keepOpen?: boolean; onSelect(): void }
+export type MenuLeaf = { label: string; icon?: IconName; shortcut?: string; danger?: boolean; desc?: string; checked?: boolean; disabled?: boolean; keepOpen?: boolean; onSelect(): void }
 /** A row that opens a submenu to its right. */
 export type MenuGroup = { label: string; icon?: IconName; disabled?: boolean; sub: MenuEntry[] }
 /** A menu entry: `'sep'` is a separator line. */
@@ -52,9 +52,9 @@ function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: ()
         </div>
       ) : (
         <button key={it.label} type="button" role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.checked === undefined ? undefined : it.checked} disabled={it.disabled} tabIndex={-1}
-          className={cx('ui-menu-item', it.danger && 'danger')} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
+          className={cx('ui-menu-item', it.danger && 'danger', it.desc && 'has-desc')} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
           {it.icon && <Icon name={it.icon} size={16} />}
-          <span className="ui-menu-label">{it.label}</span>
+          {it.desc ? <span className="ui-menu-label"><span className="ui-menu-title">{it.label}</span><span className="ui-menu-desc">{it.desc}</span></span> : <span className="ui-menu-label">{it.label}</span>}
           {it.shortcut && <kbd className="ui-kbd">{it.shortcut}</kbd>}
           {it.checked && <Icon name="check" size={14} />}
         </button>
