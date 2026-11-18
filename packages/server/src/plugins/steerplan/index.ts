@@ -26,10 +26,12 @@ const steerplan: PluginManifest = {
   suggestable: false,
   defaultEnabled: false,
   alwaysOn: true,
-  // Stop leaves the card pinned and ready to run: mark it so the chat shows one "Stopped" line.
+  // Stop marks the card stopped and takes every in_progress step back to pending (with the reason), so nothing is left spinning; the Bot resumes at the first unfinished step.
   onInterrupt(ctx, t) {
     const card = latestCard(ctx, t.agentId, t.sessionId)
-    if (card && !card.body.stopped && card.body.todos.some((x) => x.status === 'pending' || x.status === 'in_progress')) ctx.tx.update(card.entryId, { stopped: true })
+    if (!card || !card.body.todos.some((x) => x.status === 'pending' || x.status === 'in_progress')) return
+    const todos = card.body.todos.map((x) => x.status === 'in_progress' ? { ...x, status: 'pending' as const, reason: 'Stopped before it finished' } : x)
+    ctx.tx.update(card.entryId, { todos, stopped: true })
   },
   routes(app, ctx) {
     app.post('/api/steerplan/skip', async (c) => {

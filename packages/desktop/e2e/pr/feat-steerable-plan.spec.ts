@@ -1,7 +1,5 @@
 import { expect, test } from '../fixtures'
-import { openStagePanel, showChat } from '../stage'
 import type { Page } from '@playwright/test'
-import type { Box } from '../fixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 // STEERPLAN_SHOTS=<dir> saves screenshots (named by theme). Temp data dir and fake provider come from the fixtures; never the owner's data.
@@ -18,7 +16,7 @@ const ENTRIES = {
   'steer-plan': { match: 'steer plan demo', tool: '', input: {}, steps: [
     { tool: 'todo_write', input: plan(['in_progress', 'pending', 'pending', 'pending']) },
     { tool: 'todo_write', holdMs: 9000, input: plan(['completed', 'in_progress', 'pending', 'pending']) },
-    { tool: 'todo_write', input: plan(['completed', 'completed', 'cancelled', 'completed', 'completed']) },
+    { tool: 'todo_write', holdMs: 6000, input: plan(['completed', 'completed', 'cancelled', 'completed', 'completed']) },
   ] },
   // A run that ends with step 2 failed (and 3 behind it): the card stays with Retry. The script entries below answer what the owner then triggers.
   'steer-fail': { match: 'steer fail demo', tool: '', input: {}, steps: [
@@ -58,207 +56,75 @@ async function ask(page: Page, text: string, name = bot()) {
     if (await page.locator('.bubble.user', { hasText: text }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
   }
 }
-const card = (page: Page) => page.locator('.steer-plan')
-// The band pill and the plan chip share one status word (the chip may add " · step N"; the pill may add the elapsed time).
-const agree = async (page: Page, word: string) => {
-  if (!(await page.locator('.wi-pill').count())) await openStagePanel(page, 'Details') // "This thread" is in the details panel
-  await expect.poll(() => page.evaluate(() => [document.querySelector('.wi-pill')?.textContent ?? '', document.querySelector('.sp-chip')?.textContent ?? ''].map((t) => t.split(' · ')[0]))).toEqual([word, word])
-  await showChat(page) // 900px: back to the chat, where the plan card is
-}
-/** The card's quiet menu holds Pause, Resume and replan. */
-const inMenu = async (page: Page, name: string | RegExp) => { await card(page).locator('.sp-more > summary').click(); return card(page).getByRole('button', { name }) }
-const row = (page: Page, id: string) => card(page).locator(`[data-step="${id}"]`)
-const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); const v = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); await page.screenshot({ path: `${SHOTS}/${name}-${v ? `${v.width}x${v.height}-` : ''}${theme}.png` }) } }
+const dock = (page: Page) => page.locator('.sp-dock')
+const bar = (page: Page) => dock(page).locator('.sp-bar')
+const row = (page: Page, id: string) => dock(page).locator(`[data-step="${id}"]`)
+const expand = async (page: Page) => { if ((await bar(page).getAttribute('aria-expanded')) !== 'true') await bar(page).click() }
+const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` }) } }
 
-test('plan card: steps with their states, skip and restore, inline edit, Pause at the boundary, Resume', async ({ page, theme }) => {
+// The Bot's list is read-only for the owner (the steer controls are gone from the UI; the server APIs stay): these cases keep the state coverage.
+test('plan dock: steps with their states, updating live as the Bot completes and cancels steps, then Done and gone', async ({ page, theme }) => {
   await ask(page, 'steer plan demo')
-  await expect(card(page)).toBeVisible({ timeout: 20_000 })
-
-  await test.step('numbered steps; a running step carries the Bot character, the rest are Next', async () => {
-    await expect(card(page).locator('.sp-row')).toHaveCount(5)
-    await expect(row(page, 's1')).toHaveAttribute('data-status', 'running')
-    const b = await row(page, 's1').locator('.sp-ico.run').boundingBox() // a 14px spinner in a 14x22 slot
-    expect(b && b.width === 14 && b.height === 22).toBe(true)
-    await expect(row(page, 's2')).toHaveAttribute('data-status', 'next')
-    await expect(card(page).locator('.sp-prog')).toHaveText('0 of 5 done')
-    await expect(card(page).locator('.sp-chip')).toContainText(/Working|Thinking/)
-    await openStagePanel(page, 'Details')
-    await expect.poll(() => page.evaluate(() => { const [a, b] = [document.querySelector('.wi-pill'), document.querySelector('.sp-chip')].map((e) => (e?.textContent ?? '').split(' · ')[0]); return a === b && ['Working', 'Thinking'].includes(a!) })).toBe(true)
-    await showChat(page) // 900px: back to the chat, where the plan card is
-    // not-started steps can be changed; a running one cannot
-    await row(page, 's3').hover()
-    await expect(row(page, 's3').getByRole('button', { name: 'Edit step 3' })).toBeVisible()
-    await expect(row(page, 's1').getByRole('button', { name: /Edit step 1|Skip step 1/ })).toHaveCount(0)
-  })
-
-  await test.step('skip a step, then restore it', async () => {
-    await row(page, 's3').hover()
-    await row(page, 's3').getByRole('button', { name: 'Skip step 3' }).click()
-    await expect(row(page, 's3')).toHaveAttribute('data-status', 'skipped')
-    await expect(row(page, 's3')).toContainText('Skipped by you')
-    await row(page, 's3').getByRole('button', { name: 'Restore' }).click()
-    await expect(row(page, 's3')).toHaveAttribute('data-status', 'next')
-  })
-
-  await test.step('edit a step inline: Enter saves, the text and an edited tag show', async () => {
-    await row(page, 's4').hover()
-    await row(page, 's4').getByRole('button', { name: 'Edit step 4' }).click()
-    const input = row(page, 's4').getByRole('textbox', { name: 'Step text' })
-    await input.fill('Summarise the three cheapest options')
-    await input.press('Enter')
-    await expect(row(page, 's4')).toContainText('Summarise the three cheapest options')
-    await expect(row(page, 's4').locator('.sp-tag')).toHaveText('edited')
-    // Escape drops a draft
-    await row(page, 's5').hover()
-    await row(page, 's5').getByRole('button', { name: 'Edit step 5' }).click()
-    await row(page, 's5').getByRole('textbox', { name: 'Step text' }).fill('nope')
-    await row(page, 's5').getByRole('textbox', { name: 'Step text' }).press('Escape')
-    await expect(row(page, 's5')).toContainText('Post the summary to the team')
-    // skip one more so the shots show it
-    await row(page, 's3').hover()
-    await row(page, 's3').getByRole('button', { name: 'Skip step 3' }).click()
-    await expect(row(page, 's3')).toHaveAttribute('data-status', 'skipped')
-    await shot(page, theme, 'plan-running')
-  })
-
-  await test.step('Pause: asked now, held at the next step boundary; the character sleeps; the working row is gone', async () => {
-    await (await inMenu(page, 'Pause')).click()
-    await expect(card(page).locator('.sp-chip')).toContainText('Pausing after this step')
-    await expect(await inMenu(page, /Resume/)).toBeVisible()
-    await card(page).locator('.sp-more > summary').click()
-    await expect(card(page).locator('.sp-chip')).toContainText('Paused', { timeout: 20_000 }) // 9 s hold, then the tool round, then the boundary
-    await expect(card(page).locator('.sp-chip')).not.toContainText('Pausing')
-    await expect(page.locator('.typing-row')).toHaveCount(0)
-    await expect(row(page, 's2').locator('.sp-ico.run')).toHaveCount(1)
-    await expect(row(page, 's2')).toContainText('Paused after this step')
-    await shot(page, theme, 'plan-paused')
-    // the owner's choices survived the Bot's own rewrite of its list
-    await expect(row(page, 's3')).toHaveAttribute('data-status', 'skipped')
-    await expect(row(page, 's4')).toContainText('three cheapest')
-  })
-
-  await test.step('Resume: the run continues to the end', async () => {
-    await (await inMenu(page, 'Resume')).click()
-    await expect(card(page)).toHaveCount(0, { timeout: 20_000 }) // all steps done: the card leaves with the run
-  })
+  await expect(dock(page)).toBeVisible({ timeout: 20_000 })
+  await expect(bar(page)).toContainText('Find venues near the office')
+  await expect(bar(page)).toContainText('0 of 5')
+  await expand(page)
+  await expect(dock(page).locator('.sp-row')).toHaveCount(5)
+  await expect(row(page, 's1')).toHaveAttribute('data-status', 'running')
+  await expect(row(page, 's2')).toHaveAttribute('data-status', 'next')
+  const b = await row(page, 's1').locator('.sp-ico.run').boundingBox() // a 16px spinner in a 16x28 slot
+  expect(b && b.width === 16 && b.height === 28).toBe(true)
+  // no owner controls on the list
+  await expect(dock(page).getByRole('button', { name: /Edit step|Skip step|Add a step|Plan options|Restore|Retry/ })).toHaveCount(0)
+  await shot(page, theme, 'dock-running')
+  // the Bot's own update (9 s hold): step 1 done, step 2 running
+  await expect(row(page, 's1')).toHaveAttribute('data-status', 'done', { timeout: 20_000 })
+  await expect(row(page, 's2')).toHaveAttribute('data-status', 'running')
+  // the last write cancels step 3 and finishes the rest: the dock says Done, then leaves
+  await expect(dock(page)).toHaveAttribute('data-state', 'done', { timeout: 20_000 })
+  await expect(bar(page)).toContainText('Done')
+  await expect(bar(page)).toContainText('4 of 4') // the cancelled step is not counted
+  await expect(dock(page)).toHaveCount(0, { timeout: 15_000 })
+  // the card stays in the transcript as one line, expandable, with the cancelled step struck through
+  const rec = page.locator('.sp-record')
+  await expect(rec).toHaveCount(1, { timeout: 15_000 })
+  await expect(rec).toContainText('4 of 4 done')
+  await rec.locator('summary').click()
+  await expect(rec.locator('[data-step="s3"]')).toHaveAttribute('data-status', 'skipped')
+  expect(await rec.locator('[data-step="s3"] .sp-text').evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through')
 })
 
-test('plan card: a step waiting on an approval says Needs you and links to the real card', async ({ page, theme }) => {
+test('plan dock: a step waiting on an approval says Needs you and the dock collapses for the real card', async ({ page, theme }) => {
   await ask(page, 'steer need demo')
-  await expect(card(page)).toBeVisible({ timeout: 20_000 })
-  await expect(row(page, 's2')).toHaveAttribute('data-status', 'needs', { timeout: 20_000 })
-  await expect(card(page).locator('.sp-chip')).toContainText('Needs you')
-  await agree(page, 'Needs you')
-  await expect(card(page).locator('.sp-need')).toHaveCount(0) // no second approval card inside the plan
-  await expect(row(page, 's2')).toContainText('Waiting for your approval')
-  await shot(page, theme, 'plan-needs-you')
-  await row(page, 's2').getByRole('button', { name: 'Show' }).click() // scrolls to and flashes the real card
-  await expect(page.locator('.entry-flash')).toHaveCount(1)
+  await expect(dock(page)).toBeVisible({ timeout: 20_000 })
+  await expand(page)
+  await expect(dock(page)).toHaveAttribute('data-state', 'needs', { timeout: 20_000 })
+  await expect(bar(page)).toHaveAttribute('aria-expanded', 'false') // an approval card takes priority: collapsed even though it was open
+  await expect(page.locator('.transcript').getByRole('button', { name: 'Not now' })).toBeVisible()
+  await shot(page, theme, 'dock-needs-you')
   await page.locator('.transcript').getByRole('button', { name: 'Not now' }).click()
-  await expect(card(page).locator('.sp-show')).toHaveCount(0, { timeout: 15_000 })
 })
 
-test('plan card: stop during a pause ends the run', async ({ page }) => {
+test('plan dock: Stop takes the running step off the spinner: Stopped, Not finished', async ({ page, theme }) => {
   await ask(page, 'steer plan demo')
-  await expect(card(page)).toBeVisible({ timeout: 20_000 })
-  await (await inMenu(page, 'Pause')).click()
-  await expect(card(page).locator('.sp-chip')).toContainText('Paused', { timeout: 20_000 })
+  await expect(dock(page)).toBeVisible({ timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' }) // Stop is a typed stop-intent while a turn is busy (no button)
   await box.fill('stop'); await box.press('Enter')
-  await expect(page.locator('.sp-stopped')).toContainText(/^Stopped · \d of 5 done$/, { timeout: 15_000 }) // the run ended: one line, not a pinned Ready card
-  await expect(card(page)).toHaveCount(0)
+  await expect(dock(page)).toHaveAttribute('data-state', 'stopped', { timeout: 15_000 })
+  await expect(bar(page)).toContainText(/^Stopped\s*\d of 5$/)
+  await expand(page)
+  await expect(dock(page).locator('.sp-ico.run')).toHaveCount(0)
+  await expect(dock(page).locator('[data-status="running"]')).toHaveCount(0)
+  await expect(dock(page).locator('[data-status="stopped"]')).toContainText('Not finished')
+  await shot(page, theme, 'dock-stopped')
 })
 
-test('plan card: edit, add, move and remove steps with no run going; Enter saves, Escape cancels', async ({ page }) => {
+test('plan dock: a failed step shows as failed, with no Retry (the list is read-only)', async ({ page }) => {
   await ask(page, 'steer fail demo')
-  await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
-  await expect(card(page).getByRole('button', { name: 'Pause' })).toHaveCount(0)
-  await expect(await inMenu(page, /to replan/)).toBeVisible()
-  await card(page).locator('.sp-more > summary').click()
-  await row(page, 's5').hover()
-  await expect(row(page, 's5').getByRole('button', { name: 'Move step 5 up' })).toHaveCount(0) // s4 failed, so s5 cannot pass it
-  await card(page).getByRole('button', { name: 'Add a step', exact: true }).click()
-  const add = card(page).getByRole('textbox', { name: 'New step' })
-  await add.fill('Check parking'); await add.press('Escape')
-  await expect(card(page).locator('.sp-row')).toHaveCount(5)
-  await card(page).getByRole('button', { name: 'Add a step', exact: true }).click()
-  await card(page).getByRole('textbox', { name: 'New step' }).fill('Check parking')
-  await card(page).getByRole('textbox', { name: 'New step' }).press('Enter')
-  await expect(card(page).locator('.sp-row')).toHaveCount(6)
-  const added = card(page).locator('.sp-row', { hasText: 'Check parking' })
-  await added.hover()
-  await added.getByRole('button', { name: /Remove step/ }).click()
-  await expect(card(page).locator('.sp-row')).toHaveCount(5)
-})
-
-test('plan card: a failed step shows Retry; Edit then Retry starts a new turn in the same thread', async ({ page, theme }) => {
-  await ask(page, 'steer fail demo')
-  await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
+  await expect(dock(page)).toBeVisible({ timeout: 20_000 })
+  await expand(page)
   await expect(row(page, 's2')).toHaveAttribute('data-status', 'failed')
-  await expect(row(page, 's2').getByRole('button', { name: 'Retry step 2' })).toBeVisible()
-  await shot(page, theme, 'plan-failed')
-  await row(page, 's2').hover()
-  await row(page, 's2').getByRole('button', { name: 'Edit step 2' }).click()
-  const input = row(page, 's2').getByRole('textbox', { name: 'Step text' })
-  await input.fill('Request quotes from two venues')
-  await row(page, 's2').getByRole('button', { name: 'Save and retry' }).click()
-  await expect(page.locator('.transcript')).toContainText('Retry step 2: Request quotes from two venues', { timeout: 15_000 })
-  await expect(card(page)).toHaveCount(0, { timeout: 20_000 }) // the retried plan finished
-})
-
-test('plan card: ask the Bot to replan, review the diff, Use this plan keeps the finished step', async ({ page, theme }) => {
-  await ask(page, 'steer fail demo')
-  await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
-  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 }) // the run is over: a replan asked while it winds down is a 409
-  await page.waitForTimeout(500)
-  await (await inMenu(page, /to replan/)).click()
-  const why = card(page).getByRole('textbox', { name: 'What changed' })
-  await why.fill('the venue is closed'); await why.press('Enter')
-  await expect(card(page).locator('.sp-diff')).toBeVisible({ timeout: 20_000 })
-  await expect(card(page).locator('.sp-diff .ad')).toContainText('Book the backup room')
-  await expect(card(page).locator('.sp-diff .rm', { hasText: 'Find venues near the office' })).toHaveCount(0) // a finished step is never removed
-  await shot(page, theme, 'plan-replan-diff')
-  await card(page).getByRole('button', { name: 'Use this plan' }).click()
-  await expect(card(page).locator('.sp-diff')).toHaveCount(0)
-  await expect(row(page, 's1')).toHaveAttribute('data-status', 'done')
-  await expect(row(page, 's2')).toContainText('Call the venue instead')
-  await expect(card(page).locator('.sp-row')).toHaveCount(3)
-})
-
-// Inside the chat, solo and beside the Stage (the 900px window is under the split threshold: solo only).
-test('plan card sits inside the chat, solo and beside the Stage', async ({ page, env, theme }, info) => {
-  const call = async (method: string, path: string, body?: unknown) => (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
-  const name = bot() // the same Bot the card is asked of (ask() used to take the next one)
-  await ask(page, 'steer plan demo', name)
-  await expect(card(page)).toBeVisible({ timeout: 20_000 })
-  const top = async () => {
-    const c = await card(page).first().boundingBox(), chat = await page.locator('.cs-chat').boundingBox()
-    expect(c, 'card is laid out').toBeTruthy()
-    expect(c!.y, 'the card starts inside the chat').toBeGreaterThanOrEqual(chat!.y - 1)
-    const vp = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
-    expect(c!.y + c!.height).toBeLessThanOrEqual(vp.height)
-  }
-  await top()
-  await expect(card(page).locator('.sp-chip')).toBeVisible()
-  await expect(await inMenu(page, 'Pause')).toBeVisible()
-  await card(page).locator('.sp-more > summary').click()
-  await shot(page, theme, 'plan-solo')
-  if (!info.project.name.startsWith('small')) {
-    await page.keyboard.press('ControlOrMeta+t') // a page on the Stage puts the chat and the Stage side by side
-    await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
-    await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
-    const tile = page.locator('.cs-chat', { has: card(page) })
-    await expect(tile).toHaveCount(1)
-    const tb = (await tile.boundingBox())!, cb = (await card(page).boundingBox())!
-    expect(cb.x).toBeGreaterThanOrEqual(tb.x - 1)
-    expect(cb.x + cb.width).toBeLessThanOrEqual(tb.x + tb.width + 1)
-    expect(cb.y).toBeGreaterThanOrEqual(tb.y - 1)
-    await shot(page, theme, 'plan-split')
-    await page.keyboard.press('Escape')
-  }
-  await page.keyboard.press('Escape')
-  const box = page.getByRole('textbox', { name: 'Message' })
-  await box.fill('stop'); await box.press('Enter')
+  await expect(dock(page).getByRole('button', { name: /Retry/ })).toHaveCount(0)
 })
 
 // A solo pane: Bot bubbles sit flush left inside the transcript, with no character, and the column is capped and centered.
