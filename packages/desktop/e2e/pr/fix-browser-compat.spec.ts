@@ -194,6 +194,7 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
 })
 
 test('browser compat matrix (records only)', async ({ page, env }) => {
+  test.skip(process.env.BROWSER_MATRIX !== '1', 'BROWSER_MATRIX=1 to run (25 min, records only)')
   test.setTimeout(1_500_000)
   pageRef = page
   const B = `http://127.0.0.1:${port}`, B2 = `http://localhost:${port}`
@@ -897,6 +898,7 @@ test('browser compat real sites (records only)', async ({ page, env }) => {
 
 // Last on purpose: window.print() may raise a native print sheet that nothing here can dismiss, so the worker's Electron is killed by PID afterwards.
 test('browser compat print (records only)', async ({ page, env }) => {
+  test.skip(process.env.BROWSER_MATRIX !== '1', 'BROWSER_MATRIX=1 to run (kills the worker Electron)')
   test.setTimeout(120_000)
   const pid = env.app.process().pid
   const B = `http://127.0.0.1:${port}`
