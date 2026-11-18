@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { controlFor } from './control.js'
+import { controlFor, heldTabs } from './control.js'
 import * as B from './session.js'
 import { stepsFor } from './steps.js'
 import { browserTool } from './tool.js'
@@ -96,6 +96,18 @@ test('takeover: closing its Browser tab hands the Bot back even if another viewe
   assert.equal(controlFor(t.ctx).active(t.bot.id), false)
   assert.equal(viewing(t.ctx, t.bot.id), true)
   feed.remove(other as never)
+  await settle()
+})
+
+test('takeover: a viewer that held two tabs hands both back when its socket closes', async () => {
+  const t = mk()
+  const feed = feedFor(t.ctx, t.bot.id)
+  feed.add(t.ws as never)
+  await control(t.ctx, t.bot.id, true, undefined, 'A')
+  await control(t.ctx, t.bot.id, true, undefined, 'B')
+  assert.deepEqual(heldTabs(t.ctx, t.bot.id).sort(), ['A', 'B'])
+  feed.remove(t.ws as never, new Set(['A', 'B']))
+  assert.deepEqual(heldTabs(t.ctx, t.bot.id), [], 'A must not stay held after the window that held it is gone')
   await settle()
 })
 
