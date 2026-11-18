@@ -162,7 +162,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input)) return false
-  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, input) })
+  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, input, rec.privateHome) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string): void {
@@ -274,7 +274,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   let pid = ''
   const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input),
+    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome),
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     card: { folded: true, ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),

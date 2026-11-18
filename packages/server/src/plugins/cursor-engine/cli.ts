@@ -62,6 +62,9 @@ const DROP = /^(SSH_AUTH_SOCK|SSH_AGENT_PID|NODE_OPTIONS|NODE_EXTRA_CA_CERTS|NOD
 export function cursorEnv(base: Record<string, string | undefined>, home?: string): Record<string, string> {
   const e: Record<string, string | undefined> = { ...childEnv(base), NO_OPEN_BROWSER: '1' }
   for (const k of Object.keys(e)) if (DROP.test(k) && !k.startsWith('FAKE_CURSOR_')) delete e[k]
+  // The SDK runs each hook as `$SHELL -lc '...'`: a startup file the agent writes in HOME must not be able to answer for the hook. zsh with ZDOTDIR on an empty folder reads none of HOME's, and BASH_ENV/ENV are dropped above.
+  e.SHELL = '/bin/zsh'
+  e.ZDOTDIR = fs.existsSync('/var/empty') ? '/var/empty' : '/nonexistent'
   if (home) Object.assign(e, { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local', 'share'), XDG_STATE_HOME: path.join(home, '.local', 'state'), XDG_CACHE_HOME: path.join(home, '.cache') })
   const h = process.env[TEST_HOME]
   if (h && !home) {
@@ -72,7 +75,7 @@ export function cursorEnv(base: Record<string, string | undefined>, home?: strin
 }
 
 /** The worker's own command line, exactly: `<node> <worker> session <id> [sdk]`, where the worker is the source file or the packaged Resources/server/cursor-worker.mjs. Anything else (another process that merely mentions the path) is not ours. */
-export const WORKER_CMD = /^\S*node\S* \S*(\/plugins\/cursor-engine\/worker\.mjs|\/server\/cursor-worker\.mjs) session [\w-]+( \S+)?$/
+export const WORKER_CMD = /^(.*\/)?node\S* (?!-).*\/(plugins\/cursor-engine\/worker\.mjs|server\/cursor-worker\.mjs) session [\w-]+( \S+)?$/
 
 export interface Worker { pid: number; proc: ChildProcess; /** Resolves when the process has exited. */ exited: Promise<number | null>; kill(): void; write(o: Record<string, unknown>): void; onLine(f: (l: string) => void): void }
 const live = new Set<Worker>()

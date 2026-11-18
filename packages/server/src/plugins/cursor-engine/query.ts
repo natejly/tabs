@@ -9,10 +9,12 @@ import { errMsg } from '../../util.js'
 import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { HOOK, NOT_INSTALLED, parseLine, realHome, resolveNode, resolveSdk, SIGNED_OUT, startWorker, type Worker } from './cli.js'
-import { hookCalls, prepareHome, startHookServer, type GateCall, type HookServer } from './hooks.js'
+import { homeFingerprint, hookCalls, prepareHome, startHookServer, type GateCall, type HookServer } from './hooks.js'
 
 export const ATTENDED_ONLY = 'Cursor runs on your own Cursor sign-in, so it only runs chats you are in. Pick another coding engine for background work.'
 export const TAINTED = 'This session read content from outside (a web page, a file or a message), and Boathouse cannot prove it can make Cursor ask before its commands run, so Cursor will not run it. Use another coding engine for this.'
+/** How long a tool event may be seen before its hook ask: the SDK may announce a tool first. Past this with no matching allowed ask, the gate is not in the path. */
+export const CANARY_WAIT_MS = 2000
 export const START_CARD = "Boathouse asks you before each Cursor command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking. Allow this Cursor session?"
 export const HINT = "Boathouse asks the owner before each shell command and each file edit through a hook, so every shell call is a separate approval card: combine related checks into ONE shell command. Cursor's own sandbox is requested, but Boathouse cannot confirm it is on. Say in one line what you are about to do before you do it."
 const CAP = 20_000
@@ -61,7 +63,9 @@ export function toolUse(cwd: string, name: string, args: unknown): { name: strin
  * and a file edit outside the session folder. The event arrives once the tool is under way, so this detects and kills; it cannot prevent. The caller words the failure as "may already have run".
  */
 export function tripwire(cwd: string, t: { name: string; input: Record<string, unknown> }): string | undefined {
-  const hit = dangerHit(t.name, t.input, ['force-push', 'delete-outside'], { cwd })
+  // Paths are compared as the filesystem sees them (/tmp is /private/tmp on a Mac), so an alias neither hides a delete outside the folder nor flags one inside it.
+  const command = str(t.input.command).replace(/(^|[\s'"=(])(\/[^\s'";&|<>()]*)/g, (_m, pre: string, p: string) => pre + real(p))
+  const hit = dangerHit(t.name, { ...t.input, ...(command ? { command } : {}) }, ['force-push', 'delete-outside'], { cwd: real(cwd) })
   if (hit === 'force-push') return 'a force push or hard reset'
   if (hit === 'delete-outside') return 'a delete outside the session folder'
   const p = str(t.input.file_path)
@@ -79,9 +83,9 @@ function resultText(r: unknown): { text: string; error: boolean } {
 }
 
 /** Test seam: where the SDK is looked up and how the worker starts. */
-export const deps = { resolve: resolveSdk, start: startWorker }
+export const deps = { resolve: resolveSdk, start: startWorker, canaryMs: CANARY_WAIT_MS }
 
-/** Tools whose tool_call events change something: the hook must have seen each one (see `gated`). */
+/** Tools whose tool_call events change something: the hook must have allowed each one (see `granted`). */
 const MUTATING = new Set(['Bash', 'Write', 'Edit'])
 
 /**
@@ -96,7 +100,11 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   const queue: string[] = []
   const asks = new Set<AbortController>()
   const decided = new Map<string, string>() // hook tool_use_id -> the calls the owner allowed, so a tool that asks twice (preToolUse and beforeShellExecution) shows one card
-  const gated = new Set<string>() // ids and "Tool:target" signatures the hook has reported: the canary compares tool_call events against these
+  const granted: { id: string; sigs: string[] }[] = [] // calls the gate ALLOWED, each claimed by at most one tool event: the canary compares events against these (a denied or forged ask adds nothing)
+  const waiting = new Map<string, { t: { name: string; input: Record<string, unknown> }; timer: ReturnType<typeof setTimeout> }>() // tool events seen before their ask
+  let baseline = ''
+  let homeDir = ''
+  let watch: ReturnType<typeof setInterval> | undefined
   let worker: Worker | undefined
   let hooks: HookServer | undefined
   let tid = ''
@@ -117,9 +125,9 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     lastText = ''
   }
   /** Everything that holds a process, a socket or a decision. */
-  const teardown = (): void => { for (const c of asks) c.abort(); worker?.kill(); hooks?.close(); opened?.() }
+  const teardown = (): void => { for (const c of asks) c.abort(); clearInterval(watch); for (const w of waiting.values()) clearTimeout(w.timer); waiting.clear(); worker?.kill(); hooks?.close(); opened?.() }
   const fail = (e: unknown): void => { if (closed) return; closed = true; out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its worker must not outlive it
-  const send = (text: string): void => { busy = true; turnAt = Date.now(); worker!.write({ op: 'send', text }) }
+  const send = (text: string): void => { if (tampered()) return; busy = true; turnAt = Date.now(); worker!.write({ op: 'send', text }) }
   /** The backup stops the session at once: kill the worker's process group now (no polite cancel), and end the session with what may already have happened. */
   function trip(why: string): void {
     if (closed) return
@@ -135,17 +143,42 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     signal.addEventListener('abort', () => ctl.abort())
     try { return ((await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: string }).behavior === 'allow' } catch { return false } finally { asks.delete(ctl) }
   }
+  /** Our hook config, the shell startup files and any other SDK-loaded config in the session's HOME must still be exactly what we wrote: anything else may have switched the gate off. */
+  function tampered(): boolean {
+    if (!baseline || closed || homeFingerprint(homeDir) === baseline) return false
+    trip('a change to the hook settings that gate its commands')
+    return true
+  }
+  const sigsOf = (t: { name: string; input: Record<string, unknown> }): string[] => [`${t.name}:${str(t.input.command) || str(t.input.file_path)}`]
+  /** Take the allowed ask that matches this tool event (by the hook's tool_use_id; asks without an id match by command or path). Each is used once. */
+  function claim(id: string, t: { name: string; input: Record<string, unknown> }): boolean {
+    const sig = sigsOf(t)[0]!
+    const i = granted.findIndex((g) => (g.id ? g.id === id : g.sigs.includes(sig)))
+    if (i < 0) return false
+    granted.splice(i, 1)
+    return true
+  }
   /** A hook request from the worker's Cursor: gate every call it makes; all must be allowed. */
   async function decide(payload: unknown, signal: AbortSignal): Promise<{ allow: true } | { allow: false; message: string }> {
     if (closed) return { allow: false, message: 'The session has ended' }
-    const { id, calls } = hookCalls(cwd, payload)
-    for (const g of calls) { gated.add(`${g.toolName}:${str(g.input.command) || str(g.input.file_path)}`); if (g.toolName === 'Bash') gated.add(`rm:${str(g.input.command)}`) }
-    if (id) gated.add(id)
+    if (tampered()) return { allow: false, message: 'Boathouse stopped this session.' }
+    const { id, calls, deny } = hookCalls(cwd, payload)
+    if (deny) return { allow: false, message: deny }
     const key = JSON.stringify(calls)
     if (id && decided.get(id) === key) return { allow: true }
-    for (const g of calls) if (!(await gate(g, id || randomUUID(), signal))) return { allow: false, message: 'The owner did not allow this in Boathouse.' }
-    if (closed) return { allow: false, message: 'The session has ended' }
+    for (const g of calls) if (!(await gate(g, id || randomUUID(), signal))) {
+      // A tool announced before its ask and then refused never runs: it is not a canary hit.
+      const w = id ? waiting.get(id) : undefined
+      if (w) { clearTimeout(w.timer); waiting.delete(id) }
+      return { allow: false, message: 'The owner did not allow this in Boathouse.' }
+    }
+    if (closed || tampered()) return { allow: false, message: 'The session has ended' }
     if (id) decided.set(id, key)
+    // Only an ALLOWED ask is remembered, so a denied or forged one cannot excuse a later command that runs without a hook.
+    if (calls.length) {
+      granted.push({ id, sigs: calls.map((g) => `${g.toolName}:${str(g.input.command) || str(g.input.file_path)}`) })
+      for (const [wid, w] of [...waiting]) if (claim(wid, w.t)) { clearTimeout(w.timer); waiting.delete(wid) }
+    }
     return { allow: true }
   }
 
@@ -156,14 +189,15 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     } else if (m.type === 'tool_call' && str(m.call_id)) {
       const id = str(m.call_id)
       const t = toolUse(cwd, str(m.name), m.args)
+      if (tampered()) return
       // Every event, running or completed, with its own args: the first one may carry partial args.
       const why = tripwire(cwd, t)
       if (why) return trip(why)
       if (!seen.has(id)) {
         seen.add(id)
         flush()
-        // The canary: a command or edit the hook never reported means the gate is not in the path. Stop at the first one.
-        if (MUTATING.has(t.name) && !gated.has(id) && !gated.has(`${t.name}:${str(t.input.command) || str(t.input.file_path)}`)) return trip('a command or edit that Boathouse\'s approval hook never saw (the gate is not active)')
+        // The canary: a command or edit with no allowed ask means the gate is not in the path. The SDK may announce a tool just before its hook runs, so wait briefly for the ask; none by then kills the worker.
+        if (MUTATING.has(t.name) && !claim(id, t)) waiting.set(id, { t, timer: setTimeout(() => { waiting.delete(id); trip('a command or edit that Boathouse\'s approval hook never allowed (the gate is not active)') }, deps.canaryMs) })
         assistant({ type: 'tool_use', id, ...t })
       }
       if (m.status === 'completed' || m.status === 'error') {
@@ -206,13 +240,20 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     if (rec.source !== 'user') throw new NeedsUnattendedModel(ATTENDED_ONLY)
     // A session that read untrusted content must always ask before a command; the hook gate is unproven, so it does not run here.
     if (rec.tainted) throw new ConfigError(TAINTED)
-    // enforcesAsk is false, so every mode raises one card first (an mcp__ name is never auto-allowed).
-    if (!(await gate({ toolName: 'mcp__cursor__start_session', input: { message: START_CARD } }, `cursor-start:${rec.id}:${randomUUID()}`, new AbortController().signal))) throw new ConfigError('The Cursor session was not allowed to start.')
+    // enforcesAsk is false, so every mode raises one card first: an mcp__ name is not auto-approved by the policy, and the takeover class below keeps a Bot's Skip permissions from waiving it.
+    // `_sensitive: 'takeover'` is a Skip-permissions floor class: even a Bot on Skip gets this card.
+    if (!(await gate({ toolName: 'mcp__cursor__start_session', input: { message: START_CARD, _sensitive: 'takeover' } }, `cursor-start:${rec.id}:${randomUUID()}`, new AbortController().signal))) throw new ConfigError('The Cursor session was not allowed to start.')
     if (closed) return
     hooks = await startHookServer(decide)
     const node = resolveNode()
     if (!node) throw new Error(NOT_INSTALLED)
-    const home = prepareHome({ dir: path.join(ctx.cfg.dataRoot, 'cursor', 'sessions', rec.id), realHome: realHome(), node, hook: HOOK, sock: hooks.sock, token: hooks.token })
+    const prepared = prepareHome({ dir: path.join(ctx.cfg.dataRoot, 'cursor', 'sessions', rec.id), realHome: realHome(), node, hook: HOOK, sock: hooks.sock, token: hooks.token, ino: hooks.ino })
+    const home = prepared.home
+    baseline = prepared.fingerprint
+    homeDir = home
+    rec.privateHome = home // the policy resolves ~ and $HOME to it, and treats it as owner data
+    watch = setInterval(() => void tampered(), 300)
+    watch.unref()
     if (closed) return teardown()
     worker = deps.start('session', cwd, options.env ?? process.env, { onStderr: options.stderr, sessionId: rec.id, home, onOverflow: () => fail(new Error('Cursor sent an oversized message and was stopped.')) })
     rec.pid = worker.pid
