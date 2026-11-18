@@ -45,11 +45,14 @@ export function ownerTake(ctx: Ctx, s: Rec): CodeControl {
   return ownerHolds(r) ? controlOf(r) : change(ctx, r, { holder: 'owner', since: env.now() }, 'owner')
 }
 
-/** The owner hands it to a Bot, by default the one that started it. */
-export function ownerGive(ctx: Ctx, s: Rec, botId?: string): CodeControl {
+/** The owner hands it to a Bot, by default the one that started it. A phone (`by: 'phone'`) may only hand it back to that Bot, or to one the owner already handed it to on the Mac. */
+export function ownerGive(ctx: Ctx, s: Rec, botId?: string, by: 'owner' | 'phone' = 'owner'): CodeControl {
   const to = botId ?? s.agentId
   if (!ctx.agents.get(to)) throw new HttpError(404, 'No such Bot')
-  return change(ctx, target(ctx, s), { holder: 'bot', botId: to, since: env.now() }, 'owner')
+  const r = target(ctx, s)
+  if (by === 'phone' && to !== r.agentId && !(r.handedTo ?? []).includes(to)) throw new HttpError(403, 'From a phone you can hand a session back only to the Bot that started it, or one you already gave it to on your Mac')
+  if (by === 'owner' && to !== r.agentId) r.handedTo = [...new Set([...(r.handedTo ?? []), to])]
+  return change(ctx, r, { holder: 'bot', botId: to, since: env.now() }, 'owner')
 }
 
 /** A Bot takes it. When the owner holds it the loop asked for one takeover card first; the tool checks that again. */

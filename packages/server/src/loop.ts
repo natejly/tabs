@@ -1758,10 +1758,16 @@ export class Loop {
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
-    const outbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint || !!turn.chatPrior, { ctx, t, turn })
+    // `_`-prefixed fields are the server's own (prepare sets them): a model-supplied one never reaches a tool that prepares, so it cannot mask or forge a verdict.
+    if (def?.prepare) input = Object.fromEntries(Object.entries(input).filter(([k]) => !k.startsWith('_') || k === INVALID_ARGS))
+    const rawOutbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint || !!turn.chatPrior, { ctx, t, turn })
     // A connected app's outbound tool defaults to Ask; a call its `outboundIf` clears (no attendees) is just a write. The owner's own override still wins.
-    const policy = def?.outboundIf && !outbound && !ctx.settings.get().toolPolicy[u.name] ? 'allow' : ctx.plugins.policy(snap.owner.get(u.name), u.name)
-    const surface = surfaceOf(def, outbound, policy, input)
+    const policyFor = (ob: boolean) => def?.outboundIf && !ob && !ctx.settings.get().toolPolicy[u.name] ? 'allow' : ctx.plugins.policy(snap.owner.get(u.name), u.name)
+    // Raw input only seeds the running card and may only make a call stricter: after `prepare` all three are recomputed and can never be looser.
+    let outbound = rawOutbound
+    let policy = policyFor(outbound)
+    const rawSurface = surfaceOf(def, outbound, policy, input)
+    let surface = rawSurface
     const entryId = openCall(ctx, o.child && t.sideSessionId && !t.via ? { ...t, tSessionId: t.sideSessionId } : t, { toolUseId: u.id, name: u.name, surface, input })
     let closed = false
     let began = false // def.run was entered: tells an interrupted call that may have partly run from one that never started
@@ -1830,13 +1836,23 @@ export class Loop {
     const invalid = validateInput(def, input)
     if (invalid) ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId })
 
+    const destructiveOf = (inp: Record<string, unknown>) => !!def.destructive?.(inp) || (!!def.askFirstDestructive && ctx.settings.askFirstFor(ctx.agents.get(t.agent.id) ?? t.agent) && def.askFirstDestructive(inp))
+    const dangerOf = (inp: Record<string, unknown>, ob: boolean) => dangerHit(u.name, inp, ctx.settings.get().assistant.danger, { outbound: ob, irreversible: !!def.irreversible?.(inp), cwd: typeof inp.cwd === 'string' ? inp.cwd : undefined })
+    const kFloorOf = (inp: Record<string, unknown>) => skipFloor(u.name, inp, { send: snap.outbound.has(u.name) && (def.outboundIf?.(inp) ?? true) })
+    const pFloor = pluginFloor(ctx, snap.owner.get(u.name), u.name)
     try {
       authorizedBy = 'standing'
       if (def.prepare) {
         input = await def.prepare(input, { ctx, t, turn, signal })
         ctx.tx.update(entryId, { input: redactValue(input) }) // the card shows what will really happen
+        outbound = rawOutbound || isOutbound(def, snap.outbound.has(u.name), input, softTaint || !!turn.chatPrior, { ctx, t, turn })
+        policy = outbound === rawOutbound ? policy : policyFor(outbound)
+        // Monotone: a surface the raw call already had is never swapped for another (a looser always-allow one, or a Mac one); prepare may only add a surface.
+        surface = rawSurface ?? surfaceOf(def, outbound, policy, input)
+        if (surface !== rawSurface) ctx.tx.update(entryId, { surface })
+        if (policy === 'block') return finish('error', `${u.name} is blocked by the owner's settings.`, true)
       }
-      const destructive = !!def.destructive?.(input) || (!!def.askFirstDestructive && ctx.settings.askFirstFor(ctx.agents.get(t.agent.id) ?? t.agent) && def.askFirstDestructive(input))
+      const destructive = destructiveOf(input)
       const hard = irreversible(def, input, { outbound, destructive })
       const planned = planOpen(ctx.db, t.agent.id, t.mSessionId)
       const side = u.name !== 'todo_write' && !!(def.write || outbound || surface || hard)
@@ -1848,7 +1864,14 @@ export class Loop {
         if (prev) return finish('done', `Already done in this plan; not run again.\n${prev.result}`, false)
       }
       this.touchInflight(t)
-      const gateSurface = surface ?? (planned && hard ? 'writes' as const : undefined)
+      // Judged on the final input, before the gate test: a tool that prepares may not skip the card for lacking a surface when its prepared input carries a danger signal.
+      const hit = dangerOf(input, outbound)
+      // A Skip floor (send, payment, force-push, vault) is judged here so the plan, decide and Skip paths all agree on it.
+      // Kernel floor first; the owner plugin's risk.floors only adds one when the kernel has none (gate gets both, so the layers agree).
+      const kFloor = kFloorOf(input)
+      const floor = kFloor ?? pFloor
+      const newSignal = !!def.prepare && (destructive || !!hit || !!floor) // a tool that prepares is gated on what it prepared, whatever the raw input said
+      const gateSurface = surface ?? ((newSignal || (planned && hard)) ? 'writes' as const : undefined)
       if (gateSurface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
         // A tool that gates once content was read must not gate itself for being the thing that read it: only earlier (or sibling) reads count.
@@ -1862,13 +1885,6 @@ export class Loop {
         if (macLevel === 'never') return finish('error', MAC_NEVER, true)
         const skipOn = source === 'user' && !o.child && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions
         const macAsk = macHost && macLevel === 'ask' && source === 'user' && !o.child && !skipOn // no Skip: the plan/decide shortcuts would send 'standing', so they raise the card instead
-        const assistant = ctx.settings.get().assistant
-        const hit = dangerHit(u.name, input, assistant.danger, { outbound, irreversible: !!def?.irreversible?.(input), cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
-        // A Skip floor (send, payment, force-push, vault) is judged here so the plan, decide and Skip paths all agree on it.
-        // Kernel floor first; the owner plugin's risk.floors only adds one when the kernel has none (gate gets both, so the layers agree).
-        const kFloor = skipFloor(u.name, input, { send: snap.outbound.has(u.name) && (def?.outboundIf?.(input) ?? true) })
-        const pFloor = pluginFloor(ctx, snap.owner.get(u.name), u.name)
-        const floor = kFloor ?? pFloor
         // ponytail: a tainted turn still asks (prompt injection). A screen click is not classified; it follows the surface mode.
         const gd = gateDecision({ decide: ctx.settings.decideFor(ctx.agents.get(t.agent.id) ?? t.agent), hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
         // Auto mode: a call that would run unasked is still classified (E2); unsure or no key -> the card.
