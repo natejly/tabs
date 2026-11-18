@@ -7,10 +7,10 @@ import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
 import { pickModel, type Listed } from './models.js'
-import { commandCall, mcpCall, patchCalls, toolUse, type GateCall } from './perm.js'
+import { asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
 
-/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. `workspace-write`: even an approved command stays inside the session folder, without network. Never `never`, never full access. */
+/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. `workspace-write`: an approved command stays in the sandbox (the session folder, plus /tmp and $TMPDIR, no network) UNLESS Codex asked to leave it: see perm.ts `outsideSandbox`, which makes that its own card. Never `never`, never full access. */
 export const APPROVAL_POLICY = 'untrusted'
 export const SANDBOX = 'workspace-write'
 export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
@@ -41,6 +41,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const cwd = options.cwd ?? rec.cwd
   const asks = new Set<AbortController>()
   const items = new Map<string, Record<string, any>>()
+  const raw = new Map<string, RawTurn>() // turn id -> what the model's own tool calls showed (only a thread started by us streams them)
   const approved = new Map<string, string>() // approval id -> the gate calls the owner allowed, so a request that is asked twice shows one card
   let server: Server | undefined
   let rpc: Rpc | undefined
@@ -82,7 +83,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const p = r.params
     const item = typeof p.itemId === 'string' ? items.get(p.itemId) : undefined
     switch (r.method) {
-      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item)], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' } // never acceptForSession or an exec-policy amendment
+      // Never acceptForSession or an exec-policy amendment. A command that may leave the sandbox is a distinct floor card (perm.ts outsideSandbox): accept is the only approve there is, and it runs as asked.
+      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' }
       case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item), String(p.itemId))) ? 'accept' : 'decline' }
       case 'mcpServer/elicitation/request': return { action: (await allowAll([mcpCall(p)], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
@@ -94,6 +96,13 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   }
 
   function onNote({ method, params: d }: Notification): void {
+    if (method === 'rawResponseItem/completed' && typeof d.turnId === 'string') { // before the thread filter: a sub-agent's turn is judged by its own calls too
+      const r = raw.get(d.turnId) ?? { seen: false, escalated: false }
+      r.seen = true
+      if (asksEscalation(d.item)) r.escalated = true // for the rest of the turn: a call and its approval cannot be paired, so over-warning beats under-warning
+      raw.set(d.turnId, r)
+      return
+    }
     if (d.threadId && d.threadId !== tid) return // another thread (a sub-agent): not ours to show
     switch (method) {
       case 'turn/started': turnAt = Date.now(); turnId = d.turn?.id ?? turnId; interrupting = false; break
@@ -140,7 +149,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     rpc = new Rpc(server)
     rpc.onNotification = onNote
     rpc.onRequest = onRequest
-    await handshake(rpc, '1')
+    await handshake(rpc, '1', true)
     const acct = (await rpc.request<{ account: { type: string; planType?: string } | null }>('account/read', {})).account
     if (!acct) throw new Error(SIGNED_OUT)
     // A ChatGPT plan is the owner's own subscription: attended chats only. An API key is metered and runs anywhere.
@@ -149,9 +158,10 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const pick = pickModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Codex does not offer ${pick.wanted}; using its own default\n`)
     const base = { cwd, approvalPolicy: APPROVAL_POLICY, sandbox: SANDBOX, ...(pick.model ? { model: pick.model } : {}) }
+    // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
     const t = options.resume
       ? await rpc.request<{ thread: { id: string } }>('thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
-      : await rpc.request<{ thread: { id: string } }>('thread/start', { ...base, serviceName: 'boathouse' })
+      : await rpc.request<{ thread: { id: string } }>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
     tid = t.thread.id
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {

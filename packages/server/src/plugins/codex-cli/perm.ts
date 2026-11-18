@@ -8,13 +8,34 @@ type Item = Record<string, any>
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const abs = (cwd: string, p: string): string => path.resolve(cwd, p)
 
-/** `item/commandExecution/requestApproval`. The command runs in its own cwd, which can be anywhere: say so in the text the policy and the card read (a `cd` the policy parses). */
-export function commandCall(cwd: string, p: Params, item?: Item): GateCall {
+/**
+ * What Codex's app-server can tell us about whether an approval would run the command OUTSIDE the file sandbox. The protocol has no flag for it and no in-sandbox
+ * "approve": `accept` runs the command exactly as the model asked, and the model can ask for `sandbox_permissions: require_escalated`, with or without a reason
+ * (verified live, qa-live/BASELINE.md). So: a `reason` on the request, or a raw model tool call that names an escalation earlier in the same turn, is "asked";
+ * a turn we saw no raw model calls for (a resumed thread cannot opt in to them) is "unverified", because it could be either.
+ */
+export type Outside = 'asked' | 'unverified'
+export interface RawTurn { seen: boolean; escalated: boolean }
+const ESCALATION = /sandbox_permissions|require_escalated|with_escalated_permissions|with_additional_permissions/i
+const PLAIN = /sandbox_permissions\W{1,8}use_default\W/g
+/** A raw Responses API item (`rawResponseItem/completed`) that is a tool call naming an escalation. Over-matching is safe: it only adds a warning. */
+export function asksEscalation(item: unknown): boolean {
+  if (!item || typeof item !== 'object' || !/call/.test(str((item as Params).type))) return false
+  return ESCALATION.test((JSON.stringify(item) ?? '').replace(PLAIN, ''))
+}
+export function outsideSandbox(p: Params, raw: RawTurn): Outside | undefined {
+  if ((p.networkApprovalContext as { host?: string } | null | undefined)?.host) return undefined // a network ask, answered as one
+  if (raw.escalated || str(p.reason).trim()) return 'asked'
+  return raw.seen ? undefined : 'unverified'
+}
+
+/** `item/commandExecution/requestApproval`. The command runs in its own cwd, which can be anywhere: say so in the text the policy and the card read (a `cd` the policy parses). `outside` marks a call that may leave the sandbox (a floor in the gate). */
+export function commandCall(cwd: string, p: Params, item?: Item, outside?: Outside): GateCall {
   const net = p.networkApprovalContext as { host?: string; protocol?: string } | null | undefined
   if (net?.host) return { toolName: 'WebFetch', input: { url: `${/^https?/.test(net.protocol ?? '') ? net.protocol : 'https'}://${net.host}` } } // a network request the sandbox blocked
   const command = str(p.command) || str(item?.command)
   const wd = str(p.cwd) || str(item?.cwd)
-  return { toolName: 'Bash', input: { command: wd && abs(cwd, wd) !== path.resolve(cwd) ? `cd ${abs(cwd, wd)} && ${command}` : command, ...(str(p.reason) ? { description: str(p.reason) } : {}) } }
+  return { toolName: 'Bash', input: { command: wd && abs(cwd, wd) !== path.resolve(cwd) ? `cd ${abs(cwd, wd)} && ${command}` : command, ...(str(p.reason) ? { description: str(p.reason) } : {}), ...(outside ? { _outsideSandbox: outside } : {}) } }
 }
 
 /** `item/fileChange/requestApproval`: one gate call per file the patch touches (added = Write, edited = Edit, deleted = a shell `rm`, since Claude has no delete tool). */

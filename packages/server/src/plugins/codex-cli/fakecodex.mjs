@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A scripted stand-in for `codex` (test helper, not the real CLI): `--version` and `app-server` over stdio JSON-RPC, speaking the shapes of Codex 0.164's app-server protocol.
 // It makes no network call and reads no Codex config. FAKE_CODEX_AUTH = chatgpt (default) | apiKey | none. FAKE_CODEX_LOG = a file that gets one JSON line per thread/start, turn/start and approval answer.
-// A turn's prompt is the script (the first line carrying the keyword; the runner puts a hint before it): `SHELL: <cmd>` asks to run it (and really runs it, in its own process group, once approved), `PATCH: <file>=<text>` asks to write a file, anything else is echoed.
+// A turn's prompt is the script (the first line carrying the keyword; the runner puts a hint before it): `SHELL: <cmd>` asks to run it (and really runs it, in its own process group, once approved), `ESCALATE: <cmd>` is the same but the model's own call (streamed as a raw item, like the real thing) names `sandbox_permissions: require_escalated` and the request carries no reason, `REASON: <text>` puts a reason on the request, `PATCH: <file>=<text>` asks to write a file, anything else is echoed.
+// Raw model items (`rawResponseItem/completed`) stream only for a thread/start that asked for `experimentalRawEvents` (never thread/resume, as in Codex 0.164); FAKE_CODEX_RAW=0 turns them off.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,6 +19,7 @@ const waiting = new Map()
 const ask = (method, params) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ id, method, params }) })
 
 let thread = ''
+let rawOn = false
 let cwd = process.cwd()
 let turn = null // { id, child?, interrupted }
 const marker = path.join(process.env.CODEX_HOME ?? '/nonexistent', 'fake-auth') // a login in this home (or a test seeding it) wins over the env default
@@ -30,14 +32,18 @@ async function runTurn(text) {
   const done = (status, error = null) => { note('turn/completed', { threadId: thread, turn: { id: t.id, status, items: [], error } }); turn = null }
   const msg = (id, body) => { note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'agentMessage', id, text: '', phase: null } }); note('item/agentMessage/delta', { ...base, itemId: id, delta: body }); note('item/completed', { ...base, item: { type: 'agentMessage', id, text: body, phase: null } }) }
   const usage = () => note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: 30, inputTokens: 20, cachedInputTokens: 5, cacheWriteInputTokens: 0, outputTokens: 10, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } })
-  const sh = /SHELL:[ \t]*(.+)/.exec(text)
+  const raw = (item) => rawOn && note('rawResponseItem/completed', { ...base, item })
+  raw({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
+  const sh = /(SHELL|ESCALATE):[ \t]*(.+)/.exec(text)
+  const reason = /REASON:[ \t]*(.+)/.exec(text)?.[1].trim() ?? null
   const pa = /PATCH:[ \t]*([^=\s]+)=(.*)/.exec(text)
   if (sh) {
-    const command = sh[1].trim()
+    const command = sh[2].trim()
+    raw({ type: 'custom_tool_call', call_id: `call-${t.id}`, name: 'exec', status: 'completed', input: `const r = await tools.exec_command({cmd:${JSON.stringify(command)}${sh[1] === 'ESCALATE' ? ',sandbox_permissions:"require_escalated"' : ''}}); text(r.output);` })
     const item = { type: 'commandExecution', id: `cmd-${t.id}`, command, cwd, processId: null, source: 'agent', status: 'inProgress', commandActions: [], aggregatedOutput: null, exitCode: null, durationMs: null, pluginId: null, scriptPath: null }
     note('item/started', { ...base, startedAtMs: Date.now(), item })
-    const r = await ask('item/commandExecution/requestApproval', { ...base, kind: 'command', itemId: item.id, startedAtMs: Date.now(), approvalId: null, environmentId: null, command, cwd })
-    log({ approval: 'command', command, decision: r.decision })
+    const r = await ask('item/commandExecution/requestApproval', { ...base, kind: 'command', itemId: item.id, startedAtMs: Date.now(), approvalId: null, environmentId: null, command, cwd, reason })
+    log({ approval: 'command', command, decision: r.decision, reason })
     if (t.interrupted) return
     if (r.decision !== 'accept') { note('item/completed', { ...base, item: { ...item, status: 'declined' } }); msg('m1', 'The command was declined.'); usage(); return done('completed') }
     let out = ''
@@ -89,7 +95,8 @@ async function handle(m) {
     case 'thread/start': case 'thread/resume':
       thread = m.method === 'thread/resume' ? p.threadId : `thr-${Date.now().toString(36)}`
       cwd = p.cwd ?? cwd
-      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, model: p.model, cwd } })
+      rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
+      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, model: p.model, cwd, rawEvents: rawOn } })
       reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' } })
       return note('thread/started', { thread: { id: thread } })
     case 'turn/start': {

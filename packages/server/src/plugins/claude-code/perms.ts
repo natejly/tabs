@@ -51,7 +51,9 @@ export function cardDetail(cwd: string, toolName: string, i: Record<string, unkn
   const d = detailOf(toolName, i)
   if (toolName !== 'Bash') return d
   const segs = segments(d)
-  return `In ${cwd}\n${d}${segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''}`
+  const out = outsideSandbox(i)
+  const warn = out ? `${out === 'asked' ? 'Codex asked to run this OUTSIDE its sandbox.' : 'Boathouse cannot confirm this stays inside the sandbox (a resumed Codex session).'} Approving runs it as written and it can write anywhere in your home folder. Deny it to make Codex retry inside the sandbox.\nWhy Codex says it needs this: ${str(i.description).trim() || 'no reason given'}\n\n` : ''
+  return `${warn}In ${cwd}\n${d}${segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''}`
 }
 
 const READ = ['Read', 'Glob', 'Grep', 'LS']
@@ -63,6 +65,12 @@ export const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.re
 export function dangerous(toolName: string, input: Record<string, unknown>): boolean {
   return toolName === 'Bash' && forceOrReset(str(input.command))
 }
+
+/**
+ * Codex asked to run this command OUTSIDE its file sandbox, or Boathouse cannot tell (only the Codex plugin sets `_outsideSandbox`; the model's own input never reaches it).
+ * Its approval is a floor like a force push: no Always allow, no Skip, no Auto, no rule, no chat rule.
+ */
+export const outsideSandbox = (input: Record<string, unknown>): 'asked' | 'unverified' | undefined => (input._outsideSandbox === 'asked' || input._outsideSandbox === 'unverified' ? input._outsideSandbox : undefined)
 
 /** realpath, resolving only the part that exists (a file about to be created still lives under its real parent). */
 const real = (p: string): string => {
