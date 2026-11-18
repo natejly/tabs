@@ -25,7 +25,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const rs = await read(() => refs(s.cwd, s.id), 'Checkpoints could not be read')
     const done = turnsOf(rs).filter((t) => t.pre && t.end)
     const r = redoOf(rs)
-    return c.json({ turns: done.map((t) => ({ turn: t.turn, at: t.end!.at })), latest: done.length ? done[done.length - 1]!.turn : null, redo: r ? { at: r.at } : null })
+    return c.json({ turns: done.map((t) => ({ turn: t.turn, at: t.end!.at })), latest: done.length ? done[done.length - 1]!.turn : null, redo: r ? { at: r.at, turn: r.turn } : null })
   })
   app.get(`${B}/diff/turn/:n`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
