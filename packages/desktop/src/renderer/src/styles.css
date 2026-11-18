@@ -1390,9 +1390,11 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-nav-wrap { position: relative; flex: none; display: flex; min-width: 232px; max-width: 232px; } /* min/max beat the inline width the splitter wrote */
 .set-nav-wrap > .splitter { display: none; }
 .set-nav { width: 100%; flex: none; padding: var(--s-8) 0 var(--s-6); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-.set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font-size: var(--t-13); line-height: var(--lh-2); font-weight: 500; text-align: left; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
-.set-nav [role='tab']:hover { color: var(--text); }
-.set-nav [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
+.set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font-size: var(--t-13); line-height: var(--lh-2); font-weight: 400; text-align: left; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
+.set-nav [role='tab'] svg { flex: none; color: var(--text-3); transition: color var(--dur-1) var(--ease); }
+.set-nav [role='tab']:hover { color: var(--text); background: var(--ui-hv); }
+.set-nav [role='tab']:hover svg, .set-nav [role='tab'][aria-selected='true'] svg { color: var(--text); }
+.set-nav [role='tab'][aria-selected='true'] { background: var(--ui-sel); color: var(--text); font-weight: 500; }
 .set-group { margin: var(--s-4) var(--s-3) var(--s-1); font-size: var(--t-11); line-height: var(--lh-0); font-weight: 500; letter-spacing: 0; color: var(--text-3); }
 /* Settings search: a pill over the page, results drop from it. */
 .set-divider { height: 1px; margin: var(--s-2) var(--s-3); background: var(--border); }
@@ -1415,8 +1417,9 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .more-toggle { display: inline-flex; align-items: center; gap: var(--s-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 /* title > section title (17/24, 32 above via the page gap, 12 below) > one card of rows (label left, control right), hairlines full-bleed. */
 .settings-page > .sec { gap: 0; }
-.settings-page > .sec > .sec-title { font-size: var(--t-17); line-height: var(--lh-4); font-weight: 600; letter-spacing: 0; color: var(--text); margin: 0 0 var(--s-3); }
-.settings-page > .sec > :not(.sec-title) { margin: 0; padding: var(--s-4); background: var(--surface); border: 1px solid var(--border); border-top-width: 0; min-height: 0; box-sizing: border-box; }
+.settings-page > .sec > .sec-title { font-size: var(--t-17); line-height: var(--lh-4); font-weight: 600; letter-spacing: 0; color: var(--text); margin: 0 0 var(--s-2); padding-inline: var(--s-4); }
+.settings { --set-card: color-mix(in srgb, var(--surface) 55%, transparent); } /* T3's bg-card/40: the group sits on the page instead of over it */
+.settings-page > .sec > :not(.sec-title) { margin: 0; padding: var(--s-3) var(--s-4); background: var(--set-card); border: 1px solid var(--border); border-top-width: 0; min-height: 0; box-sizing: border-box; }
 .settings-page > .sec > .sec-title + * { border-top-width: 1px; border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .settings-page > .sec > :last-child { border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .settings-page > .sec > .sec-title + :last-child { border-radius: var(--radius-md); }
@@ -1430,16 +1433,19 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings .settings-page select { padding-right: var(--s-8); background-position: calc(100% - 17px) 14px, calc(100% - 12px) 14px; }
 .settings .settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select):not(.icon), .settings .settings-page :is(.ui-btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select):not(.icon) { height: 32px; }
 .settings-page .btn.sm, .settings-page .ui-btn.sm { padding: 0 var(--s-3); font-size: var(--t-13); }
-.set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-3); row-gap: var(--s-3); }
+.set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-8); row-gap: var(--s-3); }
 .set-row.block { grid-template-columns: 1fr; }
 .set-row-copy { min-width: 12rem; }
 .set-row-label { display: block; font-size: var(--t-13); font-weight: 500; color: var(--text); line-height: var(--lh-2); white-space: nowrap; }
-.set-row-desc { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--t-12); font-weight: 400; line-height: var(--lh-0); white-space: normal; }
+.set-row-desc { display: block; max-width: 42rem; margin-top: 2px; color: var(--text-3); font-size: var(--t-12); font-weight: 400; line-height: var(--lh-0); white-space: normal; }
 .set-row-control { justify-self: end; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); width: min(16rem, 100%); }
 .set-row-control > select, .set-row-control > .ui-combo { flex: 1; min-width: 0; width: auto; }
 .set-row-control > select { min-width: 160px; max-width: 16rem; } /* equal select widths down a column; max: else a long option name sets the auto column's max-content and the control spills past the card */
 .set-row-control > .btn, .set-row-control > .ui-switch, .set-row-control > .ui-btn { flex: none; }
 .set-row-control:not(:has(select, input, .ui-combo, .ui-seg, .seg, .model-select)) { width: auto; }
+.settings .ui-seg, .settings .seg { background: var(--ui-sel); border-color: transparent; }
+.settings .ui-seg-item[aria-checked='true'], .settings .seg > button[aria-pressed='true'], .settings .seg > button[aria-checked='true'], .settings .seg > button.active { background: var(--bg); border-color: var(--border-strong); box-shadow: none; color: var(--text); }
+.settings .settings-page :is(select, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):not([type='search'])) { background-color: var(--bg); }
 .set-row.block .set-row-control { justify-self: stretch; width: 100%; justify-content: flex-start; }
 .settings-page .routine-item { border: 0; border-radius: 0; background: none; padding: var(--s-3) 0; }
 .settings-page .routine-item.dim > :not(.routine-top):not(.routine-foot) { opacity: 1; } /* paused: said by the switch and the label, never by dimming text below 4.5:1 */

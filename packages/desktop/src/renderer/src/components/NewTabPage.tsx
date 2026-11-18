@@ -12,6 +12,7 @@ import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { terminalsApi } from '../plugins/coding/api'
+import { AddressBar, addressPlaceholder } from './AddressBar'
 import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
 import './stage.css'
@@ -102,9 +103,8 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
     if (r.id === 'go' && comp) { const t = webTarget(text + comp, settings.searchEngine); if (t) return onPick({ do: 'web', url: t.url }, mode) }
     onPick(r.act, mode)
   }
-  const type = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = e.target.value
-    setText(v); setComp(''); suggestFor(v, /^delete/.test((e.nativeEvent as InputEvent).inputType ?? ''))
+  const type = (v: string, e: InputEvent) => {
+    setText(v); setComp(''); suggestFor(v, /^delete/.test(e.inputType ?? ''))
   }
   const onKey = (e: React.KeyboardEvent) => {
     const n = all.length
@@ -121,10 +121,8 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   return (
     <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
       <div className="ntp-col">
-        <div className="ntp-field">
-          <Icon name="search" size={16} />
-          <input ref={input} autoFocus value={text + comp} onChange={type} onFocus={(e) => e.currentTarget.select?.()} placeholder="Search or type an address" aria-label="Search or type an address" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="both" autoComplete="off" spellCheck={false} />
-        </div>
+        <AddressBar value={text + comp} onChange={type} inputRef={input} label="Search or type an address" placeholder={addressPlaceholder(settings.searchEngine)}
+          inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
