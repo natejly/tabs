@@ -101,6 +101,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-foc
 .ui-option[aria-selected='true'] { font-weight: 500; }
 .ui-option[aria-disabled='true'] { color: var(--text-3); cursor: not-allowed; }
 .ui-option.empty { cursor: default; background: transparent; }
+.ui-group-label { padding: var(--s-1) var(--s-2); font-size: var(--t-11); line-height: 16px; font-weight: 500; color: var(--text-3); }
 .ui-option-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* SegmentedControl: 32 trough, 24 segments, radius 4 (8 - 4), never wraps */
@@ -111,6 +112,15 @@ html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-foc
 .ui-seg-item[aria-checked='true'] { background: var(--overlay-bg); border-color: var(--border-strong); color: var(--text); }
 .ui-seg-item[aria-disabled='true'] { color: var(--text-3); cursor: not-allowed; }
 .ui-seg.icons .ui-seg-item { width: 32px; padding: 0; }
+
+/* Tabs: one strip, underline on the selected tab */
+.ui-tabs { display: flex; gap: var(--s-1); overflow-x: auto; border-bottom: 1px solid var(--border); }
+.ui-tab { position: relative; flex: none; height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font-size: var(--t-13); line-height: 20px; font-weight: 500; white-space: nowrap; transition: color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease); }
+.ui-tab:hover:not(:disabled) { color: var(--text); background: var(--ui-hv); }
+.ui-tab[aria-selected='true'] { color: var(--text); }
+.ui-tab[aria-selected='true']::after { content: ''; position: absolute; left: var(--s-2); right: var(--s-2); bottom: -1px; height: 2px; background: var(--accent); }
+.ui-tab:disabled { color: var(--text-3); cursor: not-allowed; }
+.ui-tab:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 
 /* Checkbox, Switch, RadioGroup: 24px hit area (switch 32 x 24) around a 16px box; the native input stretches over it */
 /* styles.css turns every bare label into a column (0,3,1) and paints every checkbox and radio: :not(#ui) outranks both without !important */
