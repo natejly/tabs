@@ -114,7 +114,7 @@ test('populated New tab: favorites with icons, Library with Show all, the Bot\'s
     const hist: [string, string][] = [['mail.fixture.test/u/0/#inbox', 'Inbox - Gmail'], ['canvas.fixture.test/courses/488', 'CPSC 488 - Canvas'], ['github.fixture.test/pull/899', 'Pull request #899 - GitHub'], ['notion.fixture.test/trip', 'Trip plan - Notion'], ['booking.fixture.test/lisbon', 'Booking.com: Lisbon']]
     sqlite(join(FX, 'History'), `CREATE TABLE urls(url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER);` + hist.map(([u, t], i) => `INSERT INTO urls VALUES('https://${u}','${t}',2,${usec((i + 1) * 60_000)});`).join(''))
     sqlite(join(FX, 'Favicons'), `CREATE TABLE icon_mapping(id INTEGER PRIMARY KEY, page_url TEXT, icon_id INTEGER); CREATE TABLE favicon_bitmaps(id INTEGER PRIMARY KEY, icon_id INTEGER, width INTEGER, image_data BLOB);` + sites.map(([, host, c], i) => `INSERT INTO icon_mapping VALUES(${i + 1},'https://${host}/',${i + 1}); INSERT INTO favicon_bitmaps VALUES(${i + 1},${i + 1},32,X'${png(...c)}');`).join(''))
-    for (const [name, text] of [['Solutions to 5.1 and 5.2.md', '# a'], ['Lisbon plan.md', '# b'], ['Expenses.md', '# c'], ['CPSC 488 notes.md', '# d'], ['fixtures.json', '{}']]) await fetch(`${env.url}/api/files`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: env.throwaway, name, text }) })
+    for (const [name, text] of [['Solutions to 5.1 and 5.2.html', '<title>Solutions</title><p>a</p>'], ['Lisbon plan.md', '# b'], ['Expenses.csv', 'a,b\n1,2'], ['CPSC 488 notes.md', '# d'], ['fixtures.json', '{}']]) await fetch(`${env.url}/api/files`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: env.throwaway, name, text }) })
     await page.addInitScript((agentId) => {
       const w = window as unknown as { __k?: boolean }; if (w.__k) return; w.__k = true
       const orig = window.fetch.bind(window)
@@ -138,6 +138,13 @@ test('populated New tab: favorites with icons, Library with Show all, the Bot\'s
     await expect(body.locator('.ntp-tile img.favicon')).toHaveCount(8, { timeout: 15_000 }) // Chrome's icons from the fixture Favicons DB
     await expect(body.locator('section[aria-label="Library"] .ntp-more')).toHaveText('Show all')
     await expect(body.locator('section[aria-label="Library"] .ntp-row')).toHaveCount(5)
+    const lib = body.locator('section[aria-label="Library"] .ntp-row')
+    await expect(lib.filter({ hasText: 'Solutions to 5.1 and 5.2' }).locator('.truncate')).toHaveText('Solutions to 5.1 and 5.2')
+    await expect(lib.filter({ hasText: 'CPSC 488 notes' }).locator('.truncate')).toHaveText('CPSC 488 notes') // a document loses its extension
+    await expect(lib.filter({ hasText: 'fixtures.json' }).locator('.truncate')).toHaveText('fixtures.json') // code and data keep it
+    await expect(body.locator('.ntp-row', { hasText: 'Fix checkout' }).locator('.spinner')).toBeVisible() // Running: a spinner
+    await expect(body.locator('.ntp-row', { hasText: 'Fix flaky login test' }).locator('svg')).toHaveCount(1) // Done: a check
+    await expect(body.locator('.ntp-row', { hasText: 'Start a coding task' }).locator('svg')).toHaveCount(1) // keeps <>
     await expect(body.getByText(/'s screen$/)).toBeVisible()
     await expect(body.locator('.ntp-age.live')).toContainText('Live')
     await expect(body.locator('.ntp-row', { hasText: 'Fix checkout' }).locator('.ntp-age')).toHaveText('Running')

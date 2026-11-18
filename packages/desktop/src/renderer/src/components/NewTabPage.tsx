@@ -107,7 +107,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
     else if ((e.key === 'ArrowRight' || e.key === 'End') && comp) { e.preventDefault(); const v = text + comp; setText(v); setComp(''); suggestFor(v, true) }
     else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); pick(all[idx], modeOf(e)) }
   }
-  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
+  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.ico === 'spinner' ? <span className="spinner sm" role="img" aria-label="Running" /> : r.ico ? <Icon name={r.ico} size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
   const at = (r: BoxRow) => all.indexOf(r)
   const common = (r: BoxRow) => ({ id: `${listId}-${at(r)}`, role: 'option' as const, 'aria-selected': at(r) === idx, 'data-kind': r.kind, onMouseMove: () => setIdx(at(r)), onClick: (e: React.MouseEvent) => pick(r, modeOf(e)) })
   return (
