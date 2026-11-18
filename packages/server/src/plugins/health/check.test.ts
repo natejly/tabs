@@ -102,6 +102,7 @@ const quiet = () => {
   delete process.env.CLAUDE_KEY
   const m = makeCtx(Object.assign(new FakeClaude([]), { runsUnattended: (model: string, src: string) => !(/haiku/.test(model) && src !== 'user') }))
   addMac(m.ctx)
+  m.ctx.settings.put({ reviewerModel: 'anthropic:claude-haiku-4-0' }) // the Background model refuses too, so a refusing Bot has nowhere to fall back to
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: (main.plugins ?? []).filter((p) => p !== 'google') })
   const pass = (b: { claude: boolean } = bins) => publishHealth(m.ctx, collectHealth(m.ctx, b))
@@ -313,7 +314,7 @@ test('health: background jobs on a model that refuses them are one finding, nami
     assert.match(f[0]!.title, /^1 background job can't run on its Bot's model$/)
     assert.match(f[0]!.summary, /Weekly report/)
     assert.doesNotMatch(f[0]!.summary, /Paused one|Pay rent/)
-    assert.match(f[0]!.summary, /Fix: pick an API-key model for that Bot in its settings, or turn the job off\.$/)
+    assert.match(f[0]!.summary, /Fix: pick an API-key model as the Background model \(Settings › Models\), or turn the job off\.$/)
     s.ctx.agents.update(s.main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 60 }, activeHours: { start: '09:00', end: '21:00' }, digestTime: null } })
     const g = unattended(s)[0]!
     assert.deepEqual(g.parts!.sort(), [`heartbeat:${s.main.id}`, `routine:${r.id}`].sort())
@@ -322,7 +323,7 @@ test('health: background jobs on a model that refuses them are one finding, nami
   } finally { s.cleanup() }
 })
 
-test('watchUnattended: a model change to a refusing one runs the check and posts one notice; no repeat; clears when moved away; unsubscribe cancels', async () => {
+test('watchUnattended: a model change to a refusing one runs the check and re-runs once; clears when moved away; unsubscribe cancels', async () => {
   const s = quiet()
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
   const notices = () => s.ctx.tx.page(s.main.id, undefined, 50, s.ctx.agents.get(s.main.id)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
@@ -335,13 +336,13 @@ test('watchUnattended: a model change to a refusing one runs the check and posts
     s.ctx.agents.update(s.main.id, { model: HAIKU })
     await wait(80)
     assert.equal(n, 1)
-    assert.deepEqual(notices(), ['This Bot\'s model can\'t run its routine "Weekly report" in the background, so it will be refused. Pick an API-key model in its settings, or turn it off.'])
+    assert.deepEqual(notices(), [], 'no chat line: the health card and the failed-run card carry the fix')
     s.ctx.agents.update(s.main.id, { name: 'Again' }) // same part: nothing new, and the notice itself did not loop
-    await wait(80); assert.equal(n, 1); assert.equal(notices().length, 1)
+    await wait(80); assert.equal(n, 1)
     s.ctx.agents.update(s.main.id, { model: '' })
     await wait(80); assert.equal(n, 2, 'cleared')
     s.ctx.agents.update(s.main.id, { model: HAIKU })
-    await wait(80); assert.equal(n, 3); assert.equal(notices().length, 2, 'arming again is new again')
+    await wait(80); assert.equal(n, 3)
     s.ctx.scheduler.update(r.id, { paused: true })
     await wait(80); assert.equal(n, 4)
     off()

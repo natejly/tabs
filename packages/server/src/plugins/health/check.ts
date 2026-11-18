@@ -1,3 +1,4 @@
+import { NEEDS_UNATTENDED_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { proactivityOf } from '../../agents.js'
 import { repeatedErrors, wakeRuns } from '../../errors.js'
@@ -61,7 +62,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const jobs = unattendedJobs(ctx)
   if (jobs.length) {
     const names = jobs.slice(0, 3).map((j) => j.label).join(', ') + (jobs.length > 3 ? ', ...' : '')
-    out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: pick an API-key model for that Bot in its settings, or turn the job off.` })
+    out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: pick an API-key model as the Background model (Settings › Models), or turn the job off.` })
   }
   // Resume leaves Stop-all pauses in place on purpose (E29); this only reminds, it never resumes. While halted the owner knows.
   const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => r.paused && r.pausedBy === 'halt')
@@ -128,6 +129,7 @@ export function publishHealth(ctx: Ctx, findings: Finding[]): void {
   const resume = findings.some((f) => f.id === 'halt-paused-routines')
   ctx.inbox.publish({
     id: ITEM, pluginId: 'health', agentId: main.id, kind: 'info', title, summary, href: `chat/${main.id}`, revision,
+    ...(findings.some((f) => f.id === 'unattended') ? { fix: { code: NEEDS_UNATTENDED_MODEL } } : {}),
     ...(resume ? { actionable: true, actions: [{ id: RESUME_HALT, label: 'Resume routines', style: 'primary' as const, ownerOnly: true }] } : { actionable: false }),
   })
 }
@@ -160,7 +162,7 @@ export function watchDisk(ctx: Ctx, run: () => void, everyMs: number): () => voi
 }
 
 /**
- * Re-run the check when a Bot's model change (or a new job) makes a background job unrunnable, and tell that Bot's chat once per job.
+ * Re-run the check when a Bot's model change (or a new job) makes a background job unrunnable, (the card that publishes names the fix).
  * `known` is updated before posting: the notice touches the agent, which re-enters this handler.
  */
 export function watchUnattended(ctx: Ctx, run: () => void, delayMs: number): () => void {
@@ -171,14 +173,8 @@ export function watchUnattended(ctx: Ctx, run: () => void, delayMs: number): () 
     if (channel !== 'agent' && channel !== 'routine' && channel !== 'settings') return
     const jobs = unattendedJobs(ctx)
     if (parts(jobs) === parts(known)) return
-    const fresh = jobs.filter((j) => !known.some((k) => k.part === j.part))
     known = jobs
-    for (const j of fresh) {
-      const a = ctx.agents.get(j.agentId)
-      if (!a) continue
-      ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: `This Bot's model can't run its ${j.part.startsWith('heartbeat') ? 'heartbeat' : `routine "${j.label}"`} in the background, so it will be refused. Pick an API-key model in its settings, or turn it off.` })
-      ctx.agents.update(a.id, { markedUnread: true })
-    }
+    // No chat line: the health card the re-run posts carries the Background model picker, and a failed routine posts its own card.
     clearTimeout(timer)
     timer = setTimeout(() => { if (!ctx.settings.get().halted) run() }, delayMs)
     timer.unref()
