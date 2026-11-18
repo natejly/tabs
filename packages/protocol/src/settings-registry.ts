@@ -229,6 +229,11 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('rawhealth.errors', 'Errors by surface', 'advanced/server'),
   e('rawhealth.digest', 'Tell me when things keep failing', 'advanced/server', { key: 'healthDigest.enabled', kw: ['daily digest'] }),
   e('rawhealth.digest-threshold', 'Failures needed', 'advanced/server', { key: 'healthDigest.threshold' }),
+
+  // Coding: worktrees (the Claude Code app page; stored in the plugin's config, not a server settings key)
+  e('coding.branch-prefix', 'Branch prefix', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'branch name', 'session branches', 'git', 'coding'] }),
+  e('coding.worktree-location', 'Worktree location', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'folder', 'directory', 'per repo', 'git', 'coding'] }),
+  e('coding.worktree-cleanup', 'Clean up finished worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'remove', 'merged', 'delete', 'git', 'coding'] }),
 ]
 
 /** Settings that were removed: not rows, but search still answers for them and says where the choice went. Stored values keep working. */
