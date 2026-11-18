@@ -26,7 +26,7 @@ export function shortcutLabel(id: string): string | null {
 export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} Open box (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it`
 
 /** The Settings > Voice & shortcuts line for hiding the sidebar. */
-export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar (also View menu, ⌘N > Toggle sidebar, and the button beside the window controls)`
+export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar; ⌘B steps full, icons, hidden (also View menu, ⌘N > Toggle sidebar, and the button beside the window controls)`
 
 /** The agent ⌘<digit> opens, in sidebar order. */
 export function agentForDigit(key: string, ids: string[]): string | undefined {
@@ -42,7 +42,7 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   { group: 'Create and act', rows: [
     ['Mod T', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands'], ['Mod N', 'Open anything on the Stage: a Bot, an old thread, file, canvas or local page. Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target'], ['Mod W', 'Close the current item on the Stage (a file with unsaved changes asks), then hide the Stage. First closes an open menu, dialog, Quick Look or expanded viewer'], ['Mod [ / ]', 'Previous / next item on the Stage'], ['Ctrl Tab', 'Most recent item on the Stage'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run (in every mode, Focus page included)'], ['Mod J', 'Focus page: bring the chat over the page and back'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
   ] },
-  { group: 'Panels', rows: [['Mod B', 'Widen or narrow the sidebar'], ['Mod \\', 'Hide or show the sidebar'], ['Mod I', 'Show or hide the Stage (Browser, Computer, Details, Context)'], ['Mod Shift T', 'Dev mode']] },
+  { group: 'Panels', rows: [['Mod B', 'Toggle sidebar: full, icons, hidden'], ['Mod \\', 'Hide or show the sidebar'], ['Mod I', 'Show or hide the Stage (Browser, Computer, Details, Context)'], ['Mod Shift T', 'Dev mode']] },
   { group: 'Read and scroll (nothing typed in)', rows: [
     ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
   ] },
