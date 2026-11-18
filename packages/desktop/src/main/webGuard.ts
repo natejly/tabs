@@ -45,8 +45,8 @@ export function popupTitle(url: string, title: string): string {
   return [host, title].filter(Boolean).join(' \u2014 ') || 'Popup'
 }
 
-/** Only the browser chrome's keys (⌘T/N/W/L/R/F, ⌘1-9, ⌘⇧[ and ⌘⇧] to switch tabs, ⌘⇧B the layout, ⌘J the chat drawer, ⌘. stop) go to the app window while the page has focus; every other key, incl. ⌘C/⌘V/⌘A/⌘Z, Tab, Enter and the arrows, stays with the page. */
-const FORWARD = /^(t|n|w|l|r|f|j|\.|[1-9])$/i
+/** Only the browser chrome's keys (⌘T/N/W/L/R/F, ⌘1-9, ⌘⇧[ and ⌘⇧] to switch tabs, ⌘⇧B the layout, ⌘J the chat drawer, ⌘. stop, ⌘, Settings) go to the app window while the page has focus; every other key, incl. ⌘C/⌘V/⌘A/⌘Z, Tab, Enter and the arrows, stays with the page. */
+const FORWARD = /^(t|n|w|l|r|f|j|\.|,|[1-9])$/i
 export const forwardsToApp = (i: { key: string; code: string; shift: boolean }): boolean => FORWARD.test(i.key) || (i.shift && (/^Bracket(Left|Right)$/.test(i.code) || /^b$/i.test(i.key))) // ⌘B alone is the page's (bold)
 
 /** A key press in a page that leaves for the app: the command key (⌘ on macOS, Ctrl elsewhere) is down, Alt is not, and the key is browser chrome. A plain `.` or `j` is the page's. */
