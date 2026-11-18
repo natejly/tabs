@@ -234,6 +234,12 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const compact = pending && !(approval.review && Object.hasOwn(reviews, approval.review.type)) && !request
   const oneLine = summaryLine(pres, (pres?.summary || approval.summary || '').replace(/\s+/g, ' ').trim())
   const preview = previewOf(pres)
+  // The Details disclosure opens only onto something the card does not already show above it.
+  const previewField = pres?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim())
+  const detailText = (approval.detail ?? '').trim()
+  const presExtra = !!pres && !!(pres.items?.length || pres.warning || pres.fields?.some((f) => f !== previewField))
+  const detailExtra = !!detailText && !(preview ? preview.text.includes(detailText) : oneLine.includes(detailText))
+  const showDetails = hasDetails || !!approval.intent || presExtra || (pres ? dev && detailExtra : detailExtra)
 
   useEffect(() => {
     if (approval.status === 'pending' && ref.current) revealCard(ref.current, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
@@ -341,7 +347,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
         <>
           {oneLine && !repeatsTitle(oneLine, title) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
           {preview && <Preview view={preview} />}
-          {(pres || approval.detail || approval.intent || hasDetails) && (
+          {showDetails && (
             <ApprovalDetails startOpen={detailsOpen}>
               {approval.intent && <div className="approval-intent">{approval.intent}</div>}
               {pres ? <PresentationView p={pres} agents={agents} /> : approval.detail ? <pre className="approval-detail">{approval.detail}</pre> : null}
