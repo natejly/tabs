@@ -483,7 +483,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   l.unwatch?.()
   denyWaiting(ctx, s)
   delete s.step
-  if (state === 'stopped' || state === 'failed') releaseOnEnd(ctx, s) // the hold ends with the session
+  if (state === 'stopped' || state === 'failed') releaseOnEnd(ctx, s, state) // the hold ends with the session
   if (state === 'failed' && error) {
     s.error = error
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
@@ -895,7 +895,7 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   if (!l) {
     if (s.state !== 'queued') return
     s.endedAt = clock.now()
-    releaseOnEnd(ctx, s)
+    releaseOnEnd(ctx, s, 'stopped')
     setState(ctx, s, 'stopped')
     return void measure(ctx, s, true)
   }

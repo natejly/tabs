@@ -1,5 +1,7 @@
+import fs from 'node:fs'
 import { controlOf, type CodeControl, type CodeControlChanged, type CodeControlRefusal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { postInstead } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import { liveRec, save } from './runner.js'
 import { env, sessions, type Rec } from './store.js'
@@ -10,9 +12,15 @@ export const ownerHolds = (s: Rec): boolean => controlOf(s).holder === 'owner'
 /** Sessions a Bot can see and act on: the ones it started, and the ones handed to it. */
 export const visibleTo = (ctx: Ctx, agentId: string): Rec[] => sessions(ctx).list().filter((s) => s.agentId === agentId || controlOf(s).botId === agentId)
 
-/** Plain words for a Bot whose message, finish or stop must not reach a session the owner drives. No card. */
-export function refusalFor(s: Rec): CodeControlRefusal | undefined {
-  return ownerHolds(s) ? { error: `You are not driving "${s.title}": the owner took it over and is driving it from its tab, so it does not take messages, finish or stop from you. Say nothing to it. If the owner wants you to continue they will hand it back; use code take only when they ask for it (that asks them to approve).`, control: controlOf(s) } : undefined
+/** True when this Bot is the holder. Legacy records: the Bot that started it. */
+export const drives = (s: Rec, botId: string): boolean => { const c = controlOf(s); return c.holder === 'bot' && c.botId === botId }
+
+/** Plain words for a Bot whose message, finish or stop must not reach a session it does not hold (the owner, or another Bot, drives it). No card. */
+export function refusalFor(ctx: Ctx, s: Rec, botId: string): CodeControlRefusal | undefined {
+  if (drives(s, botId)) return undefined
+  const c = controlOf(s)
+  const who = c.holder === 'owner' ? 'the owner took it over and is driving it from its tab' : `${ctx.agents.get(c.botId ?? '')?.name ?? 'another Bot'} drives it now`
+  return { error: `You are not driving "${s.title}": ${who}, so it does not take messages, finish or stop from you. Say nothing to it. Use code take only if the owner asks you to (that asks them to approve).`, control: c }
 }
 
 /** The record to change: the live one when the session runs, so a later save does not overwrite it. */
@@ -50,7 +58,17 @@ export const botTake = (ctx: Ctx, s: Rec, botId: string): CodeControl => change(
 /** A Bot hands the session to the owner (no card: giving up control). */
 export const botGive = (ctx: Ctx, s: Rec): CodeControl => change(ctx, target(ctx, s), { holder: 'owner', since: env.now() }, 'bot')
 
-/** The hold ends with the session (stop or failure): the record goes back to the starting Bot. The caller saves. */
-export function releaseOnEnd(ctx: Ctx, s: Rec): void {
-  if (s.control) change(ctx, s, undefined, 'system', false)
+/** Another session on this worktree or SDK session id that the caller does not hold (and that is not discarded): a second worker there would fight the holder. */
+export function heldElsewhere(ctx: Ctx, botId: string, cwd: string | undefined, resumeId: string | undefined): Rec | undefined {
+  const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
+  const want = cwd ? real(cwd) : undefined
+  return sessions(ctx).list().find((s) => !s.discardedAt && !drives(s, botId) && ((want && real(s.cwd) === want) || (resumeId && s.sdkSessionId === resumeId)))
+}
+
+/** The hold ends with the session (stop or failure): the record goes back to the starting Bot. A crash while the owner drove says so in the chat. The caller saves. */
+export function releaseOnEnd(ctx: Ctx, s: Rec, how: 'stopped' | 'failed'): void {
+  if (!s.control) return
+  const was = s.control.holder
+  change(ctx, s, undefined, 'system', false)
+  if (was === 'owner' && how === 'failed') try { postInstead(ctx, s.agentId, `"${s.title.slice(0, 120)}" failed while you were driving it, so control went back to ${ctx.agents.get(s.agentId)?.name ?? 'its Bot'}.`) } catch { /* no chat (tests, boot) */ }
 }
