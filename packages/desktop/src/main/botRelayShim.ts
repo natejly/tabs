@@ -1,6 +1,6 @@
 // Pure half of the Bot-tab relay (main/botRelay.ts wires it to Electron): CDP as the server's boathouse-browser tool speaks it, mapped onto
 // webContents.debugger of Boathouse tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
-import { BOT_SAFE_ID, NAVIGATING_METHODS, RELAY_METHODS, type RelayRequest } from '@boathouse/protocol'
+import { BOT_SAFE_ID, isSensitiveSite, NAVIGATING_METHODS, ownerTabDenied, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
 
 /** The slice of Electron's WebContents the shim uses. */
 export interface BotWc {
@@ -10,7 +10,7 @@ export interface BotWc {
   getURL(): string
   getTitle(): string
   setBackgroundThrottling?(allow: boolean): void
-  debugger: { isAttached(): boolean; attach(version?: string): void; sendCommand(method: string, params?: object): Promise<unknown> }
+  debugger: { isAttached(): boolean; attach(version?: string): void; detach?(): void; sendCommand(method: string, params?: object): Promise<unknown> }
 }
 export interface CdpCookie { name: string; value: string; domain?: string; path?: string; expires?: number; size?: number; httpOnly?: boolean; secure?: boolean; session?: boolean; sameSite?: string; url?: string }
 export interface ActEvent { kind: 'click' | 'type'; /** "Clicking" or "Typing": generic, never page data. */ caption: string; rect: { x: number; y: number; w: number; h: number } }
@@ -36,9 +36,26 @@ export interface ShimHost {
   act?(agentId: string, wc: BotWc, a: ActEvent): void
   /** Audit-free hook for tests and logging: never receives page data. */
   note?(event: string, agentId: string): void
+  /** The Electron session of `persist:boathouse-web`: only a tab the owner handed over ever lives in it for a Bot. */
+  ownerSession?(): unknown
+  /** Webviews of the main window in the owner's session (main verified each one). */
+  ownerTabs?(): BotWc[]
+  /** While a tab is handed over, cancel every navigation of it that leaves `allow`. Returns the undo. */
+  lockNav?(wc: BotWc, allow: (url: string) => boolean): () => void
+  /** The renderer opens this page as an owner tab (a Bot handed its tab back). */
+  openOwner?(agentId: string, url: string): void
+  /** A tab was handed to a Bot (agentId) or taken back (null): the renderer marks it. */
+  handed?(wc: BotWc, agentId: string | null): void
+  /** A grant ended on its own (not by the Bot's own give): tell the server. */
+  revoked?(agentId: string, targetId: string, reason: string): void
 }
 
-interface Target { agentId: string; wc: BotWc; rect?: Rect }
+interface Target { agentId: string; wc: BotWc; rect?: Rect; /** A tab of the owner's own session, driven under a grant. */ owner?: true }
+/** One owner tab handed to one Bot. The site is the registrable domain the tab was on at hand-over; every command and every navigation is held to it. */
+interface Grant { agentId: string; targetId: string; wc: BotWc; site: string; unlock(): void }
+const hostOf = (url: string): string => { try { const u = new URL(url); return u.protocol === 'http:' || u.protocol === 'https:' ? u.hostname.toLowerCase().replace(/\.$/, '') : '' } catch { return '' } }
+/** The registrable domain of an address ('' for anything that is not a website). */
+const lockOf = (url: string): string => { const h = hostOf(url); return h ? registrableDomain(h) : '' }
 
 export class BotShim {
   private targets = new Map<string, Target>()
@@ -46,19 +63,80 @@ export class BotShim {
   private n = 0
   constructor(private host: ShimHost) {}
 
+  private grants = new Map<string, Grant>()
+
   private partitionOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && wc.session === this.host.sessionOf(agentId) }
+
+  /** The grant that lets `agentId` drive this owner tab right now, else null. Checked on every command: Bot, tab, session and site must all still match. */
+  private grantOk(agentId: string, t: Target, targetId: string): Grant | null {
+    const g = this.grants.get(targetId)
+    if (!g || g.agentId !== agentId || g.wc !== t.wc || t.wc.isDestroyed() || !this.host.ownerSession || t.wc.session !== this.host.ownerSession()) return null
+    if (lockOf(t.wc.getURL()) !== g.site && t.wc.getURL() !== 'about:blank') { this.revoke(targetId, 'left-site'); return null } // the page moved off the site by a route the navigation guard missed
+    return g
+  }
 
   private own(agentId: string, targetId: unknown): Target {
     const t = typeof targetId === 'string' ? this.targets.get(targetId) : undefined
     if (!t || t.agentId !== agentId || t.wc.isDestroyed()) throw new Error('No such tab')
+    if (t.owner) { if (!this.grantOk(agentId, t, targetId as string)) throw new Error('That tab is not handed to you (any more)'); return t }
     if (!this.partitionOk(agentId, t.wc)) throw new Error('That tab is not this Bot\'s') // the Bot can never reach another session, whatever the ids say
     return t
   }
+
+  /** A tab of the owner's that this Bot may take: a website tab (not a bank or other money site) nobody else is driving. */
+  takeTab(agentId: string, ownerTab: unknown): { targetId: string; site: string; title: string; url: string } {
+    const m = typeof ownerTab === 'string' ? /^o(\d{1,9})$/.exec(ownerTab) : null
+    const wc = m ? (this.host.ownerTabs?.() ?? []).find((w) => w.id === Number(m[1])) : undefined
+    if (!wc || wc.isDestroyed() || !this.host.ownerSession || wc.session !== this.host.ownerSession()) throw new Error('No such tab of yours is open')
+    const url = wc.getURL(), host = hostOf(url), site = lockOf(url)
+    if (!host || !site) throw new Error('Only a website tab can be handed over')
+    if (isSensitiveSite(host)) throw new Error(`${host} can move money or reset other accounts, so its tab is never handed to a Bot`)
+    const targetId = `t${wc.id}`
+    const had = this.grants.get(targetId)
+    if (had && had.agentId !== agentId) throw new Error('Another Bot is driving that tab')
+    if (!had) {
+      const unlock = this.host.lockNav?.(wc, (u) => !u || u === 'about:blank' || lockOf(u) === site) ?? (() => {})
+      this.grants.set(targetId, { agentId, targetId, wc, site, unlock })
+      this.targets.set(targetId, { agentId, wc, owner: true })
+      this.host.note?.('take', agentId)
+      this.host.handed?.(wc, agentId)
+    }
+    return { targetId, site, title: wc.getTitle(), url }
+  }
+
+  /** The grant ends: the tab simply stops being driven (it never stopped being the owner's). */
+  revoke(targetId: string, reason: string, quiet = false): boolean {
+    const g = this.grants.get(targetId)
+    if (!g) return false
+    this.grants.delete(targetId)
+    try { g.unlock() } catch { /* the guest is gone */ }
+    this.targets.delete(targetId)
+    for (const [sid, s] of this.sids) if (s.targetId === targetId) this.sids.delete(sid)
+    if (!g.wc.isDestroyed()) {
+      try { if (g.wc.debugger.isAttached()) g.wc.debugger.detach?.() } catch { /* already detached */ }
+      this.host.handed?.(g.wc, null)
+    }
+    this.host.note?.('revoke', g.agentId)
+    if (!quiet) this.host.revoked?.(g.agentId, targetId, reason)
+    return true
+  }
+  /** The owner took the tab back (by its guest id). */
+  revokeGuest(guestId: number, reason: string): void { for (const [id, g] of [...this.grants]) if (g.wc.id === guestId) this.revoke(id, reason) }
+  revokeAllGrants(reason: string): void { for (const id of [...this.grants.keys()]) this.revoke(id, reason, true) }
+  revokeWc(wc: BotWc, reason: string): void { for (const [id, g] of this.grants) if (g.wc === wc) this.revoke(id, reason) }
+  revokeAgent(agentId: string, reason: string): number { let n = 0; for (const [id, g] of [...this.grants]) if (g.agentId === agentId && this.revoke(id, reason)) n++; return n }
+  /** Tabs handed over right now, by webContents id. */
+  handedTabs(): { guestId: number; agentId: string }[] { return [...this.grants.values()].map((g) => ({ guestId: g.wc.id, agentId: g.agentId })) }
 
   private ownSid(agentId: string, sid: unknown): Target {
     const s = typeof sid === 'string' ? this.sids.get(sid) : undefined
     if (!s || s.agentId !== agentId) throw new Error('No such session')
     return this.own(agentId, s.targetId)
+  }
+
+  private visible(agentId: string, targetId: string): boolean {
+    const t = this.targets.get(targetId)
+    return !!t && (t.owner ? !!this.grantOk(agentId, t, targetId) : this.partitionOk(agentId, t.wc))
   }
 
   /** The tabs this Bot has right now. */
@@ -67,6 +145,7 @@ export class BotShim {
   }
   /** The owner closed a Bot tab (or the guest died): forget it and every session on it. */
   forget(wc: BotWc): void {
+    this.revokeWc(wc, 'closed')
     for (const [id, t] of this.targets) if (t.wc === wc) { this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
   }
   /** Drops everything of one Bot (its tabs are closed by the caller). */
@@ -90,7 +169,7 @@ export class BotShim {
         return { targetId }
       }
       case 'Target.getTargets': {
-        const targetInfos = this.tabsOf(agentId).filter((t) => this.partitionOk(agentId, t.wc)).map((t) => ({ targetId: t.targetId, type: 'page', title: t.wc.getTitle(), url: t.wc.getURL(), attached: [...this.sids.values()].some((s) => s.targetId === t.targetId) }))
+        const targetInfos = this.tabsOf(agentId).filter((t) => this.visible(agentId, t.targetId)).map((t) => ({ targetId: t.targetId, type: 'page', ...(this.targets.get(t.targetId)?.owner ? { owner: true } : {}), title: t.wc.getTitle(), url: t.wc.getURL(), attached: [...this.sids.values()].some((s) => s.targetId === t.targetId) }))
         return { targetInfos }
       }
       case 'Target.attachToTarget': {
@@ -103,10 +182,32 @@ export class BotShim {
       }
       case 'Target.closeTarget': {
         const t = this.own(agentId, p.targetId)
+        if (t.owner) throw new Error('A tab of the owner is not yours to close: give it back instead')
         this.forget(t.wc)
         this.host.closeTab(agentId, t.wc)
         this.host.note?.('close', agentId)
         return { success: true }
+      }
+      case 'Boathouse.ownerTabs': {
+        // Title and address of what the owner has open, nothing else. A tab another Bot is driving says so; one this Bot drives is marked.
+        const owner = (this.host.ownerTabs?.() ?? []).filter((w) => !w.isDestroyed() && hostOf(w.getURL()))
+        return { tabs: owner.map((w) => { const g = this.grants.get(`t${w.id}`); return { id: `o${w.id}`, title: w.getTitle(), url: w.getURL(), ...(g ? { handedTo: g.agentId === agentId ? 'you' : 'another Bot' } : {}) } }) }
+      }
+      case 'Boathouse.takeTab': return this.takeTab(agentId, p.ownerTab)
+      case 'Boathouse.giveTab': {
+        const g = typeof p.targetId === 'string' ? this.grants.get(p.targetId) : undefined
+        if (!g || g.agentId !== agentId) throw new Error('That tab is not handed to you')
+        this.revoke(g.targetId, 'given', true)
+        return { ok: true }
+      }
+      case 'Boathouse.releaseAll': return { released: this.revokeAgent(agentId, 'run-ended') }
+      case 'Boathouse.openOwner': {
+        const url = typeof p.url === 'string' ? p.url : ''
+        if (!hostOf(url)) throw new Error('Only a website can be opened')
+        await this.host.checkUrl(url)
+        if (!this.host.openOwner) throw new Error('Your tabs are not available')
+        this.host.openOwner(agentId, url)
+        return { ok: true }
       }
       case 'Target.activateTarget': this.own(agentId, p.targetId); return {} // the Bot never moves the owner's focus; handoff uses Boathouse.reveal
       case 'Boathouse.reveal': this.host.reveal(agentId, this.own(agentId, p.targetId).wc); return {}
@@ -119,6 +220,15 @@ export class BotShim {
     }
     // Everything else runs on a tab through its session. A click here gives the page user-activation, so execCommand('copy') can write the owner's clipboard (accepted risk, owner decision 2026-11-18; see sitePerms.ts).
     const t = this.ownSid(agentId, req.sessionId)
+    if (t.owner) {
+      const why = ownerTabDenied(method, p)
+      if (why) throw new Error(why)
+      // The Bot stays on the site the tab was handed over on: another site opens in the Bot's own tab, never in the owner's session.
+      if (NAVIGATING_METHODS.has(method) && typeof p.url === 'string' && p.url !== 'about:blank') {
+        const g = this.grants.get(this.sids.get(req.sessionId as string)!.targetId)!
+        if (lockOf(p.url) !== g.site) throw new Error(`This tab is handed to you for ${g.site}. Open other sites in your own tab (tab_new).`)
+      }
+    }
     if (method === 'Page.bringToFront') return {}
     if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3') // the debugger detached (DevTools, a crash): re-attach, never fail silently
     const out = await t.wc.debugger.sendCommand(method, p)

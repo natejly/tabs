@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { session, webContents, type BrowserWindow } from 'electron'
 import WebSocket from 'ws'
 import { botPartition, type RelayReply, type RelayRequest } from '@boathouse/protocol'
+import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie } from './botRelayShim'
 import type { IpcHandle } from './ipc'
@@ -23,7 +24,27 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   const ses = (agentId: string) => session.fromPartition(botPartition(agentId))
   const win = (): BrowserWindow => { const w = deps.getWindow(); if (!w || w.isDestroyed()) throw new Error('Boathouse is not open'); return w }
 
-  const shim = new BotShim({
+  let sendEv: ((m: RelayReply) => void) | null = null // the open relay socket's writer, for events main raises itself
+  const ownerSes = () => session.fromPartition(WEB_PARTITION)
+  /** Webviews of the main window in the owner's session: the only guests a grant can ever name. */
+  const ownerGuests = (): BotWc[] => {
+    const w = deps.getWindow()
+    if (!w || w.isDestroyed()) return []
+    return webContents.getAllWebContents().filter((c) => !c.isDestroyed() && c.getType() === 'webview' && c.hostWebContents?.id === w.webContents.id && c.session === ownerSes()) as unknown as BotWc[]
+  }
+  const shim: BotShim = new BotShim({
+    ownerSession: ownerSes,
+    ownerTabs: ownerGuests,
+    lockNav(wc, allow) {
+      const e = wc as unknown as Electron.WebContents
+      const block = (ev: Electron.Event, url: string) => { if (!allow(url)) { ev.preventDefault(); shim.revokeWc(wc, 'left-site') } } // off-site: the navigation is cancelled and the hand-over ends; the owner's session never follows
+      const nav = (ev: Electron.Event, url: string) => block(ev, url)
+      e.on('will-navigate', nav); e.on('will-redirect', nav)
+      return () => { try { e.removeListener('will-navigate', nav); e.removeListener('will-redirect', nav) } catch { /* destroyed */ } }
+    },
+    openOwner: (agentId, url) => { try { win().webContents.send('botweb:open-owner', { agentId, url }) } catch { /* the window is closing */ } },
+    handed: (wc, agentId) => { try { const e = wc as unknown as Electron.WebContents; const h = e.hostWebContents; if (h && !h.isDestroyed()) h.send('botweb:handed', { guestId: wc.id, agentId }) } catch { /* gone */ } },
+    revoked: (agentId, targetId, reason) => sendEv?.({ ev: 'revoked', agentId, targetId, reason }),
     sessionOf: ses,
     async openTab(agentId, url) {
       const w = win()
@@ -53,6 +74,19 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       },
     },
   })
+
+  // The owner's own gestures (the app window only): hand this tab to a Bot, take it back, ask which tabs are handed. The shim re-checks everything (website tab, not a bank, site lock).
+  deps.handle('desktop:botwebHandTab', (agentId: unknown, guestId: unknown) => {
+    try {
+      if (typeof agentId !== 'string' || !Number.isInteger(guestId)) return { ok: false, error: 'Bad request' }
+      const r = shim.takeTab(agentId, `o${guestId}`)
+      const wc = ownerGuests().find((w) => w.id === guestId)
+      if (wc) (wc as unknown as Electron.WebContents).once('destroyed', () => shim.revokeWc(wc, 'closed'))
+      return { ok: true, site: r.site }
+    } catch (e) { return { ok: false, error: String((e as Error).message).slice(0, 200) } }
+  })
+  deps.handle('desktop:botwebTakeBackTab', (guestId: unknown) => { if (Number.isInteger(guestId)) shim.revokeGuest(guestId as number, 'taken-back') })
+  deps.handle('desktop:botwebHandedTabs', () => shim.handedTabs())
 
   // The renderer reports a tab it mounted (by key) and one the owner closed.
   deps.handle('desktop:botwebReady', (key: unknown, guestId: unknown) => {
@@ -85,7 +119,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
         let up = false
         const ws = new WebSocket(`${serverUrl().replace(/^http/, 'ws')}/api/boathouse-browser/relay`, [`bearer.${serverToken()}`], { maxPayload: 1 << 20 })
         const send = (m: RelayReply) => { try { ws.send(JSON.stringify(m)) } catch { /* closing */ } }
-        ws.on('open', () => { up = true })
+        ws.on('open', () => { up = true; sendEv = send })
         ws.on('message', (raw) => {
           let r: RelayRequest
           try { r = JSON.parse(String(raw)) as RelayRequest } catch { return }
@@ -94,7 +128,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
         })
         ws.on('error', () => {})
         ws.on('unexpected-response', () => done(false))
-        ws.on('close', () => { if (up) { try { deps.getWindow()?.webContents.send('botweb:relay-closed') } catch { /* the window is closing */ } } done(up) }) // presence in the renderer ends with the socket
+        ws.on('close', () => { if (sendEv === send) sendEv = null; shim.revokeAllGrants('relay-closed'); if (up) { try { deps.getWindow()?.webContents.send('botweb:relay-closed') } catch { /* the window is closing */ } } done(up) }) // presence in the renderer ends with the socket
       })
       await sleep(opened ? 500 : Math.min(15_000, 1000 * 2 ** Math.min(attempt, 4)))
       if (opened) attempt = 0

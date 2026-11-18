@@ -75,6 +75,8 @@ html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 .web-share-wrap { position: relative; flex: none; }
 .web-perm-t strong { font-weight: 600; }
 .web-perm-scheme { color: var(--text-3); font-weight: 400; }
+.web-handed { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; }
+.web-handed-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .web-perm-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; }
 .web-perm-t { min-width: 0; overflow-wrap: anywhere; }
 .web-perm-act { display: flex; flex: none; gap: 8px; }
