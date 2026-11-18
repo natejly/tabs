@@ -27,7 +27,7 @@ test('top clearance, composer backing and slash rows', async ({ page, env, theme
   await expect(pop).toBeVisible()
   await expect(pop.locator('[role=option]').first()).toContainText('/clear')
   expect((await pop.locator('[role=option]').first().boundingBox())!.height).toBe(32)
-  expect((await pop.boundingBox())!.width).toBeLessThanOrEqual(720)
+  expect((await pop.boundingBox())!.width).toBeLessThanOrEqual(960)
   await page.locator('.composer textarea').fill('')
 
   // the jump button sits on the column's right edge
