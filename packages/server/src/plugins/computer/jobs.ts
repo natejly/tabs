@@ -19,7 +19,7 @@ const find = (c: ToolCtx, id: string): Task => {
 /** Only a shell job in the box has output this tool may show; every other kind has its own reader behind its own gate. */
 const readerFor = (t: Task): string =>
   t.kind === 'subagent' ? `Its result arrives as a message; follow up with task {worker: "${t.worker ?? t.id}"}.`
-    : t.handle?.startsWith('claude-code:') ? 'Read it with claude_code_status.'
+    : t.handle?.startsWith('claude-code:') ? 'Read it with code_status.'
     : t.kind === 'cli' ? 'Read it with host_session_read.'
     : 'Its output is not shown here.'
 

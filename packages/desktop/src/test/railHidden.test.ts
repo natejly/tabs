@@ -18,9 +18,7 @@ test('Cmd+\\ is unique in the registry and listed in the cheat sheet', () => {
   assert.ok(CHEAT_SHEET.some((g) => g.rows.some(([k]) => k === 'Mod \\')))
 })
 
-test('Cmd+B cycles full -> icons -> hidden -> full', () => {
-  assert.equal(nextRailStep(false, true), 'icons')
-  assert.equal(nextRailStep(false, false), 'hidden')
-  assert.equal(nextRailStep(true, false), 'wide')
-  assert.equal(nextRailStep(true, true), 'wide')
+test('Cmd+B toggles icons <-> hidden', () => {
+  assert.equal(nextRailStep(false), 'hidden')
+  assert.equal(nextRailStep(true), 'icons')
 })

@@ -25,7 +25,7 @@ test('full layout: pill centred at the bottom, real chat in a floating window, E
     await page.reload(); await page.locator('.rail').waitFor()
     await page.locator('.rail .rail-bot').nth(10).click()
     await page.keyboard.press(`${MOD}+t`)
-    { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') }
+    { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') }
     await gotoUrl(page, base)
     await expect(page.locator('.bs-tab', { hasText: 'Pill Fixture' })).toBeVisible()
     await page.getByTestId('fullscreen').click()

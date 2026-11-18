@@ -1,5 +1,4 @@
 import { useApp } from '../context'
-import { botStyleOf } from '../lib/botColor'
 import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
 import { cycleLayout, itemId, layoutOf, openPanel, stageDispatch, toggleStage, useStage, type Layout, type PanelName } from '../lib/stage'
@@ -8,7 +7,7 @@ import { boxExists } from '../lib/stagePanes'
 import { useBoxState } from './useBoxState'
 import { api } from '../api'
 import { emit } from '../lib/bus'
-import { Avatar, Button, MenuTrigger, Tip, type MenuEntry } from '../ui'
+import { Button, MenuTrigger, Tip, type MenuEntry } from '../ui'
 import { BotPillMenu } from './BotPillMenu'
 import { BrowserStrip } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
@@ -49,7 +48,6 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   ]
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
   const bar = useWebBar(webItem?.id)
-  const handBot = bot ?? members[0]
   const moreItems: MenuEntry[] = bar ? [
     { label: 'Find in page', icon: 'search', shortcut: `${MOD}F`, onSelect: bar.act.find },
     { label: bar.loading ? 'Stop loading' : 'Reload', icon: 'routines', shortcut: `${MOD}R`, disabled: !bar.url, onSelect: bar.loading ? bar.act.stop : bar.act.reload },
@@ -80,24 +78,19 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
               return <Tip key={p.name} label={p.name} side="bottom"><button type="button" role="tab" className={`tr-tab tr-pin${on ? ' on' : ''}`} aria-selected={on} aria-label={p.name} data-pin={p.name.toLowerCase()} onClick={(e) => openPanel(owner, p.name, { beside: e.metaKey || e.ctrlKey })}><Icon name={p.icon} size={16} /></button></Tip>
             })}
             {owner && <span className="tr-div" role="separator" aria-orientation="vertical" />}
-            <Button variant="ghost" icon="chevron" className="tr-back" aria-label="Back" tip="Back" disabled={!bar?.canBack} onClick={() => bar?.act.back()} />
-            <Button variant="ghost" icon="chevron" className="tr-fwd" aria-label="Forward" tip="Forward" disabled={!bar?.canFwd} onClick={() => bar?.act.forward()} />
             <BrowserStrip bots={bots} end={openBtn} />
           </div>
         )}
         {/* One new-tab control, right after the last tab (the strip shrinks and scrolls, this never leaves). */}
         {layout === 'hidden' && openBtn}
         <div className="tr-right">
-          {handBot && bar?.url && (
-            <Tip label={`Hand this page to ${handBot.name}`} side="bottom"><Button variant="ghost" className="tr-hand bot-scope" style={botStyleOf(handBot)} aria-label={`Hand this page to ${handBot.name}`} onClick={() => emit('hand-page', { botId: handBot.id, itemId: webItem!.id })}><Avatar agent={handBot} size={20} /></Button></Tip>
-          )}
           {bar && (
             <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
           )}
           {layout !== 'hidden' && (
             <Button variant="ghost" icon={st.full ? 'collapse' : 'expand'} className={`tr-full${st.full ? ' on' : ''}`} data-testid="fullscreen" aria-label={st.full ? 'Exit full screen' : 'Full screen'} aria-pressed={st.full} tip={`${st.full ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} onClick={() => stageDispatch({ t: 'full' })} />
           )}
-          <Button variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} onClick={() => cycleLayout(narrow)} />
+          {(lay !== 'full' || narrow) && <Button variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} onClick={() => cycleLayout(narrow)} />} {/* a popped-out Full has ⤢ to leave and × to close: no layout toggle (a narrow window has no split, so there it stays the chat/Stage switch) */}
           {layout !== 'hidden' && <Button variant="ghost" icon="x" className="tr-close" aria-label="Close panel" tip="Close panel" shortcut={`${MOD}I`} onClick={toggleStage} />} {/* the top-right ×: same as ⌘I */}
         </div>
       </div>

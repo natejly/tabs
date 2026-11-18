@@ -38,13 +38,11 @@ export async function showChat(page: Page): Promise<void> {
   if (await page.locator('.cs-chat').isHidden()) await page.locator('.top-rail .chat-id').click()
 }
 
-/** The address is the Open box: open it from the page's toolbar (unless it is already up), type an address or a search, Enter. */
+/** The address is the omnibox: the web tab's toolbar pill, or the New tab page's field when that is what is showing. Type an address or a search, Enter. */
 export async function gotoUrl(page: Page, url: string): Promise<void> {
-  const box = page.getByRole('dialog', { name: 'Open' })
   const ntp = page.getByTestId('newtab').getByRole('combobox') // ⌘T opens the New tab page: its field is the address
-  await box.or(ntp).waitFor({ state: 'visible', timeout: 1500 }).catch(() => {}) // a blank page opens the box a beat after it mounts
-  if (!(await box.isVisible().catch(() => false)) && !(await ntp.isVisible().catch(() => false))) await page.locator('.bs-field .bs-addr').last().click()
-  const field = (await ntp.isVisible().catch(() => false)) ? ntp : box.getByRole('combobox')
+  await ntp.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {})
+  const field = (await ntp.isVisible().catch(() => false)) ? ntp : page.locator('.stage-item[data-kind="web"]:not(.kept)').getByTestId('omnibox').getByRole('textbox')
   await field.fill(url)
   await field.press('Delete') // drop the inline completion history offers (an earlier page of the same site)
   await field.press('Enter')
@@ -58,10 +56,7 @@ export async function attachOpenPage(page: Page, title: RegExp | string): Promis
   await page.locator('[role^="menuitem"]', { hasText: title }).first().click()
 }
 
-/** A new blank page opens the Open box on its address a beat after it mounts: wait for it, then close it. */
+/** A new blank page focuses its address: leave it (Esc puts the field back as it was). */
 export async function dismissAddress(page: Page): Promise<void> {
-  const box = page.getByRole('dialog', { name: 'Open' })
-  await box.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
   await page.keyboard.press('Escape')
-  await box.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {})
 }
