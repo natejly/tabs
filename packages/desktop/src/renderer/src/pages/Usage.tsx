@@ -10,7 +10,7 @@ import { ProviderLogo } from '../components/ProviderLogo'
 import { Icon } from '../components/icons'
 import { modelName, useProviders } from '../components/ModelSelect'
 import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS } from '../lib/format'
-import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch, Button } from '../ui'
+import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch, Button, Select } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
 import { ErrorBanner, Sec } from './common'
 
@@ -35,7 +35,7 @@ function Details({ data }: { data: UsageResponse }) {
   return (
     <div className="stack">
       <Field label="Group by">
-        {(id) => <select id={id} value={group} onChange={(e) => setGroup(e.target.value as UsageGroup)}>{GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}</select>}
+        {(id) => <Select id={id} label="Group by" value={group} options={GROUPS} onChange={(v) => setGroup(v as UsageGroup)} />}
       </Field>
       {rows.length === 0 ? <EmptyState title="No calls recorded in this range" /> : (
         <table className="table">

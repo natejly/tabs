@@ -4,7 +4,9 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { SettingRow } from '../pages/settingRow'
 import type { Save } from '../pages/common'
-import { Field, Button } from '../ui'
+import { Field, Button, Select } from '../ui'
+
+const TRI = [{ value: '', label: 'Detected' }, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]
 import { groupModels, modelName } from './ModelSelect'
 import { ModelPicker } from './ModelPicker'
 
@@ -51,8 +53,8 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
           {list && <ModelPicker label="Model to describe" value={model} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={setModel} />}
           {caps && <p className="hint">Now: {caps.contextWindow.toLocaleString()} tokens ({FROM[caps.from.contextWindow]}), {caps.vision ? 'reads' : 'cannot read'} images, {caps.priceIn !== undefined ? `$${caps.priceIn} in / $${caps.priceOut} out per 1M` : 'no price set'}.</p>}
           <Field label="Context window (tokens)">{(id) => <input id={id} inputMode="numeric" value={ctx} placeholder="Detected" onChange={(e) => setCtx(e.target.value)} />}</Field>
-          <Field label="Can read images">{(id) => <select id={id} value={vision} onChange={(e) => setVision(e.target.value as Tri)}><option value="">Detected</option><option value="yes">Yes</option><option value="no">No</option></select>}</Field>
-          <Field label="Takes a reasoning effort setting">{(id) => <select id={id} value={reasoning} onChange={(e) => setReasoning(e.target.value as Tri)}><option value="">Detected</option><option value="yes">Yes</option><option value="no">No</option></select>}</Field>
+          <Field label="Can read images">{(id) => <Select id={id} label="Can read images" value={vision} onChange={(v) => setVision(v as Tri)} options={TRI} />}</Field>
+          <Field label="Takes a reasoning effort setting">{(id) => <Select id={id} label="Takes a reasoning effort setting" value={reasoning} onChange={(v) => setReasoning(v as Tri)} options={TRI} />}</Field>
           <Field label="Price in (USD per 1M tokens)">{(id) => <input id={id} inputMode="decimal" value={pin} placeholder="Unknown" onChange={(e) => setPin(e.target.value)} />}</Field>
           <Field label="Price out (USD per 1M tokens)">{(id) => <input id={id} inputMode="decimal" value={pout} placeholder="Unknown" onChange={(e) => setPout(e.target.value)} />}</Field>
           <div className="row gap">

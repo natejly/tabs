@@ -44,7 +44,8 @@ test('edit the Daily brief time and instructions from the Routines page; they pe
     return row
   }
   let row = await edit()
-  await row.getByLabel('Repeat').selectOption('weekdays')
+  await row.getByRole('combobox', { name: 'Repeat' }).click()
+  await page.getByRole('option', { name: /weekdays/i }).click()
   await row.getByLabel('Time', { exact: true }).fill('07:15')
   const text = 'Keep it to five lines. Lead with the first meeting.'
   await row.getByLabel('Instructions').fill(text)
@@ -55,7 +56,7 @@ test('edit the Daily brief time and instructions from the Routines page; they pe
   await page.reload()
   await openSettingsPage(page, 'Routines')
   row = await edit()
-  await expect(row.getByLabel('Repeat')).toHaveValue('weekdays')
+  await expect(row.getByRole('combobox', { name: 'Repeat' })).toContainText(/weekdays/i)
   await expect(row.getByLabel('Time', { exact: true })).toHaveValue('07:15')
   await expect(row.getByLabel('Instructions')).toHaveValue(text)
   await row.getByRole('button', { name: 'Cancel' }).click()
