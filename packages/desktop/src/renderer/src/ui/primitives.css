@@ -36,6 +36,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-foc
 .ui-btn.icon { width: 32px; padding: 0; }
 .ui-btn.icon.sm { width: 28px; }
 .ui-btn svg { flex: none; }
+.ui-btn-label { display: inline-flex; align-items: center; gap: var(--s-1); } /* an icon passed as a child sits next to the label, not against it */
 .ui-btn.secondary { background: var(--surface); border-color: var(--border-strong); }
 .ui-btn.primary { background: var(--accent); color: var(--accent-fg); }
 .ui-btn.danger { background: var(--ui-dng); color: #fff; }

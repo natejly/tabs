@@ -441,3 +441,28 @@ test('patching: steps are editable only while planning or reviewing the plan; bu
   const budget = await app.request(`/api/missions/${id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ budget: { totalUsd: 9 } }) })
   assert.deepEqual(((await budget.json()) as MissionView).budget, { totalUsd: 9, dailyUsd: 2 })
 }))
+
+const del = (s: S, id: string) => createApp(s.ctx, 'tok').request(`/api/agents/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })
+
+test('hardening: a crew member deleted mid-mission fails their step with a reason and never wedges the mission', run(async (s) => {
+  const id = await launch(s, [planStep('One', 'Ann'), planStep('Two', 'Ben')], { review: false })
+  assert.equal((await del(s, s.a.id)).status, 200)
+  await tick(s.ctx)
+  assert.equal(s.step(id, 's1').status, 'failed')
+  assert.match(s.step(id, 's1').error ?? '', /not available/)
+  assert.equal(s.step(id, 's2').status === 'running' || s.step(id, 's2').status === 'pending', true) // the other member is not held up
+  // the failed step is the lead's to replan around, or the owner's: never silently stuck on a dead assignee
+  await tick(s.ctx)
+  const m = s.get(id)
+  assert.ok(m.wakes.pending === 'replan' || m.status === 'needs_you', `${m.status} ${m.wakes.pending}`)
+}))
+
+test('hardening: the lead deleted mid-mission puts the mission at the owner, with no wake loop and no thrown tick', run(async (s) => {
+  const id = await launch(s, [planStep('One', 'Ann'), planStep('Two', 'Ben', { dependsOn: ['One'] })], { review: false })
+  s.cast.say(s.a.id, { text: 'nothing' }, { text: 'still nothing' }) // step One fails twice -> a replan is due from the lead
+  assert.equal((await del(s, s.lead.id)).status, 200)
+  for (let i = 0; i < 40 && s.get(id).status === 'running'; i++) { await tick(s.ctx); await new Promise((r) => setTimeout(r, 90)) }
+  const m = s.get(id)
+  assert.equal(m.status, 'needs_you', `${m.status} pending=${m.wakes.pending} need=${m.need?.kind}`)
+  assert.equal(m.wakes.pending, undefined)
+}))
