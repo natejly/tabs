@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
-import { openStagePanel } from '../stage'
+import { openStagePanel, panelNames } from '../stage'
 
 test('Act on its own asks before Settings saves it', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -20,17 +20,14 @@ test('Act on its own asks before Settings saves it', async ({ page }) => {
 test('Panels menu updates while Dev mode changes', async ({ page, env }) => {
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await openStagePanel(page, 'Details')
-  const panels = async () => page.getByRole('group', { name: 'Panel' }) // the Stage's segments
-  let p = await panels()
-  await expect(p.getByRole('button', { name: 'Computer' })).toBeVisible()
-  await expect(p.getByRole('button', { name: 'Context' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  // The pinned panel tabs (Computer, Details, Library) are always there. The context ring opens the Context panel only in Dev mode; otherwise it shows the breakdown popover.
+  const ring = page.getByRole('button', { name: /^Context \d+% full/ })
+  expect(await panelNames(page)).toContain('Computer')
+  await expect(ring).toHaveAttribute('aria-haspopup', 'dialog')
   await page.keyboard.press('ControlOrMeta+Shift+T')
-  p = await panels()
-  await expect(p.getByRole('button', { name: 'Context' })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect(ring).not.toHaveAttribute('aria-haspopup', 'dialog')
+  const ctx = await openStagePanel(page, 'Context') // Dev mode: the ring opens the Context panel
+  await expect(ctx).toBeVisible()
   await page.keyboard.press('ControlOrMeta+Shift+T')
-  p = await panels()
-  await expect(p.getByRole('button', { name: 'Context' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
-})
+  await expect(ring).toHaveAttribute('aria-haspopup', 'dialog') // Dev mode off: back to the popover
+}) 

@@ -62,8 +62,8 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   const tabsOpen = page.locator('.top-rail .bs-tab')
   await shot('split')
   await expect(tabsOpen).toHaveCount(3)
-  await page.locator('.top-rail .bs-tab', { hasText: 'New page' }).locator('.bs-body').click() // select it (an idle tab shows no × in a narrow rail)
-  await page.getByRole('button', { name: /^Close tab New page/ }).click() // the page is a tab: its × closes it
+  await page.locator('.top-rail .bs-tab', { hasText: 'New page' }).locator('.bs-body').click() // select it: the active page chip becomes the address field
+  await page.locator('.top-rail .bs-tab.field').click({ button: 'middle' }) // the page is a tab: middle-click closes it (its × is hover-only, and clipped out of a 110px field chip)
   await expect(tabsOpen).toHaveCount(2)
   await page.keyboard.press('Escape') // then leaves the split
   await expect(page.locator('.stage-item.split')).toHaveCount(0)

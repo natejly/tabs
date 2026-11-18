@@ -91,7 +91,7 @@ test('Bot tab states: Unread and Done after a run, Needs you with Deny and Allow
   await start('ts ask')
   const bar = page.getByRole('group', { name: 'Bot 08 needs you' })
   await expect(bar).toBeVisible({ timeout: 30_000 })
-  await expect(bar).toContainText(/Bot 08 wants to click Add to cart on 127\.0\.0\.1/)
+  await expect(bar).toContainText(/Bot 08 wants to click "Add to cart" on 127\.0\.0\.1/)
   await expect(botTab).toHaveAttribute('data-needs', 'true')
   await expect(botTab.locator('.bs-dot.needs')).toBeVisible()
   await expect(botTab.locator('.bs-under.needs')).toBeVisible()
@@ -106,7 +106,7 @@ test('Bot tab states: Unread and Done after a run, Needs you with Deny and Allow
   await bar.getByRole('button', { name: 'Allow' }).click() // the same approval the chat card shows
   await expect(bar).toHaveCount(0, { timeout: 15_000 })
   await settle(false)
-  expect((await outputs()).at(-1)).toContain('Click [')
+  expect((await outputs()).at(-1)).toContain('Click "Add to cart"') // the result names the control, not its ref (7c142a7c)
 
   // Steering: Tell <Bot> sends into its chat while the run goes on.
   put({ 'ts-slow': { match: 'ts slow', steps: [step({ action: 'read_page' }), step({ action: 'read_page' }, 20_000)] } })

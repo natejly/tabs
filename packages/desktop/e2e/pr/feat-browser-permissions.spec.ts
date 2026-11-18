@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { openSettingsPage } from '../settingsNav'
 import { gotoUrl } from '../stage'
 
-// Per-site permissions in the Browser tab. Owner tab: a prompt at the lock icon (Allow/Block remembered per site, Settings lists and changes them). Bot tab: camera, microphone and
+// Per-site permissions in the Browser tab. Owner tab: a prompt as a bar under the toolbar (Allow/Block remembered per site, Settings lists and changes them). Bot tab: camera, microphone and
 // location only through an approval card in that Bot's chat, allow-once; notifications and the clipboard refused. Geolocation is the end-to-end path (camera/mic need the OS); fixture pages on 127.0.0.1 / localhost.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/browser-permissions'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -48,7 +48,7 @@ const guestOf = (env: { app: any }, part: string, ses = ''): Promise<number> => 
   return 0
 })()
 
-test('owner tab: prompt at the lock icon, Block and Allow are remembered per site, Settings lists and changes them, clipboard write works', async ({ page, env, theme }) => {
+test('owner tab: prompt as a bar under the toolbar, Block and Allow are remembered per site, Settings lists and changes them, clipboard write works', async ({ page, env, theme }) => {
   test.setTimeout(240_000)
   const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` })
   const A = `http://127.0.0.1:${port}`, B = `http://localhost:${port}`
@@ -58,12 +58,11 @@ test('owner tab: prompt at the lock icon, Block and Allow are remembered per sit
   await page.locator('.cs-chat').waitFor()
   await page.keyboard.press(`${MOD}+i`)
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, `${A}/p`)
   const g = await guestOf(env, `${A}/p`)
   expect(g, 'owner guest exists').toBeGreaterThan(0)
   const ev = (code: string): Promise<any> => env.app.evaluate(({ webContents }, a: { id: number; code: string }) => webContents.fromId(a.id)!.executeJavaScript(a.code, true), { id: g, code })
-  const pop = page.locator('.web-perm-pop')
+  const pop = page.locator('.web-perm-bar')
 
   // 1. A geolocation request shows the popover naming the site; Block answers code 1 and is remembered.
   void ev('window.__p1 = __geo(); 0')
@@ -198,7 +197,7 @@ test('Bot tab: location asks an approval card in the Bot chat (allow-once or den
   expect(await ev('__clipwr()')).toBe('ERR NotAllowedError')
   await sleep(500)
   expect(await call('GET', '/api/approvals')).toEqual([])
-  expect(await page.locator('.web-perm-pop').count(), 'a Bot page never prompts in the owner UI').toBe(0)
+  expect(await page.locator('.web-perm-bar').count(), 'a Bot page never prompts in the owner UI').toBe(0)
   await shot('bot-after')
 })
 
@@ -211,7 +210,6 @@ test('owner tab: decisions follow the address bar; a cross-origin iframe is deni
   await page.locator('.cs-chat').waitFor()
   await page.keyboard.press(`${MOD}+i`)
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, `${A}/embed?src=${encodeURIComponent(`${B}/p`)}`)
   const g = await guestOf(env, `${A}/embed`)
   expect(g).toBeGreaterThan(0)
@@ -221,7 +219,7 @@ test('owner tab: decisions follow the address bar; a cross-origin iframe is deni
     return wc.mainFrame.frames.find((f) => f.url.startsWith(a.origin))!.executeJavaScript(a.code, true)
   }, { id: g, code, origin })
   const top = (code: string): Promise<any> => env.app.evaluate(({ webContents }, a: { id: number; code: string }) => webContents.fromId(a.id)!.mainFrame.executeJavaScript(a.code, true), { id: g, code })
-  const pop = page.locator('.web-perm-pop')
+  const pop = page.locator('.web-perm-bar')
   const set = (o: string, v: string) => page.evaluate(([x, y]) => (window as any).desktop.web.sitePermissions.set(x, 'geolocation', y), [o, v])
 
   // 1. Nothing stored: a localhost frame inside a 127.0.0.1 page asks for location: denied at once, no popover.
