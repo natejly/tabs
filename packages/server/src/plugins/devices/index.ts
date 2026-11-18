@@ -247,7 +247,7 @@ const devices: PluginManifest = {
       return undefined
     }
     if (now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch
-    return { kind: 'device', deviceId: d.id }
+    return { kind: 'device', deviceId: d.id, platform: d.platform }
   },
 }
 export default devices
