@@ -60,6 +60,7 @@ export class Inbox {
     const data: NoticeData = {
       id: p.id, pluginId: p.pluginId, kind: p.kind, title: clean(redactSecrets(p.title), 120), summary: clean(redactSecrets(p.summary), 300), actionable: p.actionable,
       createdAt: p.createdAt ?? Date.now(),
+      ...(p.fix ? { fix: p.fix } : {}),
       ...(p.actionHash ? { actionHash: p.actionHash } : {}),
       ...(p.revision !== undefined ? { revision: p.revision } : {}),
       ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, navigate, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}), ...(navigate && NAVIGATE.test(navigate) ? { navigate } : {}) })) } : {}),

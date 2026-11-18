@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { FakeClaude, makeCtx } from '../../testutil.js'
 import { guardQuickFile, QUICK_FILE_ERROR, quickFileTask } from './quickfile.js'
 import { PRODUCT_PROMPT } from '../../prompt.js'
 import { codeTools } from './tools.js'
@@ -22,16 +23,18 @@ test('guardQuickFile: throws for chores, passes coding briefs and resumes', () =
 })
 
 test('claude_code_start sends "Copy HW3 team spec from Downloads" to shell, still start real coding', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const tools = [codeTools.find((t) => t.name === 'claude_code_start')]
   assert.equal(tools.length, 1)
   for (const t of tools) {
     assert.ok(t?.prepare, t?.name)
-    const c = {} as never
+    const c = { ctx, t: { agent: { id: 'a' } } } as never
     await assert.rejects(t.prepare!({ prompt: 'Copy HW3 team spec from Downloads' }, c), { message: QUICK_FILE_ERROR })
     await assert.rejects(t.prepare!({ prompt: 'Copy HW3 team spec from Downloads' }, c), (e: Error) => /host_shell/.test(e.message) && /box_shell/.test(e.message))
     const ok = { prompt: 'fix the failing test in repo X' }
     assert.equal(await t.prepare!(ok, c), ok)
   }
+  cleanup()
 })
 
 test('system prompt carries the direct file-ops rule', () => {

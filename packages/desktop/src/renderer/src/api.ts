@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, speechSpeed, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { HealthSummary } from './lib/health'
 import type {
@@ -531,6 +531,8 @@ export const api = {
   /** The server merges a partial body; send only what changed. */
   patchSettings: (patch: Partial<Settings>) => req<Settings>('PUT', '/api/settings', patch),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
+  /** The API-key models that can do background work, the cheapest preselected, and what is stored. */
+  backgroundModelOptions: () => req<BackgroundModelInfo>('GET', '/api/providers/background-model'),
   claudePlan: () => req<ClaudePlanStatus>('GET', '/api/claude-plan/status'),
   claudeSignin: () => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin'),
   claudeSigninState: () => req<ClaudePlanSignin>('GET', '/api/claude-plan/signin'),

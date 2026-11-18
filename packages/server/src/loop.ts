@@ -18,6 +18,7 @@ import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { QUICK_SURE, triageChoice } from './decisions.js'
 import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
+import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
 import { afterFresh, pruneImages, stubImages } from './transcript.js'
@@ -41,7 +42,7 @@ import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
-import { forgetMemo, dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { forgetMemo, dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
 
@@ -195,6 +196,11 @@ class Guard {
   /** Tool names called this turn. */
   used = new Set<string>()
   giveUps = 0
+  /** The last call, if it errored in the tool itself (a gate refusal or denial is not one); any later call clears it. */
+  lastFail?: { name: string; reason: string }
+  recovers = 0
+  /** Errors a recovery nudge was already sent for: the same one again means the retry did not help. */
+  recovered = new Set<string>()
   promises = 0
   planNudges = 0
   cutoffs = 0
@@ -1371,6 +1377,7 @@ export class Loop {
   private async converse(o: ConversationOpts, seen: Seen): Promise<string> {
     const { ctx } = this
     o.t = { ...o.t, agent: agentForTurn(ctx, o.t.agent, o.t.tSessionId) } // per-chat overrides (plugin hook)
+    o.t = { ...o.t, agent: unattendedAgent(ctx, o.t.agent, o.source ?? 'user') } // a plan/OpenCode Bot's background runs use the Background model
     const { t, signal } = o
     const quiet = o.quiet ?? false
     const source = o.source ?? 'user'
@@ -1422,7 +1429,7 @@ export class Loop {
 
     // One nudge = one user note after a reply that should not have ended the turn; counted and traced the same way for every kind.
     // `lead` blocks (tool results answering a cut-off call) ride in the same user message.
-    const nudge = (kind: 'giveup' | 'promise' | 'plan' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
+    const nudge = (kind: 'giveup' | 'recover' | 'promise' | 'plan' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind, round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...lead, ...(text ? [{ type: 'text' as const, text }] : [])] as never })
@@ -1575,6 +1582,15 @@ export class Loop {
             nudge('giveup', giveUpNudge(untried), round)
             continue
           }
+        }
+        // Ended on a tool error with the task not done: one more try at the obvious fix, bounded, never twice for the same error.
+        const lf = guard.lastFail
+        if (lf && (source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && !signal.aborted && guard.recovers < RECOVER_NUDGES[persistence]
+          && (guard.failsBy.get(lf.name) ?? 0) < FAIL_LIMIT[persistence] && guard.toolFails < 2 * FAIL_LIMIT[persistence] && !guard.recovered.has(`${lf.name}:${lf.reason}`) && endsOnRecoverable(finalText)) {
+          guard.recovers++
+          guard.recovered.add(`${lf.name}:${lf.reason}`)
+          nudge('recover', recoverNudge(lf.name, lf.reason), round)
+          continue
         }
         // A reply that announces work and stops, or leaves this turn's own plan open, did not finish; ask once or twice, never past a denial.
         // Child runs are quiet: they have no card to blank, but the same bounded nudge applies.
@@ -1763,6 +1779,7 @@ export class Loop {
     let edited: string[] = []
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
+      guard.lastFail = undefined
       // P5 plumbing: keep what untrusted calls returned (or calls that tainted the turn) so taint gates can spot it echoed in outbound values.
       if (snap.untrusted.has(u.name) || turn.sources.size > srcBefore) turn.seen = ((turn.seen ?? '') + '\n' + output).slice(-200_000)
       if (editNote) { output = `${editNote}\n${output}`; if (forModel) forModel = `${editNote}\n${forModel}` } // tell the model what the owner changed
@@ -2001,7 +2018,9 @@ export class Loop {
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind: 'error', round: guard.round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
       // The nudge is for the model only: on the stored entry it made every failure multi-line, so the owner's footer fell back to the generic reason.
-      return finish('error', err, true, `${err}${invalid ? `\n${invalid}` : ''}\n${note}`)
+      const res = finish('error', err, true, `${err}${invalid ? `\n${invalid}` : ''}\n${note}`)
+      guard.lastFail = { name: u.name, reason: err.split('\n')[0]! }
+      return res
     }
   }
 
