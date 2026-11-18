@@ -1196,7 +1196,7 @@ export type ApprovalResolution = 'allow-once' | 'deny' | 'always' | 'always-chat
 /** `GET /api/agents/:id/chat-rules`: something the owner chose to always approve in this chat (`DELETE .../:ruleId` revokes it). In memory on the server. */
 export interface ChatRule { id: string; botId: string; toolName: string; pattern?: string; label: string; createdAt: number }
 /** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
-export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean; /** Echo this when resolving. */ actionHash: string; expiresAt?: number }
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; /** The page tab (relay id `t<webContentsId>`) the call acts on, when it acts on one. */ tabKey?: string; createdAt: number; href: string; inline: boolean; /** Echo this when resolving. */ actionHash: string; expiresAt?: number }
 export interface ResolveApprovalRequest { resolution: ApprovalResolution; /** The `actionHash` of the card the owner saw: a stale or tampered card is refused (409). */ actionHash: string; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 

@@ -55,7 +55,8 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   const host = url ? grantHost(url) : undefined
   const granted = !!host && !cl.sensitive && hasGrant(c.turn, host) && grantCovers(action, { url, keys, target })
   // Always overwritten: the model must not be able to supply its own verdict.
-  return { ...input, _site: cl.site, _allowed: cl.allowed, _sensitive: cl.sensitive, _host: host, _granted: granted, _url: url, _target: targetName }
+  const tab = action === 'tab_new' || action === 'tabs_list' ? undefined : typeof input.tabId === 'string' ? input.tabId : B.browsersOf(ctx).sessions.get(id)?.current
+  return { ...input, _tab: tab, _site: cl.site, _allowed: cl.allowed, _sensitive: cl.sensitive, _host: host, _granted: granted, _url: url, _target: targetName }
 }
 
 const note = (i: Record<string, unknown>): string | undefined => i._sensitive ? `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even on Act on its own or on a trusted site.` : undefined
@@ -149,6 +150,7 @@ export const browserTool: ToolDef = {
     const p = presentChrome(i, o)
     return { ...p, title: "Use the Bot's browser?", fields: p.fields?.map((f) => (f.label === 'Action' ? { ...f, value: label(i) } : f)), warning: note(i) }
   },
+  tabKey: (i) => (typeof i._tab === 'string' ? i._tab : undefined),
   coalesceKey: (i) => (typeof i._site === 'string' && i._site ? `${NAME}/${i._site}` : undefined),
   rememberLabel: (i) => (i._allowed === false && !i._sensitive && canTrust(i._site as string) ? `Always allow ${i._site}` : undefined),
   approved: (i, c) => {
@@ -187,7 +189,7 @@ export async function withRelayRecovery(ctx: Ctx, id: string, once: () => Promis
 
 async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['run']>[1]): Promise<string> {
   {
-    const { action, _site, _allowed, _sensitive, _granted, _host, _url, _target, ...args } = input
+    const { action, _tab, _site, _allowed, _sensitive, _granted, _host, _url, _target, ...args } = input
     const act = action as string
     const { ctx } = c, id = c.t.agent.id
     const ctl = controlFor(ctx)
