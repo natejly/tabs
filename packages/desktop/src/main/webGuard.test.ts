@@ -21,6 +21,14 @@ test('attach: preferences are overwritten, preload dropped, partition pinned; a 
   assert.equal(guardWebAttach({}, {}), true) // blank start
 })
 
+test('attach: JavaScript is pinned on (owner and Bot tabs) beside the hardening, even if the renderer asked it off', () => {
+  for (const partition of [WEB_PARTITION, 'persist:bot-abc']) {
+    const prefs: Record<string, unknown> = { javascript: false }
+    assert.equal(guardWebAttach(prefs, { src: 'https://example.com', partition }), true)
+    assert.deepEqual([prefs.javascript, prefs.sandbox, prefs.contextIsolation, prefs.nodeIntegration], [true, true, true, false], partition)
+  }
+})
+
 test('popups: a web address opens as a tab, anything else is dropped (permissions: sitePerms.test.ts)', () => {
   assert.deepEqual(webPopup('https://example.com/a'), { open: true, url: 'https://example.com/a' })
   for (const u of ['javascript:void(0)', 'file:///x', 'data:text/html,x', 'chrome://gpu', '']) assert.deepEqual(webPopup(u), { open: false }, u)
