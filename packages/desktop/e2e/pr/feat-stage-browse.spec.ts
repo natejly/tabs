@@ -105,7 +105,7 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await page.getByTestId('fullscreen').click()
 })
 
-test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with that Bot preselected; Hand off moves the page to "Bots are using" with Take back', async ({ page, env, theme, size: vp }) => {
+test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with that Bot preselected; Hand off hands that same tab to the Bot in place, with Take back', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(90_000)
   mkdirSync(SHOTS, { recursive: true })
   await openPage(page)
@@ -129,16 +129,16 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-drag-handoff-${theme}.png` })
   await sheet.getByRole('button', { name: 'Hand off' }).click()
   await expect(sheet).toHaveCount(0)
-  // the page is now the Bot's: a tab with the Bot's face (its Stage came with the hand-off), with the Bot's control area and Take back
+  // the page is now the Bot's, in place: no new tab; the owner's same tab shows "Bot 05 is driving this tab" with Take back
   // 900px: a hand-off brings the Bot's chat back first (the Stage had the window), so open the Stage again to see the tab
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
-  const handed = page.locator('.bs-tab[data-kind="browser"]')
-  await expect(handed).toBeVisible()
-  await handed.locator('.bs-body').click()
-  await expect(page.locator('.bt-ctl')).toContainText('Bot 05')
+  await expect(page.locator('.bs-tab[data-kind="browser"]')).toHaveCount(0)
+  const banner = page.locator('.web-handed')
+  await expect(banner).toContainText('Bot 05 is driving this tab')
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-driving-${theme}.png` })
-  await page.getByRole('button', { name: 'Back to my browser' }).click()
-  await expect(page.getByRole('toolbar', { name: 'Browser' })).toBeVisible() // the page is yours again
+  await banner.getByRole('button', { name: 'Take back' }).click()
+  await expect(banner).toHaveCount(0) // the page is yours again
+  await expect(page.locator('.web-view').first()).not.toHaveAttribute('inert', '')
 })
 
 test('needs-you: the switcher shows the Bot\'s face with an amber dot, and a toast at the Stage\'s bottom-left says what it needs; Open goes there', async ({ page, env, theme, size: vp }) => {
