@@ -93,6 +93,7 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   await page.keyboard.press('ControlOrMeta+\\'); await exact('rail hidden'); await shot('rail-hidden')
   await page.keyboard.press('ControlOrMeta+\\'); await exact('rail shown')
   await page.keyboard.press('ControlOrMeta+b'); await exact('rail icons')
+  await page.keyboard.press('ControlOrMeta+b'); await exact('rail hidden by B')
   await page.keyboard.press('ControlOrMeta+b'); await exact('rail wide')
 
   // Window size.

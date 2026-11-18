@@ -1,7 +1,8 @@
-import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, attendedOnlyModel, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
+import { BackgroundModelFix } from '../components/BackgroundModelFix'
 import { ModelDetails } from '../components/ModelDetails'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { ModelPicker } from '../components/ModelPicker'
@@ -13,6 +14,7 @@ import { Banner, Field, Segmented, Skeleton, Switch, Button } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
+import { backgroundGroups } from '../lib/backgroundModel'
 import { Sec, type Save } from './common'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
@@ -26,6 +28,7 @@ export function ModelDefaults({ save }: { save: Save }) {
   const usable = list ? modelOptions(list) : []
   const cur = settings.model.includes(':') ? settings.model : `anthropic:${settings.model}`
   const label = (id: string) => (list ? modelName(list)(id) : undefined) ?? id.slice(id.indexOf(':') + 1)
+  const nameOfModel = label
   return (
     <Sec title="Models">
       {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">Your main model is not connected. Pick another, or connect its provider below.</Banner>}
@@ -37,8 +40,9 @@ export function ModelDefaults({ save }: { save: Save }) {
       </SettingRow>
       {own > 0 && <p className="hint">{own === 1 ? '1 Bot uses its own model.' : `${own} Bots use their own model.`}</p>}
       <SettingRow setting="models.reviewer" label="Background model" desc="Does small jobs: titles, safety checks and the status line.">
-        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (matches your provider)" }]} groups={groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })).filter((g) => g.options.length)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (matches your provider)" }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      {attendedOnlyModel(settings.reviewerModel) && <BackgroundModelFix lead={`${nameOfModel(settings.reviewerModel)} only runs chats you are watching, so it can't be your Background model.`} />}
       <LocalFallbackHint feature="background" />
     </Sec>
   )

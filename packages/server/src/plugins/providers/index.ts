@@ -2,6 +2,7 @@ import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type CustomP
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { backgroundChoices } from '../../providers/background.js'
 import { capsInfo } from '../../providers/caps.js'
 import { listCustom } from '../../providers/custom.js'
 import { allProviders, connect, forgetModels, keyProblem, providerInfo, removeKey, resolveKey, storeKey } from '../../providers/keys.js'
@@ -49,6 +50,7 @@ const providers: PluginManifest = {
   context: (ctx, agent) => `You are running on ${ctx.settings.modelFor(agent)} (set in Settings; may vary by Bot or turn). If asked your model, say this.`,
   routes: (app, ctx) => {
     app.get('/api/providers', async (c) => c.json(await allProviders(ctx)))
+    app.get('/api/providers/background-model', async (c) => c.json(await backgroundChoices(ctx)))
     app.get('/api/providers/caps', (c) => c.json(capsInfo(c.req.query('model') || ctx.settings.get().model)))
     app.put('/api/providers/:id', async (c) => {
       const p = id(c.req.param('id') ?? '')

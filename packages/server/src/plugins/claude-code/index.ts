@@ -9,14 +9,15 @@ import { codeRoutes } from './routes.js'
 import { haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git } from './git.js'
-import { pickRepoWidget } from './pickrepo.js'
+import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
+import { repoNames } from './repos.js'
 import { termUpgrades } from './termroutes.js'
 
 const GUIDE = [
   'Claude Code is an app. You run its sessions yourself with the claude_code_* tools (start, status, steer, resume, stop); the owner does not start them by hand.',
-  'Write a clear, self-contained brief: the worker sees nothing else from this chat. If no repo is named or configured, claude_code_start posts a Choose repo card, so never ask for a path. The server adds the branch and pull-request instructions itself.',
+  'Write a clear, self-contained brief: the worker sees nothing else from this chat. Pick the repo yourself from what the owner said (the names in the repo list); leave it out to continue in the last one. Ask in plain words only when claude_code_start says the repo is unclear. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
   'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message (you are not woken): do not promise to report back, do not poll, and do not retell the result unless asked. The owner can type into a live session; do not stop or restart it to deliver that.',
   'status shows the worker tree (turn id, last brief); pass its turn id as expectedTurnId when steering.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
@@ -56,7 +57,7 @@ const plugin: PluginManifest = {
   tools: codeTools,
   untrusted: ['claude_code_status'], // worker text: taints before the call, so a sibling outbound call in the same round is gated too
   halt: haltSessions,
-  client: { ios: 'bespoke' }, // iOS draws claude-code.session / pick_repo via WidgetCards.custom: no `cards` here
+  client: { ios: 'bespoke' }, // iOS draws claude-code.session / allow_repo via WidgetCards.custom: no `cards` here
   settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
   hot: [],
   outbound: [],
@@ -64,8 +65,10 @@ const plugin: PluginManifest = {
   collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
+  context: (ctx, _a, has) => { const n = has('claude_code_start') ? repoNames(ctx) : []; return n.length ? `Repos for claude_code_start: ${n.join(', ')}.` : undefined },
+  contextOrder: 50,
   widgets: {
-    'claude-code.pick_repo': pickRepoWidget,
+    'claude-code.allow_repo': allowRepoWidget,
     'claude-code.questions': questionsWidget,
     'claude-code.session': {
       parse: parseCard,

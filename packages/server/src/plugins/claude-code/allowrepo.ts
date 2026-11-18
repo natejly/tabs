@@ -1,0 +1,39 @@
+import type { WidgetType } from '../types.js'
+import { HttpError } from '../../util.js'
+import { addRepo } from './repos.js'
+import { create } from './runner.js'
+
+export interface Brief { prompt: string; title?: string; worktree?: string; branch?: string; model?: string; resume?: string }
+/** `data` of the `claude-code.allow_repo` card: the brief waiting on a folder the owner has not approved yet, and the outcome once answered. */
+export interface AllowRepoData { brief: Brief; path: string; label: string; question: string; result?: { sessionId: string; repo: string; title: string }; declined?: true }
+
+const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.slice(0, max) : undefined)
+
+export const allowRepoWidget: WidgetType = {
+  parse(v) {
+    const d = v as Partial<AllowRepoData>
+    const b = d?.brief
+    if (!b || typeof b.prompt !== 'string' || typeof d.path !== 'string' || typeof d.label !== 'string') throw new Error('Invalid allow_repo card')
+    const r = d.result
+    return {
+      brief: { prompt: b.prompt.slice(0, 50_000), title: text(b.title, 200), worktree: text(b.worktree, 1000), branch: text(b.branch, 64), model: text(b.model, 100), resume: text(b.resume, 100) },
+      path: d.path.slice(0, 1000), label: d.label.slice(0, 80), question: String(d.question ?? '').slice(0, 300),
+      ...(r && typeof r.sessionId === 'string' ? { result: { sessionId: r.sessionId, repo: String(r.repo).slice(0, 80), title: String(r.title).slice(0, 200) } } : {}),
+      ...(d.declined ? { declined: true as const } : {}),
+    } satisfies AllowRepoData
+  },
+  actions: {
+    allow: {
+      async run(ctx, w) {
+        const d = w.body.data as AllowRepoData
+        // Only this owner click adds a folder to the approved list; the agent that asked cannot.
+        const { repo } = await addRepo(ctx, d.path)
+        const brief = Object.fromEntries(Object.entries(d.brief).filter(([, v]) => v !== undefined)) as unknown as Brief
+        const s = await create(ctx, { ...brief, agentId: w.agentId, source: 'user', origin: 'agent', repoId: repo.id })
+        if ('needsConfirmation' in s) throw new HttpError(409, `Free memory is ${s.freeMemoryPct}%, below 20%. Close other apps and tap Allow again.`)
+        return { data: { ...d, result: { sessionId: s.id, repo: repo.label, title: s.title } }, state: 'done', note: `Started in ${repo.label}` }
+      },
+    },
+    decline: { run: async (_c, w) => ({ data: { ...(w.body.data as AllowRepoData), declined: true }, state: 'done', note: 'Not now' }) },
+  },
+}

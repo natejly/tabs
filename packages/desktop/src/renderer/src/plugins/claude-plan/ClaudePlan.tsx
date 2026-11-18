@@ -1,6 +1,7 @@
 import type { ClaudePlanStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
+import { BackgroundModelFix } from '../../components/BackgroundModelFix'
 import { ExtLink } from '../../components/ExtLink'
 import { providersChanged } from '../../components/ModelSelect'
 import { useApp } from '../../context'
@@ -40,6 +41,7 @@ export function ClaudePlan() {
       {s && s.steps.includes('signin') && !s.steps.includes('install') && <ClaudeSignIn onDone={refresh} />}
       {s?.planLine && <p className="hint">{s.planLine}</p>}
       {s?.showLimits && <p className="hint">{CLAUDE_LIMITS}</p>}
+      {s?.showLimits && <BackgroundModelFix lead="Routines and other background work run on your Background model instead." label="Background model for Claude plan Bots" />}
       {s && (
         <div className="row gap">
           {s.steps.length > 0 && <Button disabled={busy} loading={busy} onClick={() => void run(api.claudePlan)} size="sm">Check again</Button>}
