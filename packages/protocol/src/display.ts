@@ -108,7 +108,7 @@ const STEPS: [RegExp, string, string][] = [
   [/^voice_/, 'Talking with you', 'Talked with you'],
   [/^(bash|shell)$|_shell$|_session_/i, 'Running a command', 'Ran a command'],
   [/^(computer|agent_desktop)$/, 'Using the computer', 'Used the computer'],
-  [/^(browser_|chrome$|browse$)/, 'Using the browser', 'Used the browser'],
+  [/^(browser_|boathouse_browser$)/, 'Using the browser', 'Used the browser'],
   [/^(web_search|websearch)$/i, 'Searching the web', 'Searched the web'],
   [/^(web_fetch|webfetch)$/i, 'Reading a page', 'Read a page'],
   [/^routine_list$/, 'Checking your routines', 'Checked your routines'],
