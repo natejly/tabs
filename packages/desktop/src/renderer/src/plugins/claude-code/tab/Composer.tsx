@@ -33,9 +33,9 @@ function PermissionChip({ s }: { s: CodeSession }) {
 }
 
 /** Send or steer. The Bot holding control swaps the box for Take over. Enter sends (queues while a turn runs), ⌘Enter steers. */
-export function CodeComposer({ s, ctl, queued, canControl, onSend, onTake, busy }: {
-  s: CodeSession; ctl: ControlView; queued: number; canControl: boolean
-  onSend(text: string, steer: boolean): Promise<boolean>; onTake(): void; busy: boolean
+export function CodeComposer({ s, ctl, queued, onSend, busy }: {
+  s: CodeSession; ctl: ControlView; queued: number
+  onSend(text: string, steer: boolean): Promise<boolean>; busy: boolean
 }) {
   const [text, setText] = useState('')
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
@@ -60,12 +60,12 @@ export function CodeComposer({ s, ctl, queued, canControl, onSend, onTake, busy 
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {queued > 0 && <span className="ct-chip" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
-        {mine ? (
+        {mine && (
           <>
             {running && <Button size="sm" disabled={!text.trim() || busy} onClick={() => void go(true)}>Steer</Button>}
             <Button size="sm" variant="primary" disabled={!text.trim() || busy} onClick={() => void go(false)}>{running ? 'Queue' : 'Send'}</Button>
           </>
-        ) : <Button size="sm" variant="primary" disabled={!canControl} onClick={onTake}>Take over</Button>}
+        )}
       </div>
     </div>
   )
