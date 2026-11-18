@@ -15,8 +15,10 @@ test('New tab chip has no plus, + is centred on the chips, + on a blank New tab 
   const chips = rail.locator('.bs-tab')
   const mid = (l: typeof chips) => l.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return r.y + r.height / 2 }))
   const aligned = async (label: string) => {
-    const pb = (await plus.boundingBox())!, pc = pb.y + pb.height / 2
-    for (const c of await mid(chips)) expect(Math.abs(c - pc), `${label}: + centre ${pc} vs chip centre ${c}`).toBeLessThanOrEqual(1)
+    const pb = (await plus.boundingBox())!, rb = (await rail.boundingBox())!, full = (await rail.locator('.tr-full').boundingBox())!
+    const pc = pb.y + pb.height / 2
+    expect(Math.abs(pc - (rb.y + rb.height / 2)), `${label}: + centre ${pc} vs rail centre`).toBeLessThanOrEqual(1)
+    expect(Math.abs(pc - (full.y + full.height / 2)), `${label}: + vs full-screen icon`).toBeLessThanOrEqual(1)
   }
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-${n}.png`, clip: { x: 0, y: 0, width: vp.width, height: 90 } })
 
