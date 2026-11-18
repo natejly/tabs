@@ -33,13 +33,13 @@ function PermissionChip({ s }: { s: CodeSession }) {
 }
 
 /** Send or steer. The Bot holding control swaps the box for Take over. Enter sends (queues while a turn runs), ⌘Enter steers. */
-export function CodeComposer({ s, ctl, queued, onSend, busy }: {
-  s: CodeSession; ctl: ControlView; queued: number
+export function CodeComposer({ s, ctl, queued, onSend, busy, readOnly }: {
+  s: CodeSession; ctl: ControlView; queued: number; /** The server cannot take messages from here: nothing to type into. */ readOnly?: boolean
   onSend(text: string, steer: boolean): Promise<boolean>; busy: boolean
 }) {
   const [text, setText] = useState('')
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
-  const mine = ctl.mine
+  const mine = ctl.mine && !readOnly
   const go = async (steer: boolean) => {
     const t = text.trim()
     if (!t || !mine || busy) return
@@ -51,7 +51,7 @@ export function CodeComposer({ s, ctl, queued, onSend, busy }: {
     <div className="ct-composer" data-testid="ct-composer">
       <textarea
         aria-label="Message to the session" rows={2} value={text} disabled={!mine} maxLength={4000}
-        placeholder={mine ? (running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session') : `${ctl.label}. Take over to message it.`}
+        placeholder={mine ? (running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session') : readOnly ? 'Read-only: this server cannot take messages from here yet.' : `${ctl.label}. Take over to message it.`}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(e.metaKey || e.ctrlKey) } }}
       />
