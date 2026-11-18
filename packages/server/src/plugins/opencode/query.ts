@@ -10,7 +10,7 @@ import { claudeInput, claudeName, sessionRules, toGateCall, type Asked, type Cal
 
 
 /** An async queue the generator side reads: events are pushed from the stream, the runner pulls them as an SDK message stream. */
-class Chan<T> {
+export class Chan<T> {
   private q: T[] = []
   private waiting: { resolve: (r: IteratorResult<T>) => void; reject: (e: unknown) => void }[] = []
   private err: { e: unknown } | undefined
