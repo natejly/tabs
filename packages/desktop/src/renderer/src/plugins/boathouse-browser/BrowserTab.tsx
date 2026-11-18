@@ -10,7 +10,7 @@ import { useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { emit } from '../../lib/bus'
 import { addrParts, allowChip, typedUrl } from '../../lib/browserTab'
-import { foldSteps, wantsFromStep } from '../../lib/browserTabs'
+import { foldSteps, isHeldTab, wantsFromStep } from '../../lib/browserTabs'
 import { useBrowserFeed } from '../../lib/browserFeed'
 import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebHover, setBotWebPrompt, useBotWeb } from '../../lib/botWeb'
 import { LayerPortal } from '../../components/BotWebHost'
@@ -143,7 +143,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const pageKey = entry?.key
   // Control is per tab: this page is held when its own relay id is in the Bot's held list (a hold with no tab known reads as the tab the Bot last acted on).
   const relayTab = entry?.wc !== undefined ? `t${entry.wc}` : undefined
-  const held = relayTab ? !!state?.heldTabs?.includes(relayTab) || (!!state?.held && state.tabId === relayTab) : !!state?.held
+  const held = isHeldTab(state, relayTab, live)
   const ctl = useCallback((on: boolean) => send({ t: 'control', on, ...(relayTab ? { tab: relayTab } : {}) }), [send, relayTab])
   const page = pageKey ? pages[pageKey] : undefined
   useEffect(() => {
@@ -198,7 +198,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   // Stop ends the run and the page becomes yours: the same hold Take over starts.
   // The hold goes on once the run has really ended: the run's own teardown would release an earlier one.
   const [taking, setTaking] = useState(false)
-  useEffect(() => { if (taking && !working) { ctl(true); setTaking(false) } }, [taking, working, ctl])
+  useEffect(() => { if (taking && !working && live) { ctl(true); setTaking(false) } }, [taking, working, live, ctl]) // not while the feed is down: the hold would go nowhere and be forgotten
   const stop = () => { api.interrupt(agentId).then(() => setTaking(true)).catch((e) => toast(errText(e))) }
   const nav = (op: 'back' | 'forward' | 'reload') => { const c = pageKey ? botWebCtl(pageKey) : undefined; if (c) c[op](); else send({ t: 'nav', op }) }
 
