@@ -45,7 +45,7 @@ test('composer while busy: no stop button, steer label, "stop!" ends the turn ea
   await box.press('Enter')
   await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 10_000 })
   await page.waitForTimeout(1500)
-  await expect(log.locator('.assistant .md').last()).not.toContainText('word90')
+  await expect(log.locator('.assistant .md').filter({ hasText: 'word90' })).toHaveCount(0) // the turn stopped before its last word (a stopped turn may leave no reply at all)
 })
 
 test('trailing button: live voice when empty, Send once there is text', async ({ page }) => {

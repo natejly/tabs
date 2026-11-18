@@ -21,10 +21,9 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   await expect(card).toBeVisible({ timeout: 30_000 })
 
   // pending card: 720 wide, radius 12, 3px amber bar, title + one summary line, neutral Approve, no key hints at rest
-  await page.locator('.chat-bar, .chat-head').first().evaluate((el) => (el as HTMLElement).blur?.())
   await area.evaluate((t) => (t as HTMLElement).blur())
   const m = await card.evaluate((c) => {
-    const s = getComputedStyle(c), bar = getComputedStyle(c, '::before'), ap = c.querySelector('.btn.primary') as HTMLElement, a = getComputedStyle(ap)
+    const s = getComputedStyle(c), bar = getComputedStyle(c, '::before'), ap = c.querySelector('.ui-btn.primary') as HTMLElement, a = getComputedStyle(ap)
     const kbd = c.querySelector('.approval-actions .kbd') as HTMLElement
     const sub = c.querySelector('.approval-one') as HTMLElement | null
     return { w: c.getBoundingClientRect().width, r: s.borderTopLeftRadius, bar: [bar.width, bar.backgroundColor], apBg: a.backgroundColor, apH: ap.getBoundingClientRect().height, kbd: kbd ? getComputedStyle(kbd).display : 'none', oneLine: sub ? [getComputedStyle(sub).whiteSpace, sub.getBoundingClientRect().height] : null, text: (c.querySelector('.approval-title') as HTMLElement).innerText, eyebrow: !!c.querySelector('.approval-eyebrow'), details: c.querySelectorAll('.approval-details').length, tech: c.querySelectorAll('.pres-tech').length, bot: getComputedStyle(document.documentElement).getPropertyValue('--text') }
@@ -84,6 +83,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   await expect(cards.nth(2).locator('.file-thumb')).toHaveCount(0) // nothing to preview: no blank picture
   expect((await cards.nth(2).boundingBox())!.height).toBeLessThanOrEqual(64)
   await shoot(page, e, 'doc-cards', theme)
+  await openBot(page, 'Boathouse') // leave the Main chat selected: the app remembers the open Bot, and a deleted one would 404 in the next spec
   await call(e, 'DELETE', `/api/agents/${bot.id}`)
 })
 
