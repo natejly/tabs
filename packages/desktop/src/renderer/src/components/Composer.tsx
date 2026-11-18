@@ -194,9 +194,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const mode = modeOf(me, settings.autonomy)
   const setMode = async (m: Mode) => {
     if (m === mode) return
-    if (m === 'skip' && !await askConfirm({ title: 'Skip permissions?', body: SKIP_CONFIRM_COPY, confirmLabel: 'Skip permissions', danger: true })) return
-    if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return
+    // The confirm opens from a menu row that is already gone, so its focus return lands on the page body: put focus back in the composer either way.
+    const back = () => requestAnimationFrame(() => area.current?.focus())
+    if (m === 'skip' && !await askConfirm({ title: 'Skip permissions?', body: SKIP_CONFIRM_COPY, confirmLabel: 'Skip permissions', danger: true })) return back()
+    if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return back()
     await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
+    back()
   }
   const cycleMode = () => { setMode(nextMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
   const togglePlan = () => { setPlan(!plan).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }

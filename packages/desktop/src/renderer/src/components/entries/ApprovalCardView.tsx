@@ -253,6 +253,25 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
     }
   }
 
+  // Focus stays in the composer when a card arrives, so the ⌘↵ the button advertises must also work from an empty composer or the page body. The newest waiting card takes it.
+  const resolveRef = useRef(resolve)
+  resolveRef.current = resolve
+  useEffect(() => {
+    if (!pending || request) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.defaultPrevented) return
+      const t = e.target as HTMLElement
+      const inComposer = t.tagName === 'TEXTAREA' && !!t.closest('.composer') && (t as HTMLTextAreaElement).value === ''
+      if (t !== document.body && !inComposer) return
+      const waiting = document.querySelectorAll('.approval.pending')
+      if (waiting[waiting.length - 1] !== ref.current) return
+      e.preventDefault()
+      void resolveRef.current('allow-once')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pending, request])
+
   const makeRule = async () => {
     setRuleBusy(true)
     setRuleErr(null)
