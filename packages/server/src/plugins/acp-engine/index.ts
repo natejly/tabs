@@ -6,7 +6,7 @@ import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
 import { killGroup } from '../opencode/cli.js'
 import type { PluginManifest } from '../types.js'
-import { findBinary, knownCommandWords, newId, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
+import { bindCtx, exeOf, findBinary, findBinaryAsync, newId, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
 import { acpQuery } from './query.js'
 import { browse } from './registry.js'
 
@@ -21,17 +21,18 @@ registerEngine({
     if (!on.length) throw new HttpError(409, 'No other agent is set up. Add one in Settings > Models > Other agents, or change the coding engine.')
     if (!on.some((a) => findBinary(a.command))) throw new HttpError(409, `${on[0]!.label} is not installed on this Mac. Install it yourself, or change the coding engine. Boathouse never installs agents.`)
   },
+  attendedOnly: true, // an agent's own sign-in may be a subscription: owner-started turns only, including later messages to a running or resumed session
   query: acpQuery,
   kill: killGroup,
-  // Exact enough for pid reuse: the process line must name a command the owner configured (or a preset).
-  isProcess: (pid) => { try { const c = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }); return knownCommandWords().some((w) => c.includes(w)) } catch { return false } },
+  // Pid-reuse guard: the process line must start with the exact executable recorded when this pid was spawned (agents and custom commands alike). No record = leave it alone.
+  isProcess: (pid) => { const exe = exeOf(pid); if (!exe) return false; try { const c = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }).trim(); return c === exe || c.startsWith(`${exe} `) } catch { return false } },
 })
 
-const view = (a: ResolvedAgent, fresh: boolean): AcpAgentView => {
-  const bin = findBinary(a.command, fresh)
+const view = async (a: ResolvedAgent, fresh: boolean): Promise<AcpAgentView> => {
+  const bin = await findBinaryAsync(a.command, fresh)
   return { id: a.id, ...(a.preset ? { preset: a.preset } : {}), name: a.label, ...(a.name ? { displayName: a.name } : {}), enabled: a.enabled, command: a.line ?? [a.command, ...a.args].join(' '), installed: !!bin, ...(bin ? { path: bin } : {}) }
 }
-const res = (list: ResolvedAgent[], fresh = false): AcpAgentsRes => ({ agents: list.map((a) => view(a, fresh)), presets: PRESETS.map((p) => ({ id: p.id, label: p.label, command: [p.command, ...p.args].join(' ') })) })
+const res = async (list: ResolvedAgent[], fresh = false): Promise<AcpAgentsRes> => ({ agents: await Promise.all(list.map((a) => view(a, fresh))), presets: PRESETS.map((p) => ({ id: p.id, label: p.label, command: [p.command, ...p.args].join(' ') })) })
 
 const acp: PluginManifest = {
   id: 'acp-engine',
@@ -45,12 +46,14 @@ const acp: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: true,
-  // The list lives here as JSON text; the Settings card edits it through /api/acp/agents, which validates it. No generic form renders it.
-  settings: { fields: [{ key: 'agents', kind: 'text', label: 'Other agents', default: '[]', multiline: true }] },
+  // The list is in this plugin's own collection, written only by the owner-only /api/acp/agents route (not settings.plugins, which a paired device can PUT).
+  collections: ['acp_agents', 'acp_pids'],
+  start: (ctx) => { bindCtx(ctx); return () => undefined },
+  halt: () => 0, // agent processes belong to the coding sessions, which Stop all already ends
   routes: (app, ctx) => {
     app.get('/api/acp/agents', async (c) => {
       const no = denyNonOwner(c); if (no) return no
-      return c.json(res(readAgents(ctx), c.req.query('fresh') === '1'))
+      return c.json(await res(readAgents(ctx), c.req.query('fresh') === '1'))
     })
     // Fetched only when the owner opens Browse (never in the background); cached in memory.
     app.get('/api/acp/registry', async (c) => {
@@ -62,7 +65,7 @@ const acp: PluginManifest = {
       const no = denyNonOwner(c); if (no) return no
       const b = z.object({ agents: z.array(z.record(z.unknown())).max(12) }).safeParse(await c.req.json().catch(() => null))
       if (!b.success) throw new HttpError(400, 'Each agent needs a preset or a command, and at most 12 are allowed.')
-      try { return c.json(res(writeAgents(ctx, b.data.agents.map((a) => ({ ...a, id: typeof a.id === 'string' && a.id ? a.id : newId() }))), true)) } catch (e) { throw new HttpError(400, e instanceof z.ZodError ? 'Each agent needs a preset or a local command, and a name of at most 60 characters.' : e instanceof Error ? e.message : 'Invalid agents') }
+      try { return c.json(await res(writeAgents(ctx, b.data.agents.map((a) => ({ ...a, id: typeof a.id === 'string' && a.id ? a.id : newId() }))), true)) } catch (e) { throw new HttpError(400, e instanceof z.ZodError ? 'Each agent needs a preset or a local command, and a name of at most 60 characters.' : e instanceof Error ? e.message : 'Invalid agents') }
     })
   },
 }

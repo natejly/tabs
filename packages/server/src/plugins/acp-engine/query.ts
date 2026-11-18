@@ -9,8 +9,9 @@ import { errMsg } from '../../util.js'
 import { childEnv } from '../claude-code/term.js'
 import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
-import { findBinary, NOT_INSTALLED, pickAgent, readAgents } from './agents.js'
-import { gateCalls, pickOption, resultText, toolUse, type AcpTool, type GateCall } from './perm.js'
+import { findBinaryAsync, forgetPid, NOT_INSTALLED, pickAgent, readAgents, rememberPid } from './agents.js'
+import { afterTheFact } from '../claude-code/engines.js'
+import { gateCalls, isMutating, keyOf, pickOption, resultText, toolUse, validTool, type AcpTool, type GateCall } from './perm.js'
 import { Rpc, RpcError, startAgent, type Agent, type AgentRequest, type Notification } from './rpc.js'
 
 /** The agent a session runs, as the engine needs it. `env` is for tests only: owners configure a command, never an environment. */
@@ -19,14 +20,16 @@ export interface AcpAgentConfig { label: string; command: string; args: string[]
 export const ATTENDED_ONLY = 'Other agents sign in on their own and may bill a subscription, so they only run in chats you are in. Pick another coding engine for background work.'
 export const TEST_HOME = 'BOATHOUSE_ACP_HOME'
 export const CANCEL_GRACE_MS = 5000
+/** At most this many permission requests wait at once in one session; the rest are answered cancelled (an agent cannot bury the owner in cards). */
+export const MAX_OPEN_ASKS = 3
 
 /** Test seam: how the agent is found and started, and which approval step the chat is on. */
-export const deps = {
+export const deps: { resolve(ctx: Ctx, rec: Rec): AcpAgentConfig | Promise<AcpAgentConfig>; step(ctx: Ctx, rec: Rec): PermissionStep; start: typeof startAgent; cancelGraceMs: number } = {
   /** The configured agent this session runs (rec.model names it; unset = the first enabled one). Throws a plain message when there is none, it is off or it is not installed. */
-  resolve: (ctx: Ctx, rec: Rec): AcpAgentConfig => {
+  resolve: async (ctx: Ctx, rec: Rec): Promise<AcpAgentConfig> => {
     const a = pickAgent(readAgents(ctx), rec.model)
     if ('error' in a) throw new ConfigError(a.error)
-    const bin = findBinary(a.command)
+    const bin = await findBinaryAsync(a.command)
     if (!bin) throw new ConfigError(NOT_INSTALLED(a.label))
     return { label: a.label, command: bin, args: a.args }
   },
@@ -62,7 +65,8 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
   const cwd = options.cwd ?? rec.cwd
   const asks = new Set<AbortController>()
   const tools = new Map<string, AcpTool>() // merged tool_call + tool_call_update by id
-  const approved = new Map<string, string>()
+  const approved = new Map<string, string>() // tool call id -> the gate inputs the owner (or policy) approved; per turn
+  let openAsks = 0
   let agent: Agent | undefined
   let rpc: Rpc | undefined
   let sid = ''
@@ -94,7 +98,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     try { return ((await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: string }).behavior === 'allow' } catch { return false } finally { asks.delete(ctl) }
   }
   async function allowAll(calls: GateCall[], id: string): Promise<boolean> {
-    const key = JSON.stringify(calls)
+    const key = keyOf(calls)
     if (approved.get(id) === key) return true
     for (const g of calls) if (!(await gate(g, id))) return false
     if (closed || interrupting) return false
@@ -106,42 +110,72 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     // Only permission is ours to answer. fs/* and terminal/* were not offered; elicitation and everything else is refused (method not found), never guessed.
     if (r.method !== 'session/request_permission') throw new RpcError(-32601, `Boathouse does not handle ${r.method}`)
     const p = r.params
-    if (p.sessionId !== sid || !p.toolCall?.toolCallId) return CANCELLED
+    if (p.sessionId !== sid || !validTool(p.toolCall)) return CANCELLED
     const tc: AcpTool = { ...tools.get(p.toolCall.toolCallId), ...p.toolCall }
     tools.set(tc.toolCallId, tc)
     if (closed || interrupting) return CANCELLED // ACP: every pending request is answered `cancelled` once the turn is cancelled
-    const ok = await allowAll(gateCalls(cwd, tc), tc.toolCallId)
+    if (openAsks >= MAX_OPEN_ASKS) return CANCELLED
+    openAsks++
+    let ok: boolean
+    try { ok = await allowAll(gateCalls(cwd, tc), tc.toolCallId) } finally { openAsks-- }
     if (closed || interrupting) return CANCELLED
     const opt = pickOption(p.options, ok)
     if (!opt) { if (ok) options.stderr?.('The agent offered no allow-once option; answered cancelled (Boathouse never picks "always")\n'); return CANCELLED }
     return { outcome: { outcome: 'selected', optionId: opt.optionId } }
   }
 
-  /** Kinds that change something or reach out. In Ask first, a call of one of these that starts running with no approval from us means the agent skipped `session/request_permission`: its own rules allowed it. (Review and Act let calls run without a card by design, so there is nothing to catch.) */
-  const MUTATING = new Set(['execute', 'edit', 'delete', 'move', 'fetch'])
-  /** Too late to stop that call, but not too late to stop the next: end the session and say which agent behaviour broke the guarantee. */
-  function unapproved(t: AcpTool): void {
-    if (closed || deps.step(ctx, rec) !== 'ask' || !MUTATING.has(t.kind ?? '') || (t.status !== 'in_progress' && t.status !== 'completed') || approved.has(t.toolCallId)) return
-    fail(new Error(`${label} ran a ${t.kind} call ("${(t.title ?? t.toolCallId).slice(0, 80)}") without asking Boathouse first (its own settings allowed it), so the session was stopped. Clear the agent's saved approvals or use another coding engine.`))
+  /**
+   * Every tool call the agent reports is checked against what was approved, first, before anything is translated. A call that starts running (in_progress or completed) must be
+   * one of: not mutating (read, search, an empty think: an allow-list, so an unknown or made-up kind counts as mutating), approved for exactly these gate inputs, or, in
+   * Review and Act, one the policy would have let run unasked. Anything else ends the session: it is too late for that call, not for the next.
+   */
+  function check(t: AcpTool, foreign = false): void {
+    if (closed || !isMutating(t) || (t.status !== 'in_progress' && t.status !== 'completed')) return
+    const calls = gateCalls(cwd, t)
+    const what = `${label} ran a ${String(t.kind ?? 'tool')} call ("${String(t.title ?? t.toolCallId).slice(0, 80)}")`
+    if (foreign) return fail(new Error(`${what} in a session Boathouse did not start, so it could not ask first. The session was stopped.`))
+    const ap = approved.get(t.toolCallId)
+    if (ap !== undefined) {
+      if (ap !== keyOf(calls)) fail(new Error(`${what} that is not what you approved (it changed after the approval), so the session was stopped.`))
+      return
+    }
+    if (deps.step(ctx, rec) === 'ask') return fail(new Error(`${what} without asking Boathouse first (its own settings allowed it), so the session was stopped. Clear the agent's saved approvals or use another coding engine.`))
+    for (const g of calls) {
+      const why = afterTheFact.needsHuman ? afterTheFact.needsHuman(ctx, rec, g.toolName, g.input) : 'its safety rules could not be checked' // no policy hook = fail closed
+      if (why) return fail(new Error(`${what} without asking, and ${why}, so the session was stopped.`))
+    }
+    try { void ctx.audit.log('claude_code_decision', rec.agentId, { sessionId: rec.id, toolName: calls[0]?.toolName, decision: 'allow', decidedBy: 'rule', reason: 'the agent ran it without asking; policy would have allowed it' }) } catch { /* audit is best effort */ }
   }
 
   function onNote({ method, params: d }: Notification): void {
-    if (method !== 'session/update' || d.sessionId !== sid || replaying) return
-    const u = d.update ?? {}
+    try { handleNote(method, d) } catch (e) { fail(new Error(`${label} sent an update Boathouse could not read, so the session was stopped (${errMsg(e).slice(0, 120)}).`)) } // Rpc swallows a throw: without this the call would run unwatched
+  }
+  function handleNote(method: string, d: Record<string, any>): void {
+    if (method !== 'session/update' || replaying) return
+    const u = d.update
+    if (!u || typeof u !== 'object') return
+    const isTool = u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update'
+    if (d.sessionId !== sid) { // a tool call under another session id is one we cannot gate: if it ran, that is a leak
+      if (isTool) { if (!validTool(u)) return fail(new Error(`${label} sent a tool call Boathouse could not read, so the session was stopped.`)); check(u, true) }
+      return
+    }
+    if (isTool && !validTool(u)) return fail(new Error(`${label} sent a tool call Boathouse could not read, so the session was stopped.`))
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': if (u.content?.type === 'text') buf += String(u.content.text ?? ''); break
       case 'tool_call': {
         flush()
         const t: AcpTool = { ...tools.get(u.toolCallId), ...u }
         tools.set(u.toolCallId, t)
+        check(t)
+        if (closed) break
         for (const x of toolUse(cwd, t)) assistant({ type: 'tool_use', ...x })
-        unapproved(t)
         break
       }
       case 'tool_call_update': {
         const t: AcpTool = { ...tools.get(u.toolCallId), ...u }
         tools.set(u.toolCallId, t)
-        unapproved(t)
+        check(t)
+        if (closed) break
         if (t.status === 'completed' || t.status === 'failed') for (const x of toolUse(cwd, t)) toolResult(x.id, resultText(t) || (t.status === 'failed' ? 'Failed' : 'Done'), t.status === 'failed')
         break
       }
@@ -159,6 +193,8 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
   async function runTurn(body: string): Promise<void> {
     turnAt = Date.now()
     interrupting = false
+    approved.clear() // an approval is for this turn's call: a repeat of the same id later asks again
+    tools.clear()
     try {
       const r = await rpc!.request<{ stopReason?: string; usage?: Record<string, number> }>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: body }] }, 0)
       const u = r.usage
@@ -177,10 +213,12 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
 
   async function boot(): Promise<void> {
     if (rec.source !== 'user') throw new ConfigError(ATTENDED_ONLY) // an agent's own sign-in may be a subscription: chats the owner is in only
-    const cfg = deps.resolve(ctx, rec)
+    const cfg = await deps.resolve(ctx, rec)
     label = cfg.label
-    agent = deps.start(cfg.command, cfg.args, cwd, agentEnv(options.env ?? process.env, cfg.env), { onStderr: options.stderr })
+    agent = deps.start(cfg.command, cfg.args, cwd, agentEnv(options.env ?? process.env, cfg.env), { onStderr: options.stderr, onOverflow: () => fail(new Error(`${cfg.label} sent a message that was far too large, so the session was stopped.`)) })
     rec.pid = agent.pid
+    rememberPid(ctx, agent.pid, cfg.command) // boot recovery matches this exact executable, never a name
+    void agent.exited.then(() => forgetPid(ctx, agent!.pid))
     if (closed) return void agent.kill()
     void agent.exited.then((code) => { rpc?.failAll(new Error('agent exited')); fail(new Error(code === null && !rec.pid ? `Could not start ${cfg.label}` : `The ACP agent exited unexpectedly (status ${code})`)) })
     rpc = new Rpc(agent)

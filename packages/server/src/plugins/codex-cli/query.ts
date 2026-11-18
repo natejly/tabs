@@ -144,6 +144,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const acct = (await rpc.request<{ account: { type: string; planType?: string } | null }>('account/read', {})).account
     if (!acct) throw new Error(SIGNED_OUT)
     // A ChatGPT plan is the owner's own subscription: attended chats only. An API key is metered and runs anywhere.
+    if (acct.type === 'chatgpt') rec.attendedOnly = true // later messages to this session are owner-only too (claude-code/attended.ts)
     if (acct.type === 'chatgpt' && rec.source !== 'user') throw new ConfigError(ATTENDED_ONLY)
     const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
     const pick = pickModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)

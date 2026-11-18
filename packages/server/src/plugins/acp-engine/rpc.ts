@@ -13,15 +13,20 @@ const live = new Set<Agent>()
 process.on('exit', () => { for (const a of live) killGroup(a.pid) })
 
 /** Spawn an ACP agent in its own process group (so Stop can kill it and everything it started). The command is configuration, never model- or message-derived. */
-export function startAgent(command: string, args: string[], cwd: string, env: Record<string, string>, o: { onStderr?: (d: string) => void } = {}): Agent {
+/** One JSON-RPC line may be large (a big diff) but not unbounded: an agent that never sends a newline would grow the buffer until the server dies. */
+export const MAX_LINE = 16 * 1024 * 1024
+
+export function startAgent(command: string, args: string[], cwd: string, env: Record<string, string>, o: { onStderr?: (d: string) => void; /** The agent sent a line past MAX_LINE: it has been killed. */ onOverflow?: () => void } = {}): Agent {
   const proc = spawn(command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const pid = proc.pid
   if (!pid) throw new Error(`Could not start ${command}`)
   const exited = new Promise<number | null>((r) => { proc.once('exit', (c) => r(c)); proc.once('error', () => r(null)) })
   const listeners: ((l: string) => void)[] = []
   let buf = ''
-  proc.stdout!.on('data', (b: Buffer) => {
-    buf += b.toString()
+  proc.stdout!.setEncoding('utf8') // a multibyte character split across two chunks must not turn into replacement characters
+  proc.stdout!.on('data', (b: string) => {
+    buf += b
+    if (buf.length > MAX_LINE && buf.indexOf('\n') < 0) { buf = ''; killGroup(pid); o.onOverflow?.(); return }
     for (let i; (i = buf.indexOf('\n')) >= 0;) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) for (const f of listeners) f(line) }
   })
   proc.stderr!.on('data', (b: Buffer) => o.onStderr?.(b.toString()))

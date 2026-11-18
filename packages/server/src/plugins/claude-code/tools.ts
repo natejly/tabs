@@ -9,6 +9,7 @@ import { HttpError, errMsg } from '../../util.js'
 import { guardQuickFile } from './quickfile.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
+import { assertAttended } from './attended.js'
 import { pickSession, readIntent } from './intent.js'
 import { contractFor } from './ship.js'
 import { git } from './git.js'
@@ -69,6 +70,7 @@ const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.b
 
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
 async function deliver(c: ToolCtx, s: Rec, text: string): Promise<string> {
+  assertAttended(c.source, s)
   mark(c, s)
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
     const r = await resume(c.ctx, s.id, text)

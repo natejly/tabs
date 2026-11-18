@@ -13,6 +13,7 @@ import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
+import { engineFor } from './engines.js'
 import { shipAllowed } from './ship.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
@@ -38,7 +39,7 @@ const OPAQUE = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'sudo', 'doas', 'env
  * never remembered (empty list). Upgrade to destructive.parse argv matching if the ceiling bites.
  */
 export function allowKeys(toolName: string, input: Record<string, unknown>): string[] {
-  if (toolName === 'ExitPlanMode' || toolName === 'AskUserQuestion') return []
+  if (toolName === 'ExitPlanMode' || toolName === 'AskUserQuestion' || toolName.startsWith('mcp__acp__')) return [] // an ACP agent names its own tools: its label is not a thing to trust for the rest of the session
   if (toolName !== 'Bash') return [toolName]
   const cmd = typeof input.command === 'string' ? input.command : ''
   if (!cmd.trim() || /\$\(|`|>|<\(|(^|[^&])&([^&]|$)/.test(cmd)) return []
@@ -195,7 +196,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'
   const risky = dangerous(toolName, input)
-  const keys = risky ? [] : allowKeys(toolName, input)
+  const keys = risky || engineFor(rec)?.enforcesAsk === false ? [] : allowKeys(toolName, input) // an engine that does not enforce asking never earns a standing "always allow"
   const pi = policyInput(ctx, rec, toolName, input), rule = classify(pi)
   const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
   let judgeIntent: string | undefined
