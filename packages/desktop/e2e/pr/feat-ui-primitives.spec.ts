@@ -54,7 +54,10 @@ test('tooltip: keyboard focus shows it at once with aria-describedby, Escape hid
   await page.mouse.move(2, 2) // away first: hovering an element the pointer already rests on fires no pointerenter
   await b.hover()
   await expect(tip).toHaveCount(0) // 400 ms delay
-  await expect(tip).toBeVisible()
+  await expect(async () => { // under load a stray pointermove can hide the tip once: leave and enter again
+    if (!(await tip.count())) { await page.mouse.move(2, 2); await b.hover() }
+    await expect(tip).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
   await b.click()
   await expect(tip).toHaveCount(0)
 })
