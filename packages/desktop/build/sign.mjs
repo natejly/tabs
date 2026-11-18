@@ -7,7 +7,7 @@ const { sign } = req('app-builder-lib/out/codeSign/macCodeSign.js')
 const cuaEntitlements = resolve(import.meta.dirname, 'entitlements.computeruse.plist')
 
 export default async function customSign(opts) {
-  if (!opts.identity) throw new Error('no signing identity: refusing to sign (fail closed)') // electron-builder still calls the hook with a null identity when none was found
+  if (!opts.identity) return // ad-hoc local build: electron-builder still calls the hook with a null identity; leave the ad-hoc signature from afterPack untouched
   const base = opts.optionsForFile
   const optionsForFile = (path) => /Boathouse Computer Use\.app(\/|$)/.test(path) ? { ...base(path), entitlements: cuaEntitlements } : base(path)
   return sign({ ...opts, optionsForFile })

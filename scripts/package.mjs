@@ -1,4 +1,4 @@
-// pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (signs with CSC_*, else the local "Grain Local Signing" identity, else ad-hoc).
+// pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (signs with CSC_*, else ad-hoc without hardened runtime).
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
 import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -64,15 +64,11 @@ if (existsSync(cuaPlist)) {
 mkdirSync(`${stage}/canvas-kit`, { recursive: true })
 cpSync(resolve(root, 'packages/desktop/out/canvas-kit/runtime.js'), `${stage}/canvas-kit/runtime.js`) // read by the server for sandboxed canvas thumbnails
 const env = { ...process.env }
-const LOCAL_IDENTITY = 'Grain Local Signing' // self-signed, login keychain; gives the Computer Use helper a real signature
+// Default: ad-hoc, no hardened runtime (a self-signed keychain identity + hardened runtime fails dyld library validation: no Team ID, so Electron Framework will not load).
+// Only an explicitly configured identity (CSC_LINK / CSC_NAME) signs; electron-builder.config.mjs then enables the hardened runtime.
 if (!env.CSC_LINK && !env.CSC_NAME) {
-  let ids = ''
-  try { ids = execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }) } catch { /* treat as not found */ }
-  if (ids.includes(`"${LOCAL_IDENTITY}"`)) { env.CSC_NAME = LOCAL_IDENTITY; env.BOATHOUSE_LOCAL_SIGN = '1'; console.log(`signing with local identity "${LOCAL_IDENTITY}"`) }
-  else {
-    env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-    console.warn(`WARNING: no CSC_LINK/CSC_NAME and no "${LOCAL_IDENTITY}" identity: the app will be ad-hoc signed and the Boathouse Computer Use helper will refuse native Mac control (why: unsigned). Set CSC_NAME to a local code-signing identity to fix it.`)
-  }
+  env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+  console.warn('WARNING: no CSC_LINK/CSC_NAME: the app is ad-hoc signed without hardened runtime and the Boathouse Computer Use helper will refuse native Mac control (why: unsigned). Set CSC_NAME to a real Developer ID identity to sign.')
 }
 run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
 
