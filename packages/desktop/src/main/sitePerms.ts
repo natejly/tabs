@@ -27,6 +27,9 @@ export function permOrigin(...urls: (string | undefined | null)[]): string | nul
   return null
 }
 
+/** Both addresses are secure web origins and the same one: a request queued behind a prompt must not run for a page the tab has since moved to. */
+export const sameOrigin = (a: string | undefined | null, b: string | undefined | null): boolean => { const x = permOrigin(a); return !!x && x === permOrigin(b) }
+
 export interface PermDetails { requestingUrl?: string; securityOrigin?: string; mediaTypes?: unknown; mediaType?: unknown; isMainFrame?: boolean }
 export type Verdict = { t: 'allow'; /** the device kinds the OS must also allow (macOS asks once) */ kinds?: SitePermKind[] } | { t: 'deny' } | { t: 'prompt'; kinds: SitePermKind[] } | { t: 'approval'; kinds: SitePermKind[] }
 
