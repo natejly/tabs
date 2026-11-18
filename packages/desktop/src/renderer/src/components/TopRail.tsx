@@ -96,8 +96,8 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
           {bar && (
             <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
           )}
-          {layout !== 'hidden' && !narrow && (
-            <Button variant="ghost" icon={strip ? 'collapse' : 'expand'} className={`tr-full${strip ? ' on' : ''}`} data-testid="fullscreen" aria-label={strip ? 'Exit full screen' : 'Full screen'} aria-pressed={strip} tip={`${strip ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} onClick={() => stageDispatch({ t: 'full' })} />
+          {layout !== 'hidden' && (
+            <Button variant="ghost" icon={st.full ? 'collapse' : 'expand'} className={`tr-full${st.full ? ' on' : ''}`} data-testid="fullscreen" aria-label={st.full ? 'Exit full screen' : 'Full screen'} aria-pressed={st.full} tip={`${st.full ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} onClick={() => stageDispatch({ t: 'full' })} />
           )}
           <Button variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} onClick={() => cycleLayout(narrow)} />
         </div>

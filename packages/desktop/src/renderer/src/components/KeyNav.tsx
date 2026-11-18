@@ -109,8 +109,10 @@ export function KeyNav() {
         const vis = ci >= 0 && tops[ci]! + els[ci]!.offsetHeight > sc.scrollTop && tops[ci]! < sc.scrollTop + sc.clientHeight
         const i = msgStep(tops, ids, c, vis, sc.scrollTop + 16, a === 'turn-next' ? 1 : -1)
         const short = sc.scrollHeight <= sc.clientHeight + 1 // nothing scrolls: the ends are the first/last message, so still flash one
-        const el = els[short ? Math.min(els.length - 1, Math.max(0, i)) : i]
-        if (el) { navCur.set(sc, el.id); el.classList.remove('msg-flash'); void el.offsetWidth; el.classList.add('msg-flash'); setTimeout(() => el.classList.remove('msg-flash'), 1200) }
+        const clamp = els[Math.min(els.length - 1, Math.max(0, i))]
+        const el = short ? clamp : els[i]
+        const hit = el ?? clamp // past either end the scroll goes to that end, and the first or last message flashes
+        if (hit) { navCur.set(sc, hit.id); hit.classList.remove('msg-flash'); void hit.offsetWidth; hit.classList.add('msg-flash'); setTimeout(() => hit.classList.remove('msg-flash'), 1200) }
         sc.scrollTo({ top: el ? tops[els.indexOf(el)]! - 16 : i < 0 ? 0 : sc.scrollHeight })
       }
       else if (a === 'list-next' || a === 'list-prev') {
