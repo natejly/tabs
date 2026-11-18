@@ -20,13 +20,15 @@ test('chat reply then Usage Details shows payer labels; Models and Usage reachab
   await expect(page.locator('.settings-page')).toContainText(/model/i)
   await page.screenshot({ path: `${S}/models.png` })
   await goto(page, 'Usage')
-  await expect(page.getByLabel('Group by')).toBeVisible()
-  const group = page.getByLabel('Group by')
-  for (const v of ['payer', 'model', 'day', 'bot', 'feature', 'chat']) {
-    await group.selectOption(v)
+  const group = page.getByRole('combobox', { name: 'Group by' })
+  await expect(group).toBeVisible()
+  for (let i = 0; i < 6; i++) { // every grouping: open the Select, take the i-th option
+    await group.click()
+    await page.getByRole('option').nth(i).click()
     await expect(page.locator('table').first()).toBeVisible()
   }
-  await group.selectOption('payer')
+  await group.click()
+  await page.getByRole('option').first().click()
   await page.screenshot({ path: `${S}/usage-payer.png` })
   console.log('USAGE', (await page.locator('table').first().innerText()).replace(/\s+/g, ' '))
 })

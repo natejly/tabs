@@ -3,7 +3,7 @@ import type { Routine } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
 import { buildCron, FREQUENCIES, lastText, nextText, parseCron, routineSubtitle, WEEKDAYS, type Frequency } from '../../lib/routines'
-import { Field, Switch, Tip, Button } from '../../ui'
+import { Field, Switch, Tip, Button, Select } from '../../ui'
 import { Icon } from '../../components/icons'
 
 /** One routine as its own card: title + toggle, schedule, next/last, a 2-line prompt preview, a footer of actions. Shared by every routines list. */
@@ -68,8 +68,8 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
             : <textarea className="textarea" aria-label="Instructions" rows={6} value={text} maxLength={20000} required onChange={(e) => setText(e.target.value)} />}
           {sched && (
             <div className="row gap wrap">
-              <Field label="Repeat">{(id) => <select id={id} value={freq} onChange={(e) => setFreq(e.target.value as Frequency)}>{FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select>}</Field>
-              {freq === 'weekly' && <Field label="Day">{(id) => <select id={id} value={dow} onChange={(e) => setDow(e.target.value)}>{WEEKDAYS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select>}</Field>}
+              <Field label="Repeat">{(id) => <Select id={id} label="Repeat" value={freq} onChange={(v) => setFreq(v as Frequency)} options={FREQUENCIES} />}</Field>
+              {freq === 'weekly' && <Field label="Day">{(id) => <Select id={id} label="Day" value={dow} onChange={setDow} options={WEEKDAYS} />}</Field>}
               <Field label={freq === 'hourly' ? 'Minute past the hour' : 'Time'}>{(id) => <input id={id} className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />}</Field>
             </div>
           )}

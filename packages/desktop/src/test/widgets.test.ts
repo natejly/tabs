@@ -197,7 +197,7 @@ test('review: proposed event is dashed and badged New, the overlap is named, the
   const out = review()
   assert.match(out, /cg-ev new bad/); assert.match(out, />New</)
   assert.match(out, /Overlaps Standup 10 AM – 10:30 AM/)
-  assert.match(out, /<select[^>]*>.*Me.*Work/s); assert.match(out, /Google Meet link/); assert.match(out, /aria-label="Remove a@b.co"/)
+  assert.match(out, /role="combobox"[^>]*aria-label="Calendar"/); assert.match(out, /role="combobox"[^>]*aria-label="Length"/); assert.match(out, /Google Meet link/); assert.match(out, /aria-label="Remove a@b.co"/)
   assert.match(out, /movable event/)
   assert.match(out, /value="2026-10-21T10:15"/)
 })
