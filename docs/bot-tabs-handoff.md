@@ -1,0 +1,43 @@
+# Bot tabs and tab hand-off
+
+Stacked on `docs/internal-browser-only.md`. The Bot's browser is the app's browser; this adds tab control, tab context and a hand-off that moves the owner's real tab.
+
+## What a Bot can do
+
+One tool, `boathouse_browser` (no new tool, no new parameter, two new `action` values; the strict-tool tests are unchanged and pass).
+
+| Action | What it does |
+|---|---|
+| `tab_new` / `tab_switch` / `tab_close` / `tabs_list` | Already there. New: a Bot keeps at most 6 own tabs; a seventh closes the least recently used one that is not active or held by the owner (`session.ts` `MAX_TABS`, `touched`). |
+| `take_owner_tab` (`tabId` = `o12`) | The owner said "take over my <site> tab". One approval card naming the site; then the Bot drives that very tab. |
+| `give_tab` | On an owner tab: the Bot stops driving it (no card). On the Bot's own tab: the page opens fresh as an owner tab and the Bot's tab closes (one card). |
+| any page action with no browser or tab open | Opens a tab and answers "the tab is blank, navigate first" instead of failing; no card, nothing acts. |
+
+Tab context (plugin `context` hook, not `prompt.ts`): one block per turn, only when there is something to say: `Your tabs (* = active): t2* "Title" host; ...` and `Owner's open tabs: o4 "Title" host; ...`. Titles are capped at 40 characters and sanitized, hosts only (no path, no query), sorted by id, no times, at most 6 and 8 entries then "+N more". It never starts a browser and never reads page text.
+
+## Physical take-over: the invariant
+
+Old invariant: a Bot can never reach `persist:boathouse-web`. Owner decision 2026-11-18: handing a page means the Bot drives the owner's actual tab (same webContents: sign-in, form contents, scroll). New invariant, enforced in desktop main (`main/botRelayShim.ts`, `main/botRelay.ts`), never in the renderer:
+
+1. A Bot can drive an owner webContents only while that tab is handed to it: the owner's Hand to <Bot> (IPC from the app window) or a chat request approved through the gate. The grant is per tab and per Bot, held in main. A tab driven by one Bot cannot be taken by another.
+2. Every command re-checks the grant: Bot id, tab, the owner session, and the tab's current site. A page that slipped off-site (history, a missed redirect) ends the grant before anything is read.
+3. Site lock: the registrable domain of the tab at hand-over (subdomains of it are fine). A navigation by the Bot to another site is refused ("open it in your own tab"). A navigation the page makes itself (click, redirect) is cancelled in main (`will-navigate` / `will-redirect`) and ends the hand-over, so the owner's session never follows to another site. An identity provider's sign-in redirect is therefore off-site and ends the hand-over; the owner finishes sign-in and hands the tab over again.
+4. Banks and other money sites (`isSensitiveSite`) are refused at grant time, in main, whoever asks; the server refuses before any card.
+5. No cookie or storage reach: on an owner tab only `OWNER_TAB_METHODS` run (`protocol/src/botRelay.ts`): the high-level set (accessibility tree, DOM focus and quads, input, page navigate/reload/screenshot, `Runtime.*`). `Storage.*`, `Network.*`, `Target.createTarget`/`closeTarget`, `Fetch`, printing, permissions and every other method are refused. `Runtime.evaluate` / `callFunctionOn` are refused when the script mentions cookies, localStorage, sessionStorage, IndexedDB, CacheStorage, service workers or credentials (the tool's own scripts never do). `Storage.getCookies/setCookies` still exist for the Bot's OWN session only (keyed by the Bot, not by any tab).
+6. A grant ends on: Take back (banner in the owner's tab, IPC `takeBackTab`), the owner closing the tab, Stop (`haltAgent`), the turn ending (`turnDone`), the relay socket dropping, a Bot's own `give_tab`, or leaving the site. Main tells the server (`revoked` event); the server forgets the tab.
+7. While handed, the tab stays in the owner's strip with a "<Bot> is driving this tab" bar and Take back; its webview is `inert` (the owner's input pauses) until taken back. The Stage tab strip itself has no extra mark (the bar is in the tab).
+8. Bot to owner: nothing flows. The owner's partition loads the Bot's URL fresh (after a card), the Bot's tab closes, no cookie moves.
+
+The approval gate: `take_owner_tab` and `give_tab` on a Bot tab are `destructive` with `_sensitive: 'takeover'`: never waived by a trusted site, Skip permissions, Act on its own or a tainted turn; they carry no task grant, no "Always allow" and fold into no other card.
+
+## Left open
+
+- Hand-off keeps the optional "Share my login" box (copies one site's cookies into that Bot's own tabs, per Bot and site, banks refused). The tab itself needs none.
+- The grant lasts for the Bot's run (`turnDone`): a hand-off whose task spans several runs needs the owner to hand over again.
+- Cap of 6 tabs is a constant; no setting.
+
+## Tests
+
+- Server: `boathouse-browser/tabs.test.ts` (context content, caps, no leak; LRU cap; the hand-off gate; take/give; revoke paths; no-browser-open).
+- Desktop main: `main/botRelayOwner.test.ts` (grant check, per-Bot, site lock, bank refusal, method and script denylist, every revoke path) and `src/test/browserHandoff.test.ts`.
+- E2E: `e2e/pr/feat-bot-tabs-handoff.spec.ts`.

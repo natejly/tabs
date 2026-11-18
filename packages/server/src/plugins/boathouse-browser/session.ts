@@ -78,7 +78,12 @@ export interface Session {
   sids: Map<string, string>
   snap?: Snap
   startedAt: number
+  /** When each tab was last acted on: the tab cap closes the least recently used one. */
+  touched?: Map<string, number>
 }
+export const touch = (s: Session, targetId?: string): void => { if (targetId) (s.touched ??= new Map()).set(targetId, Date.now()) }
+/** Own tabs a Bot may keep open at once. A new one past this closes the least recently used. */
+export const MAX_TABS = 6
 
 class Browsers {
   sessions = new Map<string, Session>()
@@ -168,13 +173,13 @@ export const sidOf = async (s: Session, targetId: string): Promise<string> => {
   s.sids.set(targetId, r.sessionId)
   return r.sessionId
 }
-interface TargetInfo { targetId: string; type: string; title?: string; url?: string }
+export interface TargetInfo { targetId: string; type: string; title?: string; url?: string; /** The owner's own tab, handed to this Bot (desktop main sets it). */ owner?: boolean }
 export const pages = async (s: Session): Promise<TargetInfo[]> => ((await s.cdp.send('Target.getTargets')) as { targetInfos?: TargetInfo[] }).targetInfos?.filter((t) => t.type === 'page') ?? []
 /** The tab acted on: the asked one, else the last one used, else the first. */
 export async function tabOf(s: Session, tabId?: string): Promise<TargetInfo> {
   const all = await pages(s)
   const t = (tabId ? all.find((x) => x.targetId === tabId) : undefined) ?? all.find((x) => x.targetId === s.current) ?? all[0]
-  if (!t && !tabId && s.l.desktop) { // a tab in the owner's window opens when the Bot first needs one, never an empty one up front
+  if (!t && !tabId) { // a tab opens when the Bot first needs one (in the owner's window, or the hidden browser), never an empty one up front
     const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
     s.current = r.targetId
     return { targetId: r.targetId, type: 'page', url: 'about:blank', title: '' }
