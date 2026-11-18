@@ -45,8 +45,8 @@ const SHAPES: Pat[][] = [
   ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', ref, ref], ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z'],
   ['check-ignore', '--no-index', '-q', '--', pathArg], ['cat-file', 'blob', ref], ['reset', '-q', ref, '--', pathArg],
 ]
-/** `<n>-pre` is the state when turn n began, `<n>-end` when it ended; `undo-<ms>` is the state just before an undo (the Redo target) and `undone-<ms>` the state just after. */
-export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end)|(undo|undone)-\d{10,15})$/
+/** `<n>-pre` is the state when turn n began, `<n>-end` when it ended; `undo-<ms>` is the state just before an undo (the Redo target) and `undone-<ms>` the state just after; `bk-<ms>` is the backup a Redo takes before it writes. */
+export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end)|(undo|undone|bk)-\d{10,15})$/
 const CKPT_PREFIX = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/$/
 /** Index-writing git, allowed ONLY against a private temp index (GIT_INDEX_FILE): the owner's real index is never named. */
 const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree'], ['checkout-index', '-f', '--', pathArg]]
