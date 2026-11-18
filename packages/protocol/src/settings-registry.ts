@@ -157,6 +157,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.opencode', 'OpenCode', 'models', { kw: ['opencode', 'cli', 'sign in', 'auth login', 'version', 'coding'] }),
   e('models.codex', 'Codex', 'models', { kw: ['codex', 'openai', 'cli', 'sign in', 'login', 'version', 'coding', 'chatgpt'] }),
   e('models.opencode-bots', 'Use OpenCode models for Bots', 'models', { cond: true, kw: ['opencode', 'models', 'bots', 'chat', 'sign in', 'provider'] }),
+  e('models.acp-agents', 'Other agents', 'models', { kw: ['acp', 'gemini', 'kiro', 'grok', 'agent client protocol', 'other agent', 'coding', 'cli', 'custom command', 'preset'] }),
   e('models.per-bot-coding-engine', 'Bot coding engine', 'bot/model', { scope: 'bot', kw: ['opencode', 'codex', 'claude code', 'coding engine'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
