@@ -176,7 +176,7 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(bar).toBeVisible()
     await shot('hover-bar')
     await bar.getByRole('button', { name: 'Add reaction' }).click()
-    await bar.getByRole('button', { name: /^React / }).first().click()
+    await page.getByRole('button', { name: /^React / }).first().click()
     await expect(page.locator('.reaction-pill.mine')).toHaveCount(1)
     await shot('reaction')
     await reply.hover()

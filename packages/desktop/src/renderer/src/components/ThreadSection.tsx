@@ -5,7 +5,7 @@ import { notifyError, useApp } from '../context'
 import { bandStatus, elapsedText, extOf, firstNew, revertTarget, STATE_LABEL, tokenLine, type FileOutput, type ThreadUsage } from '../lib/workitem'
 import { useThreads } from '../lib/threads'
 import { costLabel } from '../lib/visibility'
-import { Tip, useNow } from '../ui'
+import { Popover, Tip, useNow } from '../ui'
 import { Icon } from './icons'
 import { modelName, useProviders } from './ModelSelect'
 import './workitem.css'
@@ -38,14 +38,7 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
 
   // ---- cost popover ----
   const [pop, setPop] = useState(false)
-  const popRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!pop) return
-    const down = (e: MouseEvent) => { if (!popRef.current?.contains(e.target as Node)) setPop(false) }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPop(false) }
-    document.addEventListener('mousedown', down); document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
-  }, [pop])
+  const popRef = useRef<HTMLButtonElement>(null)
   const label = (id: string) => (providers.list && modelName(providers.list)(id.includes(':') ? id : `anthropic:${id}`)) || id.slice(id.indexOf(':') + 1)
   const model = label(usage?.models[0]?.model ?? agent.model)
 
@@ -63,10 +56,10 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
       <h3 className="pane-title">This thread</h3>
       <div className="wi-head">
         {pill}
-        <div className="wi-cost-wrap" ref={popRef}>
-          <button className="wi-cost" aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop(!pop)}><span className="truncate">{model}</span>{usage && usage.calls > 0 && <span className="wi-cost-amt">· {costLabel(usage.usd, usage.priced, usage.unpriced)}</span>}<span className={pop ? 'wi-flip' : ''}><Icon name="chevron" size={12} /></span></button>
+        <div className="wi-cost-wrap">
+          <button ref={popRef} className="wi-cost" aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop(!pop)}><span className="truncate">{model}</span>{usage && usage.calls > 0 && <span className="wi-cost-amt">· {costLabel(usage.usd, usage.priced, usage.unpriced)}</span>}<span className={pop ? 'wi-flip' : ''}><Icon name="chevron" size={12} /></span></button>
           {pop && (
-            <div className="wi-pop" role="dialog" aria-label="Thread usage">
+            <Popover anchor={popRef} onClose={() => setPop(false)} side="bottom" align="start" label="Thread usage" className="wi-pop">
               <div className="wi-pop-cap">This thread so far</div>
               <dl>
                 <dt>Model</dt><dd>{model}</dd>
@@ -75,7 +68,7 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
                 <dt>Model calls</dt><dd>{usage?.calls ?? 0}</dd>
                 <dt>Tool calls</dt><dd>{usage?.toolCalls ?? 0}</dd>
               </dl>
-            </div>
+            </Popover>
           )}
         </div>
       </div>
