@@ -7,7 +7,7 @@ import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAud
 import { formatRelative } from '../lib/format'
 import { isMock, mockAudit } from '../lib/mock'
 import { useDevMode } from '../lib/devMode'
-import { Avatar, EmptyState, SkeletonList, Switch, useNow, Button, Select } from '../ui'
+import { Avatar, EmptyState, SkeletonList, Switch, useNow, Button, Select, Tip } from '../ui'
 import { BotMessages } from '../components/BotMessages'
 import { ErrorBanner, Sec } from './common'
 import { takeAutomated } from '../lib/tour'
@@ -117,7 +117,7 @@ export function Activity() {
         </div>
         <div className="chip-row" role="group" aria-label="Kind">
           <button className={`chip ${category === 'all' ? 'active' : ''}`} aria-pressed={category === 'all'} onClick={() => setCategory('all')}>All</button>
-          <button className={`chip ${automated ? 'active' : ''}`} aria-pressed={automated} onClick={() => setAutomated((v) => !v)} title="Changes the Bot made on its own, without asking">Automated</button>
+          <Tip label="Changes the Bot made on its own, without asking"><button className={`chip ${automated ? 'active' : ''}`} aria-pressed={automated} onClick={() => setAutomated((v) => !v)}>Automated</button></Tip>
           {chips.map((c) => (
             <button key={c} className={`chip ${category === c ? 'active' : ''}`} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>
           ))}

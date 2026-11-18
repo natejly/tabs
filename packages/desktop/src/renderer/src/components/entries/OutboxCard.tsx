@@ -75,7 +75,7 @@ export function OutboxCard({ o }: { o: Outbox }) {
         {v.sendNow && <Button type="button" disabled={busy} onClick={() => void sendNow()} variant="primary" size="sm">Send now</Button>}
         {v.undo && <Button type="button" disabled={busy} onClick={() => void cancel()} size="sm">Undo</Button>}
         {v.edit && <Button type="button" disabled={busy} onClick={() => void edit()} size="sm">Edit</Button>}
-        {v.sentLink && isWidgetUrl(o.url) && <Button type="button" title={o.url} onClick={() => void window.desktop.openWidgetUrl(o.url!)} size="sm">Open in Gmail</Button>}
+        {v.sentLink && isWidgetUrl(o.url) && <Button type="button" tip={o.url} onClick={() => void window.desktop.openWidgetUrl(o.url!)} size="sm">Open in Gmail</Button>}
       </div>
       {sent && sent.diffs.length > 0 && (
         <details className="om-notes-wrap"><summary className="om-note">What differs</summary><ul className="om-notes">{sent.diffs.map((d, i) => <li key={i}>{d}</li>)}</ul></details>
