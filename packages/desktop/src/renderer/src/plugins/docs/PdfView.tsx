@@ -3,7 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../components/icons'
-import { Tip, Button } from '../../ui'
+import { Tip, Button, Select } from '../../ui'
 import { createPortal } from 'react-dom'
 import { errText } from '../../api'
 import { Skeleton } from '../../ui'
@@ -129,9 +129,7 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
         <Button disabled={cur >= doc.numPages} onClick={() => go(cur + 1)} aria-label="Next page" variant="ghost" size="sm">›</Button>
   </>
   const tools = <>
-        <select className="select sm" aria-label="Zoom" value={zoom} onChange={(e) => setZoom(e.target.value as typeof zoom)}>
-          {ZOOMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
+        <Select label="Zoom" className="inline" value={zoom} onChange={(v) => setZoom(v as typeof zoom)} options={ZOOMS.map(([v, l]) => ({ value: v, label: l }))} />
         {finding || q ? (
           <input className="input sm" type="search" aria-label="Find in document" placeholder="Find…" value={q} autoFocus onChange={(e) => setQ(e.target.value)}
             onBlur={() => { if (!q) setFinding(false) }} onKeyDown={(e) => { if (e.key === 'Enter') step(e.shiftKey ? -1 : 1); else if (e.key === 'Escape' && !q) setFinding(false) }} />
