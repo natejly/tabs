@@ -16,7 +16,7 @@ import { uploadTarget } from '../lib/drop'
 import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
 import { badgeOf, baseName, panelItemOf, sourceLine } from '../lib/library'
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
-import { Avatar, EmptyState, SkeletonList, Button } from '../ui'
+import { Avatar, EmptyState, SkeletonList, Button, Tip } from '../ui'
 import { ErrorBanner } from './common'
 
 const key = qlKey
@@ -70,18 +70,18 @@ function Card({ i, bot, delay, fresh, onQuick, onBeside, onChanged }: { i: Libra
   const caption = <span className="lib-card-cap"><span className="lib-card-name">{name}</span>{src && <span className="lib-card-src">{src}</span>}{i.match && <span className="lib-card-src lib-match">{i.match}</span>}</span>
   const wave = url === null && cat === 'media'
   const card = url !== null || wave ? (
-    <button type="button" className="lib-card-main lib-card-img" data-nav-item="" aria-label={name} title={name} {...tile}>
+    <Tip label={name}><button type="button" className="lib-card-main lib-card-img" data-nav-item="" aria-label={name}  {...tile}>
       {wave ? <span className={`lib-wave t-${b.tint}`} aria-hidden="true">{bars(i.title).map((h, k) => <i key={k} style={{ height: `${h}%` }} />)}<b>{b.label}</b></span>
         : url ? <img className={painted ? 'lib-img on' : 'lib-img'} src={url} alt="" ref={(el) => { if (el?.complete && el.naturalWidth) setPainted(true) }} onLoad={() => setPainted(true)} onError={() => setUrl(null)} /> : <span className="skeleton lib-card-wait" />}
       {caption}
       {i.pinned && <span className="pin-badge lib-pin" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
-    </button>
+    </button></Tip>
   ) : (
-    <button type="button" className="lib-card-main" data-nav-item="" title={open} {...tile}>
+    <Tip label={open}><button type="button" className="lib-card-main" data-nav-item=""  {...tile}>
       <span className="lib-card-head"><span className={`lib-badge t-${b.tint}`} aria-hidden="true">{b.label}</span><span className="lib-card-name">{name}</span>{i.pinned && <span className="pin-badge" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}</span>
       {src && <span className="lib-card-src">{src}</span>}
       {i.match && <span className="lib-card-src lib-match">{i.match}</span>}
-    </button>
+    </button></Tip>
   )
   return (
     <li className="lib-card" ref={ref} data-fresh={fresh || undefined} style={delay === undefined ? undefined : { '--d': `${delay}ms` } as React.CSSProperties}>
@@ -96,7 +96,7 @@ function BotRow({ a, current, onSelect, onAdd }: { a: Agent; current: boolean; o
   return (
     <li className={`lib-row-wrap bot-scope${drop.over ? ' drop-over' : ''}`} style={botStyleOf(a) as React.CSSProperties} {...drop.handlers}>
       <button type="button" className="lib-row" data-nav-item="" aria-current={current ? 'page' : undefined} onClick={onSelect}><Avatar agent={a} size={20} /><span className="truncate grow">{a.name}</span></button>
-      <Button type="button" aria-label={`Add a file to ${a.name}'s library`} title={`Add a file to ${a.name}`} onClick={onAdd} variant="ghost" size="sm" className="icon lib-add"><Icon name="plus" size={14} /></Button>
+      <Button type="button" aria-label={`Add a file to ${a.name}'s library`} tip={`Add a file to ${a.name}`} onClick={onAdd} variant="ghost" size="sm" className="icon lib-add"><Icon name="plus" size={14} /></Button>
     </li>
   )
 }
@@ -190,7 +190,7 @@ export function Library() {
                 </button>
               ))}
             </div> : <span className="grow" />}
-            <Button type="button" disabled={target.kind === 'none'} title={target.kind === 'none' ? 'Pick a Bot to add files to its library' : dropBot ? `Add files to ${dropBot.name}'s library` : 'Add files to a Bot\'s library'} onClick={() => addFor(null)} size="sm" className="lib-upload"><Icon name="plus" size={14} />Upload</Button>
+            <Button type="button" disabled={target.kind === 'none'} tip={target.kind === 'none' ? 'Pick a Bot to add files to its library' : dropBot ? `Add files to ${dropBot.name}'s library` : 'Add files to a Bot\'s library'} onClick={() => addFor(null)} size="sm" className="lib-upload"><Icon name="plus" size={14} />Upload</Button>
           </div>
           {dropZone.over && <div className={`lib-drop${dropBot ? ' bot-scope' : ''}`} aria-hidden="true" style={dropBot ? botStyleOf(dropBot) as React.CSSProperties : undefined}>
             {dropBot ? <><Avatar agent={dropBot} size={40} /><span>Drop to add to {dropBot.name}'s library</span></> : <span>Drop to choose which Bot's library</span>}

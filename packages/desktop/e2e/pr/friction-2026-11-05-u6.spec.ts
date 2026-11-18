@@ -23,7 +23,7 @@ const say = async (page: Page, text: string) => { const box = page.locator('.com
 const SURFACES = ['.chat-stage[data-stage="on"]', '.fullview']
 const none = async (page: Page) => { for (const s of SURFACES) await expect(page.locator(s), `${s} must not auto-open`).toHaveCount(0) }
 const approveIfAsked = async (page: Page) => {
-  const ok = page.locator('button[title^="Approve"]').first()
+  const ok = page.getByRole('button', { name: /^Approve/ }).first()
   if (await ok.waitFor({ timeout: 4000 }).then(() => true, () => false)) await ok.click()
 }
 const fileCard = (page: Page) => page.locator('.transcript .doc-card:not(.gone)').first()

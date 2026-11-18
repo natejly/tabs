@@ -21,7 +21,7 @@ const say = async (page: Page, text: string) => {
   await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
   const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
 const approveIfAsked = async (page: Page) => {
-  const ok = page.locator('button[title^="Approve"]').first()
+  const ok = page.getByRole('button', { name: /^Approve/ }).first()
   if (await ok.waitFor({ timeout: 3000 }).then(() => true, () => false)) await ok.click()
 }
 const SRC = Array.from({ length: 14 }, (_, i) => `export const line${i + 1} = ${i + 1} // keep this`).join('\n') + '\n'
@@ -71,7 +71,7 @@ test('review: diff on open, Keep, Revert, edit + Cmd+S, concurrent Bot write -> 
   await expect(changes).toBeVisible()
   await expect(changes.locator('.fr-row.add')).toContainText('line5 = 55')
   await changes.getByRole('button', { name: 'Revert', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Revert' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revert' }).click()
   await expect.poll(async () => (await call(env, 'GET', `/api/files/${file.id}`)).text).toContain('line5 = 5 //')
   expect((await call(env, 'GET', `/api/files/${file.id}`)).version).toBe(4)
   await expect(changes).toHaveCount(0)

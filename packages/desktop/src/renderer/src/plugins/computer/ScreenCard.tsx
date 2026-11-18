@@ -5,7 +5,7 @@ import { on, requestPane } from '../../lib/bus'
 import { consumeTakeover, CONTROL_IDLE_MS, controlBar, escapeTarget, INITIAL_CONTROL, screenView, stepControl, viewOnly, type Conn, type ControlEvent } from './screen'
 import { attachScreen, refreshScreen, retryScreen, type ScreenClaim } from '../../lib/screenLink'
 import { ErrorBanner } from '../../pages/common'
-import { askConfirm, Skeleton, Button } from '../../ui'
+import { askConfirm, Skeleton, Button, Tip } from '../../ui'
 
 /** The Bot's screen: live and view-only by default, with an explicit Take control / hand back. Remount (key) per Bot. */
 export function ScreenCard({ agent }: { agent: Agent }) {
@@ -127,7 +127,7 @@ export function ScreenCard({ agent }: { agent: Agent }) {
         <span className={`badge ${v.badge.tone}`}>{v.badge.text}</span>
       </div>
       <div className="row gap wrap">
-        <button className={ctl.on ? 'btn sm' : 'btn sm primary'} disabled={!v.live} aria-pressed={ctl.on} title="Mouse and keyboard go to the Bot's screen. It will pause while you do." onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? 'Hand back' : 'Take control'}</button>
+        <Tip label="Mouse and keyboard go to the Bot's screen. It will pause while you do."><button className={ctl.on ? 'btn sm' : 'btn sm primary'} disabled={!v.live} aria-pressed={ctl.on} onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? 'Hand back' : 'Take control'}</button></Tip>
         {ctl.on && <input className="input grow" aria-label="Note for the Bot" placeholder="Note for the Bot (optional)" maxLength={500} value={note} onChange={(e) => { noteRef.current = e.target.value; setNote(e.target.value) }} />}
         {!ctl.on && <span className="grow" />}
         <Button aria-pressed={fit} onClick={() => setFit((x) => !x)} variant="ghost" size="sm">{fit ? 'Fit' : '100%'}</Button>

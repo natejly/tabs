@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { SegmentedControl } from '../../ui'
 import { dayLabel, openUrl } from '../../widgets/kit'
 import { clockLabel, conflicts, dayEvents, freeSegments, layout, moveBy, resizeEnd, STEP, wall, windowFor, type DayEv, type GEvent, type Span } from './calgrid'
+import { Tip } from '../../ui'
 
 const PX = 0.55 // pixels per minute: 33 px an hour, so a working day fits a card
 const MIN_H = 14
@@ -118,11 +119,11 @@ export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId
                   )
                 }
                 return (
-                  <button key={`${it.id}-${i}`} type="button" role="listitem" className={`cg-ev${c.hits.has(it.id) ? ' hit' : ''}${it.id === highlightId ? ' hi' : ''}`} style={st}
+                  <Tip key={`${it.id}-${i}`} label={`${it.title} ${clockLabel(it.startMin)}-${clockLabel(it.endMin)}${sub}`}><button type="button" role="listitem" className={`cg-ev${c.hits.has(it.id) ? ' hit' : ''}${it.id === highlightId ? ' hi' : ''}`} style={st}
                     aria-label={`${it.title}, ${span(it.startMin, it.endMin)}, ${dayLabel(c.date)}${src?.calendar ? `, ${src.calendar} calendar` : ''}${sub}${c.hits.has(it.id) ? ', overlaps the new event' : ''}`}
-                    title={`${it.title} ${clockLabel(it.startMin)}-${clockLabel(it.endMin)}${sub}`} onClick={() => openUrl(it.url)}>
+                     onClick={() => openUrl(it.url)}>
                     <span className="cg-t">{it.title}</span>
-                  </button>
+                  </button></Tip>
                 )
               })}
             </div>

@@ -6,7 +6,7 @@ import { useApp } from '../../context'
 import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
-import { Button } from '../../ui'
+import { Button, Tip } from '../../ui'
 
 interface DFile { id: string; name: string; size: number; kind: string; version: number }
 const ext = (n: string) => /\.([a-z0-9]{1,5})$/i.exec(n)?.[1]?.toUpperCase() ?? 'FILE'
@@ -26,13 +26,13 @@ function Delivered({ data }: WidgetProps) {
       {data?.note ? <Row><Meta>{String(data.note)}</Meta></Row> : null}
       {shown.map((f) => (
         <div key={f.id} className="wg-file wg-df">
-          <button type="button" className="wg-line wg-df-open" title={displayName(f.name, 200)} onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })}>
+          <Tip label={displayName(f.name, 200)}><button type="button" className="wg-line wg-df-open" onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })}>
             <Icon name={KIND_ICON[f.kind] ?? 'file'} size={14} />
             <span className="truncate grow wg-name">{displayName(f.name, 60)}</span>
-            {f.version > 1 && <span className="wg-chip">v{f.version}</span>}
+            {f.version> 1 && <span className="wg-chip">v{f.version}</span>}
             <span className="wg-chip">{ext(f.name)}</span>
             <Meta>{fmtSize(f.size)}</Meta>
-          </button>
+          </button></Tip>
           <span className="wg-df-sec">
             <Button type="button" aria-label={`Save ${displayName(f.name, 60)} as`} onClick={() => guard(saveAs(f.id))} variant="ghost" size="sm">Save as…</Button>
             <Button type="button" aria-label={`Reveal ${displayName(f.name, 60)}`} onClick={() => guard(reveal(f.id))} variant="ghost" size="sm">Reveal</Button>

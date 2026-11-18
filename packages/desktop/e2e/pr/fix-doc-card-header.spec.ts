@@ -20,7 +20,7 @@ const say = async (page: Page, text: string) => {
   await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
   const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
 const approveIfAsked = async (page: Page) => {
-  const ok = page.locator('button[title^="Approve"]').first()
+  const ok = page.getByRole('button', { name: /^Approve/ }).first()
   if (await ok.waitFor({ timeout: 3000 }).then(() => true, () => false)) await ok.click()
 }
 

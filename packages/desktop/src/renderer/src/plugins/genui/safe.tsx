@@ -3,7 +3,7 @@ import { api } from '../../api'
 import type { CP } from './GenUi'
 import { genuiLink } from '@boathouse/protocol'
 import { isFileId, isImageType, safeLink, show } from './logic'
-import { Button } from '../../ui'
+import { Button, Tip } from '../../ui'
 
 /** Opens a UI link in the system browser through the same preload bridge widgets use. Returns false when the URL is not allowed. */
 export function openSafe(url: unknown): boolean {
@@ -42,7 +42,7 @@ export function Link({ p, ctx }: CP) {
   if (!l) return <span className="gu-text">{label}{p.url ? ` (${show(p.url)})` : ''}</span>
   return (
     <span className="gu-linkwrap">
-      <button type="button" className="gu-link" title={l.href} disabled={ctx.streaming} onClick={() => o.ask(l.href)}>{label}</button> <span className="gu-host">{l.host}</span>
+      <Tip label={l.href}><button type="button" className="gu-link" disabled={ctx.streaming} onClick={() => o.ask(l.href)}>{label}</button></Tip> <span className="gu-host">{l.host}</span>
       {o.confirm}
     </span>
   )

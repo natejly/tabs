@@ -107,7 +107,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           {row.kind === 'mcp' && !managed && (confirming
             ? <><Button disabled={busy} onClick={disconnect} variant="danger">Confirm remove</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></>
             : <Button disabled={busy} onClick={disconnect} variant="danger">Remove</Button>)}
-          {row.kind === 'mcp' && managed && <Button disabled title="Remove the package in Settings" variant="danger">Remove</Button>}
+          {row.kind === 'mcp' && managed && <Button disabled tip="Remove the package in Settings" variant="danger">Remove</Button>}
         </div>
       </div>
       {managed && (
