@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
@@ -7,7 +7,7 @@ import { HAND_MIME, PAGE_MIME } from '../lib/pageAttach'
 import { usePendingApprovals } from '../lib/botApprovals'
 import { pendingFor, useBrowserStates } from '../lib/browserStates'
 import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
-import { lit, moveTab, orderSnapshot, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
+import { groupTabs, isBotPage, lit, moveTab, orderSnapshot, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
@@ -24,7 +24,7 @@ export function useStripTabs(bots: ReadonlySet<string>): { tabs: StageItem[]; ac
   const st = useStage()
   const ord = useSyncExternalStore(subscribeOrder, orderSnapshot)
   return useMemo(() => {
-    const tabs = sortByOrder(stripTabs(st.items, bots, isHanded), ord)
+    const tabs = groupTabs(sortByOrder(stripTabs(st.items, bots, isHanded), ord))
     return { tabs, active: lit(st.current, st.items, tabs, (b) => { const k = botWebKeyOfTab(b, feedStateOf(b)?.tabId); return k ? itemId('botweb', k) : undefined }) }
   }, [st.items, st.current, bots, ord])
 }
@@ -80,7 +80,7 @@ export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
   return (
     <div className="bs" data-testid="browser-strip">
       <div className="bs-list" role="tablist" aria-label="Browser tabs" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
-        {tabs.map((t) => <Tab key={t.id} item={t} on={t.id === active} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} />)}
+        {tabs.map((t, i) => <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}<Tab item={t} on={t.id === active} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} /></Fragment>)}
       </div>
       {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} />}
       <button type="button" className="bs-new" aria-label="New tab" title="New tab" onClick={() => emit('open-box')}><Icon name="plus" size={14} /></button>

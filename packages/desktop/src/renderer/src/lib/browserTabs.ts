@@ -21,6 +21,10 @@ export function stripTabs(items: readonly StageItem[], bots: ReadonlySet<string>
   const own = new Set(items.filter((i) => i.kind === 'botweb').map((i) => i.botId))
   return items.filter((i) => isTab(i) && visibleFor(i, bots) && !(i.kind === 'browser' && own.has(i.botId) && !handed(i.id)))
 }
+/** A page of a Bot's own browser (as opposed to yours). */
+export const isBotPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'botweb' || i.kind === 'browser'
+/** Your tabs first, then the chat's Bot pages; each group keeps its order. */
+export const groupTabs = <T extends Pick<StageItem, 'kind'>>(tabs: readonly T[]): T[] => [...tabs.filter((t) => !isBotPage(t)), ...tabs.filter(isBotPage)]
 /** The tab to light for `current`: a hidden followed `browser` item lights its Bot's page the Bot last acted on (`acted`), else the first. */
 export function lit(current: string | null, items: readonly StageItem[], tabs: readonly StageItem[], acted: (botId: string) => string | undefined): string | null {
   if (!current || tabs.some((t) => t.id === current)) return current

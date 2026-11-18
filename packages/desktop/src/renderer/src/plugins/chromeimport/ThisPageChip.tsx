@@ -5,6 +5,7 @@ import { currentPage, useCurrentPage } from '../../lib/currentPage'
 import { handOff, thisPageTask } from '../../lib/handOff'
 import { notifyError, useApp } from '../../context'
 import { Icon } from '../../components/icons'
+import { currentItem, useStage } from '../../lib/stage'
 import { HAND_TASK_DEFAULT } from '../../lib/webTab'
 import './chromeimport.css'
 
@@ -14,6 +15,8 @@ import './chromeimport.css'
  */
 export function ThisPageChip({ agentId }: { agentId?: string }) {
   const page = useCurrentPage()
+  const st = useStage()
+  const front = st.shown ? currentItem(st) : undefined // the chip is for the page in front: it goes when a file, panel or Bot page is in front, or the Stage is hidden
   const { toast, agents } = useApp()
   useEffect(() => {
     if (!agentId) return
@@ -26,7 +29,7 @@ export function ThisPageChip({ agentId }: { agentId?: string }) {
       return handOff(p, id, task || HAND_TASK_DEFAULT, false, { botName: name, busy: !!bot && bot.status !== 'idle', toast, move: (botId, url) => emit('page-handed-off', { botId, url }) }).catch((e) => { notifyError(e) })
     })
   }, [agentId, agents, toast])
-  if (!agentId || !page) return null
+  if (!agentId || !page || front?.kind !== 'web') return null
   return (
     <div className="tpc">
       <button type="button" className="tpc-chip" onClick={() => { emit('dictate-insert', { agentId, text: '@this page ' }) /* the composer inserts it at the cursor */ }}><Icon name="globe" size={12} />@ this page</button>
