@@ -25,7 +25,7 @@ export function CodeTab({ tab }: TabViewProps) {
   const interactive = !!entry?.interactive
   const [taken, setTaken] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { if (taken && !live) setTaken(false) }, [taken, live]) // the session ended: back to watching
+  useEffect(() => { if (taken && !(live && interactive)) setTaken(false) }, [taken, live, interactive]) // the session ended or lost its pty: back to watching (never silently typing again when it returns)
   const load = useCallback((after: number) => (bare ? terminalsApi.term(id, after) : codeApi.term(id, after)), [bare, id])
   const open = useCallback(() => terminalsApi.socket(id), [id])
   const send = useCallback((d: string) => { void terminalsApi.input(id, d).catch(() => {}) }, [id])
