@@ -24,9 +24,9 @@ export function contractFor(ship: Pick<CodeShip, 'mode' | 'why' | 'base'>, branc
   ].join('\n')
 }
 
-/** The session runs in a task worktree of its own (named for its branch), never the repo checkout or someone else's worktree. */
-export const ownWorktree = (rec: { cwd: string; branch?: string }): boolean =>
-  !!rec.branch && path.basename(rec.cwd) === rec.branch && rec.cwd.includes(`${path.sep}worktrees${path.sep}`)
+/** The session runs in a task worktree Boathouse created for it (recorded at create time), never the repo checkout or someone else's worktree. Records from before that field fall back to the default layout: `<repo>/.claude/worktrees/<branch>`. */
+export const ownWorktree = (rec: { cwd: string; branch?: string; madeWt?: string }): boolean =>
+  !!rec.branch && (rec.madeWt ? rec.madeWt === rec.cwd : path.basename(rec.cwd) === rec.branch && rec.cwd.includes(`${path.sep}worktrees${path.sep}`))
 
 /** Plain text only outside single quotes: no expansion, redirect, pipe, chaining, glob, escape or comment can hide there. */
 const PLAIN = /^[\w .\/:=@+'"\t-]*$/
@@ -38,7 +38,7 @@ const GH_FLAGS = new Set(['--base', '--head', '--title', '--body', '--draft'])
  * `git push [-u|--set-upstream] origin <task branch>` and `gh pr create` with --base <base> [--head <task branch>] [--title/--body/--draft].
  * Anything else (force, base, other remotes, refspecs, `gh pr merge`, other flags) returns false and takes the normal path.
  */
-export function shipAllowed(rec: { cwd: string; branch?: string; ship?: CodeShip }, toolName: string, input: Record<string, unknown>): boolean {
+export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string; ship?: CodeShip }, toolName: string, input: Record<string, unknown>): boolean {
   const { ship, branch } = rec
   const cmd = typeof input.command === 'string' ? input.command.trim() : ''
   if (toolName !== 'Bash' || !cmd || !ship?.authorised || ship.mode !== 'pr' || !branch) return false

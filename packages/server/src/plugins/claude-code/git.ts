@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -61,12 +62,12 @@ export function worktreeParent(repo: { path: string; id: string; label: string; 
   const abs = (p?: string) => (p && path.isAbsolute(p) && !p.includes('\0') ? p : undefined)
   if (c.worktreeLocation === 'perRepo' && abs(repo.worktreeDir)) return abs(repo.worktreeDir)!
   const f = c.worktreeLocation === 'folder' ? abs(c.worktreeFolder) : undefined
-  return f ? path.join(f, `${repo.label.replace(/[^\w.-]+/g, '-').slice(0, 40) || 'repo'}-${repo.id.slice(0, 12).replace(/[^\w.-]/g, '')}`) : path.join(repo.path, '.claude', 'worktrees')
+  return f ? path.join(f, `${repo.label.replace(/[^\w.-]+/g, '-').slice(0, 40) || 'repo'}-${createHash('sha1').update(repo.id).digest('hex').slice(0, 10)}`) : path.join(repo.path, '.claude', 'worktrees')
 }
 /** A branch prefix git accepts, or an error message. Empty is fine. */
 export async function checkPrefix(prefix: string): Promise<string | undefined> {
   if (!prefix) return undefined
-  if (prefix.length > 40 || !/^[\w./-]+$/.test(prefix) || prefix.startsWith('-')) return 'Use letters, digits, dot, dash, underscore and slash only (40 characters at most)'
+  if (prefix.length > 40 || !/^[\w./-]+$/.test(prefix) || prefix.startsWith('-') || prefix.startsWith('refs/')) return 'Use letters, digits, dot, dash, underscore and slash only (40 characters at most)'
   try { await git(os.tmpdir(), ['check-ref-format', `refs/heads/${prefix}x`]); return undefined } catch { return 'Git does not accept that as the start of a branch name' }
 }
 
@@ -74,6 +75,7 @@ export async function checkPrefix(prefix: string): Promise<string | undefined> {
 export async function addWorktree(repoPath: string, name: string, base: string, where: WorktreeWhere | string = {}, fetchFirst = true): Promise<{ path: string; branch: string }> {
   const w = typeof where === 'string' ? { root: where } : where
   const leaf = name.split('/').pop()!
+  if (name.startsWith('refs/')) throw new Error('Branch name must not start with refs/')
   if (!BRANCH_NAME.test(name) || name.length > 120 || !WORKTREE_NAME.test(leaf) || leaf === '.' || leaf === '..') throw new Error('Branch name must be letters, digits, dot, dash or underscore (1-64 per part)')
   if (!w.dir && (w.root ?? '.claude') !== '.claude') throw new Error('worktree root must be .claude')
   const remote = base.includes('/') ? base.split('/')[0]! : undefined
