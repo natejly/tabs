@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SitePermissions } from '@boathouse/protocol'
 import { wantsText } from '../shared/sitePermLabels'
-import { checkAllowed, cleanSitePerms, decide, forgetSite, kindsOf, permOrigin, rememberAnswer, setSitePerm } from './sitePerms'
+import { checkAllowed, cleanSitePerms, decide, dismissKey, forgetSite, kindsOf, MAX_DISMISSALS, permOrigin, rememberAnswer, setSitePerm } from './sitePerms'
 
 const H = 'https://meet.example'
-const ask = (who: 'owner' | 'bot', p: string, d: object = {}, stored = {}) => decide(who, p, { requestingUrl: `${H}/room`, ...d }, stored)
+const ask = (who: 'owner' | 'bot', p: string, d: object = {}, stored = {}, dismissals = {}) => decide(who, p, { requestingUrl: `${H}/room`, ...d }, stored, `${H}/room`, dismissals)
 
 test('classification: media is camera and/or microphone, a request for both is one prompt naming both', () => {
   assert.deepEqual(kindsOf('media', { mediaTypes: ['video'] }), ['camera'])
@@ -57,39 +57,64 @@ test('owner: stored Allow allows (with the device kinds for the OS check), store
   assert.equal(ask('owner', 'geolocation', {}, { 'http://meet.example': { geolocation: 'allow' } }).t, 'prompt', 'scheme is part of the origin')
 })
 
-test('owner: a non-secure origin is denied before any prompt, even with a stored Allow', () => {
-  const bad = { requestingUrl: 'http://example.com/' }
-  assert.equal(decide('owner', 'geolocation', bad, {}).t, 'deny')
-  assert.equal(decide('owner', 'geolocation', bad, { 'http://example.com': { geolocation: 'allow' } }).t, 'deny')
-  assert.equal(decide('owner', 'media', { ...bad, mediaTypes: ['video'] }, {}).t, 'deny')
-  assert.equal(decide('owner', 'geolocation', { requestingUrl: 'http://localhost:4000/' }, {}).t, 'prompt')
-  assert.equal(decide('owner', 'geolocation', { requestingUrl: 'http://127.0.0.1:4000/' }, {}).t, 'prompt')
-  assert.equal(decide('owner', 'geolocation', {}, {}).t, 'deny', 'no origin at all')
-  assert.equal(decide('owner', 'geolocation', {}, {}, 'https://wc.example/').t, 'prompt', 'falls back to the page address')
+test('owner: a non-secure top-level origin is denied before any prompt, even with a stored Allow', () => {
+  const bad = 'http://example.com/'
+  assert.equal(decide('owner', 'geolocation', { requestingUrl: bad }, {}, bad).t, 'deny')
+  assert.equal(decide('owner', 'geolocation', { requestingUrl: bad }, { 'http://example.com': { geolocation: 'allow' } }, bad).t, 'deny')
+  assert.equal(decide('owner', 'media', { requestingUrl: bad, mediaTypes: ['video'] }, {}, bad).t, 'deny')
+  for (const u of ['http://localhost:4000/', 'http://127.0.0.1:4000/']) assert.equal(decide('owner', 'geolocation', { requestingUrl: u }, {}, u).t, 'prompt', u)
+  assert.equal(decide('owner', 'geolocation', {}, {}).t, 'deny', 'no top-level page at all')
+  assert.equal(decide('owner', 'geolocation', {}, {}, 'https://wc.example/').t, 'prompt', 'a request with no frame url is the page itself')
+})
+
+test('a cross-origin frame never gets a stored Allow, a prompt or a card: decisions follow the address bar, not the iframe', () => {
+  const top = 'https://evil.example/', frame = 'https://meet.example/room'
+  const stored = { [H]: { camera: 'allow', geolocation: 'allow' }, 'https://evil.example': { geolocation: 'allow' } } as const
+  for (const who of ['owner', 'bot'] as const) {
+    assert.equal(decide(who, 'media', { requestingUrl: frame, mediaTypes: ['video'] }, stored, top).t, 'deny', who)
+    assert.equal(decide(who, 'geolocation', { requestingUrl: frame }, stored, top).t, 'deny', who)
+    assert.equal(decide(who, 'geolocation', { securityOrigin: 'https://meet.example' }, stored, top).t, 'deny', who)
+  }
+  // the embedding site's own Allow does not extend to a frame either
+  assert.equal(decide('owner', 'geolocation', { requestingUrl: 'https://frame.example/' }, stored, top).t, 'deny')
+  // the same site's own request is judged on the top origin, with the stored key of that origin
+  assert.deepEqual(decide('owner', 'geolocation', { requestingUrl: `${H}/other/path` }, stored, `${H}/room`), { t: 'allow', kinds: ['geolocation'] })
+  // the check handler too
+  assert.equal(checkAllowed('owner', 'geolocation', { requestingUrl: frame }, stored, top), false)
+  assert.equal(checkAllowed('owner', 'geolocation', { requestingUrl: top }, stored, top), true)
+  assert.equal(checkAllowed('owner', 'geolocation', { requestingUrl: 'not a url' }, stored, top), false)
+})
+
+test('owner: three dismissals of one origin and permission deny without a prompt; other kinds and origins still ask', () => {
+  const d = { [dismissKey(H, 'geolocation')]: MAX_DISMISSALS - 1 }
+  assert.equal(ask('owner', 'geolocation', {}, {}, d).t, 'prompt')
+  assert.equal(ask('owner', 'geolocation', {}, {}, { [dismissKey(H, 'geolocation')]: MAX_DISMISSALS }).t, 'deny')
+  assert.equal(ask('owner', 'notifications', {}, {}, { [dismissKey(H, 'geolocation')]: MAX_DISMISSALS }).t, 'prompt')
+  assert.equal(decide('owner', 'geolocation', { requestingUrl: 'https://b.example/' }, {}, 'https://b.example/', { [dismissKey(H, 'geolocation')]: MAX_DISMISSALS }).t, 'prompt')
+  assert.equal(ask('owner', 'geolocation', {}, { [H]: { geolocation: 'allow' } }, { [dismissKey(H, 'geolocation')]: MAX_DISMISSALS }).t, 'allow', 'a stored Allow still works')
 })
 
 test('owner: everything else is refused', () => {
   for (const p of ['midi', 'midiSysex', 'hid', 'serial', 'usb', 'keyboardLock', 'openExternal', 'idle-detection', 'storage-access', 'top-level-storage-access', 'window-management', 'display-capture', 'mystery', '']) assert.equal(ask('owner', p).t, 'deny', p)
 })
 
-test('bot: camera, microphone and location need an approval card; fullscreen is allowed; everything else is refused', () => {
+test('bot: camera, microphone and location need an approval card; everything else, fullscreen included, is refused', () => {
   assert.deepEqual(ask('bot', 'geolocation'), { t: 'approval', kinds: ['geolocation'] })
   assert.deepEqual(ask('bot', 'media', { mediaTypes: ['video'] }), { t: 'approval', kinds: ['camera'] })
   assert.deepEqual(ask('bot', 'media', { mediaTypes: ['video', 'audio'] }), { t: 'approval', kinds: ['camera', 'microphone'] })
-  assert.equal(ask('bot', 'fullscreen').t, 'allow')
-  for (const p of ['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'pointerLock', 'midi', 'hid', 'serial', 'usb', 'openExternal', 'storage-access', 'display-capture', 'mystery']) assert.equal(ask('bot', p).t, 'deny', p)
+  for (const p of ['fullscreen', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'pointerLock', 'midi', 'hid', 'serial', 'usb', 'openExternal', 'storage-access', 'display-capture', 'mystery']) assert.equal(ask('bot', p).t, 'deny', p)
 })
 
 test('bot: stored decisions are never consulted (always a card), a non-secure origin is refused', () => {
   const stored = { [H]: { camera: 'allow', geolocation: 'allow' } } as const
   assert.deepEqual(ask('bot', 'geolocation', {}, stored), { t: 'approval', kinds: ['geolocation'] })
-  assert.equal(decide('bot', 'geolocation', { requestingUrl: 'http://example.com/' }, {}).t, 'deny')
+  assert.equal(decide('bot', 'geolocation', { requestingUrl: 'http://example.com/' }, {}, 'http://example.com/').t, 'deny')
   assert.equal(decide('bot', 'geolocation', {}, {}).t, 'deny')
 })
 
 test('the synchronous check: owner true only for a stored Allow on a secure origin (or a free one); bot always false', () => {
   const st: SitePermissions = { [H]: { geolocation: 'allow', camera: 'allow', notifications: 'block' } }
-  const c = (who: 'owner' | 'bot', p: string, d: object = {}, s: SitePermissions = st) => checkAllowed(who, p, { requestingUrl: `${H}/`, ...d }, s)
+  const c = (who: 'owner' | 'bot', p: string, d: object = {}, s: SitePermissions = st) => checkAllowed(who, p, { requestingUrl: `${H}/`, ...d }, s, `${H}/`)
   assert.equal(c('owner', 'geolocation'), true)
   assert.equal(c('owner', 'notifications'), false)
   assert.equal(c('owner', 'clipboard-read'), false)
@@ -98,7 +123,7 @@ test('the synchronous check: owner true only for a stored Allow on a secure orig
   assert.equal(c('owner', 'media', { mediaType: 'audio' }), false)
   assert.equal(c('owner', 'media', { mediaType: 'unknown' }), true, 'enumerateDevices: either device allowed')
   assert.equal(c('owner', 'media', { mediaTypes: ['video', 'audio'] }), false, 'both asked: both needed')
-  assert.equal(checkAllowed('owner', 'geolocation', { requestingUrl: 'http://example.com/' }, { 'http://example.com': { geolocation: 'allow' } }), false)
+  assert.equal(checkAllowed('owner', 'geolocation', { requestingUrl: 'http://example.com/' }, { 'http://example.com': { geolocation: 'allow' } }, 'http://example.com/'), false)
   for (const p of ['fullscreen', 'clipboard-sanitized-write']) assert.equal(c('owner', p), true, p)
   for (const p of ['midi', 'hid', 'openExternal', 'mystery']) assert.equal(c('owner', p), false, p)
   for (const p of ['geolocation', 'media', 'fullscreen', 'clipboard-sanitized-write', 'notifications']) assert.equal(c('bot', p, { mediaType: 'video' }), false, p)

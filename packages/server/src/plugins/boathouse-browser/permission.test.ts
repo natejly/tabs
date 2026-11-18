@@ -3,6 +3,7 @@ import { afterEach, test } from 'node:test'
 import { createApp } from '../../http.js'
 import { DEFAULT_APPROVAL_MODES } from '@boathouse/protocol'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import type { PluginManifest } from '../types.js'
 import boathouseBrowser from './index.js'
 
 const cleanups: (() => unknown)[] = []
@@ -10,7 +11,8 @@ afterEach(() => { for (const c of cleanups.splice(0)) c() })
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 
 function mk() {
-  const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser])
+  const phone: PluginManifest = { id: 'fakephone', name: 'P', icon: 'x', version: '1', description: 'x', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_c, t) => (t === 'dev-token' ? { kind: 'device', deviceId: 'phone' } : undefined) }
+  const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser, phone])
   cleanups.push(m.cleanup)
   const bot = m.ctx.agents.ensureMain()
   const app = createApp(m.ctx, 'tok')
@@ -89,4 +91,38 @@ test('validation: owner token only, known Bot, only camera/microphone/geolocatio
   assert.equal((await t.ask(body({ id: 'nobody' }))).status, 404)
   for (const o of [{ kinds: ['notifications'] }, { kinds: ['clipboard-read'] }, { kinds: [] }, { origin: 'https://a.example/path' }, { origin: 'ftp://a.example' }, { origin: 'https://u:p@a.example' }, { origin: 'javascript:1' }]) assert.equal((await t.ask(body(t.bot, o))).status, 400, JSON.stringify(o))
   assert.equal(t.cards().length, 0)
+})
+
+test('a paired-device token cannot raise a permission card', async () => {
+  const t = mk()
+  const r = await t.ask(body(t.bot), { authorization: 'Bearer dev-token', 'content-type': 'application/json' })
+  assert.equal(r.status, 403)
+  assert.equal(t.cards().length, 0)
+})
+
+test('one card at a time per Bot: a second request while one is pending is denied without a card', async () => {
+  const t = mk()
+  const p1 = t.ask(body(t.bot))
+  await waitFor(() => t.cards().some((c) => c.status === 'pending'))
+  assert.deepEqual(await (await t.ask(body(t.bot, { kinds: ['geolocation'] }))).json(), { allow: false })
+  assert.equal(t.cards().length, 1)
+  t.settle('allow-once')
+  assert.deepEqual(await (await p1).json(), { allow: true })
+})
+
+test('after three denials for a Bot and origin no more cards are raised for it (another origin still asks)', async () => {
+  const t = mk()
+  for (let i = 0; i < 3; i++) {
+    const p = t.ask(body(t.bot))
+    await waitFor(() => t.cards().filter((c) => c.status === 'pending').length === 1)
+    t.settle('deny')
+    await p
+  }
+  const n = t.cards().length
+  assert.deepEqual(await (await t.ask(body(t.bot))).json(), { allow: false })
+  assert.equal(t.cards().length, n)
+  const p = t.ask(body(t.bot, { origin: 'https://other.example' }))
+  await waitFor(() => t.cards().length === n + 1)
+  t.settle('deny')
+  await p
 })

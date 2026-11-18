@@ -51,6 +51,8 @@ export default {
     ),
     extendInfo: {
       NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase, and for a website in a Browser tab when you allow it.',
+      NSLocationUsageDescription: 'Boathouse shares your location only when you allow a website in a Browser tab to use it.',
+      NSLocationWhenInUseUsageDescription: 'Boathouse shares your location only when you allow a website in a Browser tab to use it.',
       NSCameraUsageDescription: 'Boathouse uses the camera only when you allow a website in a Browser tab to use it.',
       NSSpeechRecognitionUsageDescription: 'Boathouse uses on-device speech recognition to notice the wake phrase Hey Boathouse. That audio stays on this Mac.',
       NSScreenCaptureUsageDescription: 'Boathouse captures the screen and system audio to record and summarize meetings.',

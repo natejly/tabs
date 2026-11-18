@@ -22,7 +22,12 @@ window.__clipwr=()=>navigator.clipboard.writeText('x').then(()=>'ok',e=>'ERR '+e
 test.beforeAll(() => {
   mkdirSync(SHOTS, { recursive: true })
   return new Promise<void>((r) => {
-    srv = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end(PAGE) })
+    srv = createServer((req, res) => {
+      res.setHeader('content-type', 'text/html')
+      const u = new URL(req.url ?? '/', 'http://x')
+      // /embed?src=...: a page that frames another origin and delegates location to it (allow="geolocation").
+      res.end(u.pathname === '/embed' ? `${PAGE}<iframe id=f src="${u.searchParams.get('src')}" allow="geolocation; camera; microphone" style="width:400px;height:200px"></iframe>` : PAGE)
+    })
     srv.listen(0, '127.0.0.1', () => { port = (srv.address() as AddressInfo).port; r() })
   })
 })
@@ -64,8 +69,10 @@ test('owner tab: prompt at the lock icon, Block and Allow are remembered per sit
   void ev('window.__p1 = __geo(); 0')
   await expect(pop).toBeVisible()
   await expect(pop).toContainText(`${A} wants to use your location`)
+  await expect(pop.locator('strong')).toHaveText(`127.0.0.1:${port}`) // the host is bold
+  await expect(pop.getByRole('button', { name: 'Allow' }), 'the buttons ignore input for the first half second').toBeDisabled()
   await shot('popover')
-  await pop.getByRole('button', { name: 'Block' }).click()
+  await pop.getByRole('button', { name: 'Block' }).click() // Playwright waits for the button to arm
   await expect(pop).toBeHidden()
   expect(await ev('__p1')).toEqual({ code: 1 })
   expect(await ev('__geo()')).toEqual({ code: 1 }) // remembered: no popover, still denied
@@ -193,4 +200,53 @@ test('Bot tab: location asks an approval card in the Bot chat (allow-once or den
   expect(await call('GET', '/api/approvals')).toEqual([])
   expect(await page.locator('.web-perm-pop').count(), 'a Bot page never prompts in the owner UI').toBe(0)
   await shot('bot-after')
+})
+
+test('owner tab: decisions follow the address bar; a cross-origin iframe is denied with no prompt (even when either origin has an Allow); three dismissals stop the prompts', async ({ page, env }) => {
+  test.setTimeout(240_000)
+  const A = `http://127.0.0.1:${port}`, B = `http://localhost:${port}`
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const botId = ((await (await fetch(env.url + '/api/agents', { headers: auth })).json()) as { id: string; name: string }[]).find((b) => b.name === 'Bot 05')!.id
+  await page.locator(`.rail [data-id="${botId}"]`).first().click()
+  await page.locator('.cs-chat').waitFor()
+  await page.keyboard.press(`${MOD}+i`)
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  await gotoUrl(page, `${A}/embed?src=${encodeURIComponent(`${B}/p`)}`)
+  const g = await guestOf(env, `${A}/embed`)
+  expect(g).toBeGreaterThan(0)
+  const inFrame = (code: string, origin: string): Promise<any> => env.app.evaluate(async ({ webContents }, a: { id: number; code: string; origin: string }) => {
+    const wc = webContents.fromId(a.id)!
+    for (let i = 0; i < 50; i++) { const f = wc.mainFrame.frames.find((x) => x.url.startsWith(a.origin)); if (f && (await f.executeJavaScript('typeof __geo').catch(() => '')) === 'function') break; await new Promise((r) => setTimeout(r, 200)) }
+    return wc.mainFrame.frames.find((f) => f.url.startsWith(a.origin))!.executeJavaScript(a.code, true)
+  }, { id: g, code, origin })
+  const top = (code: string): Promise<any> => env.app.evaluate(({ webContents }, a: { id: number; code: string }) => webContents.fromId(a.id)!.mainFrame.executeJavaScript(a.code, true), { id: g, code })
+  const pop = page.locator('.web-perm-pop')
+  const set = (o: string, v: string) => page.evaluate(([x, y]) => (window as any).desktop.web.sitePermissions.set(x, 'geolocation', y), [o, v])
+
+  // 1. Nothing stored: a localhost frame inside a 127.0.0.1 page asks for location: denied at once, no popover.
+  expect(await inFrame('__geo()', B)).toEqual({ code: 1 })
+  await expect(pop).toBeHidden()
+  // 2. The top origin has Allow: a cross-origin frame is still denied; the page's own request is allowed.
+  await set(A, 'allow')
+  expect(await inFrame('__geo()', B)).toEqual({ code: 1 })
+  expect(await inFrame("__q('geolocation')", B)).toBe('denied')
+  expect((await top('__geo()')).code).not.toBe(1)
+  // 3. The frame's own origin has Allow but the top does not: denied (the key is the address bar's origin).
+  await set(A, 'ask'); await set(B, 'allow')
+  expect(await inFrame('__geo()', B)).toEqual({ code: 1 })
+  await expect(pop).toBeHidden()
+
+  // 4. Three dismissals of one origin and permission: the fourth request is denied without a prompt.
+  await gotoUrl(page, `${A}/p`)
+  await expect.poll(() => top('location.pathname')).toBe('/p')
+  for (let i = 0; i < 3; i++) {
+    void top('window.__n = __notif(); 0')
+    await expect(pop).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(pop).toBeHidden()
+    expect(await top('__n')).toBe('denied')
+  }
+  expect(await top('__notif()')).toBe('denied')
+  await expect(pop, 'no fourth prompt').toBeHidden()
 })
