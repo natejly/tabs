@@ -123,7 +123,9 @@ test('a routine on a plan Bot fails with a typed notice, and runs on the Backgro
     const bad = ctx.scheduler.get(r.id)!.lastResult as { outcome: string; code?: string }
     assert.equal(bad.outcome, 'error')
     assert.equal(bad.code, NEEDS_UNATTENDED_MODEL)
-    const card = items(ctx).find((i) => i.title.endsWith("its model can't do background work"))
+    const card = items(ctx).find((i) => i.title === "Daily didn't run")
+    assert.match(card!.summary, /Pick a model for background work:/)
+    assert.ok(!ctx.tx.page(bot.id, undefined, 100, bot.currentSessionId).some((e) => e.body.kind === 'notice' && /stopped/.test(e.body.text)), 'the card is the one message')
     assert.deepEqual(card?.fix, { code: NEEDS_UNATTENDED_MODEL, routineId: r.id })
     ctx.settings.put({ reviewerModel: 'openai:gpt-5' } as never) // what the picker's Save does
     await fire(ctx, r.id)

@@ -11,8 +11,10 @@ import { Button } from '../ui'
  * API-key models that can, preselected to the cheapest, and the button that makes it the Background model. That is the setting those runs
  * fall back to, so one save fixes every Bot on a plan model. With no key connected it points at Settings instead of an empty select.
  */
-export function BackgroundModelFix({ lead = 'Plan models only run chats you are watching.', retry, label = 'Background model' }: {
+export function BackgroundModelFix({ lead = 'Plan models only run chats you are watching.', retry, label = 'Background model', bare }: {
   lead?: string
+  /** The text above already says it: draw only the select and the button. */
+  bare?: boolean
   /** The failed run, when it can be repeated: offered once the model is saved. */
   retry?: () => Promise<unknown> | void
   label?: string
@@ -40,20 +42,23 @@ export function BackgroundModelFix({ lead = 'Plan models only run chats you are 
     setBusy(true); setErr('')
     try { await api.patchSettings({ reviewerModel: pick }); setSaved(pick) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  const redo = async () => {
-    setAgain('running'); setErr('')
+  const useAndRun = async () => {
+    setBusy(true); setErr('')
+    try { await api.patchSettings({ reviewerModel: pick }); setSaved(pick) } catch (e) { setErr(errText(e)); setBusy(false); return }
+    setBusy(false); setAgain('running')
     try { await retry?.(); setAgain('sent') } catch (e) { setErr(errText(e)); setAgain('idle') }
   }
   const name = info!.options.find((o) => o.id === saved)?.label
   return (
     <div className="stack gap" data-testid="background-fix">
-      <p className="hint">{saved ? `Saved. Background work now runs on ${name ?? 'that model'}.` : [lead, 'Choose an API-key model for background work.'].filter(Boolean).join(' ')}</p>
+      {!bare || saved ? <p className="hint">{saved ? `Saved. Background work now runs on ${name ?? 'that model'}.` : [lead, 'Choose an API-key model for background work.'].filter(Boolean).join(' ')}</p> : null}
       <div className="row gap wrap">
         <select aria-label={label} value={pick} onChange={(e) => { setPick(e.target.value); setSaved(null); setAgain('idle') }}>
           {info!.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
-        <Button type="button" size="sm" variant={saved ? 'secondary' : 'primary'} loading={busy} disabled={busy || saved === pick} onClick={() => void use()}>{saved === pick ? 'Saved' : 'Use this model'}</Button>
-        {retry && saved && <Button type="button" size="sm" variant="primary" loading={again === 'running'} disabled={again !== 'idle'} onClick={() => void redo()}>{again === 'sent' ? 'Started' : 'Try again'}</Button>}
+        {retry
+          ? <Button type="button" size="sm" variant="primary" loading={busy || again === 'running'} disabled={busy || again !== 'idle'} onClick={() => void useAndRun()}>{again === 'sent' ? 'Started' : 'Use and run now'}</Button>
+          : <Button type="button" size="sm" variant={saved ? 'secondary' : 'primary'} loading={busy} disabled={busy || saved === pick} onClick={() => void use()}>{saved === pick ? 'Saved' : 'Use this model'}</Button>}
       </div>
       {err && <p className="hint" role="alert">{err}</p>}
     </div>
