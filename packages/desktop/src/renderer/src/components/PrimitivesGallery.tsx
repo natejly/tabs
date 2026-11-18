@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Checkbox, Combobox, ContextMenu, Dialog, Menu, MenuTrigger, Popover, RadioGroup, SegmentedControl, Select, Switch, ToastHost, Tooltip, toast } from '../ui/index'
+import { Button, Checkbox, Combobox, ContextMenu, Dialog, Menu, MenuTrigger, Popover, PopoverTrigger, RadioGroup, SegmentedControl, Select, Switch, ToastHost, Tooltip, toast } from '../ui/index'
 import type { MenuEntry } from '../ui/index'
 import { askConfirm, ConfirmHost } from '../ui'
 import { useRef } from 'react'
@@ -53,6 +53,7 @@ export function PrimitivesGallery() {
         {pt && <ContextMenu x={pt.x} y={pt.y} items={items} onClose={() => setPt(null)} />}
         <span data-testid="p-last">{last}</span>
         <Button ref={popBtn} data-testid="p-pop-btn" onClick={() => setPop((v) => !v)}>Popover</Button>
+        <PopoverTrigger label="History" content={(close) => <Button size="sm" onClick={close}>Close history</Button>}>{(p) => <Button {...p} data-testid="p-poptrigger" variant="ghost">History</Button>}</PopoverTrigger>
         {pop && <Popover anchor={popBtn} onClose={() => setPop(false)} label="Filters"><div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><Checkbox checked={all} onChange={setAll} label="Show archived" /><Button size="sm" onClick={() => setPop(false)}>Done</Button></div></Popover>}
       </section>
       <section style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>

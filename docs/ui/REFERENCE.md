@@ -566,6 +566,24 @@ Anchored overlay panel: portaled, placed on its anchor with flip and shift insid
 {open && <Popover anchor={btnRef} onClose={() => setOpen(false)} role="dialog" label="Filters">…</Popover>}
 ```
 
+### `PopoverTrigger`
+
+A trigger that opens a Popover under it: owns the open state, sets `aria-haspopup`, `aria-expanded` and `aria-controls` on the trigger, and hands `content` a `close` function.
+
+| Prop | Type | Notes |
+|---|---|---|
+| `label` | `string` |  |
+| `side?` | `Side` |  |
+| `align?` | `Align` |  |
+| `role?` | `'dialog' \| 'group'` |  |
+| `className?` | `string` |  |
+| `content` | `(close: () => void) => ReactNode` |  |
+| `children` | `(p: { ref: RefObject<HTMLButtonElement>; 'aria-haspopup': 'dialog' \| 'true'; 'aria-expanded': boolean; 'aria-controls'?: string; onClick: () => void }) => ReactNode` |  |
+
+```tsx
+<PopoverTrigger label="Version history" content={() => <ul>…</ul>}>{(p) => <Button {...p} variant="ghost" size="sm">History</Button>}</PopoverTrigger>
+```
+
 ### `SegmentedControl`
 
 Pick-one control for 2 to 5 short options, 32px tall with 24px segments. A radio group: Tab lands on the selected segment, arrows move and select, Home and End jump. Never wraps its labels: set `icons` (or `icons="auto"`, which switches when the labels do not fit) to show icons with tooltips instead.

@@ -5,7 +5,7 @@ import { api } from '../../api'
 import { emit, reportChatError } from '../../lib/bus'
 import { answerText, quoteOf } from '../../lib/replies'
 import { Icon } from '../icons'
-import { Button } from '../../ui'
+import { Button, Menu, Popover } from '../../ui'
 
 /** What Chat shares with the bubbles: loaded entries (quote lookup) and which streaming replies get a stop button. */
 export const ChatEntries = createContext<{ entries: Entry[] }>({ entries: [] })
@@ -47,14 +47,8 @@ export function ReactionBar({ entry, reactions, quote, saveTo }: { entry: Entry;
   const [pending, setPending] = useState(false)
   const [open, setOpen] = useState<'emoji' | 'more' | null>(null)
   const [saveState, setSaveState] = useState<'idle' | 'busy' | 'saved'>('idle')
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(null) }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null) }
-    document.addEventListener('mousedown', down); document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
-  }, [open])
+  const emojiBtn = useRef<HTMLButtonElement>(null)
+  const moreBtn = useRef<HTMLButtonElement>(null)
   const react = (emoji: ReactionEmoji) => {
     const on = !reactions?.some((r) => r.emoji === emoji && r.by === 'owner')
     setPending(true); setOpen(null)
@@ -68,24 +62,24 @@ export function ReactionBar({ entry, reactions, quote, saveTo }: { entry: Entry;
     api.saveToLibrary({ agentId: saveTo, text: quote, format: 'md' }).then(() => setSaveState('saved')).catch((e) => { reportChatError(entry.agentId, e); setSaveState('idle') })
   }
   return (
-    <div ref={box} className={`reaction-bar${open ? ' open' : ''}`} role="toolbar" aria-label="Message actions">
+    <div className={`reaction-bar${open ? ' open' : ''}`} role="toolbar" aria-label="Message actions">
       <div className="reaction-tools">
-        <button type="button" aria-label="Add reaction" aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button>
+        <button ref={emojiBtn} type="button" aria-label="Add reaction" aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button>
         <button type="button" className="reply-btn" aria-label="Reply" onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button>
-        <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
+        <button ref={moreBtn} type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
         {open === 'emoji' && (
-          <div className="bar-pop" role="group" aria-label="Reactions">
+          <Popover anchor={emojiBtn} onClose={() => setOpen(null)} side="bottom" align="end" role="group" label="Reactions" className="reaction-emoji-pop">
             {REACTION_EMOJI.map((e) => (
-              <button key={e} type="button" disabled={pending} aria-label={`React ${e}`} aria-pressed={!!reactions?.some((r) => r.emoji === e && r.by === 'owner')} onClick={() => react(e)}>{e}</button>
+              <button key={e} type="button" className="reaction-emoji" disabled={pending} aria-label={`React ${e}`} aria-pressed={!!reactions?.some((r) => r.emoji === e && r.by === 'owner')} onClick={() => react(e)}>{e}</button>
             ))}
-          </div>
+          </Popover>
         )}
         {open === 'more' && (
-          <div className="bar-pop menu" role="menu" aria-label="More actions">
-            <button type="button" role="menuitem" onClick={() => { void navigator.clipboard?.writeText(text).catch((e) => reportChatError(entry.agentId, e)); setOpen(null) }}>Copy</button>
-            <button type="button" role="menuitem" onClick={() => { emit('quote-text', { agentId: entry.agentId, text }); setOpen(null) }}>Quote</button>
-            {saveTo && <button type="button" role="menuitem" disabled={saveState !== 'idle'} onClick={save}>{saveState === 'saved' ? 'Saved' : 'Save to Files'}</button>}
-          </div>
+          <Menu anchor={moreBtn} onClose={() => setOpen(null)} side="bottom" align="end" label="More actions" items={[
+            { label: 'Copy', onSelect: () => { void navigator.clipboard?.writeText(text).catch((e) => reportChatError(entry.agentId, e)) } },
+            { label: 'Quote', onSelect: () => emit('quote-text', { agentId: entry.agentId, text }) },
+            ...(saveTo ? [{ label: saveState === 'saved' ? 'Saved' : 'Save to Files', disabled: saveState !== 'idle', keepOpen: true, onSelect: save }] : []),
+          ]} />
         )}
       </div>
     </div>
