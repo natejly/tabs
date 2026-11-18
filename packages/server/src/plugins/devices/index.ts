@@ -211,7 +211,7 @@ function routes(app: Hono, ctx: Ctx): void {
     rows(ctx).put({ ...d, revokedAt: Date.now() })
     ctx.bridge.revokeCredential(id)
     ctx.bridge.machines.del(id)
-    if (ctx.settings.get().agentBox === id) rawCtx(ctx).settings.put({ agentBox: null }) // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
+    if (ctx.settings.get().agentBox === id) rawCtx(ctx).settings.put({ agentBox: null }, 'owner') // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
     for (const a of ctx.agents.list()) if (a.agentBox === id) rawCtx(ctx).agents.update(a.id, { agentBox: null }) // same kernel reset for per-Bot agentBox
     closeSessions(ctx, id)
     ctx.audit.log('device_revoked', undefined, { deviceId: id, by: p?.kind === 'device' ? p.deviceId : 'owner' })

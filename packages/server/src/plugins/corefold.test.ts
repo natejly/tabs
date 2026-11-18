@@ -70,7 +70,7 @@ test('a stale disabledPlugins entry for a folded id: on, ready, scrubbed, audite
 test('settings.put strips folded ids from disabledPlugins and keeps the rest', () => {
   const { ctx, cleanup } = mk()
   try {
-    ctx.settings.put({ disabledPlugins: ['web', 'mac', 'files'] })
+    ctx.settings.put({ disabledPlugins: ['web', 'mac', 'files'] }, 'owner')
     assert.deepEqual(ctx.settings.get().disabledPlugins, ['mac'])
   } finally { cleanup() }
 })

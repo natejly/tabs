@@ -272,12 +272,12 @@ t('claude-code is a listed built-in plugin (Settings > Plugins) and its row foll
   const row = () => appRows(x.ctx).find((r) => r.id === 'claude-code')
   assert.equal(row()?.kind, 'builtin')
   assert.equal(row()?.enabledGlobally, true)
-  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] }, 'owner')
   assert.equal(row()?.enabledGlobally, false)
 })
 
 t('plugin off: every route is 404 and the start tool refuses', hold, async (x) => {
-  x.ctx.settings.put({ disabledPlugins: ['claude-code'] })
+  x.ctx.settings.put({ disabledPlugins: ['claude-code'] }, 'owner')
   for (const [p, m] of [['/summary', 'GET'], ['/sessions', 'GET'], ['/config', 'GET']] as const) assert.equal((await x.http(p, m)).status, 404, p)
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x' }), /Claude Code is off/)
   assert.equal(x.fakes.length, 0)
@@ -369,13 +369,13 @@ t('routes: mergeInto must be a checkout of the same repo (a worktree is fine)', 
 })
 
 t('budget: code start returns the limit error and never starts the SDK when the hard stop is hit', hold, async (x) => {
-  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } })
+  x.ctx.settings.put({ budget: { dailyUsdTotal: 1000, dailyUsdPerBot: 1000, perFeature: { 'claude-code': 5 }, ntfy: false } }, 'owner')
   x.ctx.usage.record({ agentId: x.agentId, source: 'claude-code', model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' }), /Daily claude-code spend limit reached/)
   assert.equal(x.fakes.length, 0)
   assert.equal(sessions(x.ctx).list().length, 0)
   assert.equal(x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal').length, 1)
-  x.ctx.settings.put({ budget: { hardStop: false } })
+  x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
   assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' }), /Started session/)
 })
 
