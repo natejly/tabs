@@ -17,7 +17,7 @@
 .wi-cost:hover, .wi-cost[aria-expanded='true'] { color: var(--text); background: var(--surface-hover); }
 .wi-cost-amt { flex: none; }
 .wi-flip { display: inline-flex; transform: rotate(180deg); }
-.wi-pop { position: absolute; left: 0; right: 0; top: 36px; z-index: 30; border-radius: 14px; background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); padding: 14px 16px; box-sizing: border-box; }
+.wi-pop { width: min(320px, calc(100vw - 32px)); padding: var(--s-4); } /* a Popover: it is the surface */
 .wi-pop-cap { font-size: 12px; font-weight: 500; color: var(--text-3); margin-bottom: 10px; }
 .wi-pop dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; font-size: 13px; }
 .wi-pop dt { color: var(--text-3); }

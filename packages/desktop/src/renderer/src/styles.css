@@ -2297,10 +2297,7 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 /* Long transcripts: rows far above the newest skip layout and paint (the last three, streaming included, always render). */
 .entry-row { content-visibility: auto; contain-intrinsic-size: auto 120px; }
 .entry-row:hover, .entry-row:focus-within { content-visibility: visible; } /* paint containment clipped the hover toolbar that hangs outside the bubble, so older rows could not be reacted to */
-.version-menu { position: relative; }
-.version-menu > summary { list-style: none; cursor: pointer; }
-.version-menu > summary::-webkit-details-marker { display: none; }
-.version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
+.version-list { margin: 0; padding: var(--s-1) var(--s-2); list-style: none; white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); } /* inside a Popover: the popover is the surface */
 .mode-label { flex: none; height: 28px; display: inline-flex; align-items: center; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; color: var(--text-2); }
 .mode-label:hover { text-decoration: underline; }
 /* Quiet row under the composer: model, effort, plan and context. Plain text, no pills. The model name gives way first. */
@@ -2391,7 +2388,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .doc-card-actions { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; flex-wrap: nowrap; min-width: 0; gap: var(--s-1); padding: var(--s-1) var(--s-2); font-size: var(--fs-00); background: var(--surface); border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; border-bottom: 1px solid var(--border); opacity: 0; transition: opacity var(--dur, .12s); pointer-events: none; }
 /* Overlay on the thumbnail so the card keeps its height; the bar itself passes clicks through to the open button, only its controls catch them. */
 .doc-card-actions > * { pointer-events: auto; }
-.doc-card-actions .version-list { right: auto; left: 0; max-width: calc(100vw - 2 * var(--s-4)); } /* open rightward: the card sits at the left of the chat, so right-anchored popovers ran off the left edge or under the rail in a narrow window */
 .doc-card-actions > * { flex: none; }
 .doc-card-actions > .spacer { flex: 1 1 0; min-width: 0; }
 .doc-card-actions .hint { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2527,9 +2523,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .canvas-point-chip:hover { background: var(--surface-hover); }
 .canvas-point-btn { gap: var(--s-1); font-weight: 600; }
 .canvas-elements { position: relative; }
-.canvas-elements-menu { position: absolute; bottom: calc(100% + var(--s-2)); left: 0; z-index: 3; display: flex; flex-direction: column; min-width: 200px; max-width: 320px; max-height: 260px; overflow: auto; padding: var(--s-1); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.35); }
-.canvas-elements-menu button { all: unset; box-sizing: border-box; padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-2); color: var(--text); cursor: pointer; }
-.canvas-elements-menu button:hover, .canvas-elements-menu button:focus-visible { background: var(--surface-hover); }
 @keyframes canvas-ctl-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .canvas-tools, .canvas-zoom, .canvas-chip { animation: none; } }
 
@@ -2730,3 +2723,10 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .rail-head { min-height: 24px; }
 /* A doc card with no picture to show (a sent attachment with no preview): a 56px chip row, not a blank thumbnail. */
 .doc-card:not(.gone):not(:has(.file-thumb)) .doc-card-open { min-height: 56px; justify-content: center; padding: var(--s-2) 0; }
+
+/* reaction picker: a Popover with one row of emoji */
+.reaction-emoji-pop { min-width: 0; display: flex; gap: var(--s-1); padding: var(--s-1); }
+.reaction-emoji { min-width: 32px; height: 32px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--t-15); line-height: 20px; cursor: pointer; }
+.reaction-emoji:hover:not(:disabled) { background: var(--ui-hv); }
+.reaction-emoji[aria-pressed='true'] { background: var(--ui-sel); }
+.reaction-emoji:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }

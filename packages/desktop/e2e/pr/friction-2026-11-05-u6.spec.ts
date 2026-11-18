@@ -164,7 +164,7 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
     if (i < 2) await page.waitForTimeout(500)
   }
   const card = page.locator('.transcript .doc-card:not(.gone)').last()
-  await expect(card.locator('.version-menu')).toHaveCount(1, { timeout: 15_000 }) // Changes only: a file card has no History list since the tighter card header (e9aacb0f)
+  await expect(card.getByRole('button', { name: 'Changes in this version' })).toHaveCount(1, { timeout: 15_000 }) // Changes only: a file card has no History list since the tighter card header (e9aacb0f)
   const bar = card.locator('.doc-card-actions')
   await card.hover()
   await expect.poll(() => bar.evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
@@ -174,9 +174,9 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
   for (const c of await bar.locator('summary, button').all()) expect(inside(await boxOf(c), cb), `control ${await c.innerText()} inside card`).toBe(true)
   const vp = await viewport(page)
   for (const name of ['Changes in this version']) {
-    const menu = card.locator('.version-menu', { has: page.locator(`summary[aria-label="${name}"]`) })
-    await menu.locator('summary').click()
-    const pop = menu.locator('.version-list')
+    const trigger = card.getByRole('button', { name })
+    await trigger.click()
+    const pop = page.getByRole('dialog', { name })
     await expect(pop).toBeVisible()
     await page.waitForTimeout(400)
     const pb = await boxOf(pop)
@@ -185,7 +185,7 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
     for (const [x, y] of [[pb.x + 6, pb.y + 6], [pb.x + pb.width - 6, pb.y + pb.height - 6]] as const) {
       expect(await pop.evaluate((e, [px, py]) => e.contains(document.elementFromPoint(px!, py!)), [x, y]), `${name} popover corner (${Math.round(x)},${Math.round(y)}) not clipped`).toBe(true)
     }
-    await menu.locator('summary').click()
+    await trigger.click()
     await expect(pop).toBeHidden()
   }
   await bar.getByRole('button', { name: /more|menu|actions/i }).last().click()
