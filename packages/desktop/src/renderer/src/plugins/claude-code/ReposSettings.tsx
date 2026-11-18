@@ -6,6 +6,7 @@ import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
 import { Banner, Field, Spinner, Button } from '../../ui'
 import { useCodeConfig } from '../coding/hooks'
+import { keepWorktree } from './WorktreeSettings'
 
 const AUTH: { value: CodeConfig['auth']; label: string }[] = [
   { value: 'cli', label: 'Your Claude login (subscription)' },
@@ -31,7 +32,7 @@ export function ReposSettings() {
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
     try {
-      const out = await codeApi.putConfig({ ...draft, repos: draft.repos.map((r) => ({ ...r, label: r.label.trim() || base(r.path), path: r.path.trim() })) })
+      const out = await codeApi.putConfig(keepWorktree({ ...draft, repos: draft.repos.map((r) => ({ ...r, label: r.label.trim() || base(r.path), path: r.path.trim() })) }, await codeApi.config()))
       setDraft(out); setSaved((n) => n + 1); setOk(true); void reload()
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }

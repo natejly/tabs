@@ -28,7 +28,7 @@ test('+ is icon-only with a name, opens a new tab; light frame and rail are tran
   // Tabs keep one width: open two more, click each, no chip changes width.
   for (let i = 0; i < 3; i++) {
     await plus.click()
-    const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter')
+    const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter')
     await dismissAddress(page)
   }
   const chips = rail.locator('.bs-tab')

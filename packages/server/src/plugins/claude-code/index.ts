@@ -2,7 +2,8 @@ import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
-import { discard, pollPrs, refresh } from './finish.js'
+import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
+import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
@@ -111,7 +112,7 @@ const plugin: PluginManifest = {
       if (s.live) await stop(ctx, s.id).catch(() => {})
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)
-      if (repo && s.branch && s.cwd !== repo.path && s.cwd.includes('/worktrees/')) {
+      if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
       ctx.inbox.retract(`code:${s.id}`)

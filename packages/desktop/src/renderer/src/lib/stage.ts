@@ -6,7 +6,7 @@ import type { PanelItem } from './panel'
  * store (the UI is components/Stage.tsx). The chat is never an item: it is always present.
  *
  * - An item is { kind, ref } owned by one Bot (or crew). A browser or pane item's id also includes its Bot, so two Bots can open one address.
- * - `current` is the focused item; `split` is [left, right] when two show at once (it always contains `current`).
+ * - `current` is the focused item; `split` is the group [left, right]; the two show at once while `current` is one of them, and the group waits (intact) while another item is in front.
  * - `shown` is false while the owner hides the Stage; the items stay open (the switcher still lists them).
  * - `mru` is the items, most recently viewed first (Ctrl+Tab, and where a close lands).
  */
@@ -78,14 +78,12 @@ export const clampRatio = (r: number): number => Math.min(RATIO_MAX, Math.max(RA
 const touch = (mru: string[], id: string): string[] => [id, ...mru.filter((x) => x !== id)]
 const has = (s: StageState, id: string): boolean => s.items.some((i) => i.id === id)
 
-/** Focus `id`: shown, and most recent. In a split, the other slot keeps its item; an id outside the split takes the focused slot. */
+/** Focus `id`: shown, and most recent. `split` is a group that outlives focus: an id outside it shows alone, full width, and the group waits (shownIds); focusing a member brings it back. */
 function show(s: StageState, id: string): StageState {
   if (!has(s, id)) return s
-  let split = s.split
-  if (split && !split.includes(id)) split = split.map((x) => (x === s.current ? id : x)) as [string, string]
   const mru = touch(s.mru, id)
-  if (s.current === id && s.shown && split === s.split && mru[0] === s.mru[0]) return s
-  return { ...s, current: id, split, shown: true, mru }
+  if (s.current === id && s.shown && mru[0] === s.mru[0]) return s
+  return { ...s, current: id, shown: true, mru }
 }
 
 export function stageReducer(s: StageState, a: StageAction): StageState {
@@ -98,8 +96,8 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       if (a.focus === false) return next
       // Beside: two things at most. Only when something else is on show; otherwise it is a plain open.
       if (a.beside && s.shown && s.current && s.current !== id && !s.split?.includes(id)) {
-        const cur = s.current
-        return { ...next, split: s.split ? (s.split.map((x) => (x === cur ? id : x)) as [string, string]) : [cur, id], current: id, shown: true, mru: touch(s.mru, id) }
+        const cur = s.current // an explicit split: it replaces any other group
+        return { ...next, split: [cur, id], current: id, shown: true, mru: touch(s.mru, id) }
       }
       return show(next, id)
     }
@@ -132,7 +130,7 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       const partner = a.with ?? (s.current !== a.id ? s.current : s.mru.find((x) => x !== a.id && has(s, x))) ?? null
       if (!partner || partner === a.id || !has(s, a.id) || !has(s, partner)) return s
       const split: [string, string] = a.side === 'left' ? [a.id, partner] : [partner, a.id]
-      const focus = a.focus && split.includes(a.focus) ? a.focus : a.id
+      const focus = a.focus && has(s, a.focus) ? a.focus : a.id // a restored group can wait while another tab is in front
       return { ...s, split, current: focus, shown: a.quiet ? s.shown : true, mru: touch(touch(s.mru, partner), focus) }
     }
     case 'move': {
@@ -176,13 +174,13 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
 /** ⌘⇧\: split the focused item with the one viewed before it (it goes on the left), or leave the split. */
 export function toggleSplit(): void {
   const s = get()
-  if (s.split) { stageDispatch({ t: 'unsplit' }); return }
+  if (s.split && s.current && s.split.includes(s.current)) { stageDispatch({ t: 'unsplit' }); return }
   const cur = s.current, prev = s.mru.find((x) => x !== cur && has(s, x))
   if (cur && prev) stageDispatch({ t: 'split', id: prev, with: cur, side: 'left', focus: cur })
 }
 
 /** The ids on show, left to right. */
-export const shownIds = (s: StageState): string[] => (!s.shown || !s.current ? [] : s.split ?? [s.current])
+export const shownIds = (s: StageState): string[] => (!s.shown || !s.current ? [] : s.split?.includes(s.current) ? s.split : [s.current])
 export const itemOf = (s: StageState, id: string | null | undefined): StageItem | undefined => (id ? s.items.find((i) => i.id === id) : undefined)
 export const currentItem = (s: StageState): StageItem | undefined => itemOf(s, s.current)
 
@@ -247,7 +245,7 @@ export function sanitizeState(raw: unknown): StageState {
   const pair = old ? leaves(r.layout).map(idOf).filter((x): x is string => !!x) : Array.isArray(r.split) ? r.split.map(idOf).filter((x): x is string => !!x) : []
   if (pair.length >= 2 && pair[0] !== pair[1]) {
     split = [pair[0]!, pair[1]!]
-    if (!current || !split.includes(current)) current = split[0]
+    if (!current) current = split[0]
   }
   const mru = [...(Array.isArray(r.mru) ? r.mru.filter((x): x is string => str(x) && ids.has(x)) : []), ...items.map((i) => i.id)].filter((x, i, a) => a.indexOf(x) === i)
   // The old workbench always showed something (a chat pane counted): the Stage is open only when the focused pane was an item.

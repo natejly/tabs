@@ -39,7 +39,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
 
     // 2. A Browser page: its own icon (fetched by main, shown as a data: image), not the globe.
     await page.keyboard.press('ControlOrMeta+t')
-    { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+    { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
     await gotoUrl(page, url)
     await expect(page.locator('.bs-tab', { hasText: 'Icon Fixture' })).toBeVisible()
     const tabIcon = page.locator('.top-rail .bs-tab img.favicon').first() // the strip's tab carries the page's icon
