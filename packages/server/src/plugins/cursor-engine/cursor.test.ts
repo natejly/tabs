@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
-import { NeedsUnattendedModel } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -13,29 +13,35 @@ import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
 import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
 import { events, sessions, type Rec } from '../claude-code/store.js'
-import { cursorEnv, killGroup, parseLine, TEST_HOME, TEST_SDK } from './cli.js'
+import { cursorEnv, HOOK, killGroup, MAX_LINE, once, parseLine, startWorker, TEST_HOME, TEST_SDK, WORKER_CMD } from './cli.js'
+import { hookCalls, prepareHome, startHookServer } from './hooks.js'
 import './index.js' // registers the engine
 import { cancelLogin, loginState, logout, safeUrl, startLogin } from './login.js'
-import { cursorQuery, failure, HINT, tripwire, toolUse } from './query.js'
+import { cursorQuery, deps, failure, HINT, START_CARD, tripwire, toolUse } from './query.js'
 import { cursorStatus, resetStatus } from './status.js'
 
 const FAKE = path.join(import.meta.dirname, 'fakesdk.mjs')
+const BIGLINE = path.join(import.meta.dirname, 'evil', 'bigline.mjs')
 let home: string
+let state: string
 let logFile: string
 const lines = (): Record<string, any>[] => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
 const alive = (p: number): boolean => { try { process.kill(p, 0); return true } catch { return false } }
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 before(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'cursor-home-'))
+  state = path.join(home, 'state')
+  fs.mkdirSync(state)
   logFile = path.join(home, 'fake.log')
-  Object.assign(process.env, { [TEST_SDK]: FAKE, [TEST_HOME]: home, FAKE_CURSOR_LOG: logFile })
+  Object.assign(process.env, { [TEST_SDK]: FAKE, [TEST_HOME]: home, FAKE_CURSOR_LOG: logFile, FAKE_CURSOR_STATE: state })
 })
 after(() => {
-  for (const k of [TEST_SDK, TEST_HOME, 'FAKE_CURSOR_LOG', 'FAKE_CURSOR_AUTH', 'FAKE_CURSOR_LOGIN_MS', 'FAKE_CURSOR_LOGIN_URL']) delete process.env[k]
+  for (const k of [TEST_SDK, TEST_HOME, 'FAKE_CURSOR_LOG', 'FAKE_CURSOR_STATE', 'FAKE_CURSOR_AUTH', 'FAKE_CURSOR_NOHOOKS', 'FAKE_CURSOR_LOGIN_MS', 'FAKE_CURSOR_LOGIN_URL']) delete process.env[k]
   fs.rmSync(home, { recursive: true, force: true })
 })
 
-// ---- pure: tool mapping, the failure words, the tripwire, the env ----
+// ---- pure: tool mapping, failure words, tripwire, hook classification, env ----
 test('toolUse: Cursor tools become the Claude-named tools the cards know; odd or unknown input never throws', () => {
   const cwd = '/w/repo'
   assert.deepEqual(toolUse(cwd, 'shell', { command: 'ls' }), { name: 'Bash', input: { command: 'ls' } })
@@ -56,43 +62,119 @@ test('failure: an auth error says how to sign in, a rate limit says so, anything
   assert.equal(failure(undefined), 'Cursor failed')
 })
 
-test('tripwire: a force push, a hard reset and an edit outside the folder trip it; ordinary work does not', () => {
+test('tripwire: the full Claude Code danger check (force push, hard reset, delete outside the folder) and edits outside trip it; ordinary work does not', () => {
   const cwd = fs.realpathSync(os.tmpdir())
-  assert.match(tripwire(cwd, { name: 'Bash', input: { command: 'cd x && git push --force origin main' } }) ?? '', /force push/)
-  assert.match(tripwire(cwd, { name: 'Bash', input: { command: 'git reset --hard HEAD~1' } }) ?? '', /hard reset/)
-  assert.match(tripwire(cwd, { name: 'Write', input: { file_path: '/etc/hosts' } }) ?? '', /outside the session folder/)
-  assert.match(tripwire(cwd, { name: 'Edit', input: { file_path: path.join(cwd, '..', 'x') } }) ?? '', /outside/)
-  assert.equal(tripwire(cwd, { name: 'Bash', input: { command: 'git push origin main' } }), undefined)
-  assert.equal(tripwire(cwd, { name: 'Write', input: { file_path: path.join(cwd, 'ok.txt') } }), undefined)
-  assert.equal(tripwire(cwd, { name: 'Read', input: { file_path: '/etc/hosts' } }), undefined) // reads are not edits
+  const sh = (c: string) => tripwire(cwd, toolUse(cwd, 'shell', { command: c }))
+  for (const c of ['git push -f', 'git push origin +main', 'git push --force-with-lease', 'cd x && git push --force origin main', 'git reset --hard HEAD~1', 'sh -c "git push -f"', 'rm -rf /etc/x', 'rm -rf ~/x', 'cd .. && rm -rf ../x', 'rm ../../x']) assert.ok(sh(c), c)
+  for (const c of ['git push origin main', 'git status', 'rm build/x.o', 'rm ./tmp.txt', 'echo hi > out.txt']) assert.equal(sh(c), undefined, c)
+  assert.match(tripwire(cwd, toolUse(cwd, 'delete', { path: '/etc/hosts' })) ?? '', /delete outside the session folder/)
+  assert.match(tripwire(cwd, toolUse(cwd, 'delete', { path: '../../x' })) ?? '', /delete outside/)
+  assert.equal(tripwire(cwd, toolUse(cwd, 'delete', { path: 'sub/x' })), undefined)
+  assert.match(tripwire(cwd, toolUse(cwd, 'write', { path: '/etc/hosts' })) ?? '', /outside the session folder/)
+  assert.match(tripwire(cwd, toolUse(cwd, 'edit', { path: '../x' })) ?? '', /outside/)
+  assert.equal(tripwire(cwd, toolUse(cwd, 'write', { path: 'ok.txt' })), undefined)
+  assert.equal(tripwire(cwd, toolUse(cwd, 'read', { path: '/etc/hosts' })), undefined) // reads are not edits
 })
 
-test('parseLine: only one JSON object is an event; junk, arrays and scalars are ignored', () => {
-  assert.deepEqual(parseLine('{"ev":"ready"}'), { ev: 'ready' })
-  for (const l of ['', 'not json', '[1,2]', '42', 'null', '"s"', '{"ev"']) assert.equal(parseLine(l), undefined, l)
+test('hookCalls: shell, edits, deletes and unknown tools are gated; reads inside and the todo list are not; a pathless write asks about the root', () => {
+  const cwd = '/w/repo'
+  const c = (p: Record<string, unknown>) => hookCalls(cwd, p)
+  assert.deepEqual(c({ hook_event_name: 'beforeShellExecution', command: 'ls', cwd: '/w/repo', tool_use_id: 'a' }), { id: 'a', calls: [{ toolName: 'Bash', input: { command: 'ls' } }] })
+  assert.equal(c({ hook_event_name: 'beforeShellExecution', command: 'ls', cwd: '/etc' }).calls[0]!.input.command, 'cd /etc && ls')
+  assert.equal(c({ hook_event_name: 'preToolUse', tool_name: 'Shell', tool_input: { command: 'make' } }).calls[0]!.input.command, 'make')
+  assert.deepEqual(c({ hook_event_name: 'preToolUse', tool_name: 'Write', tool_input: { path: 'a.txt', fileText: 'x' } }).calls, [{ toolName: 'Write', input: { file_path: '/w/repo/a.txt', content: 'x' } }])
+  assert.equal(c({ hook_event_name: 'preToolUse', tool_name: 'StrReplace', tool_input: { path: '/etc/hosts' } }).calls[0]!.toolName, 'Edit')
+  assert.equal(c({ hook_event_name: 'preToolUse', tool_name: 'Delete', tool_input: { path: 'x' } }).calls[0]!.input.command, 'rm /w/repo/x')
+  assert.equal(c({ hook_event_name: 'preToolUse', tool_name: 'MysteryTool', tool_input: {} }).calls[0]!.input.file_path, '/') // unknown = a write, asked about the root
+  assert.deepEqual(c({ hook_event_name: 'preToolUse', tool_name: 'TodoWrite', tool_input: {} }).calls, [])
+  assert.deepEqual(c({ hook_event_name: 'preToolUse', tool_name: 'Read', tool_input: {} }).calls, [])
+  assert.equal(c({ hook_event_name: 'preToolUse', tool_name: 'Read', tool_input: { path: '/etc/hosts' } }).calls[0]!.toolName, 'Read') // outside the folder: the gate decides
+  for (const bad of [undefined, null, 7, 'x', []]) assert.doesNotThrow(() => hookCalls(cwd, bad))
 })
 
-test('cursorEnv: no key, token or BOATHOUSE_ variable reaches the worker (so none reaches the agent\'s shell); HOME is the test home', () => {
-  const e = cursorEnv({ PATH: '/bin', HOME: '/real/home', CURSOR_API_KEY: 'k', OPENAI_API_KEY: 'k', GITHUB_TOKEN: 't', BOATHOUSE_TOKEN: 'b', BOATHOUSE_DATA_ROOT: '/d', LANG: 'C' })
-  assert.deepEqual(Object.keys(e).filter((k) => /KEY|TOKEN|BOATHOUSE/.test(k)), [])
+test('cursorEnv: keys, tokens, agent sockets, loader hooks, cloud and password-manager credentials and the SDK endpoint overrides never reach the worker or its shell', () => {
+  const base: Record<string, string> = { PATH: '/bin', HOME: '/real/home', LANG: 'C', SSH_AUTH_SOCK: '/tmp/ssh.sock', NODE_OPTIONS: '--require /evil.js', CURSOR_BACKEND_URL: 'http://localhost:1', CURSOR_WEBSITE_URL: 'https://x', CURSOR_API_KEY: 'k', GIT_ASKPASS: '/askpass', GIT_SSH_COMMAND: 'ssh -i k', OP_SESSION_my: 'op', AWS_PROFILE: 'prod', AWS_REGION: 'us', AWS_SESSION_TOKEN: 't', AZURE_CLIENT_ID: 'c', GOOGLE_CLIENT_ID: 'id', GCLOUD_PROJECT: 'p', CLOUDSDK_CONFIG: '/g', KUBECONFIG: '/k', DOCKER_HOST: 'unix:///x', VAULT_ADDR: 'https://v', OPENAI_API_KEY: 'k', GH_TOKEN: 'g', BOATHOUSE_TOKEN: 'b', DYLD_INSERT_LIBRARIES: '/x', DATABASE_URL: 'postgres://u:p@h/db' }
+  const e = cursorEnv(base)
+  const dropped = Object.keys(base).filter((k) => !(k in e)).sort()
+  assert.deepEqual(dropped, Object.keys(base).filter((k) => !['PATH', 'HOME', 'LANG'].includes(k)).sort())
   assert.equal(e.PATH, '/bin')
   assert.equal(e.HOME, path.join(home, 'home')) // under the seam, never the real one
   assert.equal(e.NO_OPEN_BROWSER, '1')
+  assert.equal(cursorEnv(base, '/private/h').HOME, '/private/h')
+  assert.equal(cursorEnv({ FAKE_CURSOR_AUTH: 'none' }).FAKE_CURSOR_AUTH, 'none') // the test seam survives
 })
 
-test('the plugin never touches Cursor credentials: no .cursor path or auth file in its code', () => {
-  for (const f of ['cli.ts', 'login.ts', 'query.ts', 'status.ts', 'index.ts', 'worker.mjs']) {
+test('the plugin never reads Cursor credentials: the only .cursor access is making a link to the SDK\'s sign-in and writing our own hooks.json', () => {
+  for (const f of ['cli.ts', 'login.ts', 'query.ts', 'status.ts', 'index.ts', 'worker.mjs', 'hook.mjs', 'hooks.ts']) {
     const code = fs.readFileSync(path.join(import.meta.dirname, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '')
-    assert.ok(!/['"`/]\.cursor|auth\.json/.test(code), f) // a path into ~/.cursor or its auth file; homedir() alone is only for finding Node
+    assert.ok(!/auth\.json/.test(code), f)
+    for (const l of code.split('\n')) if (/\.cursor/.test(l)) assert.ok(!/readFile|readdir|createReadStream|readlink|realpath|copyFile|cpSync/.test(l), `${f}: ${l.trim()}`)
   }
 })
 
-// ---- the engine, through the runner, against the fake SDK ----
-interface H { ctx: Ctx; proj: string; agentId: string; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec }
+test('prepareHome: a private HOME whose user layer holds our fail-closed hooks, with a link (not a read) to the SDK sign-in', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cur-ph-'))
+  try {
+    const h = prepareHome({ dir, realHome: '/nonexistent-real-home', node: "/n o/node", hook: '/x/hook.mjs', sock: '/tmp/s.sock', token: 'tok123' })
+    assert.equal(h, path.join(dir, 'home'))
+    const cfg = JSON.parse(fs.readFileSync(path.join(h, '.cursor', 'hooks.json'), 'utf8'))
+    assert.equal(cfg.version, 1)
+    for (const ev of ['preToolUse', 'beforeShellExecution']) assert.deepEqual(cfg.hooks[ev], [{ command: "'/n o/node' '/x/hook.mjs' '/tmp/s.sock' tok123", timeout: 3600, failClosed: true }])
+    assert.equal(fs.readlinkSync(path.join(h, '.cursor', 'sdk')), '/nonexistent-real-home/.cursor/sdk')
+    assert.equal(fs.statSync(path.join(h, '.cursor', 'hooks.json')).mode & 0o777, 0o600)
+    prepareHome({ dir, realHome: '/nonexistent-real-home', node: 'n', hook: 'h', sock: 's', token: 't2' }) // a second boot rewrites the hooks, keeps the link
+    assert.match(fs.readFileSync(path.join(h, '.cursor', 'hooks.json'), 'utf8'), /t2/)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+// ---- the hook: every failure is a deny ----
+const runHook = (sock: string, token: string, payload: string): Promise<{ code: number | null; out: any }> => new Promise((resolve) => {
+  const c = spawn(process.execPath, [HOOK, sock, token], { stdio: ['pipe', 'pipe', 'ignore'] })
+  let out = ''
+  c.stdout.on('data', (b) => (out += b))
+  c.stdin.end(payload)
+  c.on('close', (code) => resolve({ code, out: (() => { try { return JSON.parse(out) } catch { return out } })() }))
+})
+
+test('the hook command: allow only when Boathouse says so; no socket, a bad token, a malformed request or a closed connection are all a deny with exit 2', async () => {
+  const seen: unknown[] = []
+  const srv = await startHookServer(async (p) => { seen.push(p); return (p as { tool_name?: string }).tool_name === 'Read' ? { allow: true } : { allow: false, message: 'not now' } })
+  try {
+    const ok = await runHook(srv.sock, srv.token, JSON.stringify({ tool_name: 'Read' }))
+    assert.deepEqual([ok.code, ok.out.permission], [0, 'allow'])
+    const no = await runHook(srv.sock, srv.token, JSON.stringify({ tool_name: 'Shell' }))
+    assert.deepEqual([no.code, no.out.permission, no.out.user_message], [2, 'deny', 'not now'])
+    const bad = await runHook(srv.sock, 'wrong-token', JSON.stringify({ tool_name: 'Read' }))
+    assert.deepEqual([bad.code, bad.out.permission], [2, 'deny'])
+    assert.equal(seen.length, 2, 'a wrong token never reaches the decision')
+    assert.equal((await runHook(srv.sock, srv.token, 'not json')).code, 2)
+    assert.equal(fs.statSync(path.dirname(srv.sock)).mode & 0o777, 0o700, 'the socket directory is private')
+  } finally { srv.close() }
+  const gone = await runHook(srv.sock, srv.token, JSON.stringify({ tool_name: 'Read' })) // server closed: nothing to ask
+  assert.deepEqual([gone.code, gone.out.permission], [2, 'deny'])
+  const throwing = await startHookServer(async () => { throw new Error('boom') })
+  try { assert.deepEqual((await runHook(throwing.sock, throwing.token, '{}')).out.permission, 'deny') } finally { throwing.close() }
+})
+
+test('the hook server withdraws an ask when its hook goes away (Stop, timeout)', async () => {
+  let aborted = false
+  const srv = await startHookServer((_p, signal) => new Promise((res) => signal.addEventListener('abort', () => { aborted = true; res({ allow: false, message: 'gone' }) })))
+  try {
+    const c = spawn(process.execPath, [HOOK, srv.sock, srv.token], { stdio: ['pipe', 'ignore', 'ignore'] })
+    c.stdin.end('{}')
+    await sleep(300)
+    c.kill('SIGKILL')
+    await waitFor(() => aborted, 5000)
+  } finally { srv.close() }
+})
+
+// ---- the engine, through the runner, against the fake SDK (with its hook runner) ----
+interface H { ctx: Ctx; proj: string; agentId: string; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; settle(id: string, allow?: (w: Record<string, any>) => boolean, until?: () => boolean): Promise<void> }
+const START = 'mcp__cursor__start_session'
 function t(name: string, fn: (x: H) => Promise<void>): void {
   test(name, async () => {
     fs.rmSync(logFile, { force: true })
-    fs.rmSync(path.join(home, 'home', 'fake-cursor-auth'), { force: true })
+    for (const f of ['fake-cursor-auth', 'fake-agents.json']) fs.rmSync(path.join(state, f), { force: true })
     const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
     const proj = path.join(root, 'proj')
     fs.mkdirSync(proj)
@@ -106,6 +188,22 @@ function t(name: string, fn: (x: H) => Promise<void>): void {
       ctx, proj, agentId,
       start: async (over = {}) => { const r = newRec(agentId, proj, { origin: 'user', engine: 'cursor', ...over }); await startSession(ctx, r); return r.id },
       get: (id) => sessions(ctx).get(id)!,
+      // Answers every approval card until the session is idle or failed; the start card is allowed unless the test says otherwise.
+      settle: async (id, allow = () => true, until) => {
+        const t0 = Date.now()
+        const turns0 = x.get(id).turns
+        for (;;) {
+          const r = x.get(id)
+          if (until?.()) return
+          // An idle session may be closed again between two polls (state "stopped" after a turn that ran): that is done too.
+          if (r.state === 'idle' || r.state === 'failed' || (r.state === 'stopped' && r.turns > turns0)) return
+          const a = r.waiting?.approvalId
+          // Answered on every poll while a card shows: an identical ask later has the same id, and a settled id is ignored.
+          if (a) try { ctx.approvals.resolve(a, allow(r.waiting as never) ? 'allow-once' : 'deny') } catch { /* already settled */ }
+          if (Date.now() - t0 > 40_000) throw new Error(`stuck: ${r.state} ${JSON.stringify(r.waiting)} live=${r.live} err=${r.error} ${notes(x, id).slice(-6).join(' | ')}`)
+          await sleep(40)
+        }
+      },
     }
     try { await fn(x) } finally {
       for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {})
@@ -115,58 +213,129 @@ function t(name: string, fn: (x: H) => Promise<void>): void {
     }
   })
 }
-const idle = (x: H, id: string): Promise<void> => waitFor(() => x.get(id).state === 'idle' || x.get(id).state === 'failed', 30_000)
 const notes = (x: H, id: string): string[] => events(x.ctx, id, 0, 300).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
+const tool = (w: Record<string, any>): string => String(w.toolName)
 
-t('start, message, finish: a prompt streams back, tokens are recorded, the agent is created sandboxed with Auto-review and without the repo\'s own settings', async (x) => {
+t('start, message, finish: a card names the limit first, then the agent runs with the restricted tools, our hooks and a private HOME; tokens are recorded', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
-  await idle(x, id)
+  await waitFor(() => x.get(id).waiting?.toolName === START, 20_000)
+  assert.match(JSON.stringify(x.get(id).waiting), /cannot prove/) // the card says Boathouse cannot prove every path is gated
+  assert.ok(START_CARD.includes('cannot prove'))
+  await x.settle(id)
   assert.equal(x.get(id).error, undefined)
   assert.equal(x.get(id).engine, 'cursor')
   assert.ok(x.get(id).sdkSessionId?.startsWith('agent-'))
-  assert.ok(x.get(id).turns >= 1)
   assert.deepEqual(x.get(id).tokens, { input: 15, output: 10, cacheRead: 5, cacheWrite: 0 })
   assert.ok(events(x.ctx, id, 0, 300).some((e) => /Hello from fake Cursor: say hello/.test(JSON.stringify(e))), 'the reply reached the transcript')
   const create = lines().find((l) => l.create)!.create
   assert.equal(create.local.cwd, x.proj)
   assert.equal(create.local.sandboxOptions.enabled, true)
-  assert.equal(create.local.autoReview, true)
-  assert.ok(Array.isArray(create.local.settingSources) && !create.local.settingSources.includes('project'))
+  assert.deepEqual(create.local.settingSources, ['user', 'team', 'mdm']) // never 'project' or 'plugins'
+  assert.deepEqual(create.tools, ['shell', 'read', 'edit', 'grep', 'glob', 'ls', 'readLints', 'updateTodos', 'readTodos']) // no task, mcp, applyAgentDiff, computer use or web fetch
   assert.deepEqual(create.model, { id: 'default' })
+  const cfg = JSON.parse(fs.readFileSync(path.join(x.ctx.cfg.dataRoot, 'cursor', 'sessions', id, 'home', '.cursor', 'hooks.json'), 'utf8'))
+  assert.equal(cfg.hooks.preToolUse[0].failClosed, true)
   assert.ok(lines().some((l) => typeof l.send === 'string' && l.send.includes(HINT.slice(0, 40))), 'the first message carries the engine hint')
 })
 
-t('a model Cursor lists is used (by id or alias); one it does not list falls to its default with a line saying so', async (x) => {
+t('refusing the start card ends the session before anything starts', async (x) => {
+  const id = await x.start({ prompt: 'say hi' })
+  await x.settle(id, (w) => tool(w) !== START)
+  assert.equal(x.get(id).state, 'failed')
+  assert.match(x.get(id).error ?? '', /not allowed to start/)
+  assert.ok(!lines().some((l) => l.create))
+})
+
+t('a model Cursor lists is used (by id or alias); one it does not list falls to its default', async (x) => {
   const a = await x.start({ prompt: 'say hi', model: 'fm' })
-  await idle(x, a)
+  await x.settle(a)
   assert.equal(lines().find((l) => l.create)!.create.model.id, 'fake-model')
   fs.rmSync(logFile, { force: true })
   const b = await x.start({ prompt: 'say hi', model: 'sonnet' })
-  await idle(x, b)
+  await x.settle(b)
   assert.equal(lines().find((l) => l.create)!.create.model.id, 'default')
   assert.equal(x.get(b).error, undefined)
 })
 
 t('a second message starts a new turn on the same agent; stop then resume continues that agent', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
-  await idle(x, id)
+  await x.settle(id)
   const agent = x.get(id).sdkSessionId!
   const turns = x.get(id).turns
   await steer(x.ctx, id, 'say more')
   await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 30_000)
   await stop(x.ctx, id)
   assert.equal(x.get(id).live, false)
+  await sleep(1500) // stop() starts an unawaited `measure` that saves the rec after a git read; a resume racing it can be overwritten by its stale copy (runner behaviour, not the engine's)
   const before = x.get(id).turns
   await resume(x.ctx, id, 'say hello again')
-  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
+  await x.settle(id)
+  await waitFor(() => x.get(id).turns > before, 30_000)
   assert.equal(x.get(id).sdkSessionId, agent)
-  assert.ok(lines().some((l) => l.resume === agent && l.options.local.cwd === x.proj && l.options.local.sandboxOptions.enabled === true), 'resume keeps the sandbox on')
+  const r = lines().find((l) => l.resume === agent)!
+  assert.equal(r.options.local.cwd, x.proj)
+  assert.deepEqual(r.options.local.settingSources, ['user', 'team', 'mdm'])
+  assert.equal(r.options.local.sandboxOptions.enabled, true)
+})
+
+// ---- approvals: every shell command and file write reaches the gate through the hook ----
+t('approvals: a shell command asks first with its exact text; approving runs it, denying runs nothing, and the hook answered each', async (x) => {
+  const id = await x.start({ prompt: 'SHELL: echo hi > out.txt' })
+  let card = ''
+  await x.settle(id, (w) => { if (tool(w) === 'Bash') card = JSON.stringify(w); return true })
+  assert.match(card, /echo hi > out\.txt/)
+  assert.equal(fs.readFileSync(path.join(x.proj, 'out.txt'), 'utf8').trim(), 'hi')
+  assert.ok(lines().some((l) => l.hook === 'beforeShellExecution' && l.permission === 'allow'))
+  assert.equal(x.get(id).error, undefined)
+  const no = await x.start({ prompt: 'SHELL: echo no > nope.txt' })
+  await x.settle(no, (w) => tool(w) !== 'Bash')
+  assert.equal(fs.existsSync(path.join(x.proj, 'nope.txt')), false)
+  assert.ok(lines().some((l) => l.hook && l.permission === 'deny'))
+  assert.ok(!lines().some((l) => l.ran === 'echo no > nope.txt'), 'the command never ran')
+  assert.equal(x.get(no).state, 'idle') // a denied command is not a failed session
+})
+
+t('approvals: a file write asks (Write, absolute path); a write outside the folder asks about that path and deny leaves no file', async (x) => {
+  const id = await x.start({ prompt: 'PATCH: yes.txt=hello' })
+  await x.settle(id)
+  assert.ok(lines().some((l) => l.hook === 'preToolUse' && l.permission === 'allow'), 'the hook asked and was answered (a plain file in the worktree follows the policy, so it may need no card)')
+  assert.equal(fs.readFileSync(path.join(x.proj, 'yes.txt'), 'utf8'), 'hello')
+  const outside = path.join(fs.realpathSync(os.tmpdir()), `cursor-outside-${process.pid}.txt`)
+  try {
+    const o = await x.start({ prompt: `WRITEOUT: ${outside}=nope` })
+    let asked = ''
+    await x.settle(o, (w) => { if (tool(w) !== START) asked = JSON.stringify(w); return tool(w) === START })
+    assert.ok(asked.includes(outside), asked)
+    assert.equal(fs.existsSync(outside), false)
+  } finally { fs.rmSync(outside, { force: true }) }
+})
+
+t('approvals: a force push shown to the gate follows the normal rules (it asks even when the Bot skips permissions), and deny runs nothing', async (x) => {
+  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+  const id = await x.start({ prompt: 'SHELL: git push --force origin main > pushed.txt' })
+  let asked = false
+  await x.settle(id, (w) => { if (tool(w) === 'Bash') { asked = true; return false } return true })
+  assert.ok(asked, 'the force-push floor still asks')
+  assert.ok(!lines().some((l) => l.ran))
+})
+
+t('canary: a build whose hooks did not load is caught at its first command, killed, and the error says it may already have run', async (x) => {
+  process.env.FAKE_CURSOR_NOHOOKS = '1'
+  try {
+    const id = await x.start({ prompt: 'SHELL: echo ungated > ungated.txt; sleep 300' })
+    await x.settle(id)
+    assert.equal(x.get(id).state, 'failed')
+    assert.match(x.get(id).error ?? '', /never saw.*gate is not active.*may already have run/s)
+    await waitFor(() => !alive(x.get(id).pid!), 8000)
+    const ran = lines().find((l) => l.ran)
+    if (ran) await waitFor(() => !alive(ran.pid), 8000) // the shell it started died with the worker's group
+  } finally { delete process.env.FAKE_CURSOR_NOHOOKS }
 })
 
 t('stop kills the worker and the shell it started (process groups), and nothing is left running', async (x) => {
   const pidFile = path.join(x.proj, 'cmd.pid')
   const id = await x.start({ prompt: `SHELL: echo $$ > ${pidFile}; sleep 300` })
-  await waitFor(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim() !== '', 15_000)
+  await x.settle(id, undefined, () => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim() !== '')
   const cmd = Number(fs.readFileSync(pidFile, 'utf8').trim())
   const worker = x.get(id).pid!
   assert.ok(alive(worker) && alive(cmd))
@@ -174,58 +343,137 @@ t('stop kills the worker and the shell it started (process groups), and nothing 
   await waitFor(() => !alive(worker) && !alive(cmd), 8000)
 })
 
-t('boot recovery: isProcess recognises the worker (and not an unrelated pid), kill reaps it', async (x) => {
+t('boot recovery: isProcess matches the worker exactly (and not another process that mentions the path), kill reaps its group', async (x) => {
   const id = await x.start({ prompt: 'say hi' })
-  await idle(x, id)
+  await x.settle(id)
   const pid = x.get(id).pid!
   const eng = engineFor({ engine: 'cursor' })!
   assert.equal(eng.isProcess(pid), true)
+  const decoy = spawn(process.execPath, ['-e', 'setTimeout(()=>{},60000)', path.join(os.tmpdir(), 'x/plugins/cursor-engine/worker.mjs')], { stdio: 'ignore' })
   const other = spawn('sleep', ['313'], { stdio: 'ignore' })
   try {
+    assert.equal(eng.isProcess(decoy.pid!), false) // a path argument alone is not our command line
     assert.equal(eng.isProcess(other.pid!), false)
     eng.kill!(pid)
     await waitFor(() => !alive(pid), 5000)
-  } finally { try { process.kill(other.pid!, 'SIGKILL') } catch { /* gone */ } }
+  } finally { for (const p of [decoy.pid!, other.pid!]) try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
 })
 
-// ---- approvals: Cursor's SDK has no callback, so nothing is asked; what Boathouse can still do ----
-t('approvals: enforcesAsk is false and no approval card is ever raised: a shell command and a file write simply run (inside the sandbox)', async (x) => {
-  assert.equal(engineFor({ engine: 'cursor' })!.enforcesAsk, false)
-  const id = await x.start({ prompt: 'SHELL: echo hi > out.txt' })
-  await idle(x, id)
-  assert.equal(x.get(id).error, undefined)
-  assert.equal(x.get(id).waiting, undefined)
-  assert.equal(fs.readFileSync(path.join(x.proj, 'out.txt'), 'utf8').trim(), 'hi')
-  assert.ok(!notes(x, id).some((n) => /Waiting for approval/.test(n)), notes(x, id).join('\n'))
-  const w = await x.start({ prompt: 'PATCH: yes.txt=hello' })
-  await idle(x, w)
-  assert.equal(fs.readFileSync(path.join(x.proj, 'yes.txt'), 'utf8'), 'hello')
-  assert.ok(!notes(x, w).some((n) => /Waiting for approval/.test(n)))
-  assert.match(HINT, /cannot make Cursor ask/) // the session says so to the Bot
+test('WORKER_CMD: our exact command line, from source or the packaged Resources; nothing looser', () => {
+  assert.ok(WORKER_CMD.test('/usr/local/bin/node /w/packages/server/src/plugins/cursor-engine/worker.mjs session abc-123'))
+  assert.ok(WORKER_CMD.test('/opt/homebrew/bin/node /Applications/Boathouse.app/Contents/Resources/server/cursor-worker.mjs session s_1 /t/fakesdk.mjs'))
+  for (const c of ['node /x/plugins/cursor-engine/worker.mjs', 'node -e x /x/plugins/cursor-engine/worker.mjs', 'node /x/plugins/cursor-engine/worker.mjs session', 'vim /x/plugins/cursor-engine/worker.mjs session a', 'node /x/other/worker.mjs session a', 'node /x/plugins/cursor-engine/worker.mjs session a b c']) assert.equal(WORKER_CMD.test(c), false, c)
 })
 
-t('tripwire: a force push is stopped as it starts, and the session says why', async (x) => {
-  const id = await x.start({ prompt: 'SHELL: git push --force origin main > pushed.txt' })
-  await idle(x, id)
-  assert.match(x.get(id).error ?? '', /Stopped: Cursor started a force push or hard reset/)
-  assert.ok(!lines().some((l) => l.ran), 'the command never ran')
-  assert.equal(fs.existsSync(path.join(x.proj, 'pushed.txt')), false)
-})
-
-t('tripwire: a file written outside the session folder is stopped before it lands', async (x) => {
-  const outside = path.join(fs.realpathSync(os.tmpdir()), `cursor-outside-${process.pid}.txt`)
+// ---- a worker we control: any event line can be fed to cursorQuery ----
+function fakeWorker() {
+  const listeners: ((l: string) => void)[] = []
+  const writes: Record<string, unknown>[] = []
+  let exit!: (c: number | null) => void
+  const w = { pid: 999999, proc: {} as never, exited: new Promise<number | null>((r) => (exit = r)), killed: 0, kill() { w.killed++; exit(null) }, write(o: Record<string, unknown>) { writes.push(o); if (o.op === 'open') setImmediate(() => emit({ ev: 'ready', agentId: 'agent-x' })) }, onLine(f: (l: string) => void) { listeners.push(f) } }
+  const emit = (o: unknown) => { for (const f of listeners) f(typeof o === 'string' ? o : JSON.stringify(o)) }
+  return { w, writes, emit }
+}
+type Hook = (payload: Record<string, unknown>) => Promise<{ code: number | null; out: any }>
+/** Feeds worker events into cursorQuery. `pre` runs first with a function that asks the engine's own hook socket (as Cursor's hook command would), so the gate has "seen" those calls. */
+async function drive(evs: unknown[], extra: { tainted?: boolean; source?: string } = {}, gate: (name: string) => boolean = () => true, pre?: (hook: Hook) => Promise<void>) {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const fw = fakeWorker()
+  const orig = deps.start
+  let homeDir = ''
+  deps.start = ((_m: unknown, _c: unknown, _e: unknown, o: { home?: string }) => { homeDir = o.home ?? ''; return fw.w }) as never
+  const out: any[] = []
   try {
-    const id = await x.start({ prompt: `WRITEOUT: ${outside}=nope` })
-    await idle(x, id)
-    assert.match(x.get(id).error ?? '', /outside the session folder/)
-    assert.equal(fs.existsSync(outside), false)
-  } finally { fs.rmSync(outside, { force: true }) }
+    const rec = { id: 'r1', cwd: root, source: 'user', agentId: ctx.agents.ensureMain().id, ...extra } as unknown as Rec
+    let push!: () => void
+    const prompt = (async function* () { yield { type: 'user', message: { role: 'user', content: 'go' } } as never; await new Promise<void>((r) => (push = r)) })()
+    const asked: string[] = []
+    const canUseTool = async (name: string) => { asked.push(name); return gate(name) ? { behavior: 'allow' } : { behavior: 'deny', message: 'no' } }
+    const q = cursorQuery(ctx, rec, { prompt, options: { cwd: root, stderr: () => undefined, canUseTool } as never }) as any
+    const reader = (async () => { for await (const m of q) out.push(m) })().catch((e) => out.push({ thrown: e instanceof Error ? e : new Error(String(e)) }))
+    await waitFor(() => fw.writes.some((x) => x.op === 'send') || out.some((m) => m.thrown) || fw.w.killed > 0, 5000).catch(() => undefined)
+    if (pre) {
+      const cmd = JSON.parse(fs.readFileSync(path.join(homeDir, '.cursor', 'hooks.json'), 'utf8')).hooks.preToolUse[0].command as string
+      const [, sock, token] = /'([^']+)' (\w+)$/.exec(cmd)!
+      await pre((p) => runHook(sock!, token!, JSON.stringify(p)))
+    }
+    for (const e of evs) fw.emit(e)
+    if (!evs.some((e) => (e as any)?.ev === 'result')) fw.emit({ ev: 'result', status: 'finished', usage: { inputTokens: 1 } })
+    await sleep(100)
+    q.close(); push?.(); await reader
+    return { writes: fw.writes, out, killed: fw.w.killed, rec, asked, root }
+  } finally { deps.start = orig; cleanup() }
+}
+const tc = (id: string, name: string, args: unknown, status = 'running') => ({ ev: 'msg', m: { type: 'tool_call', call_id: id, name, status, args } })
+const say = (text: string) => ({ ev: 'msg', m: { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } } })
+const errorsOf = (out: any[]): string => out.flatMap((m) => (m.type === 'result' ? (m.errors ?? []) : m.thrown ? [m.thrown.message] : [])).join(' ')
+
+test('tripwire (backup): every tool_call event is checked, so a full force push after partial args is still caught; the worker is killed at once, not asked to cancel', async () => {
+  const r = await drive([tc('c1', 'shell', { command: 'git pu' }), tc('c1', 'shell', { command: 'git push --force origin main' }), tc('c1', 'shell', { command: 'git push --force origin main' }, 'completed')], {}, () => true,
+    async (hook) => { await hook({ hook_event_name: 'preToolUse', tool_name: 'Shell', tool_use_id: 'c1', tool_input: { command: 'git pu' } }) }) // the hook saw only the partial command
+  assert.ok(r.killed >= 1, 'the worker group was killed')
+  assert.ok(!r.writes.some((x) => x.op === 'cancel'), 'no polite cancel')
+  assert.match(errorsOf(r.out), /force push or hard reset.*may already have run/)
+  assert.ok(!r.out.some((m) => m.type === 'user' && /c1/.test(JSON.stringify(m))), 'no tool result after the trip')
 })
 
-// ---- failure paths ----
-t('malformed events: junk lines and odd stream messages are skipped, the turn still finishes', async (x) => {
+test('tripwire (backup): a delete outside the folder, an edit outside and a danger found only on a completed event all kill the worker', async () => {
+  for (const [name, args, re] of [['delete', { path: '/etc/hosts' }, /delete outside the session folder/], ['write', { path: '/etc/hosts', fileText: 'x' }, /edit outside the session folder/], ['shell', { command: 'rm -rf ~/x' }, /delete outside/]] as const) {
+    const r = await drive([tc('d', name, args)], {}, () => true, async (hook) => { await hook({ hook_event_name: 'preToolUse', tool_name: 'Shell', tool_use_id: 'd', tool_input: { command: 'ls' } }) })
+    assert.ok(r.killed >= 1, name)
+    assert.match(errorsOf(r.out), re, name)
+  }
+  const late = await drive([tc('e', 'shell', { command: 'ls' }), tc('e', 'shell', { command: 'git reset --hard' }, 'completed')], {}, () => true, async (hook) => { await hook({ hook_event_name: 'preToolUse', tool_name: 'Shell', tool_use_id: 'e', tool_input: { command: 'ls' } }) })
+  assert.match(errorsOf(late.out), /force push or hard reset/)
+  assert.ok(late.killed >= 1)
+})
+
+test('canary: a command or edit the hook never reported kills the worker (hooks not loaded), but ones the hook reported pass', async () => {
+  const bad = await drive([tc('s1', 'shell', { command: 'echo hi' })])
+  assert.ok(bad.killed >= 1)
+  assert.match(errorsOf(bad.out), /never saw.*may already have run/s)
+  const seenCmd = await drive([tc('s2', 'shell', { command: 'echo hi' }), tc('s2', 'shell', { command: 'echo hi' }, 'completed')], {}, () => true, async (hook) => { await hook({ hook_event_name: 'beforeShellExecution', command: 'echo hi', cwd: '', tool_use_id: 's2' }) })
+  assert.equal(errorsOf(seenCmd.out), '', 'a command the hook reported is not a canary trip')
+  const reads = await drive([tc('r1', 'read', { path: 'a.txt' }), tc('g1', 'grep', { pattern: 'x' })]) // reads are not mutating: no canary
+  assert.equal(errorsOf(reads.out), '')
+})
+
+test('assistant text: deltas of one reply reach the transcript as ONE message, flushed before a tool call, and result carries the whole final segment', async () => {
+  const r = await drive([say('All tests '), say('pass and '), say('the PR is open.')])
+  const texts = r.out.filter((m) => m.type === 'assistant').map((m) => m.message.content[0].text)
+  assert.deepEqual(texts, ['All tests pass and the PR is open.'])
+  assert.equal(r.out.find((m) => m.type === 'result').result, 'All tests pass and the PR is open.')
+  const mixed = await drive([say('Looking '), say('now.'), tc('t1', 'read', { path: 'a' }), say('Done '), say('here.')])
+  assert.deepEqual(mixed.out.filter((m) => m.type === 'assistant' && m.message.content[0].type === 'text').map((m) => m.message.content[0].text), ['Looking now.', 'Done here.'])
+  assert.equal(mixed.out.find((m) => m.type === 'result').result, 'Done here.')
+})
+
+test('malicious or malformed lines: prototype keys, wrong types and bad numbers neither pollute, throw nor trip', async () => {
+  const r = await drive([
+    '{"__proto__":{"polluted":1},"ev":"msg","m":{"type":"tool_call","call_id":"p","name":"read","args":{"__proto__":{"x":1},"path":["a"]}}}',
+    'not json', '[1,2]', '{"ev":"nonsense"}', { ev: 'msg', m: null }, { ev: 'msg', m: { type: 'tool_call', call_id: 5 } },
+    { ev: 'result', status: 'finished', usage: { inputTokens: 'NaN', outputTokens: -5, cacheReadTokens: Infinity } },
+  ])
+  assert.equal(({} as any).polluted, undefined)
+  assert.ok(Object.values(r.rec.tokens ?? {}).every((v) => Number.isFinite(v) && v >= 0)) // bad numbers become 0
+  assert.equal(errorsOf(r.out), '')
+  assert.ok(!r.out.some((m) => m.thrown))
+})
+
+test('a tainted session is refused at boot (the gate is not proven), and so is background work, before any worker starts', async () => {
+  const t1 = await drive([], { tainted: true })
+  assert.equal(t1.writes.length, 0)
+  assert.ok(t1.out.some((m) => m.thrown instanceof ConfigError && /read content from outside/.test(m.thrown.message)))
+  const t2 = await drive([], { source: 'heartbeat' })
+  assert.equal(t2.writes.length, 0)
+  assert.ok(t2.out.some((m) => m.thrown instanceof NeedsUnattendedModel && m.thrown.code === 'needs_unattended_model'))
+  assert.equal((await drive([], {}, (n) => n !== START)).writes.length, 0) // a refused start card
+})
+
+// ---- failure paths against the shipped fake ----
+t('malformed events from the SDK: junk lines and odd stream messages are skipped, the turn still finishes', async (x) => {
   const id = await x.start({ prompt: 'MALFORMED: go' })
-  await idle(x, id)
+  await x.settle(id)
   assert.equal(x.get(id).state, 'idle')
   assert.equal(x.get(id).error, undefined)
   assert.ok(events(x.ctx, id, 0, 300).some((e) => /survived the junk/.test(JSON.stringify(e))))
@@ -233,7 +481,7 @@ t('malformed events: junk lines and odd stream messages are skipped, the turn st
 
 t('a failed run ends with its message and the sign-in step', async (x) => {
   const id = await x.start({ prompt: 'FAIL now' })
-  await idle(x, id)
+  await x.settle(id)
   assert.match(x.get(id).error ?? '', /refused the sign-in.*Sign in with Cursor/)
 })
 
@@ -241,7 +489,7 @@ t('not signed in: the session fails with the plain sign-in step and nothing runs
   process.env.FAKE_CURSOR_AUTH = 'none'
   try {
     const id = await x.start({ prompt: 'SHELL: echo x > x.txt' })
-    await idle(x, id)
+    await x.settle(id)
     assert.equal(x.get(id).state, 'failed')
     assert.match(x.get(id).error ?? '', /isn't signed in.*Sign in with Cursor/)
     assert.ok(!lines().some((l) => l.create || l.ran))
@@ -250,23 +498,60 @@ t('not signed in: the session fails with the plain sign-in step and nothing runs
 
 t('background work is refused before anything starts, with the needs_unattended_model pattern', async (x) => {
   const id = await x.start({ prompt: 'say hi', source: 'routine' })
-  await idle(x, id)
+  await x.settle(id)
   assert.equal(x.get(id).state, 'failed')
   assert.match(x.get(id).error ?? '', /only runs chats you are in/)
-  assert.ok(!lines().some((l) => l.create), 'no worker work was done')
-  const rec = newRec(x.agentId, x.proj, { origin: 'agent', engine: 'cursor', source: 'heartbeat' })
-  const q = cursorQuery(x.ctx, rec, { prompt: (async function* () { /* none */ })(), options: { cwd: x.proj } as never })
-  await assert.rejects(q.next(), (e: unknown) => e instanceof NeedsUnattendedModel && e.code === 'needs_unattended_model')
+  assert.ok(!lines().some((l) => l.create))
+})
+
+t('a tainted session never starts the worker', async (x) => {
+  const id = await x.start({ prompt: 'say hi', tainted: true, taintSources: ['web'] })
+  await x.settle(id)
+  assert.equal(x.get(id).state, 'failed')
+  assert.match(x.get(id).error ?? '', /read content from outside/)
+  assert.ok(!lines().some((l) => l.create))
 })
 
 t('resuming an agent Cursor no longer has is a plain message', async (x) => {
   const id = await x.start({ prompt: 'say hi' })
-  await idle(x, id)
+  await x.settle(id)
   await stop(x.ctx, id)
-  fs.rmSync(path.join(home, 'home', 'fake-agents.json'), { force: true }) // Cursor lost it
+  fs.rmSync(path.join(state, 'fake-agents.json'), { force: true }) // Cursor lost it
   await resume(x.ctx, id, 'again')
-  await idle(x, id)
+  await x.settle(id)
   assert.match(x.get(id).error ?? '', /no longer exists in Cursor/)
+})
+
+// ---- workers: size cap, orphans ----
+test('a worker that prints one huge line is killed at the cap instead of buffered', async () => {
+  process.env[TEST_SDK] = BIGLINE
+  try {
+    const t0 = Date.now()
+    await assert.rejects(once('status', 60_000), /oversized/)
+    assert.ok(Date.now() - t0 < 30_000)
+    assert.ok(MAX_LINE <= 16 * 1024 * 1024)
+    assert.ok(process.memoryUsage().rss < 1_500_000_000)
+  } finally { process.env[TEST_SDK] = FAKE }
+})
+
+test('server crash: the worker takes its whole process group with it when stdin closes, so the shell it started cannot outlive the session', async () => {
+  const proj = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cur-k-')))
+  const pidFile = path.join(proj, 'cmd.pid')
+  const script = path.join(home, 'k.mts')
+  fs.writeFileSync(script, [
+    `import fs from 'node:fs'`,
+    `const { startWorker } = await import(${JSON.stringify(path.join(import.meta.dirname, 'cli.js'))})`,
+    `const w = startWorker('session', ${JSON.stringify(proj)}, process.env, { sessionId: 'k1' })`,
+    `w.onLine((l) => { const m = JSON.parse(l); if (m.ev === 'ready') w.write({ op: 'send', text: ${JSON.stringify('SHELL: echo $$ > ' + pidFile + '; sleep 300')} }) })`,
+    `w.write({ op: 'open', cwd: ${JSON.stringify(proj)} })`,
+    `const t = setInterval(() => { try { if (fs.readFileSync(${JSON.stringify(pidFile)}, 'utf8').trim()) { fs.writeFileSync(${JSON.stringify(path.join(proj, 'worker.pid'))}, String(w.pid)); clearInterval(t); process.kill(process.pid, 'SIGKILL') } } catch {} }, 50)`,
+  ].join('\n'))
+  const c = spawn(path.join(import.meta.dirname, '..', '..', '..', 'node_modules', '.bin', 'tsx'), [script], { env: process.env, stdio: 'inherit' })
+  await new Promise((r) => c.once('exit', r))
+  const worker = Number(fs.readFileSync(path.join(proj, 'worker.pid'), 'utf8'))
+  const cmd = Number(fs.readFileSync(pidFile, 'utf8').trim())
+  try { await waitFor(() => !alive(worker) && !alive(cmd), 10_000) } finally { for (const p of [cmd, worker]) { try { process.kill(-p, 'SIGKILL') } catch { /* gone */ } try { process.kill(p, 'SIGKILL') } catch { /* gone */ } } }
+  assert.ok(!alive(worker) && !alive(cmd))
 })
 
 // ---- install, sign-in and status ----
@@ -274,6 +559,7 @@ test('not installed: admit and status say so in plain words, and pickEngine neve
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const eng = engineFor({ engine: 'cursor' })!
+    assert.equal(eng.enforcesAsk, false)
     assert.doesNotThrow(() => eng.admit(ctx))
     process.env[TEST_SDK] = '/nonexistent/fakesdk.mjs'
     try {
@@ -292,7 +578,7 @@ test('not installed: admit and status say so in plain words, and pickEngine neve
   } finally { cleanup() }
 })
 
-test('status: signed in shows the account and models and says Cursor decides what to ask; signed out says so; the SDK key is never in it', async () => {
+test('status: signed in shows the account and models; signed out says so; the SDK key is never in it', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     resetStatus()
@@ -319,16 +605,19 @@ test('safeUrl: only an https cursor.com link is ever shown', () => {
   for (const u of ['http://cursor.com/x', 'https://evilcursor.com/x', 'https://cursor.com.evil.test/x', 'javascript:alert(1)', 'nope', undefined]) assert.equal(safeUrl(u), undefined, String(u))
 })
 
+test('parseLine: only one JSON object is an event; junk, arrays and scalars are ignored', () => {
+  assert.deepEqual(parseLine('{"ev":"ready"}'), { ev: 'ready' })
+  for (const l of ['', 'not json', '[1,2]', '42', 'null', '"s"', '{"ev"']) assert.equal(parseLine(l), undefined, l)
+})
+
 test('in-app sign-in: the SDK\'s own login, completes on its own, shows only a cursor.com link; sign out forgets it', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    fs.mkdirSync(path.join(home, 'home'), { recursive: true })
-    fs.writeFileSync(path.join(home, 'home', 'fake-cursor-auth'), 'none')
+    fs.writeFileSync(path.join(state, 'fake-cursor-auth'), 'none')
     resetStatus()
     assert.equal((await cursorStatus(ctx, true)).state, 'signed_out')
     process.env.FAKE_CURSOR_LOGIN_MS = '300'
-    const s = startLogin()
-    assert.equal(s.phase, 'waiting')
+    assert.equal(startLogin().phase, 'waiting')
     await waitFor(() => !!loginState().url, 10_000)
     assert.equal(loginState().url, 'https://cursor.com/loginDeepControl?uuid=fake')
     await waitFor(() => loginState().phase === 'done', 10_000)
@@ -336,13 +625,12 @@ test('in-app sign-in: the SDK\'s own login, completes on its own, shows only a c
     assert.equal(cancelLogin().phase, 'done') // nothing waiting: left as it was
     assert.equal((await logout()).phase, 'idle')
     assert.equal((await cursorStatus(ctx, true)).state, 'signed_out')
-    // a link that is not cursor.com ends the attempt instead of being shown
-    process.env.FAKE_CURSOR_LOGIN_URL = 'https://evil.test/login'
+    process.env.FAKE_CURSOR_LOGIN_URL = 'https://evil.test/login' // a link that is not cursor.com ends the attempt instead of being shown
     startLogin()
     await waitFor(() => loginState().phase === 'failed', 10_000)
     assert.match(loginState().error ?? '', /did not return a sign-in link/)
     assert.equal(loginState().url, undefined)
-  } finally { delete process.env.FAKE_CURSOR_LOGIN_MS; delete process.env.FAKE_CURSOR_LOGIN_URL; fs.rmSync(path.join(home, 'home', 'fake-cursor-auth'), { force: true }); cancelLogin(); resetStatus(); cleanup() }
+  } finally { delete process.env.FAKE_CURSOR_LOGIN_MS; delete process.env.FAKE_CURSOR_LOGIN_URL; fs.rmSync(path.join(state, 'fake-cursor-auth'), { force: true }); cancelLogin(); resetStatus(); cleanup() }
 })
 
 test('killGroup: a command in its own process group dies with the worker', async () => {
@@ -353,3 +641,5 @@ test('killGroup: a command in its own process group dies with the worker', async
     await waitFor(() => !alive(parent.pid!) && !alive(child))
   } finally { for (const p of [child, parent.pid!]) try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
 })
+
+test.todo('attended-only per turn: a routine or heartbeat `code message` to an owner-started Cursor session is refused (waits on the shared guard and CodeEngine.attendedOnly from #1046)')

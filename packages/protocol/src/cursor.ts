@@ -15,3 +15,7 @@ export interface CursorStatus {
 
 /** In-app Cursor sign-in: the owner opens `url` in a browser, and the SDK stores its own login. */
 export interface CursorLogin { phase: 'idle' | 'waiting' | 'done' | 'failed'; url?: string; error?: string }
+
+/** Coding engines whose agent decides what to ask (CodeEngine.enforcesAsk false): the UI says so next to the engine select. */
+export const ENGINES_THAT_DECIDE: readonly string[] = ['cursor']
+export const AGENT_DECIDES_CHIP = 'Agent decides what to ask'

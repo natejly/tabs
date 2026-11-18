@@ -4,24 +4,48 @@ Plugin `plugins/cursor-engine/`, engine id `cursor` (plugin id `cursor-engine`: 
 
 ## Channel: `@cursor/sdk` 1.4.1, not ACP
 
-Boathouse drives Cursor through the official `@cursor/sdk` local-agent runtime and does not use Cursor's ACP. The SDK runs in a **worker process** (`worker.mjs`, one per session, own process group) so Stop can SIGKILL it and the shells it started, and so the agent's shell gets a scrubbed env (`childEnv`: no keys, tokens or `BOATHOUSE_*`; `CURSOR_API_KEY` is never passed).
+Boathouse drives Cursor through the official `@cursor/sdk` local-agent runtime and does not use Cursor's ACP. The SDK runs in a **worker process** (`worker.mjs`, one per session, own process group), so Stop can SIGKILL it and the shells it started, and the agent's shell gets a scrubbed env. Telemetry: the SDK sends its own analytics (Statsig) and has no opt-out variable; Boathouse cannot turn it off. It stays on 1.4.1; 1.4.2 is only worth taking if its changes are needed.
 
-## enforcesAsk: false (verdict)
+## Approvals: the hook gate (and why `enforcesAsk` is still false)
 
-Evidence, from the SDK's own `.d.ts` (1.4.1):
+The SDK has no callback, but it runs `preToolUse` and `beforeShellExecution` **hooks** (command hooks from `hooks.json`; permission `allow` / `deny` / `ask`; `failClosed: true` blocks the tool when the hook fails; several hooks merge with deny winning, so a repo or team hook cannot re-allow). Boathouse uses them:
 
-- No `canUseTool`/permission callback or hook before a shell command or edit. `tool_call` events arrive when the tool is already running.
-- The only levers are `local.sandboxOptions.enabled` and `local.autoReview` (Cursor's own classifier), neither interactive.
-- `resourceProviderOptions.override{Shell,Write,Delete}Executor` could in principle intercept, but the executor interfaces are unpublished ("typed by shape alone"), we would have to implement shell execution ourselves, and nothing shows every edit tool routes through them. Unverifiable without a real account, so not used.
+1. Per session, `hooks.ts` makes a private HOME (`<data>/cursor/sessions/<id>/home`) whose `~/.cursor/hooks.json` is the SDK's "user" layer, with both hooks pointing at `hook.mjs`, `failClosed: true`. `~/.cursor/sdk` is a symlink (made, never read) to the real sign-in. The owner's real `~/.cursor` hooks, MCP servers and `~/.claude` settings are never loaded; `settingSources` is `['user','team','mdm']` (never `project` or `plugins`).
+2. `hook.mjs` asks a private unix socket (0700 directory, random token) held by the engine. Every shell command and file write/delete goes to `options.canUseTool`, the same gate, policy, floors and cards as Claude Code. A hook that cannot reach Boathouse, gets a bad answer or loses the connection **denies** (exit 2). An unknown tool is treated as a write; a write with no path asks about `/`.
+3. `tools` is restricted to `shell, read, edit, grep, glob, ls, readLints, updateTodos, readTodos`: no sub-agents (`task`), MCP, `applyAgentDiff`, web fetch or computer use. `local.fs` was considered and rejected: it removes the shell.
 
-So Boathouse never claims to gate Cursor. Settings shows an "Agent decides what to ask" chip (`CursorStatus.enforcesAsk`). Mitigations: sandbox on and Auto-review on always; repo-level Cursor settings (`project` source: hooks, MCP) not loaded; attended chats only; and a detect-and-stop **tripwire** (force push, hard reset, edit outside the session folder cancels the run). The tripwire notices after the tool starts; it does not prevent.
+`enforcesAsk` stays **false**, because none of the following can be proven from the SDK's types and its minified code, and Boathouse cannot run the real SDK here:
+
+- that the `user` settings source really loads our `hooks.json` (the file layout is read from the SDK's code, never exercised);
+- that every mutating path runs `preToolUse`: the shell, the `edit` tool group (Write, StrReplace, ...) and anything the SDK adds later; a tool in the `edit` group that bypasses the generic tool pipeline would be ungated;
+- that a sub-process Cursor starts (a shell that runs `git`, an editor, a package script) is covered: the hook gates the command line, not what it does.
+
+Ungated paths, listed plainly: any mutating tool call that does not pass `preToolUse`/`beforeShellExecution` (unknown); every side effect of an approved shell command; the sandbox (`sandboxOptions.enabled` is requested, but 1.4.1 has no `readBoundary` and nothing confirms it started, so it is not claimed to protect anything, including the Boathouse data dir and the parent `.env`: a command that reads them goes through the gate as a shell command).
+
+So, because it is false: every session starts with a card (`mcp__cursor__start_session`, never auto-allowed, every mode) saying Boathouse cannot prove every path is gated; a session with `rec.tainted` is refused at boot; the settings and the engine selects show the "Agent decides what to ask" chip.
+
+### Backups (detect and stop)
+
+- **Canary:** a `tool_call` for a shell command or edit that the hook never reported (matched by tool id, then by command or path) kills the worker group at once: it means the hooks did not load.
+- **Tripwire:** every `tool_call` event (running and completed, with whatever args it has) runs the full Claude Code danger check (`dangerHit`: force push, hard reset, delete outside the folder) and an edit-outside-the-folder check. A trip kills the worker's process group immediately (no polite cancel) and the session ends with "may already have run": the event arrives once a tool is under way.
 
 ## Install and sign-in
 
-- "Not installed" = the SDK cannot be resolved (or no worker beside a bundle). "Not signed in" = `Cursor.auth.status()` says logged-out. Status, models and sign-out go through the SDK in a one-shot worker; Boathouse never reads `~/.cursor`.
-- Sign in without a Terminal: the worker calls `Cursor.auth.login({ openBrowser: false })`; only an https `cursor.com` link is shown. The SDK stores its own login.
-- Cursor runs on the owner's sign-in (a subscription), so `rec.source !== 'user'` fails before anything starts with `NeedsUnattendedModel` (`needs_unattended_model`).
+- "Not installed" = the SDK cannot be resolved from the worker's own folder, no worker beside the bundle, or no Node 22.13+ (the packaged app's RunAsNode fuse is off, so a real Node is looked up like other CLIs). "Not signed in" = `Cursor.auth.status()` says logged-out. Status, models and sign-out go through the SDK in a one-shot worker; Boathouse never reads `~/.cursor`.
+- Sign in without a Terminal: `Cursor.auth.login({ openBrowser: false })`; only an https `cursor.com` link is shown. The SDK stores its own login.
+- Cursor runs on the owner's sign-in (a subscription): `rec.source !== 'user'` fails before anything starts with `NeedsUnattendedModel` (`needs_unattended_model`). Per-turn checks (a routine's `code message` to an owner-started session) wait on the shared guard and `CodeEngine.attendedOnly` from #1046; a `test.todo` marks the test to add then.
 
-## Not done / unverified
+## Worker hygiene
 
-Packaged app run (staging is in `scripts/package.mjs` via `scripts/cursor-stage.mjs`: worker to `Resources/server/cursor-worker.mjs`, `@cursor/sdk` and `@cursor/sdk-darwin-arm64` into `Resources/server/node_modules`, its Mach-O files signed; `pnpm package` was not run, and the packaged worker needs a real Node 22.13+ on the Mac because the RunAsNode fuse is off), real SDK event shapes beyond the types (tool names and args are mapped defensively), real sandbox/Stop behaviour, images, sub-agents, steering mid-run (messages queue for the next turn), USD budget (tokens only). Tests use `fakesdk.mjs`; no real SDK run.
+- Env: `childEnv` plus a drop list (SSH agent, `NODE_OPTIONS`, `CURSOR_*` including the backend/website overrides, `GIT_ASKPASS`/`GIT_SSH*`, `OP_*`, `AWS_*`/Azure/GCP/kube/docker/vault, loader variables). `CURSOR_API_KEY` is never passed.
+- The worker kills its own process group and every descendant group when stdin closes (so a SIGKILLed server leaves no shell). Boot recovery kills the group by pid; `isProcess` matches the exact command line `<node> <worker> session <id> [sdk]` (source or packaged `cursor-worker.mjs`).
+- Worker output is line-capped (8 MB); a longer line kills the worker. Only new bytes are scanned for a newline.
+- Assistant text is accumulated per run and flushed whole before a tool call and at the result.
+
+## Packaging
+
+`scripts/cursor-stage.mjs` lists what the packaged app needs; `scripts/package.mjs` stages the worker (`Resources/server/cursor-worker.mjs`), the hook (`cursor-hook.mjs`), `@cursor/sdk` and `@cursor/sdk-darwin-arm64` into `Resources/server/node_modules`; the SDK's Mach-O files are in the signing list. `pnpm package` was not run.
+
+## Not done / unverified against real Cursor
+
+Everything about the real SDK (hook loading, tool names and args in hook payloads and events, sandbox, Stop, resume store layout under the private HOME, whether `~/.cursor/sdk` as a symlink is accepted), the packaged app, images, sub-agents, mid-run steering (messages queue for the next turn), a USD budget (tokens only). Tests use `fakesdk.mjs`, whose hook runner mimics the documented behaviour; `evil/bigline.mjs` is the oversize-line fixture.

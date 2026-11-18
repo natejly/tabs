@@ -5,7 +5,7 @@ import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readdi
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { SANDBOX_FILES, findJunk, keepFile } from './bundle-clean.mjs'
-import { CURSOR_NATIVE, CURSOR_PACKAGES, CURSOR_WORKER } from './cursor-stage.mjs'
+import { CURSOR_HOOK, CURSOR_NATIVE, CURSOR_PACKAGES, CURSOR_WORKER } from './cursor-stage.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const stage = resolve(root, '.stage')
@@ -39,6 +39,7 @@ for (const f of ['bin/cursorsandbox', 'bin/rg']) chmodSync(`${stage}/server/node
 rmSync(`${stage}/server/node_modules/better-sqlite3/deps`, { recursive: true, force: true }) // sqlite sources: not needed at runtime
 rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, force: true })
 
+cpSync(resolve(root, CURSOR_HOOK.from), `${stage}/${CURSOR_HOOK.to}`) // the approval hook Cursor runs before each tool call
 cpSync(resolve(root, CURSOR_WORKER.from), `${stage}/${CURSOR_WORKER.to}`) // the Cursor engine's worker process: plain ESM, run by a real Node (the RunAsNode fuse is off)
 
 // pdf.js loads its own worker module by path relative to the bundle it was bundled into.
@@ -85,6 +86,7 @@ const app = resolve(root, 'packages/desktop/release/mac-arm64/Boathouse.app')
 accessSync(`${app}/Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
 for (const f of CURSOR_NATIVE) accessSync(`${app}/Contents/Resources/server/node_modules/@cursor/sdk-darwin-arm64/${f}`) // the Cursor SDK's platform package shipped
 accessSync(`${app}/Contents/Resources/${CURSOR_WORKER.to}`)
+accessSync(`${app}/Contents/Resources/${CURSOR_HOOK.to}`)
 const junk = findJunk(app)
 if (junk.length) throw new Error(`bundle contains files that break the codesign seal:\n${junk.join('\n')}`)
 const fuses = execFileSync('pnpm', ['exec', 'electron-fuses', 'read', '--app', app], { cwd: resolve(root, 'packages/desktop'), encoding: 'utf8' })
