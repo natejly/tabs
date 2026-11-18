@@ -477,7 +477,7 @@ export class Loop {
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     req.images?.forEach(checkImage)
-    if (req.sessionId && req.sessionId !== agent.currentSessionId) throw new HttpError(409, 'This chat is read-only.')
+    if (req.sessionId && req.sessionId !== agent.currentSessionId && !ctx.plugins.list().some((p) => p.ownsSession?.(ctx, req.sessionId!))) throw new HttpError(409, 'This chat is read-only.')
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
