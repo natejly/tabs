@@ -1,13 +1,9 @@
 import http from 'node:http'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { OPEN_LOG as LOG, resetOpenLog } from '../openInChromeStub'
 
 // Open in Chrome on an owner tab: the opener is stubbed (BOATHOUSE_OPEN_IN_CHROME_STUB logs the target), so no real Chrome is touched.
-const LOG = join(mkdtempSync(join(tmpdir(), 'bh-oic-')), 'opened.log')
-writeFileSync(LOG, '')
-process.env.BOATHOUSE_OPEN_IN_CHROME_STUB = LOG
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-open-in-chrome'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const EXT = 'ddhfbohjlpendkdhjjbhkbddcnmmfgik'
@@ -22,7 +18,7 @@ test.afterAll(() => { srv.close() })
 test('Open in Chrome opens the page, and with the extension paired its handoff page for this Bot', async ({ page, env }) => {
   test.setTimeout(90_000)
   test.skip(process.platform !== 'darwin', 'the Chrome launcher is macOS only')
-  mkdirSync(SHOTS, { recursive: true })
+  mkdirSync(SHOTS, { recursive: true }); resetOpenLog()
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)

@@ -52,7 +52,7 @@ test.use({ keys: false })
 
   test('composer picker is empty and its link lands on Models', async ({ page, theme, size }) => {
     // The picker is one button now: with nothing connected it lists no models and goes straight to Models.
-    const picker = page.getByRole('group', { name: 'Model and plan' }).getByRole('button', { name: /^Model: / })
+    const picker = page.getByRole('group', { name: 'Model and mode' }).getByRole('button', { name: /^Model: / })
     await expect(picker, 'Model picker').toBeEnabled()
     await expect(picker).toHaveAttribute('title', 'Connect a model provider')
     await page.locator('.composer').first().screenshot({ path: shotPath('settings-plain-copy', `composer-empty-${theme}-${size.width}.png`) })
