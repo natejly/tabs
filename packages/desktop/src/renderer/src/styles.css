@@ -741,14 +741,16 @@ button.sysline:hover { color: var(--text-2); }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
 /* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
-.shimmer { color: var(--text-2); } /* live status is a static line: the Bot's face beside it carries the motion */
+.shimmer { color: var(--text-2); background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, var(--text) 50%, var(--text-2) 60%, var(--text-2) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2s linear infinite; } /* the one shimmer: neutral text colours only, the in-chat status text; skeletons stay static */
+@keyframes shimmer-text { to { background-position: 0 0; } }
 /* A new status text flips in (transform/opacity only). The role=status wrap stays mounted for live announcements; later rule, so it lists the shimmer too. */
 .status-wrap { perspective: 240px; min-width: 0; max-width: 100%; }
 .status-flip { transform-origin: 50% 100%; animation: status-flip .12s ease-out; }
+.status-flip.shimmer { animation: status-flip .12s ease-out, shimmer-text 2s linear infinite; }
 @keyframes status-flip { from { transform: rotateX(-60deg); opacity: 0; } }
 /* Offline is not work in progress: static, readable text, no sweep. */
 .activity-line.status-offline { color: var(--text-2); animation: none; }
-@media (prefers-reduced-motion: reduce) { .status-flip { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .status-flip, .status-flip.shimmer, .shimmer { animation: none; } .shimmer { background: none; -webkit-text-fill-color: currentColor; } }
 .presence.out { opacity: 0; }
 .subagent-log { max-height: min(520px, 62vh); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; overflow-wrap: anywhere; }
 .subagent-log > *, .subagent-log .md, .subagent-log .codeblock { min-width: 0; max-width: 100%; }
@@ -2300,13 +2302,10 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
 .mode-label { flex: none; height: 28px; display: inline-flex; align-items: center; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; color: var(--text-2); }
 .mode-label:hover { text-decoration: underline; }
-.composer-meta.mode-plan .mode-plan-btn { color: var(--warn); }
-.mode-plan-btn[aria-pressed='true'] { font-weight: 600; }
 /* Quiet row under the composer: model, effort, plan and context. Plain text, no pills. The model name gives way first. */
 .composer-meta { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); min-width: 0; padding-inline: var(--s-2); margin-top: calc(var(--s-1) * -1); }
 .composer-meta .mode-label { height: 28px; font-size: 13px; color: var(--text-3); }
 .composer-meta .mode-label:hover { text-decoration: none; }
-.composer-meta:not(.mode-plan) .mode-plan-btn:hover { color: var(--text); } /* warning color stays put on hover */
 .composer-meta .mode-label:focus-visible, .mp-trigger:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
 .composer-meta .ctx { align-self: auto; margin: 0; flex: none; }
 .chat-float { display: flex; align-items: center; gap: var(--s-2); }
