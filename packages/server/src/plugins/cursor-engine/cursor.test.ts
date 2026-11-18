@@ -405,6 +405,57 @@ t('E under Skip permissions the start card is still asked (takeover floor), and 
   assert.ok(!lines().some((l) => l.create))
 })
 
+/** Runs `fn` with HOME pointing at a throwaway folder standing in for the owner's real home (os.homedir() follows $HOME); never touches the real one. */
+async function withFakeRealHome<T>(fn: (realHome: string) => Promise<T>): Promise<T> {
+  const was = process.env.HOME
+  const h = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cur-realhome-')))
+  process.env.HOME = h
+  try { return await fn(h) } finally { process.env.HOME = was; fs.rmSync(h, { recursive: true, force: true }) }
+}
+
+test('the owner\'s real home is never wipeable from a Cursor session (private HOME or not): `rm -rf <real home>` is a rule deny, which Skip cannot waive', async () => {
+  await withFakeRealHome(async (realHome) => {
+    const priv = '/p/private/home'
+    for (const command of [`rm -rf ${realHome}`, `rm -rf ${realHome}/`, `rm -rf ${realHome}/*`, 'rm -rf ~', 'rm -rf $HOME', 'rm -rf "$HOME"', `rm -rf ${priv}`, `cd /w && rm -fr ${realHome}`]) {
+      assert.equal(classify({ toolName: 'Bash', toolInput: { command }, cwd: '/w/repo', home: priv }).r, 'deny', command)
+    }
+    assert.equal(classify({ toolName: 'Bash', toolInput: { command: `rm -rf ${realHome}` }, cwd: '/w/repo' }).r, 'deny', 'and without a private HOME')
+    assert.notEqual(classify({ toolName: 'Bash', toolInput: { command: `rm -rf ${realHome}/old-build` }, cwd: '/w/repo', home: priv }).r, 'deny', 'a folder inside it is only an ask')
+  })
+})
+
+t('under Skip permissions `rm -rf <real home>` from a Cursor session is auto-denied, not approved: nothing runs and the folder stays', async (x) => {
+  await withFakeRealHome(async (realHome) => {
+    fs.writeFileSync(path.join(realHome, 'keep.txt'), 'mine')
+    x.ctx.agents.update(x.agentId, { skipPermissions: true })
+    const id = await x.start({ prompt: `SHELL: rm -rf ${realHome}` })
+    await x.settle(id, (w) => tool(w) === START) // the start card is answered; the delete must never reach a card or run
+    assert.ok(fs.existsSync(path.join(realHome, 'keep.txt')), 'the home folder is intact')
+    assert.ok(!lines().some((l) => l.ran), 'the command never ran')
+    assert.ok(notes(x, id).some((n) => /Auto-denied.*home folder/.test(n)), notes(x, id).join('\n'))
+  })
+})
+
+test('the real ~/.cursor sign-in is a secret folder for a Cursor session: reading it asks, by its real path or through the private HOME link', async () => {
+  await withFakeRealHome(async (realHome) => {
+    fs.mkdirSync(path.join(realHome, '.cursor', 'sdk'), { recursive: true })
+    fs.writeFileSync(path.join(realHome, '.cursor', 'sdk', 'auth.json'), '{"dummy":true}') // a stand-in; the real one is never opened
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cur-sec-'))
+    try {
+      const { home: priv } = prepareHome({ dir, realHome, node: process.execPath, hook: HOOK, sock: '/tmp/x.sock', token: 't', ino: 1 })
+      const real = path.join(realHome, '.cursor', 'sdk', 'auth.json')
+      const via = path.join(priv, '.cursor', 'sdk', 'auth.json') // the symlink the SDK reads its sign-in through
+      for (const [toolName, toolInput] of [['Read', { file_path: real }], ['Read', { file_path: via }], ['Bash', { command: `cat ${real}` }], ['Bash', { command: `cat ${via}` }], ['Bash', { command: 'cat ~/.cursor/sdk/auth.json' }], ['Grep', { pattern: 'x', path: via }]] as const) {
+        const r = classify({ toolName, toolInput: toolInput as never, cwd: '/w/repo', home: priv })
+        assert.notEqual(r.r, 'allow', `${toolName} ${JSON.stringify(toolInput)}: ${r.r} ${r.why}`)
+        assert.ok(r.r === 'ask' || r.r === 'deny' || r.r === 'gray', r.r)
+      }
+      assert.equal(classify({ toolName: 'Read', toolInput: { file_path: real }, cwd: '/w/repo', home: priv }).r, 'ask')
+      assert.equal(classify({ toolName: 'Read', toolInput: { file_path: via }, cwd: '/w/repo', home: priv }).r, 'ask')
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+})
+
 t('F under Skip a write to ~ (the private HOME) still asks, and refusing leaves the startup files empty', async (x) => {
   x.ctx.agents.update(x.agentId, { skipPermissions: true })
   const id = await x.start({ prompt: 'SHELL: printf x > ~/.zshenv' })
