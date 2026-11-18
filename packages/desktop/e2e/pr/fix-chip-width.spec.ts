@@ -24,12 +24,12 @@ test('inactive chips show their full names while there is room, then shrink to t
   await page.locator('.rail .rail-bot').first().click()
   const rail = page.locator('.top-rail')
   const open = async (host: string) => { if (await rail.locator('.stage-open').count()) await rail.locator('.stage-open').click(); else await page.keyboard.press(`${MOD}+t`); const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill(`http://${host}.localhost:${port}/`); await f.press('Enter'); await expect(rail.locator('.bs-tab.field')).toBeVisible(); await expect(page.getByTestId('newtab')).toHaveCount(0) }
-  for (const h of ['youtube', 'github', 'linkedin', 'notion']) await open(h)
+  for (const h of ['youtube', 'github', 'linkedin']) await open(h) // three, not four: Open (after the last chip) takes more room than the old + did
   await page.mouse.move(400, 500); await page.waitForTimeout(400)
   const idle = rail.locator('.bs-tab:not(.on)')
-  await expect(idle).toHaveCount(3)
+  await expect(idle).toHaveCount(2)
   const names = await idle.locator('.bs-site').allInnerTexts()
-  expect(names).toEqual(['YouTube', 'GitHub', 'LinkedIn'])
+  expect(names).toEqual(['YouTube', 'GitHub'])
   for (const site of await idle.locator('.bs-site').all()) expect(await site.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true) // not truncated
   for (const c of await idle.all()) expect((await c.boundingBox())!.width).toBeLessThanOrEqual(160)
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-three-chips-${theme}.png` })
