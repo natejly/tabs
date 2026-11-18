@@ -11,6 +11,7 @@ import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
 import { visited, visitTitle } from './chromeOwner'
+import { installWebMenu } from './webMenu'
 
 /**
  * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no preload or node, sandboxed,
@@ -68,6 +69,7 @@ export function installWebGuard(appUrls: () => string[]): void {
       wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
+    installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut
     wc.on('will-navigate', nav)
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
