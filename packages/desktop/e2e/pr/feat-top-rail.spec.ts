@@ -375,7 +375,7 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await page.locator('body').click({ position: { x: 600, y: 600 } })
   await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
-  await page.locator('.cs-scrim').click({ position: { x: 700, y: 400 } }) // focus leaves the composer
+  await page.getByRole('button', { name: 'Collapse chat' }).click() // the window has its own collapse control (no scrim: the page stays usable)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
   await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
