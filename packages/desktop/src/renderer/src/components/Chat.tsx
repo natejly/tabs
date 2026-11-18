@@ -17,6 +17,7 @@ import { conversationTotals, costLabel, dedupeEventLines, failedSteps, tokenPart
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
+import { replyOf, setLastReply } from '../lib/lastReply'
 import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
 import { BotCrewmate } from './crewmate/BotCrewmate'
@@ -74,6 +75,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
   const [entries, setEntries] = useState<Entry[]>(cached?.entries ?? [])
   const [loaded, setLoaded] = useState(!!cached)
+  useEffect(() => setLastReply(agentId, replyOf(entries)), [agentId, entries])
   const [hasMore, setHasMore] = useState(cached?.hasMore ?? false)
   const [ctxTick, setCtxTick] = useState(0)
   const [error, setError] = useState<string | null>(null)

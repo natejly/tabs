@@ -223,3 +223,17 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .ntp-tile.sel, .ntp-card.sel { border-color: var(--border-strong); background: var(--surface-hover); }
 .ntp-row.sel { background: var(--surface-hover); }
 .ntp-none { text-align: center; color: var(--text-3); font-size: var(--t-13); }
+
+/* Full screen: a composer floating at the bottom on the chat's side, with the latest reply above it. */
+.fc { position: absolute; z-index: 16; bottom: var(--s-3); left: var(--s-3); width: min(440px, calc(100% - 2 * var(--s-3))); display: flex; flex-direction: column; gap: var(--s-2); }
+.chat-stage[data-side='left'] .fc { left: auto; right: var(--s-3); }
+.fc-card, .fc-bar { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-2); }
+.fc-card { padding: var(--s-2) var(--s-3); display: flex; flex-direction: column; gap: var(--s-1); }
+.fc-text { font-size: 14px; line-height: 20px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.fc-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-1); }
+.fc-bar { display: flex; align-items: flex-end; gap: var(--s-2); padding: var(--s-2); }
+.fc-bar textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; padding: var(--s-2); max-height: 120px; }
+.fc-bar textarea:focus-visible { outline: none; }
+.fc-send { flex: none; width: 32px; height: 32px; padding: 0; }
+.chat-stage[data-full] .stage-toast { left: auto; right: var(--s-3); }
+.chat-stage[data-full][data-side='left'] .stage-toast { right: auto; left: var(--s-3); }
