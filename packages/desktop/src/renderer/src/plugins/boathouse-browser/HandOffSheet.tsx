@@ -12,7 +12,7 @@ import './handoff.css'
  * "Hand this page to <Bot>?": what to do (prefilled), which Bot (a select), whether to share the login for this one site (on, unless the site is sensitive).
  * Hand off posts the task in the Bot's Main chat as the owner's message (lib/handOff.ts). PR A's toolbar mounts this too; `move` swaps the page into the Bot's view.
  */
-export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, toast }: {
+export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, unmove, toast }: {
   page: HandOffPage
   bots: Agent[]
   botId: string
@@ -20,6 +20,7 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
   onClose(): void
   onDone?(r: HandOffResult, botId: string): void
   move?(botId: string, url: string): void | Promise<void>
+  unmove?(botId: string, url: string): void | Promise<void>
   toast?(message: string): void
 }) {
   const bot = bots.find((b) => b.id === botId) ?? bots[0]
@@ -45,7 +46,7 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
   const go = async () => {
     setBusy(true); setErr('')
     try {
-      const r = await handOff(page, bot.id, task, share && can, { botName: bot.name, ...(move ? { move } : {}), ...(toast ? { toast } : {}) })
+      const r = await handOff(page, bot.id, task, share && can, { botName: bot.name, ...(move ? { move } : {}), ...(unmove ? { unmove } : {}), ...(toast ? { toast } : {}) })
       onDone?.(r, bot.id)
       onClose()
     } catch (e) { setErr(errText(e)); setBusy(false) }

@@ -4,7 +4,7 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { clearGrants } from './policy.js'
 import { findBrowser } from './binary.js'
-import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, releaseAll, take } from './control.js'
+import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, release, releaseAll, take } from './control.js'
 import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
 import { checkUrl } from './net.js'
@@ -12,6 +12,7 @@ import { disposeView, pokeAll, viewUpgrades } from './view.js'
 import { disposePeek, peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
 import { askPermission, PermissionBody } from './permission.js'
+import { tabContext } from './tabcontext.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
@@ -37,14 +38,27 @@ const boathouseBrowser: PluginManifest = {
   migrate: (ctx) => {
     for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('chromectl')) ctx.agents.update(a.id, { plugins: [...new Set([...a.plugins.filter((i) => i !== 'chromectl'), B.ID])] })
   },
+  // One short line per turn: the Bot's own tabs and the owner's open tabs (titles and hosts only).
+  context: (ctx, agent) => tabContext(ctx, agent.id),
+  // A turn ending ends every tab the owner handed over for it; a tab taken back, closed or moved off the site is forgotten by the session.
+  turnDone: (ctx, e) => { if (relayOf(ctx).connected()) void relayOf(ctx).call(e.agentId, 'Boathouse.releaseAll').catch(() => {}) },
   start(ctx) {
+    relayOf(ctx).onRevoked = (agentId, targetId) => {
+      const s = B.browsersOf(ctx).sessions.get(agentId)
+      release(ctx, targetId)
+      if (!s) return
+      s.sids.delete(targetId); if (s.snap?.targetId === targetId) s.snap = undefined; if (s.current === targetId) s.current = undefined
+    }
     const t = setInterval(() => B.browsersOf(ctx).sweep(B.limits(ctx).idleMs, (id) => busyHeld(ctx, id)), 60_000)
     t.unref()
     return () => { clearInterval(t); B.browsersOf(ctx).closeAll(); relayOf(ctx).close() }
   },
   halt: (ctx) => { clearGrants(); return B.browsersOf(ctx).closeAll() },
   // Stop on a Bot ends its run, not the pages: in the app they are tabs the owner sees and may take over (Stop leaves the tab yours). A headless Chromium has nothing to show, so it still closes.
-  haltAgent: (ctx, id) => (B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0),
+  haltAgent: (ctx, id) => {
+    if (relayOf(ctx).connected()) void relayOf(ctx).call(id, 'Boathouse.releaseAll').catch(() => {}) // Stop also ends any tab the owner handed over
+    return B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0
+  },
   onAgentDelete: (ctx, id) => { releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
   inbox: {
     async act(ctx, item, action) {
