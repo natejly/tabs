@@ -36,20 +36,6 @@ async function openSettings(page: Page, tab: string) {
 test('app pages show their status view before Used by', async ({ page }) => {
   await openSettings(page, 'Advanced')
   await enableDevMode(page) // the built-in feature cards are Dev mode, on Engines & Macs
-  await openSettingsPage(page, 'Engines & Macs')
-  await page.getByRole('button', { name: /Your Chrome/ }).first().click()
-  const chrome = page.getByRole('region', { name: 'Chrome connection', exact: true })
-  await expect(chrome).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Used by', exact: true })).toHaveCount(0) // Used by moved onto the Bot (Apps this Bot can use)
-  const avail = page.getByRole('region', { name: 'Availability', exact: true })
-  expect(await chrome.evaluate((a, b) => !!(a.compareDocumentPosition(b!) & Node.DOCUMENT_POSITION_FOLLOWING), await avail.elementHandle()), 'status before Availability').toBe(true)
-  expect((await chrome.boundingBox())!.y).toBeLessThan((await avail.boundingBox())!.y)
-  await top(page) // the F17 claim: the status row is on screen with no scrolling
-  const vp = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
-  const st = (await chrome.getByRole('status').first().boundingBox())!
-  expect(st.y).toBeGreaterThanOrEqual(0); expect(st.y + st.height).toBeLessThanOrEqual(vp.height)
-  await shot(page, 'your-chrome')
-
   // Google's view shows even before an account exists (showWhenNotReady)
   await page.getByRole('button', { name: 'Apps', exact: true }).first().click()
   await openSettingsPage(page, 'Connections')

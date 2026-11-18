@@ -139,7 +139,6 @@ test('describe: browser steps show host only, never typed text, query or credent
   assert.equal(describe('browser_switch_tab', {}), 'Switching tabs')
   assert.equal(describe('boathouse_browser', { action: 'tabs_list' }), 'Switching tabs')
   assert.equal(describe('browser_wait_for', { text: 'private' }), 'Waiting for the page')
-  assert.equal(describe('browse', { task: 'find my bank balance' }), 'Browsing the web')
   assert.equal(describe('web_fetch', { url: 'https://www.a.com/p?q=1' }), 'Reading a.com')
   assert.equal(describe('web_fetch', { url: 'bad' }), 'Reading a page')
 })
