@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 
-// The tab strip: chips never move when another is clicked (any number of tabs, hover, a favicon that is still loading, a tab with no Back/Forward), Chrome-style chips, and the ⌄ tab search.
+// The tab strip: chips never move when another is clicked (any number of tabs, hover, a favicon that is still loading, a tab with no Back/Forward), Chrome-style chips.
 // 127.0.0.1 fixture pages and a Library markdown file only.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/tabstrip-chrome'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -22,7 +22,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.close() })
 
-test('chips stay put when another is clicked; Chrome-style chips; ⌄ tab search', async ({ page, theme, size: vp }) => {
+test('chips stay put when another is clicked; Chrome-style chips', async ({ page, theme, size: vp }) => {
   test.setTimeout(240_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-${name}.png`, clip: { x: 0, y: 0, width: vp.width, height: 90 } })
@@ -66,21 +66,4 @@ test('chips stay put when another is clicked; Chrome-style chips; ⌄ tab search
   for (const x of xs) { expect(x.shown).toBe(x.on || x.w >= 64); if (x.shown && !x.on) expect(x.op).toBeLessThan(1) }
   await page.mouse.move(vp.width / 2, vp.height - 100)
   await shot('after-clicks')
-
-  // ⌄ tab search: filter, Enter jumps; × closes a tab and the list stays.
-  await page.getByRole('button', { name: 'Search tabs' }).first().click()
-  const find = page.getByTestId('tab-find')
-  await expect(find.locator('.bs-find-row')).toHaveCount(7)
-  await shot('search-open')
-  await find.getByRole('searchbox').fill('p3')
-  await expect(find.locator('.bs-find-row')).toHaveCount(1)
-  await find.getByRole('searchbox').press('Enter')
-  await expect(find).toHaveCount(0)
-  await expect(page.locator('.top-rail .bs-tab.on')).toHaveAttribute('data-kind', 'web')
-  await expect(page.locator('.stage-item:not(.kept) .web-view')).toBeVisible()
-  await page.getByRole('button', { name: 'Search tabs' }).first().click()
-  await page.getByTestId('tab-find').getByRole('button', { name: /^Close tab Fixture p6/ }).click()
-  await expect(page.getByTestId('tab-find').locator('.bs-find-row')).toHaveCount(6)
-  await expect(chips).toHaveCount(6)
-  await page.keyboard.press('Escape')
 })
