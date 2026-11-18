@@ -44,4 +44,4 @@ export const claimedPr = (message: string | undefined, kind?: CodeForge): string
 
 const BY_BIN: Record<string, Forge> = { glab: gitlab, az: azure, tea: forgejo }
 /** policy.ts hook: a rule for glab, tea and az commands (gh stays in policy.ts), undefined for any other program or an az command with no special rule. */
-export const forgeRule = (bin: string, args: string[]): RuleResult | undefined => (Object.hasOwn(BY_BIN, bin) ? BY_BIN[bin]!.rule(args) : undefined)
+export const forgeRule = (bin: string, args: string[]): RuleResult | undefined => (!Object.hasOwn(BY_BIN, bin) ? undefined : args.length === 1 && args[0] === '--version' ? { r: 'allow', why: `${bin} --version` } : BY_BIN[bin]!.rule(args))
