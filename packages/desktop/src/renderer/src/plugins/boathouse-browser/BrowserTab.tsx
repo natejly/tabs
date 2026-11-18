@@ -14,6 +14,7 @@ import { foldSteps, isHeldTab, wantsFromStep } from '../../lib/browserTabs'
 import { useBrowserFeed } from '../../lib/browserFeed'
 import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebHover, setBotWebPrompt, useBotWeb } from '../../lib/botWeb'
 import { LayerPortal } from '../../components/BotWebHost'
+import { AddressBar } from '../../components/AddressBar'
 import { openAppNext } from '../../lib/tour'
 import { useEvents } from '../../useEvents'
 import { Avatar, Button, Tip } from '../../ui'
@@ -225,12 +226,10 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
         <Tip label={held ? 'Back' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Back" disabled={!held || !canBack} onClick={() => nav('back')}><span className="flip"><Icon name="chevron" size={14} /></span></button></Tip>
         <Tip label={held ? 'Forward' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Forward" disabled={!held || !canFwd} onClick={() => nav('forward')}><Icon name="chevron" size={14} /></button></Tip>
         <Tip label={held ? 'Reload' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Reload" disabled={!held} onClick={() => nav('reload')}><Icon name="routines" size={14} /></button></Tip>
-        <form className="bt-addr" onSubmit={(e) => { e.preventDefault(); const u = typedUrl(addr ?? ''); if (!u) { toast('That is not a web address'); return } send({ t: 'nav', op: 'go', url: u }); setAddr(null) }}>
-          <span className={`bt-lock${addrP.secure ? ' ok' : ''}`}><Icon name="lock" size={12} /></span>
-          {held && !state?.desktop
-            ? <input aria-label="Address" value={addr ?? url} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setAddr(e.target.value)} onBlur={() => setAddr(null)} spellCheck={false} />
-            : <span className="bt-addr-text truncate" title={url}>{url ? <><strong>{addrP.host}</strong><span>{addrP.rest}</span></> : <span>{state?.running || state?.desktop ? 'Blank page' : 'Not open'}</span>}</span>}
-        </form>
+        <AddressBar value={held && !state?.desktop ? (addr ?? url) : url} {...(url ? { page: url } : {})} readOnly={!(held && !state?.desktop)} label="Address and search bar"
+          placeholder={url ? '' : state?.running || state?.desktop ? 'Blank page' : 'Not open'}
+          onChange={(v) => setAddr(v)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const u = typedUrl(addr ?? ''); if (!u) { toast('That is not a web address'); return } send({ t: 'nav', op: 'go', url: u }); setAddr(null) } else if (e.key === 'Escape') { setAddr(null); e.currentTarget.blur() } }} />
         {onTakeBack && <Tip label="Open this page in your own browser again, with your logins"><button type="button" className="bt-btn quiet" onClick={() => onTakeBack(url)}>Back to my browser</button></Tip>}
         {/* One prompt per waiting page: while the draft bar (Edit / Send) is showing it is the prompt, and Take over and Stop move into the ⓘ popover. */}
         {!drafting && <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label="Control">

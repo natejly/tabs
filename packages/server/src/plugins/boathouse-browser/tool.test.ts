@@ -13,7 +13,7 @@ function setup() {
   const m = makeCtx(new FakeClaude([]))
   cleanups.push(m.cleanup)
   const ctx = m.ctx
-  ctx.settings.put({ trustedDomains: ['allowed.example'] })
+  ctx.settings.put({ trustedDomains: ['allowed.example'] }, 'owner')
   const calls: { method: string; sid?: string }[] = []
   const cdp = {
     async send(method: string, params: any, sid?: string) {

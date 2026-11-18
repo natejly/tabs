@@ -2,7 +2,8 @@ import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
-import { discard, pollPrs, refresh } from './finish.js'
+import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
+import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
@@ -15,8 +16,10 @@ import { codeTools } from './tools.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
 
+/** Per-turn orchestration guidance (here, not in prompt.ts). */
+export const ORCHESTRATE = 'Several independent coding tasks: one code start each in the same round (every session gets its own worktree; up to 4 run at once, past the limit a start is refused). Then code_status with wait any or all returns when they reach needs_you, ready, failed or done, instead of polling. To compare approaches, read each one\'s files and measured diff in code_status and tell the owner which to land. Before code finish ask which result to land, unless they already said. When the owner drives a session (code_status says owner drives) message, finish and stop from you are refused; do not retry them.'
 const GUIDE = [
-  'Coding sessions are run by you with the code tool (start, message, finish, stop) and code_status; the owner never starts one by hand.',
+  'Coding sessions are run by you with the code tool (start, message, finish, stop, take, give) and code_status; the owner never starts one by hand.',
   'Take everything from what the owner said: the repo (names in the repo list), the engine, model and effort words, the follow-up. Write a clear, self-contained brief: the worker sees nothing else from this chat. If the tool says the repo or session is unclear, ask in plain words. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
   'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message (you are not woken): do not promise to report back, do not poll, and do not retell the result unless asked. Follow-ups go to the running session with message; do not stop or restart it to deliver them.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
@@ -36,7 +39,7 @@ const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCard
 const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['run'] => async (ctx, w, i) => {
   const rec = liveRec(ctx, sid(w)) ?? sessions(ctx).get(sid(w))
   if (!rec?.waiting?.approvalId) throw new HttpError(409, 'Nothing is waiting for approval')
-  if (typeof i.approvalId === 'string' && i.approvalId !== rec.waiting.approvalId) throw new HttpError(409, 'The session asked for something else since; look at the card again.')
+  if (typeof i.approvalId !== 'string' || i.approvalId !== rec.waiting.approvalId) throw new HttpError(409, 'The session asked for something else since; look at the card again.')
   ctx.gate.settle(rec.waiting.approvalId, resolution)
   return { note }
 }
@@ -64,7 +67,7 @@ const plugin: PluginManifest = {
   collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
-  context: (ctx, a, has) => (has('code') ? codeContext(ctx, a.id) : undefined),
+  context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
   contextOrder: 50,
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,
@@ -111,7 +114,7 @@ const plugin: PluginManifest = {
       if (s.live) await stop(ctx, s.id).catch(() => {})
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)
-      if (repo && s.branch && s.cwd !== repo.path && s.cwd.includes('/worktrees/')) {
+      if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
       ctx.inbox.retract(`code:${s.id}`)

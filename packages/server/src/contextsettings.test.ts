@@ -25,14 +25,14 @@ test('Balanced preset is today\'s behaviour and the default', () => {
 test('server validates every field against its min/max, and unknown keys', () => {
   const { ctx, cleanup } = mk()
   for (const [k, [lo, hi]] of Object.entries(CONTEXT_LIMITS)) {
-    const put = (v: number) => (k === 'spillChars' ? ctx.settings.put({ loop: { spillChars: v } }) : ctx.settings.put({ context: { [k]: v } }))
+    const put = (v: number) => (k === 'spillChars' ? ctx.settings.put({ loop: { spillChars: v } }, 'owner') : ctx.settings.put({ context: { [k]: v } }, 'owner'))
     assert.throws(() => put(lo - 1))
     assert.throws(() => put(hi + 1))
     put(lo); put(hi)
   }
-  assert.throws(() => ctx.settings.put({ context: { nope: 1 } }))
-  assert.throws(() => ctx.settings.put({ context: { ownWakeLines: 1.5 } }))
-  assert.throws(() => ctx.settings.put({ loop: { toolSearch: 'sometimes' } }))
+  assert.throws(() => ctx.settings.put({ context: { nope: 1 } }, 'owner'))
+  assert.throws(() => ctx.settings.put({ context: { ownWakeLines: 1.5 } }, 'owner'))
+  assert.throws(() => ctx.settings.put({ loop: { toolSearch: 'sometimes' } }, 'owner'))
   cleanup()
 })
 
@@ -47,7 +47,7 @@ test('per-Bot overrides win over global, are validated over HTTP, and clear with
   const { ctx, cleanup } = mk()
   const app = createApp(ctx, 'tok')
   const id = ctx.agents.ensureMain().id
-  ctx.settings.put({ context: { ownWakeLines: 50 } })
+  ctx.settings.put({ context: { ownWakeLines: 50 } }, 'owner')
   assert.equal((await call(app, 'PATCH', `/api/agents/${id}`, { context: { ownWakeLines: 12, toolSearch: 'local' } })).status, 200)
   const r = ctx.settings.contextFor(ctx.agents.get(id))
   assert.equal(r.ownWakeLines, 12)
@@ -93,7 +93,7 @@ test('context-editing and compaction settings reach each model call; Bot overrid
   const claude = new FakeClaude([[text('a')], [text('b')]])
   const { ctx, cleanup } = makeCtx(claude)
   const id = ctx.agents.ensureMain().id
-  ctx.settings.put({ context: { clearTrigger: 50_000, clearKeep: 2, clearAtLeast: 5000 } })
+  ctx.settings.put({ context: { clearTrigger: 50_000, clearKeep: 2, clearAtLeast: 5000 } }, 'owner')
   await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'x' }); await ctx.loop.idle(id)
   assert.deepEqual(claude.calls[0]!.clear, { trigger: 50_000, keep: 2, atLeast: 5000 })
   ctx.agents.update(id, { context: { compaction: false, clearKeep: 9 } })
