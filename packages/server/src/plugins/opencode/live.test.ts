@@ -35,6 +35,7 @@ const fixtures = (counts: Record<string, number>): PluginManifest => {
 async function cheapest(): Promise<string> {
   if (process.env.BOATHOUSE_LIVE_OPENCODE_MODEL) return process.env.BOATHOUSE_LIVE_OPENCODE_MODEL
   const m = makeCtx(new FakeClaude([]))
+  const stop = openCode.start!(m.ctx) // registers the provider row the picker reads
   try {
     setOpenCodeConfig(m.ctx, { botModels: true })
     resetStatus()
@@ -42,7 +43,7 @@ async function cheapest(): Promise<string> {
     assert.ok(rows.length, 'OpenCode lists no usable model: is it installed and signed in (`opencode auth login`)?')
     const cost = (r: (typeof rows)[number]): number => (r.priceIn === undefined ? Infinity : r.priceIn + (r.priceOut ?? 0))
     return [...rows].sort((a, b) => cost(a) - cost(b))[0]!.id
-  } finally { m.cleanup(); resetStatus() }
+  } finally { stop(); m.cleanup(); resetStatus() }
 }
 
 const servers = (): string[] => { try { return execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter((l) => /opencode(\s|.*\s)serve/.test(l) && !/--service/.test(l)) } catch { return [] } }
