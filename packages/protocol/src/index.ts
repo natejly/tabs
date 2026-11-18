@@ -1831,6 +1831,15 @@ export interface DesktopApi {
     onRelayClosed(cb: () => void): () => void
     ready(key: string, guestId: number): Promise<void>
     closed(key: string): Promise<void>
+    /** The owner hands THIS tab (an owner webview, by its guest id) to a Bot: the Bot drives that very tab, on its site only. Main refuses banks and anything but a website tab. */
+    handTab(agentId: string, guestId: number): Promise<{ ok: true; site: string } | { ok: false; error: string }>
+    /** Take the tab back: the Bot stops driving it. */
+    takeBackTab(guestId: number): Promise<void>
+    handedTabs(): Promise<{ guestId: number; agentId: string }[]>
+    /** A tab was handed to a Bot (agentId) or is its owner's again (null). */
+    onHanded(cb: (e: { guestId: number; agentId: string | null }) => void): () => void
+    /** A Bot handed its page back: open it as a tab of the owner. */
+    onOpenOwner(cb: (e: { agentId: string; url: string }) => void): () => void
   }
   /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
   chromeOwner?: {

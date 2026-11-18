@@ -13,6 +13,10 @@ export const label = (i: Record<string, unknown>): string => {
     case 'click': return `Click${at || ' an element'}`
     case 'type': return `${i.append ? 'Add' : 'Type'} "${short(i.text)}"${at ? ` into${at}` : ''}`
     case 'key': return `Press ${short(i.keys)}`
+    case 'take_owner_tab': return `Take over your ${String(i._site ?? 'site')} tab`
+    case 'give_tab': return i._allowed === true ? 'Hand the tab back to you' : `Open ${String(i._site ?? 'this page')} for you`
+    case 'tab_close': return 'Close a tab'
+    case 'tab_switch': return 'Switch tabs'
     case 'handoff': return `Hand over to the owner${i.reason ? ` (${String(i.reason)})` : ''}`
     case 'scroll': return `Scroll ${String(i.direction ?? 'down')}${at}`
     default: return String(i.action)
