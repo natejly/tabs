@@ -5,7 +5,7 @@ import { errMsg } from '../../util.js'
 import type { Rec } from '../claude-code/store.js'
 import { connectedProviders, ocApi, OcError, type OcApi, type OcEvent } from './api.js'
 import { NOT_INSTALLED, resolveOpenCode, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
-import { mapModel, pickModel } from './models.js'
+import { mapModel, pickListed } from './models.js'
 import { claudeInput, claudeName, sessionRules, toGateCall, type Asked, type Call } from './perm.js'
 
 
@@ -182,7 +182,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     const models = (await api.get<{ providerID: string; id: string; enabled?: boolean }[]>('/api/model', cwd)) ?? []
     const dflt = await api.get<{ providerID: string; id: string } | null>('/api/model/default', cwd).catch(() => null)
     const want = mapModel(options.model) ?? mapModel(ctx.agents.get(rec.agentId)?.model)
-    const pick = pickModel(models, want, dflt ? { providerID: dflt.providerID, id: dflt.id } : undefined)
+    const pick = pickListed(models, want, dflt ? { providerID: dflt.providerID, id: dflt.id } : undefined)
     if (!pick.ref) throw new Error('OpenCode has no model to use. Connect a provider with `opencode auth login` in Terminal.')
     if (want && !pick.fromBot) options.stderr?.(`OpenCode does not offer ${want.providerID}/${want.id}; using its default ${pick.ref.providerID}/${pick.ref.id}\n`)
 

@@ -90,7 +90,7 @@ export function BrowserSettings() {
                   ))}
                 </div>
               </div>
-              <button type="button" className="btn sm danger" aria-label={`Forget ${origin}`} onClick={() => forgetSite(origin)}>Remove</button>
+              <Button type="button" variant="danger" size="sm" aria-label={`Forget ${origin}`} onClick={() => forgetSite(origin)}>Remove</Button>
             </div>
           ))}
         <p className="hint">Bots never keep a site permission: a camera, microphone or location request from a Bot&rsquo;s page asks you in that Bot&rsquo;s chat every time.</p>
