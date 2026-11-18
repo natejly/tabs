@@ -4,7 +4,8 @@ import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
-import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, webPermission, zoomedLevel } from './webGuard'
+import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, zoomedLevel } from './webGuard'
+import { permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
@@ -34,8 +35,8 @@ export function installWebGuard(appUrls: () => string[]): void {
     locked.add(ses)
     if (bot) botSessions.add(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
-    ses.setPermissionRequestHandler((_wc, p, cb) => cb(webPermission(p, bot)))
-    ses.setPermissionCheckHandler((_wc, p) => webPermission(p, bot))
+    ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
+    ses.setPermissionCheckHandler(permissionCheck(bot))
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
     ses.webRequest.onBeforeRequest((d, cb) => {
       if (isAppRequest(d.url, appUrls())) return cb({ cancel: true })
