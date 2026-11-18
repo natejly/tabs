@@ -1,4 +1,4 @@
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -54,9 +54,9 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const redo = c.req.query('kind') === 'redo'
     return c.json(await read(() => previewMove(s.cwd, s.id, redo ? 'redo' : 'undo', redo ? undefined : turnOf(c.req.query('turn')), opts(s.id)), 'Undo cannot run'))
   })
-  const apply = (kind: 'undo' | 'redo') => async (c: Parameters<Parameters<Hono['post']>[1]>[0]) => {
+  const apply = (kind: 'undo' | 'redo') => async (c: Context) => {
     const no = denyNonOwner(c); if (no) return no
-    const s = own(c.req.param('id')!)
+    const s = own(c.req.param('id') ?? '')
     const n = kind === 'undo' ? turnOf(((await c.req.json().catch(() => ({}))) as { turn?: unknown }).turn) : undefined
     const r = await read(() => applyMove(s.cwd, s.id, kind, n, opts(s.id)), kind === 'undo' ? 'Undo failed' : 'Redo failed')
     const text = noteFor(kind, n, r)

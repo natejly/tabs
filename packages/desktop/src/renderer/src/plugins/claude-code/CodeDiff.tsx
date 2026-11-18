@@ -61,7 +61,7 @@ function UndoDialog({ id, kind, turn, onClose, onDone }: { id: string; kind: 'un
     setBusy(true); setErr(null)
     try { await (kind === 'undo' ? codeApi.undoTurn(id, turn) : codeApi.redoTurn(id)); onDone() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
-  const word = kind === 'undo' ? `Undo turn ${turn}` : 'Redo the undone turn'
+  const word = `${kind === 'undo' ? 'Undo' : 'Redo'} turn ${turn}`
   const blocked = (plan?.conflicts?.length ?? 0) > 0
   const nothing = plan && !blocked && plan.restore.length + plan.remove.length === 0
   return (
@@ -108,7 +108,7 @@ function TurnPane({ id, turn, setTurn }: { id: string; turn: number | null; setT
         : sel === null ? <p className="hint">No turns recorded yet. A turn is recorded each time the session finishes one.</p>
         : undone ? <Banner kind="info">Turn {sel} is undone: its changes are not in the files now. Redo puts them back.</Banner>
         : <View k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
-      {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : latest ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}
+      {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : redo?.turn ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}
     </>
   )
 }
