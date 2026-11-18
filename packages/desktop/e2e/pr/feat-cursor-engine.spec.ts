@@ -25,7 +25,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 const shot = async (page: Page, name: string, theme: string) => { await page.screenshot({ path: join(OUT, `${name}-${theme}.png`) }) }
 const alive = (p: number): boolean => { try { process.kill(p, 0); return true } catch { return false } }
 
-test('Cursor engine: the Models card says Ready and "agent decides", say "use cursor" to start, the command runs without an approval card, Stop ends it', async ({ page, env, theme }, info) => {
+test('Cursor engine: the Models card says Ready and "agent decides", say "use cursor" to start, a start card then a command card gate it, Stop ends it', async ({ page, env, theme }, info) => {
   test.skip(!['large-dark', 'small-light'].includes(info.project.name), 'large-dark and small-light only')
   test.setTimeout(240_000)
   const bot = env.throwaway
@@ -42,6 +42,16 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
   await expect(page.locator('[data-setting="models.coding-engine"] select option')).toContainText(['Claude Code', 'OpenCode', 'Codex', 'Cursor'])
   await card.scrollIntoViewIfNeeded()
   await shot(page, 'settings-models', theme)
+  // The default-engine select shows the chip once Cursor is the default (and not before).
+  const engineRow = page.locator('[data-setting="models.coding-engine"]')
+  await expect(engineRow.locator('[data-chip="agent-decides"]')).toHaveCount(0)
+  await call(env, 'PUT', '/api/opencode/default-engine', { engine: 'cursor' })
+  await openSettingsPage(page, 'general')
+  await openSettingsPage(page, 'models')
+  await expect(engineRow.locator('[data-chip="agent-decides"]')).toBeVisible({ timeout: 30_000 })
+  await engineRow.scrollIntoViewIfNeeded()
+  await shot(page, 'settings-default-chip', theme)
+  await call(env, 'PUT', '/api/opencode/default-engine', { engine: 'claude-code' })
 
   // Connections > Apps: a Cursor tile opening the same card plus its sessions.
   await openSettingsPage(page, 'connections')
@@ -61,7 +71,7 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
   await page.locator(`.rail-bot[data-id="${bot}"]`).click()
   const sessions = async (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   const send = (text: string) => call(env, 'POST', '/api/sendPrompt', { agentId: bot, text, messageId: crypto.randomUUID() })
-  /** Approves the start card (a write tool) if the Bot's mode asks for it, until the session exists. The session itself never raises a card: Cursor does not ask. */
+  /** Approves the Bot's own start card (a write tool) if its mode asks for it, until the session exists; the session's cards are answered by the test. */
   const started = async (title: string) => {
     for (let i = 0; i < 90 && !(await sessions()).some((x) => x.title === title); i++) {
       const b = page.getByRole('button', { name: 'Approve', exact: true }).first()
@@ -73,11 +83,22 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
   await send('cu-run-ok')
   await started('Cursor run')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Cursor run')?.engine, { timeout: 60_000 }).toBe('cursor')
-  // The command ran with no approval card for it: Cursor decides, and Boathouse says so instead of pretending to gate it.
+  // First a start card that says Boathouse cannot prove every path is gated, in any mode.
+  await expect.poll(async () => (await sessions()).find((s) => s.title === 'Cursor run')?.waiting?.toolName, { timeout: 60_000 }).toBe('mcp__cursor__start_session')
+  await showChat(page)
+  const start = page.getByRole('group', { name: /^Coding "Cursor run"/ })
+  await expect(start).toContainText('cannot prove')
+  await shot(page, 'start-card', theme)
+  await start.getByRole('button', { name: 'Approve', exact: true }).click()
+  // Then the command itself asks, with its exact text, through the hook; nothing ran before the answer.
+  await expect.poll(async () => (await sessions()).find((s) => s.title === 'Cursor run')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
+  expect((await sessions()).find((s) => s.title === 'Cursor run')?.waiting?.detail).toContain('echo cursor-ran')
+  expect(existsSync(join(repo, 'ran.txt'))).toBe(false)
+  await shot(page, 'command-card', theme)
+  await page.getByRole('group', { name: /^Coding "Cursor run"/ }).getByRole('button', { name: 'Approve', exact: true }).click()
   await expect.poll(() => existsSync(join(repo, 'ran.txt')), { timeout: 60_000 }).toBe(true)
   expect(readFileSync(join(repo, 'ran.txt'), 'utf8').trim()).toBe('cursor-ran')
   const row = (await sessions()).find((s) => s.title === 'Cursor run')!
-  expect(row.waiting?.toolName).toBeUndefined()
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Cursor run')?.state, { timeout: 30_000 }).toBe('idle')
   await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${row.id}/term?after=0`)).text, { timeout: 30_000 }).toContain('streamed-to-terminal')
   await showChat(page)
@@ -94,6 +115,11 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
   // A long command: Stop ends the session and the command with it.
   await send('cu-run-long')
   await started('Cursor long')
+  for (const tool of ['mcp__cursor__start_session', 'Bash']) {
+    await expect.poll(async () => (await sessions()).find((s) => s.title === 'Cursor long')?.waiting?.toolName, { timeout: 60_000 }).toBe(tool)
+    await showChat(page)
+    await page.getByRole('group', { name: /^Coding "Cursor long"/ }).getByRole('button', { name: 'Approve', exact: true }).click()
+  }
   await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim() !== '', { timeout: 30_000 }).toBe(true)
   const cmd = Number(readFileSync(pidFile, 'utf8').trim())
   const long = (await sessions()).find((s) => s.title === 'Cursor long')!
