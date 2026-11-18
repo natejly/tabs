@@ -5,7 +5,7 @@
 /* The chat runs under the rail, so its messages scroll softly behind the glass; the Stage (a page, a panel) starts below it. */
 .cs-chat { margin-top: -40px; }
 .cs-chat .transcript.transcript { padding-top: 56px; scroll-padding-top: 56px; }
-html[data-rail-hidden] .top-rail { padding-left: 84px; } /* the traffic lights sit over the window corner when the sidebar is hidden */
+html[data-rail-hidden] .top-rail { padding-left: calc(var(--rail-btn-x) + 28px + var(--s-3)); } /* the traffic lights sit over the window corner when the sidebar is hidden */
 .top-rail button, .top-rail input, .top-rail [role='tab'], .top-rail .bs-tab, .top-rail .bs-list { -webkit-app-region: no-drag; } /* a tab drags as a tab (reorder, hand off), never as the window */
 .tr-chat { min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
 .tr-chat.left { justify-content: flex-start; }

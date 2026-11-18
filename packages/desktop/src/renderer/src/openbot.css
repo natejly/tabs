@@ -133,8 +133,10 @@ html[data-rail-hidden] .rail { width: 0 !important; overflow: hidden; visibility
 html[data-rail-anim] .rail { transition: width var(--dur-hover) var(--ease-out); }
 html[data-rail-anim][data-rail-hidden] .rail { transition: width var(--dur-hover) var(--ease-out), visibility 0s var(--dur-hover); }
 html { --rail-btn-x: calc(var(--s-2) + var(--s-2)); }
-html[data-mac] { --rail-btn-x: calc(var(--s-2) + 54px + var(--s-2)); } /* past the 54px traffic-light cluster */
-.rail-reveal { position: absolute; z-index: 8; top: calc(var(--s-2) + (var(--s-12) - 28px) / 2); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
+html[data-mac] { --rail-btn-x: calc(var(--s-2) + 54px + var(--s-5)); } /* past the 54px traffic-light cluster by ~a light pitch (20px) */
+html[data-mac][data-fs] { --rail-btn-x: calc(var(--s-2) + var(--s-2)); } /* OS full screen: no lights, the left gutter */
+.rail-reveal { position: absolute; z-index: 8; top: calc(var(--s-2) + 7px - 14px); /* centred on the traffic lights (8px inset, 14px buttons) */ left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
 .rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
 /* Headers clear the button (and the lights) instead of sitting under them. */
+html[data-mac][data-fs] .rail-reveal { top: 6px; } /* no lights: centred on the 40px rail */
 html[data-rail-hidden] :is(.chat-bar) { padding-left: calc(var(--rail-btn-x) + 27px); }
