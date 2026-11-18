@@ -43,7 +43,7 @@ export interface ShimHost {
   /** While a tab is handed over, cancel every navigation of it that leaves `allow`. Returns the undo. */
   lockNav?(wc: BotWc, allow: (url: string) => boolean): () => void
   /** The renderer opens this page as an owner tab (a Bot handed its tab back). */
-  openOwner?(url: string): void
+  openOwner?(agentId: string, url: string): void
   /** A tab was handed to a Bot (agentId) or taken back (null): the renderer marks it. */
   handed?(wc: BotWc, agentId: string | null): void
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
@@ -206,7 +206,7 @@ export class BotShim {
         if (!hostOf(url)) throw new Error('Only a website can be opened')
         await this.host.checkUrl(url)
         if (!this.host.openOwner) throw new Error('Your tabs are not available')
-        this.host.openOwner(url)
+        this.host.openOwner(agentId, url)
         return { ok: true }
       }
       case 'Target.activateTarget': this.own(agentId, p.targetId); return {} // the Bot never moves the owner's focus; handoff uses Boathouse.reveal

@@ -42,7 +42,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       e.on('will-navigate', nav); e.on('will-redirect', nav)
       return () => { try { e.removeListener('will-navigate', nav); e.removeListener('will-redirect', nav) } catch { /* destroyed */ } }
     },
-    openOwner: (url) => { try { win().webContents.send('botweb:open-owner', { url }) } catch { /* the window is closing */ } },
+    openOwner: (agentId, url) => { try { win().webContents.send('botweb:open-owner', { agentId, url }) } catch { /* the window is closing */ } },
     handed: (wc, agentId) => { try { const e = wc as unknown as Electron.WebContents; const h = e.hostWebContents; if (h && !h.isDestroyed()) h.send('botweb:handed', { guestId: wc.id, agentId }) } catch { /* gone */ } },
     revoked: (agentId, targetId, reason) => sendEv?.({ ev: 'revoked', agentId, targetId, reason }),
     sessionOf: ses,

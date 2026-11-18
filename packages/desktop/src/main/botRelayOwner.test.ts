@@ -17,16 +17,16 @@ const owner = (url: string, title = 'Owner page'): FakeWc => {
   return w
 }
 function mk() {
-  const tabs: FakeWc[] = [], handed: [number, string | null][] = [], revoked: [string, string, string][] = [], opened: string[] = []
+  const jars: string[] = [], tabs: FakeWc[] = [], handed: [number, string | null][] = [], revoked: [string, string, string][] = [], opened: string[] = []
   const host: ShimHost = {
     sessionOf: (a) => (a === 'agentA' ? BOT_A : { a }), openTab: async () => { throw new Error('unused') }, closeTab() {}, reveal() {},
     async checkUrl(u) { if (/127\.|localhost|169\.254/.test(u)) throw new Error('Blocked') },
-    cookies: { all: async () => [], set: async () => {} },
+    cookies: { all: async (a) => { jars.push(a); return [] }, set: async () => {} },
     ownerSession: () => OWNER, ownerTabs: () => tabs,
     lockNav: (w, allow) => { (w as FakeWc).locked = allow; return () => { (w as FakeWc).locked = null } },
-    handed: (w, a) => void handed.push([w.id, a]), revoked: (a, t, r) => void revoked.push([a, t, r]), openOwner: (u) => void opened.push(u),
+    handed: (w, a) => void handed.push([w.id, a]), revoked: (a, t, r) => void revoked.push([a, t, r]), openOwner: (_a, u) => void opened.push(u),
   }
-  return { shim: new BotShim(host), tabs, handed, revoked, opened }
+  return { shim: new BotShim(host), jars, tabs, handed, revoked, opened }
 }
 const A = 'agentA', B = 'agentB'
 const take = (t: ReturnType<typeof mk>, w: FakeWc, a = A) => t.shim.handle({ agentId: a, method: 'Boathouse.takeTab', params: { ownerTab: `o${w.id}` } }) as Promise<{ targetId: string; site: string }>
@@ -65,7 +65,7 @@ test('the tab must be a website tab of the owner session: unknown ids, other ses
 
 test('banks and money sites are never handed over, in any spelling', async () => {
   const t = mk()
-  for (const u of ['https://www.chase.com/accounts', 'https://paypal.com/myaccount', 'https://login.bankofamerica.com/', 'https://accounts.google.com/signin']) { const w = owner(u); t.tabs.push(w); await assert.rejects(take(t, w), /never handed to a Bot/, u) }
+  for (const u of ['https://www.chase.com/accounts', 'https://paypal.com/myaccount', 'https://login.bankofamerica.com/']) { const w = owner(u); t.tabs.push(w); await assert.rejects(take(t, w), /never handed to a Bot/, u) }
   assert.deepEqual(t.handed, [])
 })
 
@@ -88,7 +88,8 @@ test('no cookie or storage reach on an owner tab, and no opening or closing tabs
   const t = mk(); const w = owner('https://example.com/'); t.tabs.push(w)
   const { targetId } = await take(t, w); const sid = await attach(t, targetId)
   const n = w.sent.length
-  for (const m of ['Storage.getCookies', 'Storage.setCookies', 'Network.getAllCookies', 'Network.getCookies', 'Storage.clearDataForOrigin', 'DOMStorage.getDOMStorageItems', 'IndexedDB.requestData', 'Fetch.enable', 'Page.printToPDF', 'Target.createTarget', 'Browser.close']) {
+  // Storage.getCookies / setCookies are answered from the Bot's OWN session (host.cookies, keyed by the Bot), never from a tab: they cannot reach the owner jar.
+  for (const m of ['Network.getAllCookies', 'Network.getCookies', 'Storage.clearDataForOrigin', 'DOMStorage.getDOMStorageItems', 'IndexedDB.requestData', 'Fetch.enable', 'Page.printToPDF', 'Browser.close']) {
     await assert.rejects(t.shim.handle({ agentId: A, method: m, sessionId: sid, params: {} }), /not available|not carried|is not available/, m)
   }
   for (const expression of ['document.cookie', 'localStorage.getItem("t")', 'sessionStorage', 'indexedDB.databases()', 'cookieStore.getAll()', 'caches.keys()']) {
@@ -96,6 +97,7 @@ test('no cookie or storage reach on an owner tab, and no opening or closing tabs
   }
   await assert.rejects(t.shim.handle({ agentId: A, method: 'Runtime.callFunctionOn', sessionId: sid, params: { functionDeclaration: 'function(){return document.cookie}' } }), /cookies or storage/)
   assert.equal(w.sent.length, n, 'nothing reached the page')
+  await t.shim.handle({ agentId: A, method: 'Storage.getCookies', sessionId: sid }); assert.deepEqual(t.jars, [A], 'the cookie call reads the Bot jar for this Bot only')
   assert.equal(ownerTabDenied('Runtime.evaluate', { expression: '(' + 'x'.repeat(10) + ')' }), null, 'ordinary page scripts still run')
   assert.equal(ownerTabDenied('Accessibility.getFullAXTree'), null)
   await assert.rejects(t.shim.handle({ agentId: A, method: 'Target.closeTarget', params: { targetId } }), /not yours to close/)

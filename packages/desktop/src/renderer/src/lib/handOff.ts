@@ -19,8 +19,10 @@ export interface HandOffDeps {
   send(botId: string, text: string, page: HandOffPage, queue?: boolean): Promise<unknown>
   /** Revoke the login just shared for this page's site (the send failed, so the Bot must not keep it). */
   unshare?(botId: string, url: string): Promise<unknown>
-  /** Show the page as the Bot's view (the caller owns the tab or Stage change). */
+  /** Hand this very tab to the Bot (desktop main holds the grant). Runs before the task is sent, so the Bot finds the tab handed over when its turn starts. */
   move?(botId: string, url: string): void | Promise<void>
+  /** The task could not be sent: take the tab back. */
+  unmove?(botId: string, url: string): void | Promise<void>
   toast?(message: string): void
 }
 export interface HandOffResult { shared: boolean; task: string }
@@ -36,16 +38,17 @@ export async function handOffWith(d: HandOffDeps, page: HandOffPage, botId: stri
     shared = r.ok
     if (!r.ok) d.toast?.(`${r.error} ${botName} opens the page without your login.`)
   }
-  // The task goes first: if it cannot be sent, the login just shared is revoked and the page stays with the owner. Only then does the page move.
+  // The tab is handed over first (the Bot's turn starts when the task lands and must find it); if the task cannot be sent, the tab comes back and the login just shared is revoked.
+  await d.move?.(botId, page.url)
   try { await d.send(botId, text, page, busy) } catch (e) {
     if (shared) await d.unshare?.(botId, page.url).catch(() => {})
+    await Promise.resolve(d.unmove?.(botId, page.url)).catch(() => {})
     throw e
   }
-  await d.move?.(botId, page.url)
   return { shared, task: text }
 }
 
-const realDeps = (o: Pick<HandOffDeps, 'move' | 'toast'>): HandOffDeps => ({
+const realDeps = (o: Pick<HandOffDeps, 'move' | 'unmove' | 'toast'>): HandOffDeps => ({
   ...o,
   share: (botId, url) => window.desktop.web!.share(botId, url),
   unshare: (botId, url) => revokeShares(botId, url),
@@ -57,7 +60,7 @@ const realDeps = (o: Pick<HandOffDeps, 'move' | 'toast'>): HandOffDeps => ({
 })
 
 /** `handOff(pageRef, botId, task, shareLogin)`: PR A's toolbar, drag-onto-rail and "@ this page" call this. `move` swaps the page into the Bot's view. */
-export const handOff = (page: HandOffPage, botId: string, task: string, shareLogin: boolean, o: Pick<HandOffDeps, 'move' | 'toast'> & { botName?: string; busy?: boolean } = {}): Promise<HandOffResult> =>
+export const handOff = (page: HandOffPage, botId: string, task: string, shareLogin: boolean, o: Pick<HandOffDeps, 'move' | 'unmove' | 'toast'> & { botName?: string; busy?: boolean } = {}): Promise<HandOffResult> =>
   handOffWith(realDeps(o), page, botId, task, shareLogin, o.botName, o.busy)
 
 /** "@this page find a cheaper flight" -> the task after the mention, or null when the text is not a page hand-off. */
