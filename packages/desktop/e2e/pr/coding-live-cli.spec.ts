@@ -10,16 +10,13 @@ async function openComputer(page: import('@playwright/test').Page, id: string) {
   await openStagePanel(page, 'Computer')
 }
 
-test('Computer opens on Screen by default, and Terminal is one click away', async ({ page, env }) => {
+test('Computer opens with the live screen on top and one Sessions list below', async ({ page, env }) => {
   await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await openComputer(page, env.throwaway)
-  const view = page.getByTestId('computer-view')
-  await expect(view.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByText('No terminal sessions')).toHaveCount(0)
-  await view.getByRole('button', { name: 'Terminal' }).click()
-  await expect(view.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByText('No terminal sessions')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Live screen' })).toBeVisible()
+  await expect(page.getByTestId('computer-view')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Terminal sessions' })).toHaveCount(0)
 })
 
 // The Computer tab no longer lists coding terminals (no tab, Detach or Take control: thin-coding moved them to the card's Log in the side viewer), so this opens a live interactive session's Log.

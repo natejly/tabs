@@ -72,10 +72,6 @@
 .chat .typing-row .activity-line { font-size: 13px; }
 
 
-/* ---- top scrim (F1): the pane-header rule, 40px band at 80% background plus a 16px fade, under the name pill, Open, the switcher and the panel button (all z 5/6). ---- */
-.chat .chat-bar::before, .chat .chat-head::before { content: ''; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 40px; background: color-mix(in srgb, var(--bg) 80%, transparent); }
-.chat .chat-bar::after, .chat .chat-head::after { content: ''; position: absolute; z-index: -1; top: 40px; left: 0; right: 0; height: 16px; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 80%, transparent), transparent); }
-
 /* ---- bottom backing (F2): Composer.tsx sets --composer-h (form top to pane bottom). Opaque below the composer top, 24px fade above it, so scrolled text never shows through the composer or its footer row. ---- */
 .chat:has(.composer-wrap)::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: var(--composer-h, 0px); background: var(--bg); pointer-events: none; }
 .chat:has(.composer-wrap)::after { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: var(--composer-h, 0px); height: 24px; background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none; }

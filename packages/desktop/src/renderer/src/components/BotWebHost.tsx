@@ -79,7 +79,9 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
   const working = bot?.status === 'working' || bot?.status === 'thinking'
   const fresh = !!act && Date.now() - act.at < RING_MS
   const step = state?.steps.find((s) => s.state === 'current')
-  const caption = lit && !mine && (fresh || working) ? (step ? presentTense(step.text) : act ? (act.kind === 'type' ? 'Typing' : 'Clicking') : '') : ''
+  // The action's own step names its target ("Clicking Add to cart"); a read after it must not hide that while the ring is up.
+  const acting = fresh && act ? [...(state?.steps ?? [])].reverse().find((s) => (act.kind === 'click' ? /^Clicked /.test(s.text) : /^Typing/.test(s.text))) : undefined
+  const caption = lit && !mine && (fresh || working) ? (acting ? presentTense(acting.text) : step ? presentTense(step.text) : act ? (act.kind === 'type' ? 'Typing' : 'Clicking') : '') : ''
   const rect = lit && !mine && fresh && act ? { x: Math.max(0, act.rect.x - 2), y: Math.max(0, act.rect.y - 2), w: Math.min(box.width, act.rect.w + 4), h: Math.min(box.height, act.rect.h + 4) } : null
   const hint = !!hover[e.key] && !mine && !!state?.desktop
   if (!caption && !rect && !hint) return null

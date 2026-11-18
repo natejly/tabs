@@ -36,7 +36,7 @@ test('visual capture', async ({ page, env, theme, size }) => {
       await page.screenshot({ path: `${OUT}/openbox-${tag}.png` })
       await page.getByRole('option', { name: /^New browser page/ }).click()
       await gotoUrl(page, url)
-      await expect(page.locator('.sw-btn').first()).toContainText('Fixture')
+      await expect(page.locator('.bs-tab', { hasText: 'Fixture' }).first()).toBeVisible()
       await page.screenshot({ path: `${OUT}/browser-${tag}.png` })
       await page.locator('.web-addr-show').last().click(); await page.getByRole('dialog', { name: 'Open' }).getByRole('combobox').fill('127')
       await page.waitForTimeout(500)

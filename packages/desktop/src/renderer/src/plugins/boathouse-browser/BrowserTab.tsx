@@ -1,7 +1,7 @@
 import { containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
 import { api, errText, req } from '../../api'
-import { pendingFor, draftEdits, draftOf, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
+import { actionOf, pendingFor, draftEdits, draftOf, refLabels, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
 import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
 import { useCloseItem } from '../../components/useCloseItem'
 import { Icon } from '../../components/icons'
@@ -10,9 +10,9 @@ import { useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { emit } from '../../lib/bus'
 import { addrParts, allowChip, typedUrl } from '../../lib/browserTab'
-import { foldSteps } from '../../lib/browserTabs'
+import { foldSteps, wantsFromStep } from '../../lib/browserTabs'
 import { useBrowserFeed } from '../../lib/browserFeed'
-import { botWebCtl, botWebSlot, setBotWebHeld, setBotWebHover, setBotWebSlot, useBotWeb } from '../../lib/botWeb'
+import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebHover, useBotWeb } from '../../lib/botWeb'
 import { LayerPortal } from '../../components/BotWebHost'
 import { openAppNext } from '../../lib/tour'
 import { useEvents } from '../../useEvents'
@@ -25,11 +25,18 @@ type Approval = Extract<EntryBody, { kind: 'approval' }>
 function useApprovalBar(agentId: string) {
   const pend = pendingFor(usePendingApprovals(), agentId)
   const [pres, setPres] = useState<Record<string, Approval | undefined>>({})
+  const [labels, setLabels] = useState<Record<string, string>>({}) // element names from the Bot's latest read of the page
   const id = pend?.approvalId
   useEffect(() => { // the entry may have arrived before this tab was open: read it from the transcript
     if (!id) return
     let dead = false
-    api.transcript(agentId, undefined, 40).then((r) => { if (dead) return; const e = r.entries.find((x) => x.body.kind === 'approval' && x.body.approvalId === id); if (e) setPres((p) => ({ ...p, [id]: e.body as Approval })) }).catch(() => {})
+    api.transcript(agentId, undefined, 40).then((r) => {
+      if (dead) return
+      const e = r.entries.find((x) => x.body.kind === 'approval' && x.body.approvalId === id)
+      if (e) setPres((p) => ({ ...p, [id]: e.body as Approval }))
+      const read = [...r.entries].reverse().find((x) => x.body.kind === 'tool_call' && x.body.name === 'boathouse_browser' && /snapshotId/.test(x.body.output ?? ''))
+      setLabels(read && read.body.kind === 'tool_call' ? refLabels(read.body.output) : {})
+    }).catch(() => {})
     return () => { dead = true }
   }, [id, agentId])
   useEvents({
@@ -41,14 +48,14 @@ function useApprovalBar(agentId: string) {
       refreshPending()
     },
   }, [agentId])
-  return { pend, body: id ? pres[id] : undefined }
+  return { pend, body: id ? pres[id] : undefined, labels }
 }
 
 /**
  * The inline bar under the toolbar while the Bot waits on you: "<Bot> wants to ..." with Deny / Allow, or, when the approval already carries a drafted message,
  * the draft with Edit / Send. It resolves the same approval as the chat card; either place works.
  */
-export function ApprovalBar({ name, pend, body }: { name: string; pend: PendingApproval; body?: Approval }) {
+export function ApprovalBar({ name, pend, body, step, site, labels }: { name: string; pend: PendingApproval; body?: Approval; /** The step the Bot is on ("Clicked Add to cart") and the site it is on, and the names of the page's elements: the plainest words for what it asks. */ step?: string; site?: string; labels?: Record<string, string> }) {
   const draft = draftOf(body)
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(draft?.body ?? '')
@@ -60,7 +67,10 @@ export function ApprovalBar({ name, pend, body }: { name: string; pend: PendingA
     const edits = r === 'allow-once' && draft && text !== draft.body ? draftEdits(draft, text) : undefined
     api.resolveApproval(pend.approvalId, r, pend.actionHash, edits).then(refreshPending).catch((e) => setErr(approvalErr(e))).finally(() => setBusy(false))
   }
-  const line = draft ? `${name} drafted a message${draft.to.length ? ` to ${draft.to.join(', ')}` : ''}` : `${name} wants to ${wantsTo(pend, body?.presentation?.title)}`
+  const said = actionOf(body?.presentation?.fields, labels) // the approval's own action row: "click Add to cart" on "127.0.0.1"
+  const act = said?.action ?? (step ? wantsFromStep(step) : null)
+  const own = wantsTo(pend, body?.presentation?.title)
+  const line = draft ? `${name} drafted a message${draft.to.length ? ` to ${draft.to.join(', ')}` : ''}` : act ? `${name} wants to ${act}${said?.site ?? site ? ` on ${said?.site ?? site}` : ''}` : own ? `${name} wants to ${own}` : `${name} is waiting for you`
   return (
     <div className="bt-need" role="group" aria-label={`${name} needs you`} data-draft={draft ? '' : undefined}>
       <div className="bt-need-t">
@@ -137,10 +147,10 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   useEffect(() => {
     const el = stage.current
     if (!pageKey || !el) return
-    setBotWebSlot(pageKey, el)
-    return () => { if (botWebSlot(pageKey) === el) setBotWebSlot(pageKey, null) }
+    return claimBotWebSlot(pageKey, el) // one owner per slot: unmounting releases only this view's claim
   }, [pageKey])
-  useEffect(() => { if (!pageKey) return; setBotWebHeld(pageKey, held); return () => setBotWebHeld(pageKey, false) }, [pageKey, held])
+  const who = useId()
+  useEffect(() => { if (!pageKey) return; setBotWebHeld(pageKey, held, who); return () => setBotWebHeld(pageKey, false, who) }, [pageKey, held, who])
   useEffect(() => () => { if (pageKey) setBotWebHover(pageKey, false) }, [pageKey])
   const working = bot?.status === 'working' || bot?.status === 'thinking'
   const acted = !entry || entry.wc === undefined || !state?.tabId || `t${entry.wc}` === state.tabId // the tab the Bot last acted on
@@ -232,7 +242,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
         <Tip label="About this browser"><button type="button" className={`bt-icon${info ? ' on' : ''}`} aria-label="About this browser" aria-expanded={info} onClick={() => setInfo((v) => !v)}><Icon name="info" size={16} /></button></Tip>
         {info && <AboutPop name={name} chip={chip} anchor={bar.current} desktop={!!state?.desktop} onClose={() => setInfo(false)} />}
       </div>
-      {needs && appr.pend && <ApprovalBar name={name} pend={appr.pend} body={appr.body} />}
+      {needs && appr.pend && <ApprovalBar name={name} pend={appr.pend} body={appr.body} labels={appr.labels} step={(state?.steps.find((s) => s.state === 'current') ?? state?.steps.at(-1))?.text} site={addrP.host || undefined} />}
       <div className="bt-body">
         <div className="bt-main">
           <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key} aria-label={held ? 'Page: you are driving' : 'Page: view only'}

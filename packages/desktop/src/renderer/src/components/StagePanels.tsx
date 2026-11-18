@@ -24,6 +24,10 @@ import { BackgroundWorkers } from './Workers'
 import { BOX_RESET_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
 import { clickConfirm, resetCopy } from '../plugins/computer/boxes'
 import { ChromeImport } from '../plugins/chromeimport/ChromeImport'
+import { CodingSessions, useShellTasks } from './CodingSessions'
+import { useCodingSessions } from '../lib/codingSessions'
+import { useBoxState } from './useBoxState'
+import { boxExists } from '../lib/stagePanes'
 import { ThreadSection } from './ThreadSection'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
@@ -39,6 +43,10 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
+// Was the last click a ⌘-click (Ctrl elsewhere)? Panel lists read it to open an item beside the front tab.
+let modClick = false
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => { modClick = e.metaKey || e.ctrlKey }, true)
+
 /** A Bot's (or crew's) panel on the Stage: `tab.ref` is the panel name, `tab.botId` the owner. */
 export function StagePanel({ tab }: { tab: StageItem }) {
   const { agents, crews } = useApp()
@@ -49,7 +57,7 @@ export function StagePanel({ tab }: { tab: StageItem }) {
   const name = tab.ref as PanelName
   const ps = loadPaneState(id) // open folders, remembered per Bot/crew
   const fo: FolderState = { initialOpen: ps.open, onOpenChange: (open) => savePaneState(id, { ...loadPaneState(id), open }) }
-  const onView = (item: PanelItem) => openItem(itemFor(item, id))
+  const onView = (item: PanelItem) => openItem(itemFor(item, id), modClick ? { beside: true } : {}) // a list item opens as its own tab; ⌘-click opens it beside
   const onTab = (t: PanelName) => openPanel(id, t)
   let body
   if (crew) body = name === 'Details' ? <CrewDetails crew={crew} onView={onView} fo={fo} /> : name === 'Library' ? <CrewLibrary crew={crew} /> : null
@@ -58,7 +66,7 @@ export function StagePanel({ tab }: { tab: StageItem }) {
       : name === 'Library' ? <Library agent={agent} onView={onView} fo={fo} />
       : name === 'Meetings' ? <Meetings agent={agent} />
       : name === 'Subagents' ? <Subagents agent={agent} />
-      : name === 'Computer' ? <Computer agent={agent} />
+      : name === 'Computer' ? <ComputerTab agent={agent} />
       : name === 'Context' ? <ContextPanel agent={agent} onTab={onTab} />
       : null
   }
@@ -234,8 +242,32 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
   )
 }
 
+/** The pinned Computer tab: the live screen on top when the Bot has a box (it collapses to a strip), the coding and terminal sessions below. Either half stands alone. */
+function ComputerTab({ agent }: { agent: Agent }) {
+  const box = useBoxState(agent.id, true)
+  const sessions = useCodingSessions(agent.id)
+  const shells = useShellTasks(agent.id)
+  const [shown, setShown] = useState(true)
+  const hasBox = boxExists(box.state) || box.loading
+  return (
+    <>
+      {hasBox && (
+        <section className="cs-screen" aria-label="Live screen">
+          <div className="cs-screen-bar">
+            <span className="grow">Screen</span>
+            <button type="button" className="btn ghost icon" aria-expanded={shown} aria-label={shown ? 'Collapse the screen' : 'Expand the screen'} onClick={() => setShown((v) => !v)}><span className="cs-collapse"><Icon name="chevron" size={16} /></span></button>
+          </div>
+          {shown && <Computer agent={agent} />}
+        </section>
+      )}
+      <CodingSessions agentId={agent.id} />
+      {!hasBox && !sessions.length && !shells.length && <EmptyState title="No computer or coding sessions yet." />}
+    </>
+  )
+}
+
 function Computer({ agent }: { agent: Agent }) {
-  const { tasks, devMode } = useApp()
+  const { devMode } = useApp()
   const [box, setBox] = useState<BoxResponse | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [resetting, setResetting] = useState(false)
@@ -243,10 +275,9 @@ function Computer({ agent }: { agent: Agent }) {
   const [snapAt, setSnapAt] = useState<number | undefined>()
   const [snap, setSnap] = useState<'loading' | 'ok' | 'err'>('loading')
   const [stopping, setStopping] = useState(false)
-  const [pick, setView] = useState<'terminal' | 'screen'>('screen') // Screen first; Terminal is one click away
   const [, bump] = useState(0)
   useEffect(() => { const a = on('open-pane', () => bump((n) => n + 1)); const b = on('take-control', () => bump((n) => n + 1)); return () => { a(); b() } }, []) // a handoff click grants the screen
-  const view = screenShown(devMode, agent.id) ? pick : 'terminal' // the screen view is Dev mode only (a handoff click grants it); shell and files stay
+  const showScreen = screenShown(devMode, agent.id) // the screen is Dev mode only (a handoff click grants it); sessions stay in the list below
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
   useEffect(() => { if (!armed) return; const h = setTimeout(() => setArmed(false), 8000); return () => clearTimeout(h) }, [armed])
@@ -264,7 +295,6 @@ function Computer({ agent }: { agent: Agent }) {
     setStopping(true)
     try { await api.stopBox(agent.id); await loadBox() } catch { setErr(new Error(BOX_STOP_FAIL)) } finally { setStopping(false) }
   }
-  const shell = tasks.filter((t) => t.agentId === agent.id && t.kind === 'shell')
   const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
   return (
     <>
@@ -286,20 +316,8 @@ function Computer({ agent }: { agent: Agent }) {
         {armed && <div className="hint">{snap === 'loading' ? <><Spinner label="Checking" /> Checking for a snapshot…</> : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
     </section>
-    {agent.kind === 'bot' && screenShown(devMode, agent.id) && (
-      <div className="seg" role="group" aria-label="Computer view" data-testid="computer-view">
-        <button aria-pressed={view === 'terminal'} onClick={() => setView('terminal')}>Terminal</button>
-        <button aria-pressed={view === 'screen'} onClick={() => setView('screen')}>Screen</button>
-      </div>
-    )}
-    {(view === 'terminal' || agent.kind !== 'bot') && (
-      <section className="pane-section">
-        <h3 className="pane-title">Terminal sessions</h3>
-        {shell.length > 0 ? <TaskList tasks={shell} /> : <p className="hint" data-testid="term-empty">No terminal sessions</p>}
-      </section>
-    )}
-    {agent.kind === 'bot' && view === 'screen' && <ScreenCard key={`screen:${agent.id}`} agent={agent} />}
-    {agent.kind === 'bot' && view === 'screen' && <ChromeImport key={`chrome:${agent.id}`} agent={agent} />}
+    {agent.kind === 'bot' && showScreen && <ScreenCard key={`screen:${agent.id}`} agent={agent} />}
+    {agent.kind === 'bot' && showScreen && <ChromeImport key={`chrome:${agent.id}`} agent={agent} />}
     </>
   )
 }

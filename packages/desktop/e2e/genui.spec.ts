@@ -36,7 +36,7 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
   await expect(card).toBeVisible({ timeout: 30_000 })
   // The new artifact opens itself on the Stage (it would cover the chat at small sizes): close it so the card is what we look at.
   const on = page.locator('.chat-stage[data-stage="on"]')
-  if (await on.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.locator('.stage-bar').getByRole('button', { name: /^Close / }).first().click(); await expect(on).toHaveCount(0) }
+  if (await on.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.locator('.top-rail').getByRole('button', { name: /^Close / }).first().click(); await expect(on).toHaveCount(0) }
   return card
 }
 

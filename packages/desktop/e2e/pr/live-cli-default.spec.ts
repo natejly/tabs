@@ -20,10 +20,8 @@ test('switching from Computer to another tab while Screen is shown works', async
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await openStagePanel(page, 'Details')
   await openStagePanel(page, 'Computer')
-  const view = page.getByTestId('computer-view')
-  await view.getByRole('button', { name: 'Screen' }).click()
-  await expect(view.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('region', { name: 'Live screen' })).toBeVisible()
   // switching to Details must work even with screen view open
   await openStagePanel(page, 'Details')
-  await expect(page.getByTestId('computer-view')).toBeHidden()
+  await expect(page.getByRole('region', { name: 'Live screen' })).toBeHidden()
 })

@@ -26,6 +26,7 @@ const legacyOffGrid = new Set([
   'padding: 6px 8px',
   'padding: 4px 10px',
   'padding: 3px 10px',
+  'padding: 14px 16px', // the plan card (#918)
 ])
 
 test('padding, margin and gap px values sit on the 4px grid', () => {
@@ -103,11 +104,11 @@ test('glass: no highlight, one overlay shadow layer, neutral selected-row overla
   assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
 })
 
-test('backdrop blur only on the Quick panel', () => {
+test('backdrop blur only on the Quick panel and the top rail', () => {
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail/, `${name}: ${d}`)
     }
 })
 
@@ -144,11 +145,6 @@ test('buttons: primary is weight 500; splitters have a focus ring; small control
 
 // Chat surface (design-review-1117 PR chat-top-bottom): values are measured by e2e/pr/fix-chat-top-bottom.spec.ts; this keeps the source from drifting back.
 const chatCss = strip('components/chat-fidelity.css')
-test('chat top scrim is 40px at 80% plus a 16px fade; transcript clears it at 48px', () => {
-  assert.match(chatCss, /\.chat-bar::before[^{]*\{[^}]*height: 40px;[^}]*80%/)
-  assert.match(chatCss, /\.chat-bar::after[^{]*\{[^}]*height: 16px/)
-  assert.match(chatCss, /\.transcript\.transcript \{ padding-top: 48px/)
-})
 test('chat bottom backing is opaque under the composer and its footer', () => {
   assert.match(chatCss, /\.chat:has\(\.composer-wrap\)::before[^{]*\{[^}]*height: var\(--composer-h[^}]*background: var\(--bg\)/)
 })
@@ -197,14 +193,13 @@ test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, neutral Ap
 
 // PR fix/todo-list: the plan card as the owner's task list (measured by e2e/pr/fix-todo-list.spec.ts).
 const planCss = strip('components/steerplan.css')
-test('plan card: radius 12 hairline card, 20px icons (dots / dashed / filled check), 14px rows 36px apart (the owner density call), one pulse, none when reduced', () => {
+test('plan card: radius 12 hairline card, 14px status icons (spinner / dashed / check), 15px rows, one spinner, none when reduced', () => {
   assert.match(planCss, /\.sp-card \{[^}]*border: 1px solid var\(--border\); border-radius: 12px;/)
-  assert.match(planCss, /\.sp-ico \{ width: 20px; height: 20px;/)
-  assert.match(planCss, /\.sp-ico\.next, \.sp-ico\.skipped \{ border: 1\.5px dashed/)
-  assert.match(planCss, /\.sp-ico\.done \{ background: var\(--text-3\)/)
-  assert.match(planCss, /\.sp-ico\.run circle \{ animation: dot-pulse/)
-  assert.match(planCss, /prefers-reduced-motion: reduce\) \{[^}]*\.sp-ico\.run circle \{ animation: none/)
-  assert.match(planCss, /\.sp-text \{ font-size: 14px; line-height: 20px;/)
-  assert.match(planCss, /\.sp-line \{[^}]*min-height: 36px/)
+  assert.match(planCss, /\.sp-ico \{ width: 14px; height: 22px;/)
+  assert.match(planCss, /\.sp-ico\.next::before, \.sp-ico\.skipped::before \{[^}]*border: 1\.5px dashed/)
+  assert.match(planCss, /\.sp-ico\.done \{ color: var\(--ok\)/)
+  assert.match(planCss, /\.sp-ico\.run::before \{[^}]*animation: plan-spin/)
+  assert.match(planCss, /prefers-reduced-motion: reduce\) \{[^}]*\.sp-ico\.run::before \{ animation: none/)
+  assert.match(planCss, /\.sp-text \{ font-size: 15px; line-height: 22px;/)
   assert.doesNotMatch(planCss, /\.sp-head\b/)
 })

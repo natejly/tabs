@@ -9,7 +9,7 @@ import { CARD_FRAME_MS } from '../../lib/browserPeek'
 import { addrParts } from '../../lib/browserTab'
 import { presentTense } from '../../lib/browserTabs'
 import { pageActed, pageExpanded, pageItemId, pageState, PAGE_STATE_LABEL } from '../../lib/pageCard'
-import { setSegment, stageDispatch } from '../../lib/stage'
+import { stageDispatch } from '../../lib/stage'
 import { Avatar, Button } from '../../ui'
 import './pagecard.css'
 
@@ -64,9 +64,8 @@ function useOnScreen(): [React.RefObject<HTMLElement>, boolean] {
   return [ref, on]
 }
 
-/** Shows the page in the panel: on the Browser segment, this page in front. Focusing shows the panel (split) if it was hidden. */
-function openPage(ownerId: string, e: BotWebEntry): void {
-  setSegment(ownerId, 'Browser')
+/** Shows the page in the panel, this page in front (its tab). Focusing shows the panel (split) if it was hidden. */
+function openPage(_ownerId: string, e: BotWebEntry): void {
   stageDispatch({ t: 'focus', id: pageItemId(e) })
 }
 

@@ -48,13 +48,12 @@ test('package install UI: plain mode keeps Add a custom app, hides catalog and U
   await expect(page.getByRole('button', { name: /Install from URL/ })).toBeVisible()
 })
 
-test('box screen view: plain mode shows the terminal only; Dev mode adds Screen', async ({ page, env }) => {
+test('box screen view: no Screen/Terminal toggle and no separate Terminal sessions section; sessions are one list', async ({ page, env }) => {
   await computerTab(page, env.throwaway)
   await expect(page.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Terminal sessions' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Terminal sessions' })).toHaveCount(0)
   await expect(page.getByTestId('computer-view')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: /Screen/ })).toHaveCount(0)
   await devOn(page)
-  const view = page.getByTestId('computer-view')
-  await expect(view.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('region', { name: 'Live screen' })).toBeVisible()
 })
