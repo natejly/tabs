@@ -1,5 +1,5 @@
 import os from 'node:os'
-import type { CodeEngineId, ModelInfo, OpenCodeStatus, ProviderInfo } from '@boathouse/protocol'
+import { CODE_ENGINES, type CodeEngineId, type ModelInfo, type OpenCodeStatus, type ProviderInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { noteModels } from '../../providers/registry.js'
@@ -10,7 +10,7 @@ import { NOT_INSTALLED, openCodeVersion, resolveOpenCode, SIGNED_OUT, startServe
 const CFG = 'opencode:config'
 export interface OpenCodeConfig { defaultEngine: CodeEngineId; /** A Bot's own chat turns may run on `opencode:` models. Spends the owner's own OpenCode login, so off until they say so. */ botModels: boolean }
 export function openCodeConfig(ctx: Ctx): OpenCodeConfig {
-  try { const j = JSON.parse(kvGet(ctx.db, CFG) || '{}'); return { defaultEngine: j.defaultEngine === 'opencode' ? 'opencode' : 'claude-code', botModels: j.botModels === true } } catch { return { defaultEngine: 'claude-code', botModels: false } }
+  try { const j = JSON.parse(kvGet(ctx.db, CFG) || '{}'); return { defaultEngine: (CODE_ENGINES as readonly string[]).includes(j.defaultEngine) ? j.defaultEngine : 'claude-code', botModels: j.botModels === true } } catch { return { defaultEngine: 'claude-code', botModels: false } }
 }
 export const setOpenCodeConfig = (ctx: Ctx, patch: Partial<OpenCodeConfig>): OpenCodeConfig => {
   const next = { ...openCodeConfig(ctx), ...patch }
