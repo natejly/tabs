@@ -1,10 +1,10 @@
-import { app, session, webContents, type Session, type WebContents } from 'electron'
+import { app, BrowserWindow, session, webContents, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
 import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup, zoomedLevel } from './webGuard'
+import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, webPermission, zoomedLevel } from './webGuard'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
@@ -23,6 +23,9 @@ const webSession = (): Session => session.fromPartition(WEB_PARTITION)
 const botSessions = new WeakSet<Session>()
 export const isBotSession = (s: Session): boolean => botSessions.has(s)
 export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
+
+/** popup child window -> the owner's tab (webview guest) that opened it, so a link in the popup opens as a Browser tab beside that tab. */
+const popupTab = new WeakMap<WebContents, WebContents>()
 
 export function installWebGuard(appUrls: () => string[]): void {
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
@@ -54,15 +57,41 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
       lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION)
     })
-    if (wc.getType() !== 'webview' || !isWebSession(wc.session)) return
+    const guest = wc.getType() === 'webview' && isWebSession(wc.session)
+    const popup = wc.getType() === 'window' && wc.session === webSession() // an owner tab's OAuth-style popup is guarded like the tab that opened it (a Bot's tab never opens one)
+    if (!guest && !popup) return
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
-    wc.setWindowOpenHandler(({ url }) => {
-      const p = webPopup(url)
-      if (!isBotSession(wc.session) && p.open && wc.hostWebContents && !wc.hostWebContents.isDestroyed()) wc.hostWebContents.send('web:open', { guestId: wc.id, url: p.url })
+    const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the owner's tab behind a guest, or behind a popup (and its nested popups)
+    wc.setWindowOpenHandler(({ url, disposition, features }) => {
+      if (isBotSession(wc.session)) return { action: 'deny' }
+      const tab = tabOf(wc), tabHost = tab?.hostWebContents && !tab.hostWebContents.isDestroyed() ? tab.hostWebContents : null
+      const d = popupDecision(url, disposition, features)
+      if (d.kind === 'popup') {
+        const host = tabHost ? BrowserWindow.fromWebContents(tabHost) : BrowserWindow.fromWebContents(wc)
+        return { action: 'allow', overrideBrowserWindowOptions: {
+          width: d.width, height: d.height, parent: host ?? undefined, autoHideMenuBar: true, minimizable: false, fullscreenable: false, title: 'Popup',
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false },
+        } }
+      }
+      if (d.kind === 'tab' && tab && tabHost) tabHost.send('web:open', { guestId: tab.id, url: d.url }) // from a popup too: a new Browser tab in the opener's window
       return { action: 'deny' }
+    })
+    wc.on('did-create-window', (win) => {
+      const tab = tabOf(wc)
+      if (tab) popupTab.set(win.webContents, tab)
+      win.setMenuBarVisibility(false)
+      const retitle = () => { if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.setTitle(popupTitle(win.webContents.getURL(), win.webContents.getTitle())) }
+      win.webContents.on('page-title-updated', (e) => { e.preventDefault(); retitle() }) // the page cannot set a title that hides where it is
+      win.webContents.on('did-navigate', retitle)
+      wc.once('destroyed', () => { if (!win.isDestroyed()) win.close() }) // the popup goes with the tab that opened it
     })
     const nav = (e: { preventDefault(): void }, url: string) => { if (!isWebNav(url)) e.preventDefault() }
     wc.on('dom-ready', () => { void wc.insertCSS(NO_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) }) // no visible scrollbars; wheel, trackpad and keys still scroll
+    wc.on('will-navigate', nav)
+    wc.on('will-redirect', nav)
+    wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
+    installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
+    if (popup) return // a popup is not a tab: no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session)) { // a Bot's visits and favicons never feed the owner's autocomplete
       wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
@@ -70,10 +99,6 @@ export function installWebGuard(appUrls: () => string[]): void {
       wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
       wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     }
-    installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut
-    wc.on('will-navigate', nav)
-    wc.on('will-redirect', nav)
-    wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
     wc.on('before-input-event', (e, input) => {
       if (input.type === 'keyDown' && (process.platform === 'darwin' ? input.meta : input.control) && !input.alt) {
         const z = zoomedLevel(input.key, wc.getZoomLevel()) // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app
