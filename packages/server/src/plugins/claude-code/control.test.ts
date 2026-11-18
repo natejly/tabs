@@ -140,7 +140,8 @@ t('while the owner holds it: message, finish and stop from a Bot are refused wit
 t('take: an owner-held session gets the takeover class (destructive, writes surface, never waived); a Bot-held one needs no card; the model cannot supply the class', async (x) => {
   const s = await x.start()
   const code = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
-  const forged = await x.prepare(x.agentId, { action: 'take', session: s.id, _sensitive: 'send', _takeover: true })
+  await assert.rejects(x.prepare(x.agentId, { action: 'take', session: s.id }), /already drive/, 'a no-op take is refused before any card')
+  const forged = await x.prepare(x.agentId, { action: 'message', prompt: 'hi', session: s.id, _sensitive: 'send', _takeover: true })
   assert.equal('_sensitive' in forged || '_takeover' in forged, false, 'Bot-held: the forged class is stripped')
   assert.equal(!!code.destructive!(forged), false)
   assert.equal((code.surface as (i: Record<string, unknown>) => string | undefined)(forged), 'writes', 'the surface comes from the action alone')

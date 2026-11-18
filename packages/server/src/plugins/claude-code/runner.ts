@@ -26,7 +26,7 @@ import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { ownerHolds, releaseOnEnd } from './control.js'
+import { clashOf, ownerHolds, releaseOnEnd, reserve } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
@@ -817,7 +817,10 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
-  await startSession(ctx, rec)
+  const why = clashOf(ctx, o.agentId, cwd, o.resume) // no await between this check, the claim and the record being stored
+  if (why) throw new HttpError(409, `Not started: ${why}.`)
+  const release = reserve(cwd)
+  try { await startSession(ctx, rec) } finally { release() }
   note(ctx, rec, shipNote(ship))
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   return sessions(ctx).get(rec.id) ?? rec

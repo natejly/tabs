@@ -126,12 +126,47 @@ test('RT3: a start on an owner-held worktree, or resuming its SDK id, is refused
   ownerTake(w.ctx, s!)
   sessions(w.ctx).put({ ...sessions(w.ctx).get(s!.id)!, sdkSessionId: '5b4c1a0e-0000-4000-8000-000000000001' })
   const tc = tcOf(w.ctx, w.id)
-  await assert.rejects(code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', worktree: s!.cwd }, tc), /belongs to.*the owner is driving it/)
+  await assert.rejects(code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', worktree: s!.cwd }, tc), /already has a running session/)
   await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', worktree: s!.cwd }, tc), /Not started/)
   await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', worktree: 'none', resume: '5b4c1a0e-0000-4000-8000-000000000001' }, tc), /Not started/)
   assert.equal(sessions(w.ctx).list().filter((x) => x.cwd === s!.cwd && x.live).length, 1)
-  ownerGive(w.ctx, s!) // handed back: its Bot may use the worktree again
+  ownerGive(w.ctx, s!) // handed back to its own Bot: still one live worker per folder, so a start is refused (use message)
+  await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', worktree: s!.cwd }, tc), /already has a running session.*use message/)
+  await stop(w.ctx, s!.id) // ended: the Bot that drives it may reuse the folder
   assert.ok((await startDirect(w.ctx, w.id, 'ignored', { worktree: s!.cwd })).s)
+}))
+
+test('RT3b: resume with no worktree defaults to the repo checkout, exactly as create() does, so an owner-held checkout is protected', opts, () => world(async (w) => {
+  const { s } = await startDirect(w.ctx, w.id, 'b-3b', { worktree: 'none' })
+  ownerTake(w.ctx, s!)
+  const tc = tcOf(w.ctx, w.id)
+  const resume = '5b4c1a0e-0000-4000-8000-000000000002'
+  await assert.rejects(code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', resume }, tc), /Not started: that worktree/)
+  await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', resume }, tc), /Not started: that worktree/)
+  assert.equal(sessions(w.ctx).list().filter((x) => x.live).length, 1)
+}))
+
+test('RT3c: two Bots starting on one worktree at once: exactly one wins', opts, () => world(async (w) => {
+  const other = w.ctx.agents.create({ name: 'Two', emoji: 't' }).id
+  w.ctx.agents.update(other, { plugins: [...LEGACY_PLUGINS, 'claude-code'] })
+  const wt = path.join(w.repo, '.claude', 'worktrees', 'shared')
+  g(w.repo, 'worktree', 'add', '-q', '-b', 'shared', wt)
+  const go = (id: string) => code().run({ action: 'start', repo: 'r1', prompt: 'x', worktree: wt }, tcOf(w.ctx, id))
+  const r = await Promise.allSettled([go(w.id), go(other), go(w.id)])
+  assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1, JSON.stringify(r.map((x) => x.status)))
+  assert.equal(sessions(w.ctx).list().filter((x) => x.cwd === fs.realpathSync(wt)).length, 1)
+}))
+
+test('take card names the real holder; a take of a session you already drive needs no card', opts, () => world(async (w) => {
+  const b = w.ctx.agents.create({ name: 'Bee', emoji: 'b' }).id
+  const { s, tc } = await startDirect(w.ctx, w.id, 'b-4')
+  await assert.rejects(code().prepare!({ action: 'take', session: s!.id }, tc), /already drive/, 'no-op take: refused before any card')
+  ownerGive(w.ctx, s!, b)
+  const p1 = await code().prepare!({ action: 'take', session: s!.id }, tc)
+  assert.equal(p1._takeover, true)
+  assert.match(code().summary!(p1, undefined as never), /from Bee,/)
+  ownerTake(w.ctx, s!)
+  assert.match(code().summary!(await code().prepare!({ action: 'take', session: s!.id }, tc), undefined as never), /from the owner,/)
 }))
 
 test('RT4: wait ends on the owner message (steerSignal), shows a deadline as a deadline, and keeps one abort listener', opts, () => world(async (w) => {

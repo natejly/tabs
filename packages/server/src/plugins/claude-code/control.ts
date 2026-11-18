@@ -58,11 +58,23 @@ export const botTake = (ctx: Ctx, s: Rec, botId: string): CodeControl => change(
 /** A Bot hands the session to the owner (no card: giving up control). */
 export const botGive = (ctx: Ctx, s: Rec): CodeControl => change(ctx, target(ctx, s), { holder: 'owner', since: env.now() }, 'bot')
 
-/** Another session on this worktree or SDK session id that the caller does not hold (and that is not discarded): a second worker there would fight the holder. */
-export function heldElsewhere(ctx: Ctx, botId: string, cwd: string | undefined, resumeId: string | undefined): Rec | undefined {
-  const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
+const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
+/** Worktrees a start has claimed but not yet stored: two starts racing for one folder cannot both pass. */
+const reserved = new Set<string>()
+export const reserve = (cwd: string): (() => void) => { const k = real(cwd); reserved.add(k); return () => void reserved.delete(k) }
+
+/** The folder a start uses: what create() resolves (`new` = a fresh one, so undefined). */
+export const startCwd = (repoPath: string, worktree: string | undefined, resume: string | undefined): string | undefined => { const w = worktree || (resume ? 'none' : 'new'); return w === 'new' ? undefined : w === 'none' ? repoPath : w }
+
+/** Why a start on this folder or SDK session must be refused, in plain words, or undefined. Any second LIVE session on a folder is refused whoever holds it (use message); an ended one only when someone else holds it. */
+export function clashOf(ctx: Ctx, botId: string, cwd: string | undefined, resumeId: string | undefined): string | undefined {
   const want = cwd ? real(cwd) : undefined
-  return sessions(ctx).list().find((s) => !s.discardedAt && !drives(s, botId) && ((want && real(s.cwd) === want) || (resumeId && s.sdkSessionId === resumeId)))
+  if (want && reserved.has(want)) return 'another start on that worktree is in progress'
+  const hit = sessions(ctx).list().find((s) => !s.discardedAt && ((want && real(s.cwd) === want) || (resumeId && s.sdkSessionId === resumeId)) && (s.live || s.state === 'queued' || !drives(s, botId)))
+  if (!hit) return undefined
+  const what = want && real(hit.cwd) === want ? 'that worktree' : 'that session'
+  if (hit.live || hit.state === 'queued') return `${what} already has a running session "${hit.title}" (${hit.id}); use message to talk to it, never a second worker`
+  return `${what} belongs to "${hit.title}" (${controlOf(hit).holder === 'owner' ? 'the owner is driving it' : 'another Bot drives it'}); ask the owner, a second worker there would collide`
 }
 
 /** The hold ends with the session (stop or failure): the record goes back to the starting Bot. A crash while the owner drove says so in the chat. The caller saves. */
