@@ -39,7 +39,8 @@ const reply = (page: Page, text: string) => expect(page.locator('.assistant .md'
 
 test.describe('a reply taller than the room opens at its first line', () => {
   let restore: (() => void) | undefined
-  test.beforeEach(async ({ env }) => {
+  test.beforeEach(async ({ env, page }) => { // `page` first: its fixture resets the window to the project size, which would undo the resize below
+    void page
     const before = readFileSync(env.fakeScript, 'utf8')
     writeFileSync(env.fakeScript, JSON.stringify({
       'm4-long': entry('m4-long', LONG), 'm4-short': entry('m4-short', 'Two lines.\n\nDone here.'), 'm4-held': entry('m4-held', LONG, 3000),

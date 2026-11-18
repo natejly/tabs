@@ -104,7 +104,7 @@ function grew(samples: Sample[], prior: Set<string>): string[] {
 test('simple mode shows the working mark and each bubble arrives complete, one at a time', async ({ page }) => {
   await simple(page)
   await openBot(page, 'Bot 01')
-  await expect(page.locator('.assistant').first()).toContainText('You were just', { timeout: 20_000 })
+  // A new Bot opens with no greeting any more (#828, starter cards), so there is nothing to wait for before `prior` is read.
   await expect(page.locator('.typing-row')).toHaveCount(0)
   await expect(page.locator('.tool-line')).toHaveCount(0)
   const prior = new Set(await page.evaluate(() => [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)))
@@ -165,7 +165,8 @@ test('Approvals & privacy shows the danger list, and a dangerous action still as
     await send(page, 'please run the dangerous push')
     const card = page.locator('.approval.pending') // earlier specs on this Bot may have left resolved cards
     await expect(card).toBeVisible({ timeout: 20_000 })
-    await expect(card).toContainText('Needs you')
+    await expect(card).toContainText("Run a command on Bot 02's computer?") // the card is titled by what it asks (#957); the chat's "Needs you" wording is gone
+    await expect(card).toContainText('Force-pushes (overwrites remote history)')
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
     await card.getByRole('button', { name: /^Not now/ }).click()
     await expect(card).toHaveCount(0)
@@ -173,7 +174,7 @@ test('Approvals & privacy shows the danger list, and a dangerous action still as
   } finally { restore() }
 })
 
-test('hover controls, Save to Files, no chat-header menu, side panel tabs', async ({ page }) => {
+test('hover controls, Save to Files, no chat-header menu, side panel tabs', async ({ page, env }) => {
   await simple(page)
   await openBot(page, 'Bot 03')
   await expect(page.locator('.chat-head').getByRole('button', { name: /more/i })).toHaveCount(0)
@@ -196,10 +197,12 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   const pane = await openStagePanel(page, 'Details')
   const names = await panelNames(page)
   expect(names).toContain('Details')
-  expect(names).toContain('Computer')
+  expect(names).not.toContain('Computer') // the Computer pin shows only when the Bot has a box or a session (#920, #956); Bot 03 has neither
   for (const n of ['Subagents', 'Coding', 'Context']) expect(names).not.toContain(n) // Coding appears only while a session is active; Context is Dev mode only
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('form', { name: 'Add routine' })).toHaveCount(0) // the Details routines list (#216) only links to the Routines page; no inline form
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click() // the Throwaway Bot has a (stubbed) box: its Computer pin is there
+  await expect.poll(() => panelNames(page)).toContain('Computer') // at 900px the Stage covers the chat, so wait on the pins, not the chat region
   const computer = await openStagePanel(page, 'Computer')
   await expect(computer.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
 })

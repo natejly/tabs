@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { isMainUrl } from './mainWindow'
 import { spawnServer } from './serverProc'
 import { writeFakeScript } from '../../../scripts/genui-bench/golden'
+import { OPEN_LOG } from './openInChromeStub'
 
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark'; keys: boolean }
 const here = dirname(fileURLToPath(import.meta.url))
@@ -96,7 +97,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
         env: {
           ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_CHROME_ROOT: join(desktopDir, 'e2e/chrome-fixture'),
-          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, ...keyEnv(keys),
+          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_OPEN_IN_CHROME_STUB: OPEN_LOG, ...keyEnv(keys),
         },
       })
       await mainWindow(app)
