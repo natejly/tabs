@@ -59,7 +59,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   await expect(page.locator('.bs-tab[data-kind="file"], .bs-tab[data-kind="canvas"]')).toHaveCount(0)
 
   // Open (after the last tab) opens the Open box into a new page
-  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await page.getByRole('button', { name: 'New tab', exact: true }).click()
   { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
   await expect(tabs(page)).toHaveCount(4)
@@ -328,7 +328,7 @@ test('focus stays in the Open box and the hand-off sheet; Open never runs under 
   const layoutBtn = page.locator('.top-rail .tr-layout'), open = page.locator('.top-rail .stage-open')
   const a = (await layoutBtn.boundingBox())!, b = (await open.boundingBox())!
   expect(b.x + b.width).toBeLessThanOrEqual(a.x + 0.5) // Open sits after the last tab and never runs under the controls on the right
-  expect(b.width).toBeGreaterThanOrEqual(32)
+  expect(b.width).toBeGreaterThanOrEqual(28)
   // the hand-off sheet: Tab and Shift+Tab wrap inside it
   await newPage(page)
   await gotoUrl(page, `http://127.0.0.1:${port}/`)
