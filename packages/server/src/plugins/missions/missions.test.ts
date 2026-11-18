@@ -15,8 +15,10 @@ const saved = { ...tuning }
 const sent: Record<string, unknown>[] = []
 /** A send tool that does what the real ones do for the gate: outbound, so it asks (even Allow always asks once the turn is tainted). */
 const sender: PluginManifest = {
-  id: 'testsend', name: 'Test send', icon: 'mail', version: '1.0.0', description: 'test', hidden: true, suggestable: false, defaultEnabled: false, alwaysOn: true, hot: ['send_note', 'fetch_note'], outbound: ['send_note'],
+  id: 'testsend', name: 'Test send', icon: 'mail', version: '1.0.0', description: 'test', hidden: true, suggestable: false, defaultEnabled: false, alwaysOn: true, hot: ['send_note', 'fetch_note', 'wipe_note'], outbound: ['send_note'],
   tools: [{ name: 'send_note', description: 'Send a note', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'], summary: (i) => `Send ${i.to}`, run: async (i) => { sent.push(i); return 'sent' } } as ToolDef,
+    // a gated, non-floor effect: Skip would waive its card
+    { name: 'wipe_note', description: 'Delete a note', properties: { to: { type: 'string' } }, required: ['to'], surface: 'box_shell', summary: (i) => `Wipe ${i.to}`, run: async (i) => { sent.push(i); return 'wiped' } } as ToolDef,
     // runs unasked in a clean turn; once the turn is tainted it counts as outbound and asks
     { name: 'fetch_note', description: 'Fetch', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'], outboundWhenTainted: true, summary: (i) => `Fetch ${i.to}`, run: async (i) => { sent.push(i); return 'fetched' } } as ToolDef],
 }
@@ -465,4 +467,13 @@ test('hardening: the lead deleted mid-mission puts the mission at the owner, wit
   const m = s.get(id)
   assert.equal(m.status, 'needs_you', `${m.status} pending=${m.wakes.pending} need=${m.need?.kind}`)
   assert.equal(m.wakes.pending, undefined)
+}))
+
+test('Skip permissions on a Bot does not reach its mission steps: the effectful call is refused, never run unasked', run(async (s) => {
+  s.ctx.agents.update(s.c.id, { skipPermissions: true }) // the owner skipped cards in Cy's own chat
+  s.cast.say(s.c.id, { tool: { name: 'wipe_note', input: { to: 'x' } } }, done('could not wipe'))
+  const id = await launch(s, [planStep('Wipe', 'Cy')], { review: false })
+  await waitFor(() => s.step(id, 's1').status === 'done' || sent.length > 0)
+  assert.equal(sent.length, 0) // never ran
+  assert.ok(!s.ctx.audit.list({ limit: 200 }).some((e) => e.kind === 'approval_skipped'))
 }))
