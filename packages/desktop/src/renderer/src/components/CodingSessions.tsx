@@ -6,7 +6,7 @@ import { api } from '../api'
 import { itemFor, openItem } from '../lib/stage'
 import { formatRelative } from '../lib/format'
 import { useState } from 'react'
-import { useNow } from '../ui'
+import { useNow, Button } from '../ui'
 
 const STATE_WORD: Record<string, string> = { queued: 'Queued', running: 'Running', waiting: 'Needs you', idle: 'Idle', stopped: 'Stopped', failed: 'Failed', ended: 'Ended' }
 
@@ -51,7 +51,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
             <span className="hint">{t.status === 'running' ? 'Running' : t.status === 'done' ? 'Ended' : t.status}</span>
             <span className="hint">{formatRelative(t.startedAt, now)}</span>
           </button>
-          {t.status === 'running' && <button type="button" className="btn sm" onClick={() => api.cancelTask(t.id).catch(setErr)}>Cancel</button>}
+          {t.status === 'running' && <Button type="button" onClick={() => api.cancelTask(t.id).catch(setErr)} size="sm">Cancel</Button>}
         </div>
       </li>) })),
   ].sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)
