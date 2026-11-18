@@ -57,3 +57,35 @@ test('gather never throws: a missing folder and a non-repo give partial facts', 
   assert.equal(plain.commitsAhead, undefined)
   assert.equal(plain.reviewOn, 'local')
 })
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { nameStatus, numstat } from './facts.js'
+import { fixture } from './gitfix.js'
+test('numstat and nameStatus parse -z output, renames included', () => {
+  assert.deepEqual(numstat('3\t1\tsrc/a.ts\0-\t-\tbin.png\0'), [{ path: 'src/a.ts', add: 3, del: 1 }, { path: 'bin.png', add: 0, del: 0 }])
+  assert.deepEqual(numstat('0\t0\t\0old name.ts\0new name.ts\0'), [{ path: 'new name.ts', add: 0, del: 0 }])
+  assert.deepEqual([...nameStatus('A\0new.py\0M\0a.ts\0D\0gone.ts\0R100\0old.ts\0moved.ts\0T\0link\0')], [['new.py', 'A'], ['a.ts', 'M'], ['gone.ts', 'D'], ['moved.ts', 'R'], ['link', 'M']])
+})
+
+test('gather: result.files carries A, M, D and R from git, not M for everything', async () => {
+  const fix = fixture()
+  try {
+    const wt = path.join(fix.repo, '.claude', 'worktrees', 'st')
+    fix.g(fix.repo, 'worktree', 'add', '-q', '-b', 'st', wt, 'origin/main')
+    const tracked = fix.g(wt, 'ls-files').split('\n').filter(Boolean)
+    const [mod, del, mv] = [tracked[0]!, tracked[1], tracked[2]]
+    fs.writeFileSync(path.join(wt, mod), `${fs.readFileSync(path.join(wt, mod), 'utf8')}\nmore\n`)
+    fs.writeFileSync(path.join(wt, 'added.py'), 'print(1)\n')
+    if (del) fix.g(wt, 'rm', '-q', del)
+    if (mv) fix.g(wt, 'mv', mv, `${mv}.moved`)
+    fix.g(wt, 'add', '-A'); fix.g(wt, 'commit', '-q', '-m', 'x')
+    const r = await gather({ cwd: wt, branch: 'st', ship: { mode: 'pr', base: 'origin/main' }, now: 1, noPr: true })
+    const by = Object.fromEntries((r.files ?? []).map((f) => [f.path, f.status]))
+    assert.equal(by['added.py'], 'A')
+    assert.equal(by[mod], 'M')
+    if (del) assert.equal(by[del], 'D')
+    if (mv) assert.equal(by[`${mv}.moved`], 'R')
+    assert.equal(r.filesChanged, (r.files ?? []).length)
+  } finally { fs.rmSync(fix.dir, { recursive: true, force: true }) }
+})

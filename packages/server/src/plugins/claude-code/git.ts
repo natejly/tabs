@@ -33,6 +33,7 @@ const SHAPES: Pat[][] = [
   ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref], ['merge-base', '--is-ancestor', ref, ref],
   ['diff', '--numstat', '--no-renames', ref],
   ['diff', '--name-status', '--no-renames', '-z', ref],
+  ['diff', '--numstat', '-z', '-M', ref], ['diff', '--name-status', '-z', '-M', ref], // the result's per-file status: A, M, D, R (facts.ts)
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
   ['ls-files', '--others', '--exclude-standard', '-z'],
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)

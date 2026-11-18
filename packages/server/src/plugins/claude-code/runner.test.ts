@@ -421,7 +421,8 @@ t('options: default permission mode, never bypass, no allowedTools; the runner r
   assert.equal(o.maxBudgetUsd, 10)
   assert.equal(o.cwd, x.root)
   assert.equal(o.model, 'claude-opus-4-1')
-  assert.deepEqual(o.settingSources, ['user', 'project', 'local'])
+  assert.deepEqual(o.settingSources, ['project', 'local'])
+  assert.equal(o.strictMcpConfig, true)
   assert.equal(typeof o.canUseTool, 'function')
   assert.ok(o.abortController instanceof AbortController)
   for (const k of ['allowDangerouslySkipPermissions', 'allowedTools', 'resume']) assert.equal(k in o, false, k)
@@ -1181,7 +1182,7 @@ ti('interactive: the hooks settings file (it carries the hook secret) is created
 t('E17: the SDK path carries the same deny rules and keeps settingSources', [[init(), { wait: new Gate().promise }]], async (x) => {
   await x.start()
   assert.deepEqual(x.fakes[0]!.options.disallowedTools, DENY_RULES)
-  assert.deepEqual(x.fakes[0]!.options.settingSources, ['user', 'project', 'local'])
+  assert.deepEqual(x.fakes[0]!.options.settingSources, ['project', 'local'])
 })
 
 t('E17: repoShipsRules sees permissions.allow or hooks in .claude/settings*.json, and the session notes it', [[init(), { wait: new Gate().promise }]], async (x) => {
@@ -1354,4 +1355,118 @@ test('the measuring is off the event path: a slow git leaves the event loop resp
     assert.match(r.notices()[0]!, /Measured: .*working tree clean/)
     assert.ok(worst < 400, `the event loop stalled for ${worst} ms`)
   } finally { clearInterval(tick); process.env.PATH = PATH; fs.rmSync(bin, { recursive: true, force: true }); r.cleanup() }
+})
+
+// ---- live-claude-code fixes ----
+import { isolation, liveRec, settled } from './runner.js'
+import { claudeArgs } from './interactive.js'
+import { useGlobalSetup } from './store.js'
+
+const steerGate = { a: new Gate(), b: new Gate() }
+t('steer now during a tool: the CLI abort result is not the end of the turn; the steer is answered, then the turn ends', () => [[
+  init(), toolUse('t1', 'Bash', { command: 'sleep 30' }), { wait: steerGate.a.promise }, toolResult('t1', 'Command was aborted before completion', { isError: true }), done({ turns: 1 }),
+  { wait: steerGate.b.promise }, say('steer answered'), done({ turns: 2 }),
+]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).step === 'Running sleep 30')
+  await steer(x.ctx, id, 'also add a comment') // default priority: now
+  steerGate.a.open()
+  await waitFor(() => x.kinds(id).includes('result'))
+  assert.equal(x.get(id).live, true, 'not closed')
+  assert.equal(x.get(id).state, 'running')
+  assert.equal(x.reports.length, 0)
+  assert.equal(x.fakes[0]!.pushed.at(-1)!.message.content, 'also add a comment')
+  steerGate.b.open()
+  await waitFor(() => x.reports.length === 1)
+  assert.match(x.reports[0]!.what, /^finished and was closed/)
+  assert.equal(x.get(id).lastText, 'steer answered')
+  assert.equal(x.get(id).live, false)
+})
+
+const graceGate = new Gate()
+t('steer now: an abort result with nothing after it still ends the turn once the grace passes', [[init(), toolUse('t1', 'Bash', { command: 'sleep 30' }), { wait: graceGate.promise }, done({ turns: 1 })]], async (x) => {
+  const old = timing.steerGraceMs
+  timing.steerGraceMs = 40
+  try {
+    const id = await x.start({ origin: 'agent' })
+    await waitFor(() => x.get(id).step === 'Running sleep 30')
+    await steer(x.ctx, id, 'x')
+    graceGate.open()
+    await waitFor(() => x.reports.length === 1)
+    assert.match(x.reports[0]!.what, /^finished and was closed/)
+  } finally { timing.steerGraceMs = old }
+})
+
+t('steer next and a plain result still end the turn at once', [[init(), say('done'), done()]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.reports.length === 1)
+  assert.equal(x.get(id).live, false)
+})
+
+t('a pending approval interrupted by a steer is Cancelled/superseded, not Denied', [[init()]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  const ac = new AbortController()
+  const p = x.fakes[0]!.options.canUseTool!('Bash', { command: 'make deploy' }, { signal: ac.signal, toolUseID: 'tu1', title: 'Run make', displayName: 'Bash' } as never)
+  await waitFor(() => !!x.get(id).waiting)
+  ac.abort() // what the CLI does to the open permission request when our steer arrives
+  assert.equal(((await p) as { behavior: string }).behavior, 'deny')
+  const notes = events(x.ctx, id).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
+  assert.ok(notes.some((n) => /^Cancelled: Bash \(superseded/.test(n)), notes.join('|'))
+  assert.ok(!notes.some((n) => /^Denied: Bash/.test(n)))
+  assert.match(JSON.stringify(x.ctx.audit.list().filter((e) => e.kind === 'claude_code_decision').at(-1)), /superseded/)
+})
+
+const gate3 = new Gate(), gate4 = new Gate()
+t('a result after a steer clears the waiting state of the aborted approval', [[init(), toolUse('t1', 'Bash', { command: 'make deploy' }), { wait: gate3.promise }, done({ turns: 1 }), { wait: gate4.promise }, say('ok'), done({ turns: 2 })]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  const ac = new AbortController()
+  const p = x.fakes[0]!.options.canUseTool!('Bash', { command: 'make deploy' }, { signal: ac.signal, toolUseID: 'tu1', title: 'Run make', displayName: 'Bash' } as never)
+  await waitFor(() => x.get(id).state === 'waiting')
+  await steer(x.ctx, id, 'wait, different approach')
+  ac.abort()
+  await p
+  gate3.open()
+  await waitFor(() => x.kinds(id).includes('result'))
+  assert.equal(x.get(id).state, 'running')
+  assert.equal(x.get(id).waiting, undefined)
+  gate4.open()
+})
+
+t('stop() then resume at once: the late measure merges its facts and cannot write the stopped copy back', [[init(), done()], [init(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  void stop(x.ctx, id) // starts the unawaited measure, which reads the record before its git await
+  assert.equal(await resume(x.ctx, id, 'more'), undefined)
+  await settled(id)
+  assert.equal(x.get(id).state, 'running', 'the late measure must not write the stopped copy back')
+  assert.equal(x.get(id).live, true)
+  assert.ok(x.get(id).result, 'its facts are kept')
+})
+
+t('stopping a session clears a stale start error (the pty trust prompt text)', [[init(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  liveRec(x.ctx, id)!.error = 'Claude Code is asking whether to trust /w. Open the Log'
+  await stop(x.ctx, id)
+  assert.equal(x.get(id).state, 'stopped')
+  assert.equal(x.get(id).error, undefined)
+})
+
+t('global setup: off by default (project and local sources, no user MCP servers); the switch loads the owner setup', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
+  assert.equal(useGlobalSetup(x.ctx), false)
+  const a = await x.start()
+  assert.deepEqual(x.fakes[0]!.options.settingSources, ['project', 'local'])
+  assert.equal(x.fakes[0]!.options.strictMcpConfig, true)
+  await stop(x.ctx, a)
+  x.ctx.settings.put({ plugins: { 'claude-code': { globalSetup: true } } }, 'owner')
+  assert.equal(useGlobalSetup(x.ctx), true)
+  await x.start()
+  assert.deepEqual(x.fakes[1]!.options.settingSources, ['user', 'project', 'local'])
+  assert.equal('strictMcpConfig' in x.fakes[1]!.options, false)
+  assert.deepEqual(isolation(false), { settingSources: ['project', 'local'], strictMcpConfig: true })
+  const off = claudeArgs({ prompt: 'x', mode: 'ask' })
+  assert.deepEqual(off.slice(off.indexOf('--setting-sources'), off.indexOf('--setting-sources') + 3), ['--setting-sources', 'project,local', '--strict-mcp-config'])
+  assert.equal(claudeArgs({ prompt: 'x', mode: 'ask', global: true }).includes('--strict-mcp-config'), false)
 })

@@ -7,7 +7,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { newRec } from './fakesdk.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { autoAllowed, canUseToolFor, cardDetail, dangerous, detailOf, surfaceFor } from './perms.js'
+import { autoAllowed, canUseToolFor, cardDetail, dangerous, detailOf, steps, surfaceFor } from './perms.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 type Push = { agentId: string; title?: string; message: string; urgent?: boolean; click?: string }
@@ -342,4 +342,17 @@ test('cardDetail: exact command, cwd, one line per step; Read shows its exact pa
   assert.ok(d.includes('1. which pandoc\n2. pandoc --version\n3. ls ~/Downloads'))
   assert.equal(cardDetail('/repo', 'Bash', { command: 'ls' }), 'In /repo\nls')
   assert.equal(detailOf('Read', { file_path: '/Users/me/Downloads/a.pdf' }), '/Users/me/Downloads/a.pdf')
+})
+
+import { deterministicIntent } from '../../approvals.js'
+test('steps: heredoc bodies are dropped, 2>&1 is not a separator, quotes hold their operators', () => {
+  const heredoc = "cat > greet.py <<'EOF'\nimport sys\nfrom x import y\nclass A:\n  def f(self): pass\nEOF\npython3 greet.py\ngit add -A && git commit -m ab"
+  assert.deepEqual(steps(heredoc), ["cat > greet.py <<'EOF'", 'python3 greet.py', 'git add -A', "git commit -m ab"])
+  assert.deepEqual(steps('python3 -m unittest -v 2>&1; echo "exit=$?"'), ['python3 -m unittest -v 2>&1', 'echo "exit=$?"'])
+  assert.deepEqual(steps('make 2>&1 | tail -3 &> /dev/null && ls >&2'), ['make 2>&1', 'tail -3 &> /dev/null', 'ls >&2'])
+  assert.deepEqual(steps('cat <<-X\n\tbody\n\tX\nls'), ['cat <<-X', 'ls'])
+  assert.deepEqual(steps('a \\\n b'), ['a   b'])
+  const d = cardDetail('/w', 'Bash', { command: 'python3 -m unittest -v 2>&1; echo "exit=$?"' })
+  assert.match(d, /Steps:\n1\. python3 -m unittest -v 2>&1\n2\. echo "exit=\$\?"/)
+  assert.equal(deterministicIntent('Bash', { command: steps(heredoc).join(' && ') }), 'Run 4 commands: cat, python3, git, git')
 })
