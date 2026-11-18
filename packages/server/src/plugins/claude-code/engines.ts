@@ -13,7 +13,7 @@ export interface CodeEngine {
   /** The first message of a new session carries this instead of Claude Code's approval-card hint. */
   hint: string
   /** Turns only run when the owner started them (an agent's own sign-in may be a subscription). Checked again for every later message to the session. */
-  attendedOnly?: boolean
+  attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
   enforcesAsk: boolean
   /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */

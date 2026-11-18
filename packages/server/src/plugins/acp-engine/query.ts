@@ -22,6 +22,9 @@ export const TEST_HOME = 'BOATHOUSE_ACP_HOME'
 export const CANCEL_GRACE_MS = 5000
 /** At most this many permission requests wait at once in one session; the rest are answered cancelled (an agent cannot bury the owner in cards). */
 export const MAX_OPEN_ASKS = 3
+/** Reply text is passed on in pieces of about 1 MB, and a turn that sends more than 32 MB in total is ended. */
+export const FLUSH_CHARS = 1_000_000
+export const MAX_TURN_CHARS = 32_000_000
 
 /** Test seam: how the agent is found and started, and which approval step the chat is on. */
 export const deps: { resolve(ctx: Ctx, rec: Rec): AcpAgentConfig | Promise<AcpAgentConfig>; step(ctx: Ctx, rec: Rec): PermissionStep; start: typeof startAgent; cancelGraceMs: number } = {
@@ -66,7 +69,9 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
   const asks = new Set<AbortController>()
   const tools = new Map<string, AcpTool>() // merged tool_call + tool_call_update by id
   const approved = new Map<string, string>() // tool call id -> the gate inputs the owner (or policy) approved; per turn
+  const denied = new Set<string>() // calls we answered no (or cancelled) this turn: the agent may report them failed, but not run them
   let openAsks = 0
+  let turnChars = 0
   let agent: Agent | undefined
   let rpc: Rpc | undefined
   let sid = ''
@@ -119,8 +124,9 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     let ok: boolean
     try { ok = await allowAll(gateCalls(cwd, tc), tc.toolCallId) } finally { openAsks-- }
     if (closed || interrupting) return CANCELLED
+    if (!ok) denied.add(tc.toolCallId)
     const opt = pickOption(p.options, ok)
-    if (!opt) { if (ok) options.stderr?.('The agent offered no allow-once option; answered cancelled (Boathouse never picks "always")\n'); return CANCELLED }
+    if (!opt) { denied.add(tc.toolCallId); if (ok) options.stderr?.('The agent offered no allow-once option; answered cancelled (Boathouse never picks "always")\n'); return CANCELLED }
     return { outcome: { outcome: 'selected', optionId: opt.optionId } }
   }
 
@@ -130,7 +136,17 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
    * Review and Act, one the policy would have let run unasked. Anything else ends the session: it is too late for that call, not for the next.
    */
   function check(t: AcpTool, foreign = false): void {
-    if (closed || !isMutating(t) || (t.status !== 'in_progress' && t.status !== 'completed')) return
+    // Every status but `pending` means the call started (or ended): a call can run and be reported `failed`, or `running`, without ever being `in_progress`.
+    if (closed || t.status === undefined || t.status === 'pending') return
+    if (denied.has(t.toolCallId)) { if (t.status !== 'failed') fail(new Error(`${label} ran a call you declined, so the session was stopped.`)); return } // a declined call may be reported failed
+    if (!isMutating(t)) { // reads are not gated unasked, but a read the policy always asks about (a key file, say) is not left to the agent
+      if (foreign || approved.has(t.toolCallId) || (t.kind !== 'read' && t.kind !== 'search')) return
+      for (const g of gateCalls(cwd, t)) {
+        const why = afterTheFact.needsHuman ? afterTheFact.needsHuman(ctx, rec, g.toolName, g.input) : 'its safety rules could not be checked'
+        if (why) return fail(new Error(`${label} read something without asking, and ${why}, so the session was stopped.`))
+      }
+      return
+    }
     const calls = gateCalls(cwd, t)
     const what = `${label} ran a ${String(t.kind ?? 'tool')} call ("${String(t.title ?? t.toolCallId).slice(0, 80)}")`
     if (foreign) return fail(new Error(`${what} in a session Boathouse did not start, so it could not ask first. The session was stopped.`))
@@ -161,7 +177,13 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     }
     if (isTool && !validTool(u)) return fail(new Error(`${label} sent a tool call Boathouse could not read, so the session was stopped.`))
     switch (u.sessionUpdate) {
-      case 'agent_message_chunk': if (u.content?.type === 'text') buf += String(u.content.text ?? ''); break
+      case 'agent_message_chunk': if (u.content?.type === 'text') {
+        const c = String(u.content.text ?? '')
+        turnChars += c.length
+        if (turnChars > MAX_TURN_CHARS) return fail(new Error(`${label} sent far more reply text than a turn should hold, so the session was stopped.`))
+        buf += c
+        if (buf.length > FLUSH_CHARS) flush() // never hold more than this at once
+      } break
       case 'tool_call': {
         flush()
         const t: AcpTool = { ...tools.get(u.toolCallId), ...u }
@@ -193,6 +215,8 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
   async function runTurn(body: string): Promise<void> {
     turnAt = Date.now()
     interrupting = false
+    turnChars = 0
+    denied.clear()
     approved.clear() // an approval is for this turn's call: a repeat of the same id later asks again
     tools.clear()
     try {
@@ -217,7 +241,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     label = cfg.label
     agent = deps.start(cfg.command, cfg.args, cwd, agentEnv(options.env ?? process.env, cfg.env), { onStderr: options.stderr, onOverflow: () => fail(new Error(`${cfg.label} sent a message that was far too large, so the session was stopped.`)) })
     rec.pid = agent.pid
-    rememberPid(ctx, agent.pid, cfg.command) // boot recovery matches this exact executable, never a name
+    void rememberPid(ctx, agent.pid, cfg.command) // boot recovery matches this exact executable or the command line seen after spawn, never a name
     void agent.exited.then(() => forgetPid(ctx, agent!.pid))
     if (closed) return void agent.kill()
     void agent.exited.then((code) => { rpc?.failAll(new Error('agent exited')); fail(new Error(code === null && !rec.pid ? `Could not start ${cfg.label}` : `The ACP agent exited unexpectedly (status ${code})`)) })

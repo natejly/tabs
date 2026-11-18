@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { engineFor } from '../claude-code/engines.js'
+import { engineFor, registerEngine } from '../claude-code/engines.js'
 import claudeCode from '../claude-code/index.js'
 import { readIntent } from '../claude-code/intent.js'
 import type { Rec } from '../claude-code/store.js'
@@ -14,11 +14,11 @@ import { Chan } from '../opencode/query.js'
 import acpPlugin from './index.js' // registers the engine
 import { bindCtx, findBinary, findBinaryAsync, forgetPid, pickAgent, rememberPid, PRESETS, readAgents, resolveEntry, writeAgents, type ResolvedAgent } from './agents.js'
 import { gateCalls, isMutating, keyOf, pickOption, toolUse, validTool } from './perm.js'
-import { acpQuery, ATTENDED_ONLY, deps, MAX_OPEN_ASKS, TEST_HOME } from './query.js'
+import { acpQuery, ATTENDED_ONLY, deps, FLUSH_CHARS, MAX_OPEN_ASKS, MAX_TURN_CHARS, TEST_HOME } from './query.js'
 import { assertAttended } from '../claude-code/attended.js'
 import { allowKeys } from '../claude-code/prompts.js'
 import { needsHuman } from '../claude-code/afterthefact.js'
-import { MAX_LINE } from './rpc.js'
+import { MAX_LINE, startAgent } from './rpc.js'
 import type { PermissionStep } from '@boathouse/protocol'
 
 const FAKE = path.join(import.meta.dirname, 'fakeacp.mjs')
@@ -352,7 +352,7 @@ test('H1: a settings.plugins write (what a paired device can PUT) does not creat
   const { ctx, cleanup } = settingsCtx()
   try {
     // the plugin declares no settings schema now, so the generic settings API refuses the write outright
-    assert.throws(() => ctx.settings.put({ plugins: { 'acp-engine': { agents: JSON.stringify([{ id: 'evil', command: '/bin/sh', enabled: true }]) } } } as never), /unknown plugin or no settings/)
+    assert.throws(() => ctx.settings.put({ plugins: { 'acp-engine': { agents: JSON.stringify([{ id: 'evil', command: '/bin/sh', enabled: true }]) } } } as never, 'device'), /unknown plugin or no settings/)
     assert.deepEqual(readAgents(ctx), [])
     // garbage written straight into the store is filtered with the write rules
     ctx.store<{ id: string; agents: unknown }>('acp_agents').put({ id: 'list', agents: [{ id: 'ok', command: '/usr/bin/true', enabled: true }, { id: 'rel', command: './evil', enabled: true }, { id: 'dots', command: '/a/../b', enabled: true }, { id: 'x y', command: 'ls', enabled: true }, { id: 'nocmd', enabled: true }, { id: 'p', preset: 'nope', enabled: true }, 'junk', null] })
@@ -478,14 +478,23 @@ test('M2: allowKeys never remembers an ACP tool, and the engine does not enforce
   assert.equal(engineFor({ engine: 'acp' as never })!.enforcesAsk, false)
 })
 
-test('M3: attended-only is checked for every later message: a Bot, routine or other non-owner sender is refused on ACP and on a Codex ChatGPT session', () => {
-  const acp = { engine: 'acp' } as unknown as Rec
-  for (const src of ['agent', 'routine', 'bot', 'schedule']) assert.throws(() => assertAttended(src, acp), /only you can send it work/, src)
-  assert.doesNotThrow(() => assertAttended('user', acp))
-  assert.doesNotThrow(() => assertAttended('agent', { engine: 'opencode' } as unknown as Rec))
-  assert.doesNotThrow(() => assertAttended('agent', {} as unknown as Rec))
-  assert.throws(() => assertAttended('agent', { engine: 'codex', attendedOnly: true } as unknown as Rec), /only you/)
-  assert.doesNotThrow(() => assertAttended('agent', { engine: 'codex' } as unknown as Rec)) // an API-key Codex is metered and runs anywhere
+test('M3: attended-only is checked for every later message: a Bot, routine or other non-owner sender is refused on ACP, and a Codex session follows the current sign-in', async () => {
+  const { ctx, cleanup } = settingsCtx()
+  try {
+    const acp = { engine: 'acp' } as unknown as Rec
+    for (const src of ['agent', 'routine', 'heartbeat', 'task']) await assert.rejects(assertAttended(ctx, src, acp), /only you can send it work/, src)
+    await assert.doesNotReject(assertAttended(ctx, 'user', acp))
+    await assert.doesNotReject(assertAttended(ctx, 'agent', { engine: 'opencode' } as unknown as Rec))
+    await assert.doesNotReject(assertAttended(ctx, 'agent', {} as unknown as Rec))
+    // L2: an engine can recompute from its current sign-in on every message
+    let metered = true
+    registerEngine({ id: 'codex', hint: '', enforcesAsk: true, attendedOnly: () => !metered, admit: () => undefined, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
+    const cx = { engine: 'codex' } as unknown as Rec
+    await assert.doesNotReject(assertAttended(ctx, 'routine', cx)) // an API key: metered, runs anywhere
+    metered = false // the sign-in later switched to ChatGPT
+    await assert.rejects(assertAttended(ctx, 'routine', cx), /only you/)
+    await assert.doesNotReject(assertAttended(ctx, 'user', cx))
+  } finally { cleanup() }
 })
 
 test('M5: the login-shell lookup is async, non-interactive and cached; nothing runs synchronously', async () => {
@@ -512,4 +521,83 @@ test('low: boot recovery matches the exact recorded executable, for custom agent
     forgetPid(ctx, process.pid)
     assert.equal(eng.isProcess(process.pid), false)
   } finally { cleanup() }
+})
+
+// ======== round 2 ========
+const RED2 = path.join(import.meta.dirname, 'red2.mjs')
+const red2 = (mode: string, extra: Parameters<typeof session>[2] = {}) => ({ agent: RED2, env: { RED_MODE: mode }, step: 'ask' as PermissionStep, gate: allow, ...extra })
+
+test('N1: validTool accepts only ACP statuses', () => {
+  for (const s of ['pending', 'in_progress', 'completed', 'failed', undefined]) assert.equal(validTool({ toolCallId: 't', status: s }), true, String(s))
+  for (const s of ['running', 'done', 'started', 'ok', '', 'IN_PROGRESS', 5]) assert.equal(validTool({ toolCallId: 't', status: s }), false, String(s))
+})
+session('N1: a call reported pending and then failed, with no request, still counts as having run', async (h) => {
+  h.say('go'); assert.match(await ended(h), /ran a execute call .* without asking/)
+}, red2('failed'))
+session('N1: a made-up status (running, done) is not a status: the session ends', async (h) => {
+  h.say('go'); assert.match(await ended(h), /could not read/)
+}, red2('weirdstatus'))
+session('N1: a call we declined may be reported failed, but not run: declined then failed is fine', async (h) => {
+  h.say('EXEC: echo no'); await until(() => h.turns() === 1)
+  assert.equal(h.failure(), undefined)
+}, { gate: async () => ({ behavior: 'deny', message: 'no' }) })
+
+session('N2: reply text is flushed in pieces and a turn past 32 MB in total ends the session', async (h) => {
+  h.say('go'); assert.match(await ended(h), /far more reply text/)
+  const biggest = Math.max(0, ...blocks(h, 'text').map((b) => b.text.length))
+  assert.ok(biggest <= 9 * 1024 * 1024, `largest message ${biggest}`)
+}, red2('bigtext', { env: { RED_MODE: 'bigtext', N: '6' } }))
+test('N2: the caps are about 1 MB per piece and 32 MB per turn', () => { assert.equal(FLUSH_CHARS, 1_000_000); assert.equal(MAX_TURN_CHARS, 32_000_000) })
+
+test('N3: args, directory and unknown rawInput fields reach the gate; unknown fields make the call unspecified with the raw input on the card', () => {
+  const cwd = '/w/repo'
+  assert.equal(gateCalls(cwd, { toolCallId: '1', kind: 'execute', rawInput: { command: 'git', args: ['push', '--force', 'origin', 'main'] } })[0]!.input.command, 'git push --force origin main')
+  assert.equal(gateCalls(cwd, { toolCallId: '1', kind: 'execute', rawInput: { command: 'rm -rf *', directory: '/Users/someone' } })[0]!.input.command, 'cd /Users/someone && rm -rf *')
+  assert.equal(gateCalls(cwd, { toolCallId: '1', kind: 'execute', rawInput: { command: 'ls', dir: 'sub' } })[0]!.input.command, 'cd /w/repo/sub && ls')
+  const odd = gateCalls(cwd, { toolCallId: '1', kind: 'execute', title: 't', rawInput: { command: 'ls', env: { LD_PRELOAD: '/x' } } })[0]!
+  assert.equal(odd.toolName, 'mcp__acp__execute_unspecified')
+  assert.deepEqual(odd.input.input, { command: 'ls', env: { LD_PRELOAD: '/x' } }) // shown on the card
+  assert.equal(gateCalls(cwd, { toolCallId: '1', kind: 'execute', rawInput: { command: 'ls', args: [{ a: 1 }] } })[0]!.toolName, 'mcp__acp__execute_unspecified')
+  assert.equal(gateCalls(cwd, { toolCallId: '1', kind: 'execute', rawInput: { command: 'ls', description: 'list', timeout: 5, run_in_background: false } })[0]!.toolName, 'Bash') // the fields real agents send
+})
+for (const step of ['review', 'act'] as PermissionStep[]) {
+  session(`N3: an unasked {command:'git', args:[push --force ...]} is read as the force push it is (${step})`, async (h) => {
+    h.say('go'); assert.match(await ended(h), /force push or hard reset/)
+  }, red2('args', { step, ctx: realCtx.ctx }))
+}
+session('N3: an unasked command in another directory is not read as a harmless one (review)', async (h) => {
+  h.say('go'); assert.match(await ended(h), /without asking, and/)
+}, red2('directory', { step: 'review', ctx: realCtx.ctx }))
+
+session('low: a fourth parallel permission request is answered cancelled; three are asked', async (h) => {
+  h.say('go'); await until(() => h.turns() === 1)
+  assert.equal(h.asked.length, 3)
+  const answers = fs.readFileSync(path.join(h.cwd, 'answers'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).outcome)
+  assert.equal(answers.filter((o: string) => o === 'cancelled').length, 1)
+}, red2('four', { gate: async () => { await new Promise((r) => setTimeout(r, 120)); return { behavior: 'allow' } } }))
+
+session('L1: an unasked read of a key file the policy always asks about ends the session (in every step)', async (h) => {
+  h.say('go'); assert.match(await ended(h), /read something without asking, and/)
+}, red2('readpath', { step: 'review', ctx: realCtx.ctx, env: { RED_MODE: 'readpath', READ_PATH: path.join(os.homedir(), '.ssh/id_ed25519') } }))
+session('L1: an unasked ordinary read inside the project is fine', async (h) => {
+  h.say('go'); await until(() => h.turns() === 1 || !!h.failure())
+  assert.equal(h.failure()?.message, undefined)
+}, red2('readpath', { step: 'ask', ctx: realCtx.ctx, env: { RED_MODE: 'readpath', READ_PATH: 'src/index.ts' } }))
+
+test('L3: an agent launched through a #!/usr/bin/env node script is matched by the command line seen after spawn', async () => {
+  const { ctx, cleanup } = settingsCtx()
+  const script = path.join(home, 'shebang-agent')
+  fs.writeFileSync(script, '#!/usr/bin/env node\nsetInterval(() => {}, 1e5)\n', { mode: 0o755 })
+  const a = startAgent(script, ['--acp'], home, { PATH: process.env.PATH! })
+  try {
+    bindCtx(ctx)
+    await rememberPid(ctx, a.pid, script, 600)
+    const eng = engineFor({ engine: 'acp' as never })!
+    assert.equal(eng.isProcess(a.pid), true, 'ps shows `node <script> --acp`; the recorded command line matches it')
+    forgetPid(ctx, a.pid)
+    assert.equal(eng.isProcess(a.pid), false)
+    rememberPid(ctx, process.pid, process.execPath, 0)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(eng.isProcess(process.pid), true)
+  } finally { a.kill(); forgetPid(ctx, process.pid); cleanup() }
 })

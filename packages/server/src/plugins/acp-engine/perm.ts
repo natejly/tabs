@@ -3,12 +3,14 @@ import path from 'node:path'
 /** What the gate (canUseTool) is asked for one ACP tool call: the Claude tool the policy, cards and floors already know, with the exact command or absolute path. */
 export interface GateCall { toolName: string; input: Record<string, unknown> }
 /** ACP calls the file path the agent edited a "location"; a malformed list or title must never throw inside the engine (a throw there would be swallowed and the call would run unwatched). */
+/** ACP's tool call statuses. Anything else is not a status. */
+export const STATUSES = new Set(['pending', 'in_progress', 'completed', 'failed'])
 export function validTool(u: unknown): u is AcpTool {
   if (!u || typeof u !== 'object' || Array.isArray(u)) return false
   const t = u as Record<string, unknown>
   const s = (v: unknown, n: number): boolean => v === undefined || (typeof v === 'string' && v.length <= n)
   if (typeof t.toolCallId !== 'string' || !t.toolCallId || t.toolCallId.length > 200) return false
-  if (!s(t.title, 2000) || !s(t.kind, 40) || !s(t.status, 40)) return false
+  if (!s(t.title, 2000) || !s(t.kind, 40) || !(t.status === undefined || (typeof t.status === 'string' && STATUSES.has(t.status)))) return false
   if (t.locations !== undefined && (!Array.isArray(t.locations) || t.locations.length > 200 || !t.locations.every((l) => l && typeof l === 'object' && typeof (l as { path?: unknown }).path === 'string' && (l as { path: string }).path.length <= 4096))) return false
   if (t.content !== undefined) {
     if (!Array.isArray(t.content) || t.content.length > 200) return false
@@ -37,6 +39,8 @@ const quote = (w: string): string => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `
 const first = (...v: unknown[]): string => v.map(str).find(Boolean) ?? ''
 /** `/` is never "inside the folder": a call whose target we cannot read asks about the filesystem root instead of guessing it is safe. */
 const UNKNOWN = '/'
+/** rawInput fields of an execute call the gate reads (or that cannot change what runs). Anything else makes the call "unspecified". */
+const EXEC_FIELDS = new Set(['command', 'cmd', 'args', 'arguments', 'argv', 'cwd', 'workdir', 'directory', 'dir', 'description', 'timeout', 'timeout_ms', 'run_in_background'])
 
 /** Gate calls for one tool call. Unknown kinds (`other`, `think`, `switch_mode`) are named like an MCP tool, which the policy never auto-allows. */
 export function gateCalls(cwd: string, t: AcpTool): GateCall[] {
@@ -46,10 +50,15 @@ export function gateCalls(cwd: string, t: AcpTool): GateCall[] {
   const target = locs[0] || first(raw.path, raw.file_path) || UNKNOWN
   switch (t.kind) {
     case 'execute': {
-      const c = Array.isArray(raw.command) ? raw.command.map((x) => quote(String(x))).join(' ') : first(raw.command, raw.cmd)
-      if (!c) return [{ toolName: 'mcp__acp__execute_unspecified', input: { title } }] // the agent's title is a label, not the command: never let the policy read it as one
-      const wd = first(raw.cwd, raw.workdir)
-      return [{ toolName: 'Bash', input: { command: wd && abs(cwd, wd) !== path.resolve(cwd) ? `cd ${abs(cwd, wd)} && ${c}` : c, ...(title && title !== c ? { description: title } : {}) } }]
+      // Every field of rawInput is either read into the gate input or the call is gated as unspecified with the raw input on the card: a field the gate does not know (args, env, a second directory) could change what runs.
+      const unknown = Object.keys(raw).filter((k) => !EXEC_FIELDS.has(k))
+      const argv = [raw.args, raw.arguments, raw.argv].find(Array.isArray) as unknown[] | undefined
+      const head = Array.isArray(raw.command) ? raw.command.map((x) => quote(String(x))).join(' ') : first(raw.command, raw.cmd)
+      const tail = argv?.every((x) => typeof x === 'string' || typeof x === 'number') ? argv.map((x) => quote(String(x))).join(' ') : undefined
+      if (!head || unknown.length || (argv && tail === undefined)) return [{ toolName: 'mcp__acp__execute_unspecified', input: { title, ...(t.rawInput === undefined ? {} : { input: t.rawInput }) } }] // a title is not a command, and unknown fields are shown, not guessed
+      const c = tail ? `${head} ${tail}` : head
+      const wd = first(raw.cwd, raw.workdir, raw.directory, raw.dir)
+      return [{ toolName: 'Bash', input: { command: wd && abs(cwd, wd) !== path.resolve(cwd) ? `cd ${quote(abs(cwd, wd))} && ${c}` : c, ...(title && title !== c ? { description: title } : {}) } }]
     }
     case 'edit': {
       const diffs = (t.content ?? []).filter((c) => c.type === 'diff' && str(c.path))

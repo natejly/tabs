@@ -86,11 +86,27 @@ export const newId = (): string => `a-${randomBytes(4).toString('hex')}`
 // Boot recovery: the exact executable each agent process was started with, kept by pid in its own collection so a restart can still tell an agent from a reused pid.
 let store: Ctx | undefined
 export const bindCtx = (ctx: Ctx): void => void (store = ctx)
-const pids = (ctx: Ctx) => ctx.store<{ id: string; exe: string }>('acp_pids')
-export function rememberPid(ctx: Ctx, pid: number, exe: string): void { try { pids(ctx).put({ id: String(pid), exe }) } catch { /* recovery is best effort */ } }
+interface PidRec { id: string; exe: string; /** The full command line `ps` showed once the process was up: a script with a `#!/usr/bin/env node` line shows as `node <script> ...`. */ cmdline?: string }
+const pids = (ctx: Ctx) => ctx.store<PidRec>('acp_pids')
+const psCmd = (pid: number): Promise<string | undefined> => new Promise((resolve) => { try { execFile('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 2000, encoding: 'utf8', killSignal: 'SIGKILL' }, (e, out) => resolve(e ? undefined : String(out).trim() || undefined)) } catch { resolve(undefined) } })
+export const OBSERVE_MS = 400
+/** Record the executable at spawn, then (once an interpreter has had time to exec) the full command line as `ps` shows it. The returned promise settles after that observation. */
+export async function rememberPid(ctx: Ctx, pid: number, exe: string, observeMs = OBSERVE_MS): Promise<void> {
+  try { pids(ctx).put({ id: String(pid), exe }) } catch { return } // recovery is best effort
+  await new Promise((r) => { const t = setTimeout(r, observeMs); t.unref() })
+  const cmdline = await psCmd(pid)
+  if (cmdline) try { if (pids(ctx).get(String(pid))) pids(ctx).put({ id: String(pid), exe, cmdline }) } catch { /* ignore */ }
+}
 export function forgetPid(ctx: Ctx, pid: number): void { try { pids(ctx).del(String(pid)) } catch { /* ignore */ } }
-/** The executable recorded for this pid, or undefined (then boot recovery leaves the process alone). */
-export const exeOf = (pid: number): string | undefined => { try { return store ? pids(store).get(String(pid))?.exe : undefined } catch { return undefined } }
+/** Does this process line belong to the agent recorded for the pid? The exact executable, or the exact command line observed after spawn. No record = no (boot recovery leaves it alone). */
+export function isRecordedProcess(pid: number, line: string): boolean {
+  let r: PidRec | undefined
+  try { r = store ? pids(store).get(String(pid)) : undefined } catch { /* none */ }
+  if (!r) return false
+  const l = line.trim()
+  const want = r.cmdline ?? r.exe // the full line seen after spawn when there is one: `node <script>` names the script, where the interpreter alone would match any node process
+  return l === want || l.startsWith(`${want} `)
+}
 
 const exe = (p: string): boolean => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } }
 const shellHits = new Map<string, { at: number; path: string | undefined }>()

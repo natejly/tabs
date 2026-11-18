@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { browse, installedFrom, clearRegistryCache, deps, MAX_ENTRIES, NATIVE_NOTE, parseEntry, parseIndex, validArg, validCommand } from './registry.js'
+import { browse, installedFrom, resetInstallRoots, clearRegistryCache, deps, MAX_ENTRIES, NATIVE_NOTE, parseEntry, parseIndex, validArg, validCommand } from './registry.js'
 
 const FIXTURE = fs.readFileSync(path.join(import.meta.dirname, 'registry.fixture.json'), 'utf8')
 const good = { id: 'ok-agent', name: 'OK', version: '1.0.0', description: 'd', distribution: { npx: { package: '@s/ok-agent@1.0.0', args: ['--acp'] } } }
@@ -135,14 +135,22 @@ test('M1: installed means the binary sits inside that package\'s own install dir
     fs.symlinkSync(path.join(own, 'agent-one.js'), path.join(bin, 'agent-one')) // npm -g links the bin into prefix/bin
     fs.writeFileSync(path.join(bin, 'impostor'), '#!/bin/sh\n', { mode: 0o755 }) // same name on PATH, installed by something else
     process.env.PATH = `${bin}${path.delimiter}${saved}`
-    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/agent-one', kind: 'npx' }), true)
-    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/other', kind: 'npx' }), false)
-    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/agent-one', kind: 'uvx' }), false)
-    assert.equal(installedFrom({ command: 'impostor', pkg: '@fx/impostor', kind: 'npx' }), false)
-    assert.equal(installedFrom({ command: 'not-here-anywhere', pkg: 'not-here-anywhere', kind: 'npx' }), false)
+    const roots = { npm: [fs.realpathSync(path.join(dir, 'lib/node_modules'))], uv: [path.join(fs.realpathSync(dir), 'uv/tools')] }
+    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/agent-one', kind: 'npx' }, roots), true)
+    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/other', kind: 'npx' }, roots), false)
+    assert.equal(installedFrom({ command: 'agent-one', pkg: '@fx/agent-one', kind: 'uvx' }, roots), false)
+    assert.equal(installedFrom({ command: 'impostor', pkg: '@fx/impostor', kind: 'npx' }, roots), false)
+    assert.equal(installedFrom({ command: 'not-here-anywhere', pkg: 'not-here-anywhere', kind: 'npx' }, roots), false)
     const uv = path.join(dir, 'uv/tools/uv-agent/bin'); fs.mkdirSync(uv, { recursive: true })
     fs.writeFileSync(path.join(uv, 'uv-agent'), '#!/bin/sh\n', { mode: 0o755 }); fs.symlinkSync(path.join(uv, 'uv-agent'), path.join(bin, 'uv-agent'))
-    assert.equal(installedFrom({ command: 'uv-agent', pkg: 'uv-agent', kind: 'uvx' }), true)
+    assert.equal(installedFrom({ command: 'uv-agent', pkg: 'uv-agent', kind: 'uvx' }, roots), true)
+    // L4: a repo-local node_modules, or a nested dependency of another package, is not that package's global install
+    const local = path.join(dir, 'repo/node_modules/@fx/local-agent'); fs.mkdirSync(local, { recursive: true })
+    fs.writeFileSync(path.join(local, 'cli.js'), '#!/bin/sh\n', { mode: 0o755 }); fs.symlinkSync(path.join(local, 'cli.js'), path.join(bin, 'local-agent'))
+    assert.equal(installedFrom({ command: 'local-agent', pkg: '@fx/local-agent', kind: 'npx' }, roots), false)
+    const nested = path.join(dir, 'lib/node_modules/@evil/thing/node_modules/nested-agent'); fs.mkdirSync(nested, { recursive: true })
+    fs.writeFileSync(path.join(nested, 'cli.js'), '#!/bin/sh\n', { mode: 0o755 }); fs.symlinkSync(path.join(nested, 'cli.js'), path.join(bin, 'nested-agent'))
+    assert.equal(installedFrom({ command: 'nested-agent', pkg: 'nested-agent', kind: 'npx' }, roots), false)
   } finally { process.env.PATH = saved; fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -170,4 +178,19 @@ test('low: the registry download is streamed with a byte cap, not read whole', a
     await assert.rejects(deps.fetchText(), /too large/)
     assert.ok(pulled < 10_000_000, `pulled ${pulled} bytes`)
   } finally { if (saved.seal !== undefined) process.env.BOATHOUSE_FAKE_PROVIDER = saved.seal; globalThis.fetch = saved.fetch }
+})
+
+test('M1 leftover: plain utilities and runners are rejected as registry commands, and any absolute-path argument is rejected', () => {
+  for (const c of ['rm', 'find', 'chmod', 'chown', 'dd', 'mkfs', 'mkfs.ext4', 'pwsh', 'powershell', 'tsx', 'ts-node', 'git', 'tar', 'ssh', 'make', 'sed', 'pipx', 'uv', 'pnpx']) assert.equal(parseEntry(withDist({ npx: { package: `@a/${c}@1.0.0` } })), undefined, c)
+  for (const args of [['/'], ['-rf', '/'], ['/etc'], ['/etc/passwd'], ['--out=/usr/bin'], ['--root=/'], ['/Users/me'], ['/tmp/x.sh']]) assert.equal(parseEntry(withDist({ npx: { package: 'tool@1.0.0', args } })), undefined, args.join(' '))
+  assert.ok(parseEntry(withDist({ npx: { package: 'tool@1.0.0', args: ['acp', '--flag=value'] } })))
+})
+
+test('L4: install roots are found once, asynchronously, and cached', async () => {
+  const { installRoots } = await import('./registry.js')
+  resetInstallRoots()
+  const a = installRoots(), b = installRoots()
+  assert.equal(a, b)
+  const r = await a
+  assert.ok(r.npm.length > 0 && r.uv.length > 0)
 })
