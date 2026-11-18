@@ -32,9 +32,9 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await expect(rail.locator('.bs-tab[data-kind="web"].on')).toHaveCount(0)
   const col = (await body.locator('.ntp-col').boundingBox())!
   expect(col.width).toBeLessThanOrEqual(600)
-  expect((await body.locator('.ntp-field').boundingBox())!.height).toBe(44)
+  expect((await body.getByTestId('omnibox').boundingBox())!.height).toBe(36)
   await expect(body.locator('.ntp-keys')).toHaveCount(0)
-  await expect(body.getByRole('combobox')).toHaveAttribute('placeholder', 'Search or type an address')
+  await expect(body.getByRole('combobox')).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
   await expect(body.locator('.ntp-head h3', { hasText: /^[A-Z]+$/ })).toHaveCount(0) // sentence case
   const row = body.locator('.ntp-row').first()
   if (await row.count()) expect((await row.boundingBox())!.height).toBe(30)
@@ -48,8 +48,8 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await expect(rail.locator('.stage-open')).toHaveCount(1) // the one New tab control, after the last tab; no separate +
   await expect(rail.locator('.bs-new')).toHaveCount(0)
   await expect(rail.locator('.sw-btn')).toHaveCount(0)
-  await expect(rail.getByRole('button', { name: 'Back' })).toBeVisible()
-  await expect(rail.getByRole('button', { name: 'Forward' })).toBeVisible()
+  await expect(page.locator('.wtb').getByRole('button', { name: 'Back' })).toBeVisible()
+  await expect(page.locator('.wtb').getByRole('button', { name: 'Forward' })).toBeVisible()
   await expect(rail.getByRole('button', { name: 'Reload' })).toHaveCount(0) // reload is ⌘R and in the ⋯ menu, not in the tab
   await expect(page.locator('.web-bar')).toHaveCount(0) // no second row in the panel
   await expect(rail.locator('.bs-tab[data-kind="web"].on')).not.toContainText('your logins')
@@ -71,7 +71,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
 
   // Many tabs: the others shrink to chips; past that, a chevron lists them all
   for (let i = 2; i <= 16; i++) {
-    await page.keyboard.press(`${MOD}+t`)
+    await page.locator('.top-rail .stage-open').click() // the + (Playwright's ⌘T goes to the page guest while it holds focus)
     const g = page.getByTestId('newtab').getByRole('combobox'); await g.fill(`${base}/page-${i}`); await g.press('Enter')
     await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
   }
