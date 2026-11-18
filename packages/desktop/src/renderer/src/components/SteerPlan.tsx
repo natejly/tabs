@@ -65,9 +65,13 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
     was.current = plan ? { id: plan.entryId, open: live } : undefined
     if (!plan || live || !w || w.id !== plan.entryId || !w.open || total === 0) return
     setFin(true)
+  }, [plan?.entryId, live, total]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The hide timer lives apart from the effect above: a step count or card that changes inside the window re-runs that one, and its cleanup used to cancel the timer, leaving "Done" on screen for good.
+  useEffect(() => {
+    if (!fin) return
     const t = setTimeout(() => setFin(false), DONE_MS)
     return () => clearTimeout(t)
-  }, [plan?.entryId, live, total]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fin])
   useEffect(() => { if (live) setFin(false) }, [live])
   useLayoutEffect(() => {
     if (!expanded) return
