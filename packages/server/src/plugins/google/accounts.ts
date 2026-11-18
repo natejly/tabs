@@ -177,6 +177,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ bots: ctx.agents.list().filter((g) => allowedFor(ctx, g.id).some((x) => x.id === a.id)).map((g) => g.id) })
   })
   app.delete('/api/apps/google/accounts/:id', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     await removeAccount(ctx, one(c.req.param('id')))
     return c.json({ ok: true })
   })

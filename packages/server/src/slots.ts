@@ -1,4 +1,5 @@
 import { PLATFORMS, SLOT_IDS } from '@boathouse/protocol'
+import { denyNonOwner } from './auth.js'
 import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@boathouse/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
@@ -360,6 +361,7 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/capabilities', (c) => c.json(SLOT_IDS.map((id) => row(id, { client: clientOf(c) }))))
 
   app.put('/api/capabilities/:slot', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const slot = slotOf(c)
     const { provider, agentId } = putBody.parse(await c.req.json())
     const agent = agentId ? ctx.agents.get(agentId) ?? (() => { throw new HttpError(404, 'No such agent') })() : undefined

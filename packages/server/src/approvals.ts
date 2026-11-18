@@ -564,14 +564,18 @@ export class Approvals {
           w.always = true; w.alwaysByOwner = by === 'owner' // a paired device's Always still approves this call (Claude Code session allow) but never trusts a site
           if (!w.alwaysByOwner) this.ctx.audit.log('approval_always_not_owner', w.botId, { approvalId, toolName: w.toolName })
         }
+        else if (w.grant && by === 'device') this.ctx.audit.log('approval_always_not_owner', w.botId, { approvalId, toolName: w.toolName }) // a paired phone's Always is allow-once: no standing grant
         else if (w.grant) { this.ctx.agents.grantTool(w.botId, w.toolName); this.ctx.audit.log('approval_grant', w.botId, { approvalId, toolName: w.toolName }); this.sweep(approvalId, (o) => !!o.grant && o.botId === w.botId && o.toolName === w.toolName) }
         else throw new HttpError(400, 'This request cannot be always-allowed')
       }
       if (resolution === 'always-chat') {
         if (!w.scope) throw new HttpError(400, 'This request cannot be always-approved in this chat')
-        this.chatRules.add(w.chat, w.botId, w.toolName, w.scope)
-        this.ctx.audit.log('approval_chat_rule', w.botId, { approvalId, toolName: w.toolName, rule: w.scope.label })
-        this.sweep(approvalId, (o) => !!o.scope && !!this.chatRules.match(o.chat, o.botId, o.toolName, o.scope))
+        if (by === 'device') this.ctx.audit.log('approval_always_not_owner', w.botId, { approvalId, toolName: w.toolName }) // allow-once from a phone, no chat rule
+        else {
+          this.chatRules.add(w.chat, w.botId, w.toolName, w.scope)
+          this.ctx.audit.log('approval_chat_rule', w.botId, { approvalId, toolName: w.toolName, rule: w.scope.label })
+          this.sweep(approvalId, (o) => !!o.scope && !!this.chatRules.match(o.chat, o.botId, o.toolName, o.scope))
+        }
       }
       return this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user', edited && { input: edited, keys: describeEdits(w.input, edited).keys, hash: w.hashOf(edited) })
     }
