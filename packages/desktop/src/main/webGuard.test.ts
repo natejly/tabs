@@ -24,7 +24,9 @@ test('attach: preferences are overwritten, preload dropped, partition pinned; a 
 test('popups: a web address opens as a tab, anything else is dropped; every permission is refused', () => {
   assert.deepEqual(webPopup('https://example.com/a'), { open: true, url: 'https://example.com/a' })
   for (const u of ['javascript:void(0)', 'file:///x', 'data:text/html,x', 'chrome://gpu', '']) assert.deepEqual(webPopup(u), { open: false }, u)
-  for (const p of ['media', 'geolocation', 'notifications', 'midi', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal', 'fullscreen', 'unknown']) assert.equal(webPermission(p), false, p)
+  for (const p of ['media', 'geolocation', 'notifications', 'midi', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal', 'unknown']) assert.equal(webPermission(p), false, p)
+  assert.equal(webPermission('fullscreen'), true); assert.equal(webPermission('fullscreen', false), true) // owner tab
+  assert.equal(webPermission('fullscreen', true), false) // a Bot's tab never
 })
 
 test('address bar: URL or search', () => {
