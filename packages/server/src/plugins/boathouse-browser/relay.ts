@@ -27,6 +27,8 @@ export class Relay {
   private ws?: WebSocket
   private next = 1
   private pending = new Map<number, { agentId: string; res(v: unknown): void; rej(e: Error): void; timer: NodeJS.Timeout }>()
+  /** A tab handed to a Bot is no longer its to drive (taken back, closed, left the site). Set by the plugin. */
+  onRevoked?: (agentId: string, targetId: string, reason: string) => void
   private exits = new Map<string, Set<() => void>>()
   private waiters: (() => void)[] = []
   private grace?: NodeJS.Timeout
@@ -63,7 +65,11 @@ export class Relay {
   private onMessage(raw: string): void {
     let m: RelayReply
     try { m = JSON.parse(raw) as RelayReply } catch { return }
-    if ('ev' in m) { if (m.ev === 'gone' && typeof m.agentId === 'string') this.ended(m.agentId); return }
+    if ('ev' in m) {
+      if (m.ev === 'gone' && typeof m.agentId === 'string') this.ended(m.agentId)
+      else if (m.ev === 'revoked' && typeof m.agentId === 'string' && typeof m.targetId === 'string') { this.ctx.audit.log('browser_takeover', m.agentId, { agentId: m.agentId, event: 'revoked', reason: String(m.reason).slice(0, 40) }); try { this.onRevoked?.(m.agentId, m.targetId, String(m.reason)) } catch { /* listener */ } }
+      return
+    }
     const p = this.pending.get(m.id)
     if (!p) return
     this.pending.delete(m.id); clearTimeout(p.timer)

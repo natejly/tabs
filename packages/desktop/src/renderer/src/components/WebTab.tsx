@@ -8,11 +8,13 @@ import { botStyleOf } from '../lib/botColor'
 import { HAND_MIME, registerWebView } from '../lib/pageAttach'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
-import { browserWho, botBrowserTab, lastWebBot, markHanded, openWebBeside, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { browserWho, lastWebBot, openWebBeside, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
-import { replaceItem, stageDispatch } from '../lib/stage'
+import { stageDispatch } from '../lib/stage'
+import { useHandedTabs } from '../lib/handedTabs'
+import { takeBack } from '../lib/handOff'
 import { Avatar, Button, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { setWebBar, type WebBar } from '../lib/webBar'
@@ -96,6 +98,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const bot = bots.find((a) => a.id === botId) ?? bots[0]
   const name = bot?.name ?? 'Bot'
   const pickBot = (id: string) => { setBotId(id); rememberWebBot(id) }
+  const handed = useHandedTabs()
+  const guestId = (): number | null => { try { return ready.current && wv.current ? wv.current.getWebContentsId() : null } catch { return null } }
+  const gid = guestId()
+  const driver = gid !== null ? agents.find((a) => a.id === handed.get(gid)) : undefined // the Bot driving this very tab, if any
   const [sheet, setSheet] = useState(false) // the hand-over sheet
   const [pop, setPop] = useState(false) // the "Shared with" popover
   const [shared, setShared] = useState<ChromeWebShare[]>([])
@@ -219,10 +225,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const openHand = () => { setPop(false); setSheet(true) }
   useEffect(() => on('hand-page', (d) => { const e = d as { botId: string; itemId: string }; if (e.itemId === tab.id && url) { pickBot(e.botId); openHand() } }), [tab.id, url]) // eslint-disable-line react-hooks/exhaustive-deps
   // The sheet (HandOffSheet) shares the login and posts the task; this tab swaps itself for the Bot's view of the page.
-  const moveToBot = (id: string, at: string) => {
-    const next = botBrowserTab(id, at)
-    markHanded(next.id!, true, undefined, siteOfUrl(at)) // Take back revokes this site's share, wherever the Bot goes
-    replaceItem(tab.id, next)
+  const moveToBot = async (id: string, _at: string) => {
+    const g = guestId()
+    if (g === null) return
+    const r = await window.desktop.botweb?.handTab(id, g).catch(() => null)
+    if (!r?.ok) toast(r && !r.ok ? r.error : 'The tab could not be handed over') // the tab stays yours; the task message was already sent
   }
   const stopSharing = async (g: ChromeWebShare) => {
     try { const r = await api.chromeRevoke(g.id); toast(r.status === 'pending' ? `Your login for ${g.site} will be removed when ${g.agentName}\u2019s browser is back` : `${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
@@ -296,11 +303,18 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           onBrought={() => { toast(`Signed in to ${offerHost} from Chrome`); wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
+      {driver && gid !== null && (
+        <div className="web-handed" role="status">
+          <Avatar agent={driver} size={18} />
+          <span className="web-handed-t">{driver.name} is driving this tab, on {site ?? 'this site'} only</span>
+          <Button size="sm" onClick={() => { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) }}>Take back</Button>
+        </div>
+      )}
       <div className="web-stage">
-        {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
+        {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(driver ? { inert: '' } : {}) })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>
-      {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
+      {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} unmove={() => { const g = guestId(); if (g !== null) void window.desktop.botweb?.takeBackTab(g) }} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
     </div>
   )
 }

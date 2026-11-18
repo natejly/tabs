@@ -50,7 +50,7 @@ Unchanged consent path, now aimed at the Bot tab:
 
 ## Security invariants (all unchanged, each still enforced where it was)
 
-- A Bot can never reach `persist:boathouse-web`: the relay asserts every session belongs to that Bot's partition (`main/botRelayShim.ts`, `own()`); this PR does not touch `webGuard.ts`, `netGuard` or the relay.
+- (Relaxed in the stacked PR, see `docs/bot-tabs-handoff.md`: a Bot reaches the owner's partition only through a per-tab grant.) A Bot can never reach `persist:boathouse-web` otherwise: the relay asserts every session belongs to that Bot's partition (`main/botRelayShim.ts`, `own()`); this PR does not touch `webGuard.ts`, `netGuard` or the relay.
 - Passwords never leave desktop main; cookie values are never logged (`web.ts` zeroes them, `redact`).
 - Banks and identity providers stay refused (`chromeimport` `isSensitiveSite`, `canShareLogin`).
 - Approval gates on Bot browser actions: same tool, same `prepare` / `classify` / gate; `skipapproval.ts` keeps `boathouse-browser` (the extension tool left the list).

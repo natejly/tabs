@@ -26,10 +26,10 @@ function deps(over: Partial<HandOffDeps> = {}) {
   return { d, log }
 }
 
-test('hand-off: share the one site login, move the page, then post the task as the owner\'s message', async () => {
+test('hand-off: share the one site login, hand the tab over, then post the task as the owner\'s message', async () => {
   const { d, log } = deps()
   const r = await handOffWith(d, page, 'kite', 'find a cheaper flight', true)
-  assert.deepEqual(log, ['share kite https://www.travelguide.example/lisbon', 'send kite find a cheaper flight', 'move kite'], 'the task is sent before the page moves')
+  assert.deepEqual(log, ['share kite https://www.travelguide.example/lisbon', 'move kite', 'send kite find a cheaper flight'], 'the tab is handed over before the task lands, so the Bot finds it')
   assert.deepEqual(r, { shared: true, task: 'find a cheaper flight' })
   assert.equal(taskOf('   '), 'Finish this for me')
 })
@@ -84,13 +84,17 @@ test('login share: main copies only that site\'s cookies and posts nothing else'
   assert.ok(!/password|chromeOwner|logins/.test(fn), 'no saved password near the share')
 })
 
-test('a Bot never reaches persist:boathouse-web', () => {
+test('a Bot reaches persist:boathouse-web only through a grant on one handed tab (main/botRelayOwner.test.ts holds the enforcement tests)', () => {
   for (const id of ['kite', 'a_1-2', 'x'.repeat(64)]) { assert.notEqual(botPartition(id), WEB_PARTITION); assert.match(botPartition(id), /^persist:bot-/) }
   for (const id of ['../boathouse-web', 'a/b', '', 'x'.repeat(65), 'boathouse-web\n']) assert.throws(() => botPartition(id), id)
   const relay = read('main/botRelay.ts')
   assert.match(relay, /session\.fromPartition\(botPartition\(agentId\)\)/)
-  assert.ok(!/WEB_PARTITION|boathouse-web/.test(relay), 'the Bot relay never names the owner partition')
-  assert.ok(!/fromPartition\((?!botPartition)/.test(relay))
+  // The relay names the owner partition in exactly one place (the session a grant is checked against); every other session it opens is a Bot's.
+  assert.equal((relay.match(/WEB_PARTITION/g) ?? []).length, 2, 'import + the one ownerSes helper')
+  assert.ok(!/fromPartition\((?!botPartition|WEB_PARTITION)/.test(relay))
+  const shim = read('main/botRelayShim.ts')
+  assert.match(shim, /grantOk\(agentId, t, targetId as string\)/) // the grant is checked every time an owner tab is reached
+  assert.ok(!/WEB_PARTITION|fromPartition/.test(shim), 'the pure shim never opens a partition: main hands it the owner session')
 })
 
 test('take back: the login returns first, then only this Bot\'s share is revoked, with the toast', async () => {
@@ -150,7 +154,6 @@ test('Take back revokes the handed-off site even when the Bot has navigated to a
   assert.equal(handedSiteOf('browser:kite:https://a.com/', st), 'a.com')
   markHanded('browser:kite:https://a.com/', false, st)
   assert.equal(handedSiteOf('browser:kite:https://a.com/', st), null)
-  assert.match(read('renderer/src/components/WebTab.tsx'), /markHanded\(next\.id!, true, undefined, siteOfUrl\(at\)\)/)
   assert.match(read('renderer/src/components/tabKinds.tsx'), /handedSiteOf\(tab\.id\)/)
 })
 
@@ -162,16 +165,16 @@ test('a revoke that is still pending says so instead of claiming the login is go
   for (const f of ['renderer/src/components/WebTab.tsx', 'renderer/src/plugins/chromeimport/BrowserSettings.tsx']) assert.match(read(f), /status === 'pending'/, f)
 })
 
-test('hand-off: if the task cannot be sent, the login just shared is revoked and the page does not move', async () => {
+test('hand-off: if the task cannot be sent, the login just shared is revoked and the tab comes back', async () => {
   const revoked: string[] = []
-  const { d, log } = deps({ send: async () => { throw new Error('offline') }, unshare: async (b, u) => { revoked.push(`${b} ${u}`) } })
+  const { d, log } = deps({ send: async () => { throw new Error('offline') }, unshare: async (b, u) => { revoked.push(`${b} ${u}`) }, unmove: async (b) => { revoked.push(`unmove ${b}`) } })
   await assert.rejects(handOffWith(d, page, 'kite', 'x', true), /offline/)
-  assert.deepEqual(revoked, ['kite https://www.travelguide.example/lisbon'])
-  assert.ok(!log.some((l) => l.startsWith('move')))
+  assert.deepEqual(revoked, ['kite https://www.travelguide.example/lisbon', 'unmove kite'])
+  assert.ok(log.includes('move kite'))
   // nothing was shared: nothing to revoke
   const none = deps({ send: async () => { throw new Error('offline') }, unshare: async () => { revoked.push('again') } })
   await assert.rejects(handOffWith(none.d, page, 'kite', 'x', false))
-  assert.equal(revoked.length, 1)
+  assert.equal(revoked.length, 2)
 })
 
 test('a busy Bot gets the hand-off task queued; "@this page" passes the Bot\'s busy state', async () => {
