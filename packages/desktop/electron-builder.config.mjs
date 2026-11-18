@@ -42,6 +42,7 @@ export default {
     hardenedRuntime: true,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
+    sign: 'build/sign.mjs', // only narrows the Computer Use helper's entitlements; otherwise electron-builder's default signer
     binaries,
     notarize: Boolean(
       (process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID) ||
