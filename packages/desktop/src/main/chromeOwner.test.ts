@@ -257,3 +257,18 @@ test('Chrome favicons: the widest-nearest-32 PNG per wanted origin, sealed with 
   const r = await readChrome('Default', { cookies: false, passwords: false, bookmarks: true, history: true }, { root: fixture(), now: () => NOW })
   assert.deepEqual(Object.keys(r.icons).sort(), ['https://docs.example.com', 'https://news.example.org'], 'only bookmarked and recent sites, not the unrelated one')
 })
+
+test('sign-in offer: siteHost allows https and loopback http only; forSite keeps only that site', async () => {
+  const { siteHost, forSite, LOGIN_FORM_SCRIPT } = await import('./chromeOwnerLogic')
+  assert.equal(siteHost('https://Accounts.Example.com/login'), 'accounts.example.com')
+  assert.equal(siteHost('http://127.0.0.1:4000/login'), '127.0.0.1')
+  assert.equal(siteHost('http://localhost/login'), 'localhost')
+  for (const u of ['http://example.com/', 'https://u:p@example.com/', 'file:///etc/passwd', 'not a url', 'http://127.0.0.1.evil.com/']) assert.equal(siteHost(u), null, u)
+  const ck = (host: string) => ({ host, name: 'n', value: 'v', path: '/', secure: true, httpOnly: false, sameSite: 'Lax' as const })
+  const lg = (origin: string) => ({ origin })
+  const r = forSite('https://login.example.com/', [ck('.example.com'), ck('www.example.com'), ck('.evil-example.com'), ck('.other.org')], [lg('https://example.com'), lg('https://evil-example.com'), lg('https://other.org')])
+  assert.deepEqual(r.cookies.map((c) => c.host), ['.example.com', 'www.example.com'])
+  assert.deepEqual(r.logins.map((l) => l.origin), ['https://example.com'])
+  assert.deepEqual(forSite('http://example.com/', [ck('.example.com')], [lg('https://example.com')]), { cookies: [], logins: [] })
+  assert.ok(!/password_value|\.value\b/.test(LOGIN_FORM_SCRIPT)) // the detector reads no field values
+})
