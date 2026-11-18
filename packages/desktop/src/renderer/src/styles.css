@@ -79,7 +79,8 @@
   --tab-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
   --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   --tab-hover-bg: rgb(255 255 255 / 0.04);
-  --glass-rail-bg: #101010; /* the frame behind the panel: darkest surface; opaque, vibrancy opacity is applied on .rail (structure.css) */
+  --glass-rail-bg: #101010; /* the frame behind the panel: darkest surface; opaque off macOS and under Reduce Transparency */
+  --frame-tint: 65%; /* how much of the frame colour sits over native vibrancy (glass.css): rail labels keep 4.5:1 over a bright desktop */
   --glass-fill-hover: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-highlight: inset 0 0 0 0 transparent; /* no inner highlight (kept as a token for themes) */
@@ -162,6 +163,7 @@
   --tab-hover-bg: rgb(0 0 0 / 0.04);
   --bg-sunk: #edebe6;
   --glass-rail-bg: #f6f5f2; /* the frame behind the panel */
+  --frame-tint: 78%;
   --shadow-1: none;
   --shadow-2: 0 12px 40px rgba(20, 22, 26, 0.18), 0 0 0 1px rgba(20, 22, 26, 0.06);
   --scroll-thumb: rgba(20, 22, 26, 0.18);
