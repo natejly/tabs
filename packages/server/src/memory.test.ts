@@ -12,7 +12,6 @@ import memoryPlugin from './plugins/memory/index.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { MemoryStore } from './slots.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
-import { pairExtensionToken } from './plugins/capture/index.js'
 import { targetOf } from './toolpipeline.js'
 import { ragPlugin } from './ragtest.js'
 
@@ -20,7 +19,6 @@ type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; a: string }) => Promise<void>): Promise<void> {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude)
-  pairExtensionToken(ctx) // chromectl's not-paired context line would otherwise join the blocks these tests count
   try {
     await fn({ ctx, claude, a: ctx.agents.ensureMain().id })
   } finally {

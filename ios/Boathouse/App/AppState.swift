@@ -567,7 +567,7 @@ final class AppState {
         case .canvas(let c): canvasPush = CanvasPush(id: c.id, version: c.version, n: canvasPush.n + 1)
         case .settings(let s):
             halted = s["halted"]?.boolValue ?? false
-            Appearance.apply(server: s) // theme/accent changed on the Mac or in the extension
+            Appearance.apply(server: s) // theme/accent changed on the Mac
         }
     }
 
