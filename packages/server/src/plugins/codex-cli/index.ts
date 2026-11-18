@@ -15,6 +15,7 @@ import { codexStatus } from './status.js'
  */
 registerEngine({
   id: 'codex',
+  enforcesAsk: true,
   hint: 'Boathouse asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several.',
   admit(ctx) {
     if (ctx.plugins.isOff('codex-cli')) throw new HttpError(409, 'Codex is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
