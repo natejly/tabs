@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { kvGet, kvSet } from '../../db.js'
 import { log } from '../../log.js';
 import { redactSecrets } from '../../redact.js'
-import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
+import { DEFAULT_CODE_PERMISSIONS, controlOf } from '@boathouse/protocol'
 import { codeEventText, termAppend, termIsPty } from './term.js'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
@@ -19,7 +19,7 @@ const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_cod
 /** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
 /** lastText is kept to 16 KB for the Bot (code_status); the UI keeps its 2 KB. */
-export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
+export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), control: controlOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
