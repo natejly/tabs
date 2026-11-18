@@ -107,7 +107,6 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.plugin-admin', 'Plugin availability and source', 'advanced/engines', { tier: 'dev', g: 'detail', cond: true, kw: ['remove', 'update', 'whole app'] }),
   e('apps.memory-io', 'Export and import memories', 'advanced', { g: 'detail', cond: true, kw: ['jsonl', 'backup'] }),
   e('apps.view.backup', 'Backups', 'safety', { g: 'detail', cond: true, kw: ['snapshots', 'encryption', 'restore'] }),
-  e('apps.view.chromectl', 'Chrome connection', 'connections', { g: 'detail', cond: true, kw: ['extension', 'browser'] }),
   e('apps.view.claude-code', 'Claude Code', 'connections', { g: 'detail', cond: true, kw: ['repos', 'sessions', 'limits'] }),
   e('apps.view.google', 'Google accounts', 'connections', { g: 'detail', cond: true, kw: ['gmail', 'calendar', 'oauth'], was: ['Google Workspace'] }),
   e('apps.view.imessage', 'Messages', 'connections', { g: 'detail', cond: true, kw: ['imessage', 'recipients'] }),

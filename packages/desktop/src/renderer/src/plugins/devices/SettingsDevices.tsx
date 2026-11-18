@@ -151,7 +151,7 @@ export function PairWithHome() {
   )
 }
 
-/** Dev > Server: the capture token for the browser extension and the Mac helper. */
+/** Dev > Server: the capture token for the Mac helper. */
 export function CaptureSection() {
   const { agents } = useApp()
   const [st, setSt] = useState<Awaited<ReturnType<typeof api.captureStatus>> | null>(null)
@@ -168,7 +168,7 @@ export function CaptureSection() {
       {token && (
         <div className="stack gap">
           <code className="mono">{token}</code>
-          <span className="hint">Shown once. Paste it into the extension or ~/.boathouse-capture.</span>
+          <span className="hint">Shown once. Paste it into ~/.boathouse-capture.</span>
           <div><Button onClick={() => { void navigator.clipboard.writeText(token).then(() => setCopied(true)) }} size="sm">{copied ? 'Copied' : 'Copy'}</Button></div>
         </div>
       )}

@@ -149,7 +149,7 @@ Plugins can only add restrictions:
 
 - `risk.floors`, `risk.outbound`, `risk.untrusted`, `risk.untrustedFrom`, `risk.destructive` are unioned with the kernel's. The kernel floor wins; `untrustedFrom` sees only output so it can add taint, never clear it, and one plugin cannot mask another's.
 - `risk.surface` is typed but ignored: a plugin-supplied surface could replace a stricter one.
-- `ToolDef.skipApproval` (waives the owner's card) is allowed only for ids in `SKIP_APPROVAL_PLUGINS` (`plugins/skipapproval.ts`: `chromectl`, `imessage`). Packages and MCP servers cannot set it; boot or `register` throws.
+- `ToolDef.skipApproval` (waives the owner's card) is allowed only for ids in `SKIP_APPROVAL_PLUGINS` (`plugins/skipapproval.ts`: `boathouse-browser`, `imessage`). Packages and MCP servers cannot set it; boot or `register` throws.
 - A tool with a static string surface starting `host_` requires `host_shell` in `capabilities` (`checkSafety`). Function-valued surfaces cannot be checked statically.
 
 Server tests that enforce this. `.github/workflows/pr.yml` runs the contract and boot tests on every PR, whatever it changes:
