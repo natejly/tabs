@@ -70,7 +70,7 @@ const LOCAL_IDENTITY = 'Grain Local Signing' // self-signed, login keychain; giv
 if (!env.CSC_LINK && !env.CSC_NAME) {
   let ids = ''
   try { ids = execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }) } catch { /* treat as not found */ }
-  if (ids.includes(`"${LOCAL_IDENTITY}"`)) { env.CSC_NAME = LOCAL_IDENTITY; console.log(`signing with local identity "${LOCAL_IDENTITY}"`) }
+  if (ids.includes(`"${LOCAL_IDENTITY}"`)) { env.CSC_NAME = LOCAL_IDENTITY; env.BOATHOUSE_LOCAL_SIGN = '1'; console.log(`signing with local identity "${LOCAL_IDENTITY}"`) }
   else {
     env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
     console.warn(`WARNING: no CSC_LINK/CSC_NAME and no "${LOCAL_IDENTITY}" identity: the app will be ad-hoc signed and the Boathouse Computer Use helper will refuse native Mac control (why: unsigned). Set CSC_NAME to a local code-signing identity to fix it.`)
