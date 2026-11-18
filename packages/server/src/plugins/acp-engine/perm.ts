@@ -43,36 +43,92 @@ const UNKNOWN = '/'
 const EXEC_FIELDS = new Set(['command', 'cmd', 'args', 'arguments', 'argv', 'cwd', 'workdir', 'directory', 'dir', 'description', 'timeout', 'timeout_ms', 'run_in_background'])
 
 /** Gate calls for one tool call. Unknown kinds (`other`, `think`, `switch_mode`) are named like an MCP tool, which the policy never auto-allows. */
+/**
+ * A call the gate cannot state exactly: it is asked about as an unknown tool (never auto-allowed), with the agent's full rawInput on the card. This is the answer whenever
+ * a rawInput field is not one the gate reads, or two fields that name the same thing disagree (command/cmd, a path and a location): the card must show everything the agent may run.
+ */
+const unspecified = (kind: string, title: string, raw: unknown): GateCall[] => [{ toolName: `mcp__acp__${kind}_unspecified`, input: { title, ...(raw === undefined ? {} : { input: raw }) } }]
+const extra = (raw: Rec, ok: Set<string>): boolean => Object.keys(raw).some((k) => !ok.has(k))
+/** Do the values present (set and not empty) all say the same thing? */
+const agree = (...v: unknown[]): boolean => new Set(v.filter((x) => x !== undefined && x !== null && x !== '' && !(Array.isArray(x) && !x.length)).map((x) => JSON.stringify(x))).size <= 1
+/** Does free text name a URL (or a host with a path) that is not `url`? The prompt of a fetch could otherwise point the agent somewhere the card never showed. */
+function otherUrl(text: string, url: string): boolean {
+  const norm = (x: string): string => { try { return new URL(/^[a-z]+:\/\//i.test(x) ? x : `https://${x}`).href } catch { return x } }
+  const mine = norm(url)
+  const found = text.match(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s"'<>)\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\/[^\s"'<>)\]]*/gi) ?? []
+  return found.some((f) => norm(f.replace(/[.,;:!?]+$/, '')) !== mine)
+}
+const BENIGN = ['description']
+const OK = {
+  delete: new Set(['path', 'file_path', ...BENIGN]),
+  edit: new Set(['file_path', 'path', 'notebook_path', 'old_string', 'new_string', 'content', 'replace_all', ...BENIGN]),
+  move: new Set(['from', 'source', 'path', 'to', 'destination', ...BENIGN]),
+  fetch: new Set(['url', 'prompt', ...BENIGN]), // a method, body or headers change what is sent: not in this list
+  read: new Set(['path', 'file_path', 'offset', 'limit', ...BENIGN]),
+  search: new Set(['pattern', 'query', 'path', 'glob', 'include', 'type', 'output_mode', 'head_limit', 'multiline', '-i', '-n', '-A', '-B', '-C', ...BENIGN]),
+}
+
+/** Gate calls for one tool call. Unknown kinds (`other`, `think`, `switch_mode`) are named like an MCP tool, which the policy never auto-allows. */
 export function gateCalls(cwd: string, t: AcpTool): GateCall[] {
   const raw = obj(t.rawInput)
+  const rawIn = t.rawInput === undefined ? undefined : t.rawInput
   const locs = (t.locations ?? []).map((l) => str(l.path)).filter(Boolean)
   const title = str(t.title)
   const target = locs[0] || first(raw.path, raw.file_path) || UNKNOWN
+  const absAll = (xs: string[]): string[] => xs.filter(Boolean).map((x) => abs(cwd, x))
   switch (t.kind) {
     case 'execute': {
-      // Every field of rawInput is either read into the gate input or the call is gated as unspecified with the raw input on the card: a field the gate does not know (args, env, a second directory) could change what runs.
+      // Every field of rawInput is either read into the gate input or the call is unspecified: a field the gate does not know (env, a second directory), or two spellings that disagree, could change what runs.
       const unknown = Object.keys(raw).filter((k) => !EXEC_FIELDS.has(k))
       const argv = [raw.args, raw.arguments, raw.argv].find(Array.isArray) as unknown[] | undefined
       const head = Array.isArray(raw.command) ? raw.command.map((x) => quote(String(x))).join(' ') : first(raw.command, raw.cmd)
       const tail = argv?.every((x) => typeof x === 'string' || typeof x === 'number') ? argv.map((x) => quote(String(x))).join(' ') : undefined
-      if (!head || unknown.length || (argv && tail === undefined)) return [{ toolName: 'mcp__acp__execute_unspecified', input: { title, ...(t.rawInput === undefined ? {} : { input: t.rawInput }) } }] // a title is not a command, and unknown fields are shown, not guessed
+      const disagree = !agree(raw.command, raw.cmd) || !agree(raw.args, raw.arguments, raw.argv) || !agree(...[raw.cwd, raw.workdir, raw.directory, raw.dir].map((x) => (typeof x === 'string' && x ? abs(cwd, x) : x)))
+      if (!head || unknown.length || disagree || (argv && tail === undefined)) return unspecified('execute', title, rawIn) // a title is not a command
       const c = tail ? `${head} ${tail}` : head
       const wd = first(raw.cwd, raw.workdir, raw.directory, raw.dir)
       return [{ toolName: 'Bash', input: { command: wd && abs(cwd, wd) !== path.resolve(cwd) ? `cd ${quote(abs(cwd, wd))} && ${c}` : c, ...(title && title !== c ? { description: title } : {}) } }]
     }
     case 'edit': {
       const diffs = (t.content ?? []).filter((c) => c.type === 'diff' && str(c.path))
-      if (diffs.length) return diffs.map((d) => (d.oldText == null ? { toolName: 'Write', input: { file_path: abs(cwd, str(d.path)), content: str(d.newText) } } : { toolName: 'Edit', input: { file_path: abs(cwd, str(d.path)), old_string: str(d.oldText), new_string: str(d.newText) } }))
+      const rawPaths = absAll([str(raw.file_path), str(raw.path), str(raw.notebook_path)])
+      if (diffs.length) {
+        const paths = new Set(diffs.map((d) => abs(cwd, str(d.path))))
+        const one = diffs.length === 1 ? diffs[0]! : undefined
+        const text = (v: unknown, want: unknown): boolean => v === undefined || (!!one && v === want)
+        // the diff is what is asked about: a rawInput that names another file, or other text, is not hidden behind it
+        if (extra(raw, OK.edit) || raw.replace_all === true || rawPaths.some((p) => !paths.has(p)) || !text(raw.new_string, one?.newText) || !text(raw.content, one?.newText) || !text(raw.old_string, one?.oldText ?? undefined)) return unspecified('edit', title, rawIn)
+        return diffs.map((d) => (d.oldText == null ? { toolName: 'Write', input: { file_path: abs(cwd, str(d.path)), content: str(d.newText) } } : { toolName: 'Edit', input: { file_path: abs(cwd, str(d.path)), old_string: str(d.oldText), new_string: str(d.newText) } }))
+      }
+      if (extra(raw, OK.edit) || raw.replace_all === true || !agree(...rawPaths) || (locs.length && rawPaths.some((p) => !absAll(locs).includes(p)))) return unspecified('edit', title, rawIn)
       return (locs.length ? locs : [target]).map((l) => ({ toolName: 'Edit', input: { file_path: abs(cwd, l), old_string: '', new_string: '' } })) // every named file is asked about
     }
-    case 'delete': return (locs.length ? locs : [target]).map((l) => ({ toolName: 'Bash', input: { command: `rm ${quote(abs(cwd, l))}` } }))
-    case 'move': {
-      const from = first(raw.from, raw.source, raw.path, locs[0]), to = first(raw.to, raw.destination, locs[1])
-      return from && to ? [{ toolName: 'Bash', input: { command: `mv ${quote(abs(cwd, from))} ${quote(abs(cwd, to))}` } }] : [{ toolName: 'Edit', input: { file_path: UNKNOWN, old_string: '', new_string: title } }]
+    case 'delete': {
+      const rawPaths = absAll([str(raw.path), str(raw.file_path)])
+      if (extra(raw, OK.delete) || !agree(...rawPaths) || (locs.length && rawPaths.some((p) => !absAll(locs).includes(p)))) return unspecified('delete', title, rawIn) // a recursive flag, or a path that is not the location shown
+      return (locs.length ? locs : [target]).map((l) => ({ toolName: 'Bash', input: { command: `rm ${quote(abs(cwd, l))}` } }))
     }
-    case 'read': return (locs.length ? locs : [target]).map((l) => ({ toolName: 'Read', input: { file_path: abs(cwd, l) } }))
-    case 'search': return [{ toolName: 'Grep', input: { pattern: first(raw.pattern, raw.query, title), path: abs(cwd, locs[0] || first(raw.path) || '.') } }]
-    case 'fetch': { const u = first(raw.url); return u ? [{ toolName: 'WebFetch', input: { url: u } }] : [{ toolName: 'mcp__acp__fetch_unspecified', input: { title } }] } // a title is not a URL: with none, never auto-allowed
+    case 'move': {
+      if (extra(raw, OK.move) || !agree(raw.from, raw.source, raw.path, locs[0]) || !agree(raw.to, raw.destination, locs[1]) || locs.length > 2) return unspecified('move', title, rawIn)
+      const from = first(raw.from, raw.source, raw.path, locs[0]), to = first(raw.to, raw.destination, locs[1])
+      return from && to ? [{ toolName: 'Bash', input: { command: `mv ${quote(abs(cwd, from))} ${quote(abs(cwd, to))}` } }] : unspecified('move', title, rawIn)
+    }
+    case 'read': {
+      const rawPaths = absAll([str(raw.path), str(raw.file_path)])
+      if (extra(raw, OK.read) || !agree(...rawPaths) || (locs.length && rawPaths.some((p) => !absAll(locs).includes(p)))) return unspecified('read', title, rawIn)
+      return (locs.length ? locs : [target]).map((l) => ({ toolName: 'Read', input: { file_path: abs(cwd, l) } }))
+    }
+    case 'search': {
+      const glob = str(raw.glob)
+      if (extra(raw, OK.search) || !agree(raw.pattern, raw.query) || (locs.length && raw.path !== undefined && !absAll(locs).includes(abs(cwd, str(raw.path)))) || glob.startsWith('/') || glob.split('/').includes('..')) return unspecified('search', title, rawIn) // two patterns, or a glob that leaves the folder
+      const pattern = first(raw.pattern, raw.query, title)
+      return (locs.length ? locs : [first(raw.path) || '.']).map((l) => ({ toolName: 'Grep', input: { pattern, path: abs(cwd, l) } })) // every searched place is asked about, as for read
+    }
+    case 'fetch': {
+      const u = first(raw.url), prompt = str(raw.prompt)
+      if (!u || extra(raw, OK.fetch) || (raw.prompt !== undefined && typeof raw.prompt !== 'string') || otherUrl(prompt, u)) return unspecified('fetch', title, rawIn)
+      return [{ toolName: 'WebFetch', input: { url: u, ...(prompt ? { prompt } : {}) } }] // the prompt travels with the call, so the card shows it and the approval covers it
+    } // a title is not a URL; a method, body or header is not shown by a bare URL
     default: return [{ toolName: `mcp__acp__${title.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 48) || 'tool'}`, input: { ...(t.rawInput ? { input: t.rawInput } : {}), title } }]
   }
 }
