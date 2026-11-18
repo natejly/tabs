@@ -31,9 +31,29 @@ const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
-/** E22: fields a paired device reads but never writes (autonomy, grants, which engine/computer/plugins a Bot runs with). */
-const AGENT_OWNER_FIELDS = ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'plugins', 'codeRunsOn', 'codingEngine']
+/** E22: fields a paired device reads but never writes (autonomy, grants, skills, which engine/computer/plugins a Bot runs with). */
+const AGENT_OWNER_FIELDS = ['skills', 'skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'plugins', 'codeRunsOn', 'codingEngine']
 const touchesOwnerFields = (raw: unknown) => !!raw && typeof raw === 'object' && AGENT_OWNER_FIELDS.some((k) => k in raw)
+/** A device may tighten spend limits, never loosen them. A cap of 0 means none, so it counts as infinite; a missing key in a per-provider/feature record is no cap. */
+const eff = (v: unknown): number => (typeof v === 'number' && v > 0 ? v : Infinity)
+const CONCIERGE = ['off', 'suggest', 'auto']
+function loosensSpend(raw: Record<string, unknown>, before: Record<string, unknown>): boolean {
+  const rb = raw.budget as Record<string, unknown> | undefined, bb = (before.budget ?? {}) as Record<string, unknown>
+  if (rb && typeof rb === 'object') {
+    for (const k of ['dailyUsdPerBot', 'dailyUsdTotal']) if (rb[k] !== undefined && eff(rb[k]) > eff(bb[k])) return true
+    if (rb.hardStop === false && bb.hardStop !== false) return true
+    for (const k of ['perProvider', 'perFeature']) {
+      const n = rb[k] as Record<string, unknown> | undefined, o = (bb[k] ?? {}) as Record<string, unknown>
+      if (n && typeof n === 'object') for (const key of new Set([...Object.keys(o), ...Object.keys(n)])) if (eff(n[key]) > eff(o[key])) return true
+    }
+  }
+  const rc = raw.crew as Record<string, unknown> | undefined, bc = (before.crew ?? {}) as Record<string, unknown>
+  if (rc && typeof rc === 'object') {
+    for (const k of ['costCapUsd', 'botHourlyUsd', 'botGlobalHourlyUsd']) if (rc[k] !== undefined && typeof rc[k] === 'number' && typeof bc[k] === 'number' && (rc[k] as number) > (bc[k] as number)) return true
+    if (rc.concierge !== undefined && CONCIERGE.indexOf(rc.concierge as string) > CONCIERGE.indexOf(bc.concierge as string)) return true
+  }
+  return false
+}
 const agentPatch = z.object({
   name: z.string().min(1).max(100),
   emoji: z.string().max(16),
@@ -384,7 +404,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'agentBox'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
-      if (top || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
+      if (top || loosensSpend(r, b) || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device')
     const changes: Record<string, { from: unknown; to: unknown }> = {}

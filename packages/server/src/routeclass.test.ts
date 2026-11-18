@@ -374,10 +374,34 @@ test('settings: a device cannot flip allowUnsignedPlugins, pluginCatalog, allowW
   })
 })
 
+test('spend caps: a device may tighten budget and crew limits, never loosen them; the owner may do both', async () => {
+  await withServer(async ({ ctx, dev, own }) => {
+    ctx.settings.put({ budget: { dailyUsdPerBot: 5, dailyUsdTotal: 20, hardStop: true, perProvider: { openai: 4 }, perFeature: {} }, crew: { costCapUsd: 1, botHourlyUsd: 2, botGlobalHourlyUsd: 4, concierge: 'suggest' } }, 'owner')
+    const put = (who: typeof dev, body: unknown) => who('PUT', '/api/settings', body).then((r) => r.status)
+    // looser: raise, remove (0 = no cap), hardStop off, drop or raise a provider cap, concierge up, crew caps up
+    for (const body of [
+      { budget: { dailyUsdTotal: 50 } }, { budget: { dailyUsdPerBot: 0 } }, { budget: { hardStop: false } },
+      { budget: { perProvider: {} } }, { budget: { perProvider: { openai: 9 } } }, { budget: { perProvider: { openai: 0 } } },
+      { crew: { costCapUsd: 5 } }, { crew: { botHourlyUsd: 3 } }, { crew: { botGlobalHourlyUsd: 9 } }, { crew: { concierge: 'auto' } },
+    ]) assert.equal(await put(dev, body), 403, JSON.stringify(body))
+    assert.deepEqual([ctx.settings.get().budget.dailyUsdTotal, ctx.settings.get().budget.hardStop, ctx.settings.get().crew?.costCapUsd], [20, true, 1])
+    // stricter or unchanged: lower a cap, add a cap, hardStop on, concierge down, the whole page back
+    for (const body of [
+      { budget: { dailyUsdTotal: 10 } }, { budget: { perProvider: { openai: 2, anthropic: 1 } } }, { budget: { hardStop: true, ntfy: false } },
+      { crew: { costCapUsd: 0.5 } }, { crew: { concierge: 'off' } },
+    ]) assert.equal(await put(dev, body), 200, JSON.stringify(body))
+    assert.equal(await put(dev, ctx.settings.get()), 200) // the whole page back, unchanged
+    assert.equal(ctx.settings.get().budget.dailyUsdTotal, 10)
+    // the owner may loosen
+    for (const body of [{ budget: { dailyUsdTotal: 50, hardStop: false, perProvider: {} } }, { crew: { costCapUsd: 5, concierge: 'auto' } }]) assert.equal(await put(own, body), 200, JSON.stringify(body))
+    assert.deepEqual([ctx.settings.get().budget.dailyUsdTotal, ctx.settings.get().crew?.concierge], [50, 'auto'])
+  })
+})
+
 test('agents: a device cannot set agentBox, plugins, engine or autonomy fields on create or patch; the owner can; a rename and a new Bot still work', async () => {
   await withServer(async ({ ctx, dev, own }) => {
     const main = ctx.agents.ensureMain().id
-    for (const body of [{ agentBox: 'phone' }, { plugins: ['computer'] }, { codeRunsOn: 'host' }, { skipPermissions: true }, { autonomy: 'high' }]) {
+    for (const body of [{ agentBox: 'phone' }, { skills: ['x'] }, { plugins: ['computer'] }, { codeRunsOn: 'host' }, { skipPermissions: true }, { autonomy: 'high' }]) {
       assert.equal((await dev('PATCH', `/api/agents/${main}`, body)).status, 403, `patch ${JSON.stringify(body)}`)
       assert.equal((await dev('POST', '/api/agents', { name: 'x', ...body })).status, 403, `create ${JSON.stringify(body)}`)
     }
