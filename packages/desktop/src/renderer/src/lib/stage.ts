@@ -63,8 +63,10 @@ export type StageAction =
   | { t: 'full'; on?: boolean }
   | { t: 'unsplit' }
   /** Put `id` in a split beside `with` (default: the focused item, else the one viewed before). `side` is where `id` goes; `focus` is the side that keeps focus (default `id`). */
-  | { t: 'split'; id: string; with?: string; side?: 'left' | 'right'; focus?: string }
+  | { t: 'split'; id: string; with?: string; side?: 'left' | 'right'; focus?: string; /** Do not show a hidden Stage (restoring a Bot's split on a Bot switch). */ quiet?: boolean }
   | { t: 'swap' }
+  /** Move an owner's web page to another Bot's tab set. The Bot it leaves keeps its other tabs; a split holding it ends. */
+  | { t: 'move'; id: string; botId: string }
   | { t: 'half'; half: number }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'hint' | 'dirty' | 'item'>> }
   | { t: 'step'; dir: 1 | -1 }
@@ -131,7 +133,19 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       if (!partner || partner === a.id || !has(s, a.id) || !has(s, partner)) return s
       const split: [string, string] = a.side === 'left' ? [a.id, partner] : [partner, a.id]
       const focus = a.focus && split.includes(a.focus) ? a.focus : a.id
-      return { ...s, split, current: focus, shown: true, mru: touch(touch(s.mru, partner), focus) }
+      return { ...s, split, current: focus, shown: a.quiet ? s.shown : true, mru: touch(touch(s.mru, partner), focus) }
+    }
+    case 'move': {
+      const it = s.items.find((i) => i.id === a.id)
+      if (!it || it.kind !== 'web' || it.botId === a.botId) return s
+      const items = s.items.map((i) => (i.id === a.id ? { ...i, botId: a.botId } : i))
+      const split = s.split?.includes(a.id) ? null : s.split
+      let { current, shown } = s
+      if (current === a.id) { // what the old Bot had in front before it, else nothing
+        current = s.mru.find((x) => x !== a.id && items.some((i) => i.id === x && i.botId === it.botId)) ?? null
+        if (!current) shown = false
+      }
+      return { ...s, items, split, current, shown, full: shown && s.full }
     }
     case 'swap': return s.split ? { ...s, split: [s.split[1], s.split[0]] } : s
     case 'half': { const half = clampHalf(a.half); return half === s.half ? s : { ...s, half } }

@@ -1,3 +1,4 @@
+import { scopeOwnerTabs } from './ownerScope'
 import { randomBytes } from 'node:crypto'
 import { session, webContents, type BrowserWindow } from 'electron'
 import WebSocket from 'ws'
@@ -87,6 +88,9 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   })
   deps.handle('desktop:botwebTakeBackTab', (guestId: unknown) => { if (Number.isInteger(guestId)) shim.revokeGuest(guestId as number, 'taken-back') })
   deps.handle('desktop:botwebHandedTabs', () => shim.handedTabs())
+  // Which Bot each of the owner's web tabs belongs to (its per-Bot tab set): scopes the owner-tab list a Bot is shown, nothing else.
+  const ownerOf = new Map<number, string>()
+  deps.handle('desktop:botwebOwnerTab', (guestId: unknown, botId: unknown) => { if (Number.isInteger(guestId) && typeof botId === 'string') ownerOf.set(guestId as number, botId) })
 
   // The renderer reports a tab it mounted (by key) and one the owner closed.
   deps.handle('desktop:botwebReady', (key: unknown, guestId: unknown) => {
@@ -124,7 +128,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
           let r: RelayRequest
           try { r = JSON.parse(String(raw)) as RelayRequest } catch { return }
           if (r?.op !== 'cdp' || typeof r.id !== 'number') return
-          shim.handle(r).then((result) => send({ id: r.id, ok: true, result }), (e: unknown) => send({ id: r.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 300) }))
+          shim.handle(r).then((result) => send({ id: r.id, ok: true, result: r.method === 'Boathouse.ownerTabs' ? scopeOwnerTabs(result, r.agentId, ownerOf) : result }), (e: unknown) => send({ id: r.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 300) }))
         })
         ws.on('error', () => {})
         ws.on('unexpected-response', () => done(false))

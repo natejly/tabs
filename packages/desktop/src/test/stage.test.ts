@@ -264,3 +264,27 @@ test('half is clamped, and persists with the split across a reload', () => {
   assert.equal(back.half, 0.35)
   assert.equal(sanitizeState({ items: [], half: 'x' }).half, 0.5)
 })
+
+// ---- per-Bot tab sets ----
+const web = (ref: string, botId: string): OpenItem => ({ kind: 'web', ref, botId, title: ref })
+
+test('move: a web page joins another Bot; it leaves the front, falling back to what that Bot had before; a split holding it ends', () => {
+  let s = run([open(web('1', 'a')), open(web('2', 'a')), open(web('3', 'b')), { t: 'focus', id: 'web:2' }])
+  s = run([{ t: 'move', id: 'web:2', botId: 'b' }], s)
+  assert.equal(s.items.find((i) => i.id === 'web:2')!.botId, 'b')
+  assert.equal(s.current, 'web:1', 'what Bot a had in front before')
+  const only = run([open(web('1', 'a')), { t: 'move', id: 'web:1', botId: 'b' }])
+  assert.equal(only.current, null)
+  assert.equal(only.shown, false)
+  const sp = run([open(web('1', 'a')), open(web('2', 'a'), { beside: true }), { t: 'move', id: 'web:2', botId: 'b' }])
+  assert.equal(sp.split, null)
+  assert.equal(run([{ t: 'move', id: 'file:x', botId: 'b' }], s), s, 'only your web pages move')
+  assert.equal(run([{ t: 'move', id: 'web:1', botId: 'a' }], s), s, 'to its own Bot: nothing')
+})
+
+test('split restore on a Bot switch can be quiet: a hidden Stage stays hidden', () => {
+  const base = run([open(f('1')), open(f('2')), { t: 'hide' }])
+  const s = run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left', quiet: true }], base)
+  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.equal(s.shown, false)
+})
