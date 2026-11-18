@@ -183,7 +183,8 @@ test.describe('viewer shell', () => {
     await expect(full.getByText('blank.md is empty')).toBeVisible()
     await shot(page, theme, 'empty')
     await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
-    // error: the file read fails
+    // error: the file read fails (the app logs the raw parse error to the console and shows a plain sentence, errText)
+    test.info().annotations.push({ type: 'allow-console-error', description: 'SyntaxError: Unexpected token .* is not valid JSON' })
     await page.route(new RegExp(`/api/files/${ids.code}$`), (r) => r.fulfill({ status: 200, contentType: 'application/json', body: 'not json' }))
     await openLib(page, 'retry.ts')
     await expect(full.getByText('Could not open retry.ts')).toBeVisible()

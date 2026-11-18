@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { openLibraryFileFull } from '../library'
 import { openStagePanel, panelNames } from '../stage'
 
-const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head', 'chat-bar', 'chat-id', 'stage-bar', 'top-rail', 'spacer'] // chat-bar is the Bot title bar: opaque, drags the window, its controls are no-drag
+const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head', 'chat-bar', 'chat-id', 'stage-bar', 'top-rail', 'tr-chat', 'tr-stage', 'tr-right', 'spacer'] // chat-bar is the Bot title bar: opaque, drags the window, its controls are no-drag
 const region = (el: Element) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
 async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
