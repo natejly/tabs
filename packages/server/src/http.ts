@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_ENGINES, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -56,6 +56,7 @@ const agentPatch = z.object({
   planMode: z.boolean(),
   browserAgent: z.enum(BROWSER_AGENTS),
   codeRunsOn: z.enum(CODE_RUNS_ON),
+  codingEngine: z.enum(['', ...CODE_ENGINES]),
   browserFallbackModel: z.string().regex(/^(openai:[\w.-]{1,100})?$/),
   skipPermissions: z.boolean(),
   autonomy: z.enum(AUTONOMY_LEVELS),

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { CodeWaiting } from '@boathouse/protocol'
+import { engineLabel, type CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, ownerTexts, skipFloor } from '../../gateapi.js'
 import { cap, HttpError, uid } from '../../util.js'
@@ -262,7 +262,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     }
   }
   const label = o.displayName ?? toolName
-  const heading = plan ? 'Claude Code: approve plan' : `Claude Code: ${label}${risky ? ' (force-push/hard reset)' : ''}`
+  const who = engineLabel(rec)
+  const heading = plan ? `${who}: approve plan` : `${who}: ${label}${risky ? ' (force-push/hard reset)' : ''}`
   let asked = false
   let mine: CodeWaiting | undefined
   let pid = ''
@@ -279,7 +280,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
       mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: cardDetail(rec.cwd, toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
-      push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${given() ?? label} needs your approval`, `boathouse://chat/${rec.agentId}`, `approval:${approvalId}`)
+      push(ctx, rec, plan ? `${who} plan needs approval` : `${who} needs approval`, plan ? `${heading} needs your approval` : `${who}: ${given() ?? label} needs your approval`, `boathouse://chat/${rec.agentId}`, `approval:${approvalId}`)
     },
   })
   if (mine) unwait(ctx, rec, mine, signal.aborted)

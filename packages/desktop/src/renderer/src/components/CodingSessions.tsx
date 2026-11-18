@@ -36,6 +36,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
         <button type="button" className="pane-row" data-session={r.id} onClick={(e) => openSession(r, agentId, e.metaKey || e.ctrlKey)}>
           <span className={`cs-dot ${r.state}`} aria-hidden="true" />
           <span className="grow truncate item-title" title={r.title}>{r.title}</span>
+          {r.engine && <span className="hint" data-engine={r.engine}>{r.engine}</span>}
           <span className="hint">{r.step && r.live ? r.step : STATE_WORD[r.state] ?? r.state}</span>
           {r.files > 0 && <span className="hint">{r.files} {r.files === 1 ? 'file' : 'files'}</span>}
           <span className="hint">{formatRelative(r.at, now)}</span>

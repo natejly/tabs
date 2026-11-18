@@ -1,12 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { CodeSession } from '@boathouse/protocol'
+import { engineLabel, type CodeSession } from '@boathouse/protocol'
 import { req } from '../api'
 import { terminalsApi, type CodingTerminal } from '../plugins/coding/api'
 
 /** One row of the Computer tab's session list: a Claude Code run or a terminal session. */
-export interface SessionRow { id: string; kind: 'code' | 'terminal'; title: string; live: boolean; /** queued, running, waiting, idle, stopped, failed (terminals: running or ended). */ state: string; step?: string; files: number; at: number }
+export interface SessionRow { id: string; kind: 'code' | 'terminal'; title: string; /** The coding engine's name when it is not Claude Code. */ engine?: string; live: boolean; /** queued, running, waiting, idle, stopped, failed (terminals: running or ended). */ state: string; step?: string; files: number; at: number }
 
-export const rowOfCode = (s: CodeSession): SessionRow => ({ id: s.id, kind: 'code', title: s.title || s.prompt.slice(0, 60) || 'Claude Code', live: s.live, state: s.state, ...(s.step ? { step: s.step } : {}), files: s.files.length, at: s.startedAt ?? s.createdAt })
+export const rowOfCode = (s: CodeSession): SessionRow => ({ id: s.id, kind: 'code', title: s.title || s.prompt.slice(0, 60) || engineLabel(s), ...(s.engine && s.engine !== 'claude-code' ? { engine: engineLabel(s) } : {}), live: s.live, state: s.state, ...(s.step ? { step: s.step } : {}), files: s.files.length, at: s.startedAt ?? s.createdAt })
 export const rowOfTerminal = (t: CodingTerminal): SessionRow => ({ id: t.id, kind: 'terminal', title: `${t.cli} · ${t.title}`, live: t.live, state: t.live ? 'running' : 'ended', files: 0, at: t.startedAt })
 /** Running ones first, then newest first. */
 export const sortSessions = (rows: readonly SessionRow[]): SessionRow[] => [...rows].sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)
