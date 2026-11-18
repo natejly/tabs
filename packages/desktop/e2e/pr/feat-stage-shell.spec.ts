@@ -13,7 +13,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${name}-${theme}.png` })
   await page.reload(); await page.locator('.rail').waitFor()
   const stage = page.locator('.chat-stage')
-  await page.locator('.rail .rail-bot').first().click()
+  await page.locator('.rail .rail-bot[aria-label="Bot 01"]').click() // owns the seeded Library files; a page of yours belongs to the Bot it is opened in
   await expect(page.locator('.cs-chat')).toBeVisible()
   await expect(stage).toHaveAttribute('data-stage', 'off')
   await expect(page.locator('.wb-strip, .wb-tab, .wb-newtab')).toHaveCount(0)

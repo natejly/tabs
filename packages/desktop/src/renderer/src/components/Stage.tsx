@@ -9,7 +9,7 @@ import { emit, on } from '../lib/bus'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { clampHalf, clampRatio, cycleLayout, itemOf, shownIds, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
-import { isPage, pickActive, rememberActive, stepTab, visibleFor } from '../lib/browserTabs'
+import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
@@ -97,12 +97,18 @@ export function ChatStage() {
   const restoring = useRef(false) // a Bot switch put its own item back in front
   const seenOwner = useRef<string | null>(null) // the owner whose front item `st.current` is: right after a switch it is still the previous Bot's
   useEffect(() => { if (owner && seenOwner.current === owner && st.current && mine(st.current)) rememberActive(owner, st.current) }, [owner, st.current, bots]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (owner && seenOwner.current === owner) rememberSplit(owner, st.split && st.split.every(mine) ? st.split : null) }, [owner, st.split, st.items, bots]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!owner) return
+    const vis = (id: string) => { const i = itemOf(S.current, id); return !!i && visibleFor(i, bots) }
+    // Each Bot has its own tabs, active tab and split: the one on show is the previous Bot's (saved above), so end it before the focus below swaps tabs into it.
+    if (S.current.split && !S.current.split.every(vis)) stageDispatch({ t: 'unsplit' })
     const want = pickActive(S.current.items, bots, S.current.current, owner)
     seenOwner.current = owner
     if (want && want !== S.current.current) { restoring.current = true; stageDispatch({ t: 'focus', id: want, quiet: true }) }
     else if (want) rememberActive(owner, want)
+    const sp = splitOf(owner)
+    if (sp && !S.current.split && sp.every(vis)) stageDispatch({ t: 'split', id: sp[0], with: sp[1], side: 'left', focus: want && sp.includes(want) ? want : sp[0], quiet: true })
   }, [owner]) // eslint-disable-line react-hooks/exhaustive-deps
   const stageW = Math.round(Math.min(Math.max(clampRatio(st.ratio) * w, SIDE_MIN), Math.max(SIDE_MIN, w - SIDE_MIN)))
 

@@ -278,12 +278,12 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   await expect(page.locator('.stage-item[data-kind="botweb"]:not(.kept)')).toHaveCount(0)
   await expect(page.locator('.stage-empty')).toBeVisible()
   await expect(page.locator('.stage-empty')).toContainText('Nothing open')
-  // your own page shows for any Bot; B's own tabs would join it
+  // your own page belongs to the Bot it was opened in (B); A shows only its own page
   await newPage(page)
   await expect(tabs(page)).toHaveCount(1)
   await rail(A.id).click()
-  await expect(tabs(page)).toHaveCount(2) // yours + A's page
-  await expect(aTab).toHaveClass(/\bon\b/) // A's active tab is restored, not yours
+  await expect(tabs(page)).toHaveCount(1) // A's page only
+  await expect(aTab).toHaveClass(/\bon\b/) // A's active tab is restored
   await expect(page.locator('.stage-item[data-bot="' + A.id + '"][data-kind="botweb"]:not(.kept)')).toBeVisible()
   await rail(B.id).click()
   await expect(tabs(page)).toHaveCount(1)

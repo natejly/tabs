@@ -25,7 +25,7 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   mkdirSync(SHOTS, { recursive: true })
   const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-${name}.png` })
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').first().click()
+  await page.locator('.rail .rail-bot[aria-label="Bot 01"]').click() // the Bot that owns the seeded Library files: a file of another Bot would switch to it, and your pages are per Bot
   await expect(page.locator('.cs-chat')).toBeVisible()
 
   // Three tabs: two pages and a file.
