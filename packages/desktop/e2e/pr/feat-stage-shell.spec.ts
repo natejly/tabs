@@ -29,8 +29,8 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await expect(rail.locator('[data-pin="details"]')).toBeVisible() // Details is pinned; nothing else is open
   await layoutBtn.click({ trial: true }) // actionability: nothing covers it
   await shot('empty')
-  if (vp.width > 1000) await layoutBtn.click() // split -> full
-  await layoutBtn.click() // full -> chat only (a narrow window has no split: the Stage takes the window, so it is already full)
+  if (vp.width > 1000) { await layoutBtn.click(); await expect(layoutBtn).toHaveCount(0) } // split -> full: Full has no layout toggle, × closes it
+  await (vp.width > 1000 ? rail.locator('.tr-close') : layoutBtn).click() // full -> chat only (a narrow window has no split: the Stage takes the window, so it is already full)
   await expect(stage).toHaveAttribute('data-stage', 'off')
 
   // ⌘T: the Open box. The three rows, no Chrome import yet so nothing under them and no error.

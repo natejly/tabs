@@ -88,7 +88,7 @@ registerTabKind({ kind: 'code', icon: 'terminal', title: (t) => t.title || 'Codi
 registerTabKind({ kind: 'computer', icon: 'computer', title: (t) => t.title || 'Screen', component: ComputerTab })
 registerTabKind({ kind: 'subagent', icon: 'sparkle', title: (t) => t.title || 'Subagent', component: SubagentTab })
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
-registerTabKind({ kind: 'newtab', icon: 'plus', title: () => 'New tab', component: NewTabTab })
+registerTabKind({ kind: 'newtab', icon: 'globe', title: () => 'New tab', component: NewTabTab })
 registerTabKind({ kind: 'preview', icon: (t) => (t.item?.kind === 'file' ? 'file' : 'globe'), title: (t) => t.title || (t.item?.kind === 'file' ? 'Preview' : previewLabel(t.ref)), component: Preview })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => forgetWeb(t.ref) })
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
