@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures'
 import { openBotEditor } from '../settingsNav'
 
-test('memory settings shows search, source, date, and read-only conflict and summary sections', async ({ page, env }) => {
+test('memory settings shows search, source and date; no conflict or summary sections', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; name: string; kind: string }[]
   const bot = agents.find((a) => a.name === 'Bot 01' && a.kind === 'bot')
   if (!bot) throw new Error('Bot 01 missing')
@@ -25,7 +25,7 @@ test('memory settings shows search, source, date, and read-only conflict and sum
   await expect(mem.getByText('No match').first()).toBeVisible()
   await expect(row).toHaveCount(0)
 
-  await expect(mem.getByRole('region', { name: 'Conflicts' })).toContainText('Nothing yet.')
+  await expect(mem.getByRole('region', { name: 'Conflicts' })).toHaveCount(0) // the Conflicts list was removed from the Memory tab (7db226bb)
   await expect(mem.getByRole('region', { name: 'Summaries' })).toHaveCount(0)
   await expect(mem.getByText('Keep which?')).toHaveCount(0)
 })
