@@ -35,11 +35,16 @@ const SHAPES: Pat[][] = [
   ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(creatordate:unix)%09%(contents:subject)', (a) => CKPT_PREFIX.test(a)],
   ['update-ref', (a) => CKPT_REF.test(a), ref], ['update-ref', '-d', (a) => CKPT_REF.test(a)],
   ['commit-tree', ref, '-m', (a) => /^[\w .:-]{1,200}$/.test(a)],
+  // undo planning: modes and full shas per path, what is staged, whether a path is ignored, a blob, and the index entries reset for the paths an undo restores
+  ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', ref, ref], ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z'],
+  ['check-ignore', '--no-index', '-q', '--', pathArg], ['cat-file', 'blob', ref], ['reset', '-q', ref, '--', pathArg],
 ]
-export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/\d{1,6}$/
+/** `<n>-pre` is the state when turn n began, `<n>-end` when it ended; `undo-<ms>` is the state just before an undo (the Redo target) and `undone-<ms>` the state just after. */
+export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end)|undone?-\d{10,15})$/
 const CKPT_PREFIX = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/$/
 /** Index-writing git, allowed ONLY against a private temp index (GIT_INDEX_FILE): the owner's real index is never named. */
-const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-A'], ['write-tree'], ['checkout-index', '-f', '--', pathArg]]
+const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree'], ['checkout-index', '-f', '--', pathArg]]
+const isAddPaths = (a: string[]): boolean => a[0] === 'add' && a[1] === '--' && a.length > 2 && a.slice(2).every((x) => (pathArg as (a: string) => boolean)(x))
 const allowed = (args: string[]): boolean => SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
 
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
@@ -48,9 +53,9 @@ export async function git(cwd: string, args: string[], { timeout = 60_000, env: 
   return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024, ...(extra ? { env: { ...process.env, ...extra } } : {}) })).stdout)
 }
 /** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
-export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}): Promise<string> {
-  if (!path.isAbsolute(indexFile) || !INDEX_SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...extra, GIT_INDEX_FILE: indexFile } })).stdout)
+export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
+  if (!path.isAbsolute(indexFile) || !(isAddPaths(args) || INDEX_SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!)))))) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...extra, GIT_INDEX_FILE: indexFile } })).stdout)
 }
 
 // ---- helpers (all through the allowlisted wrapper) ----
