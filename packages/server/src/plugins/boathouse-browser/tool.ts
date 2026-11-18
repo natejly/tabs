@@ -6,7 +6,7 @@ import { guard } from '../chromectl/guard.js'
 import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from '../chromectl/policy.js'
 import { label as chromeLabel, nameOf, presentChrome } from '../chromectl/tool.js'
 import { push } from '../notify/push.js'
-import { controlFor } from './control.js'
+import { blocks, botActed, claim, epochOf, handoffPending, noteHandoffTab, release, tabKey, controlFor } from './control.js'
 import { stepsFor } from './steps.js'
 import { viewing } from './view.js'
 import { stepText } from '../chromectl/browsing.js'
@@ -40,9 +40,9 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   else if (NEEDS_PAGE.has(action)) {
     const s = B.browsersOf(ctx).sessions.get(id)
     if (!s) throw new Error('The browser is not open. Use navigate first.')
-    const epoch = controlFor(ctx).epoch(id)
     let backend: number | undefined
     const t = await B.tabOf(s, typeof input.tabId === 'string' ? input.tabId : undefined)
+    const epoch = epochOf(ctx, id, t.targetId)
     let targetId = t.targetId
     if (action === 'click' || action === 'type') { const r = B.refOf(s, epoch, input.snapshotId, typeof input.ref === 'string' ? input.ref : undefined); backend = r.backend; targetId = r.targetId }
     else if (action === 'key' && input.snapshotId !== undefined) B.refOf(s, epoch, input.snapshotId, [...(s.snap?.refs.keys() ?? [])][0])
@@ -83,14 +83,19 @@ async function pageSummary(ctx: Ctx, s: B.Session, targetId: string, site: strin
   return guard(ctx, site, `${t?.title ?? ''}\n${t?.url ?? ''}\n${text}${text.length >= max ? '\n[text cut]' : ''}${wall ? `\n${WALL[wall]}` : ''}`)
 }
 
+/** The tab a call acts on: the one it names, else the Bot's current one. Opening and listing tabs touch no existing tab. */
+const targetOf = (ctx: Ctx, id: string, act: string, input: Record<string, unknown>): string | undefined =>
+  act === 'tab_new' || act === 'tabs_list' ? undefined : typeof input.tabId === 'string' ? input.tabId : B.browsersOf(ctx).sessions.get(id)?.current
+
 const HELD = 'The owner is using the browser right now. Stop and wait; call read_page before you act again.'
 async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
   const ctl = controlFor(ctx)
-  if (ctl.handoffPending(id)) return 'The owner has already been asked. Wait for them.'
+  if (handoffPending(ctx, id, s.current)) return 'The owner has already been asked. Wait for them.'
   if (!s.l.desktop && !B.limits(ctx).visible && !viewing(ctx, id)) return "The browser window is hidden (Settings › Boathouse browser) and no Browser tab is open, so the owner cannot take over. Report that this step needs them."
   const reason = REASONS.includes(args.reason as string) ? (args.reason as string) : 'other'
   const what = reason === 'captcha' ? 'A bot check' : reason === '2fa' ? 'A verification code' : reason === 'login' ? 'A sign-in' : 'Your help'
   const t = await B.tabOf(s)
+  noteHandoffTab(ctx, id, t.targetId)
   await B.bringToFront(s, t.targetId)
   const itemId = `boathouse-browser-handoff:${id}`
   const site = (t.url && siteOf(t.url)) || 'a page'
@@ -99,7 +104,7 @@ async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, 
   void push(ctx, id, { title: 'Boathouse needs you', message: `${what} needed in the browser (${site})`, urgent: reason !== 'other' }).catch(() => {})
   ctx.audit.log('browser_handoff', id, { agentId: id, reason, outcome: 'asked' })
   try {
-    const r = await ctl.waitHandoff(id, signal)
+    const r = await ctl.waitHandoff(tabKey(id, t.targetId), signal)
     ctx.audit.log('browser_handoff', id, { agentId: id, reason, outcome: r.kind })
     s.snap = undefined
     if (r.kind === 'timeout') return 'The owner did not answer in 30 minutes. Continue without them, or report that this step needs the owner.'
@@ -153,7 +158,7 @@ export const browserTool: ToolDef = {
   async run(input, c) {
     const id = c.t.agent.id
     const act = input.action as string
-    if (act !== 'handoff' && controlFor(c.ctx).blocksBot(id)) return HELD // a held call is no step
+    if (act !== 'handoff' && blocks(c.ctx, id, targetOf(c.ctx, id, act, input))) return HELD // a held call is no step
     const refName = typeof input.ref === 'string' ? B.browsersOf(c.ctx).sessions.get(id)?.snap?.refs.get(input.ref)?.name : undefined
     const end = stepsFor(c.ctx).begin(id, stepText(act, { url: input._url, _site: input._site, _target: refName }))
     try { const r = await withRelayRecovery(c.ctx, id, () => runAction(input, c), READ_ONLY.has(act)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
@@ -187,15 +192,17 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
     const { ctx } = c, id = c.t.agent.id
     const ctl = controlFor(ctx)
     const site = typeof _site === 'string' ? _site : ''
-    if (act !== 'handoff' && ctl.blocksBot(id)) return HELD
+    if (act !== 'handoff' && blocks(ctx, id, targetOf(ctx, id, act, input))) return HELD
     const b = B.browsersOf(ctx)
     const s = await b.get(ctx, id)
     s.busy++
     try {
-      if (act !== 'handoff' && ctl.blocksBot(id)) return HELD
-      ctl.botActed(id)
-      const epoch = ctl.epoch(id)
       const tabId = typeof args.tabId === 'string' ? args.tabId : undefined
+      const on = targetOf(ctx, id, act, input) // the tab this call acts on (none for tab_new and tabs_list)
+      if (act !== 'handoff' && blocks(ctx, id, on)) return HELD
+      if (act !== 'handoff' && !claim(ctx, id, on)) return 'Another Bot is working in that tab. Use your own tab (tab_new).'
+      botActed(ctx, id, on)
+      const epoch = epochOf(ctx, id, on)
       const meta = { ...input }
       switch (act) {
         case 'handoff': return await handoff(ctx, s, id, args, c.signal)
@@ -217,6 +224,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const current = s.current
           const t = await B.tabOf(s, tabId)
           await s.cdp.send('Target.closeTarget', { targetId: t.targetId })
+          release(ctx, t.targetId)
           s.sids.delete(t.targetId)
           if (s.snap?.targetId === t.targetId) s.snap = undefined
           s.current = current === t.targetId ? undefined : current
