@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import type { ChromeWebShare, OwnerLoginInfo } from '@boathouse/protocol'
+import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
+import { wantsText } from '../../../shared/sitePermLabels'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
@@ -83,6 +84,14 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const botsRef = useRef<HTMLDivElement>(null)
   const site = siteOfUrl(url)
   const closePop = useCallback(() => setPop(false), [])
+  // A page asked for camera, microphone, location, notifications or the clipboard (main/sitePermsMain.ts). Allow/Block is remembered for the site; closing this, leaving the page or waiting 60 s denies once.
+  const [perm, setPerm] = useState<{ reqId: string; origin: string; kinds: SitePermKind[] } | null>(null)
+  const permRef = useRef<HTMLSpanElement>(null)
+  const answerPerm = useCallback((allow: boolean | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}) }, [perm])
+  const dismissPerm = useCallback(() => answerPerm(null), [answerPerm])
+  useDismiss(!!perm, permRef, dismissPerm)
+  useEffect(() => window.desktop.web?.onPermission((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPerm({ reqId: e.reqId, origin: e.origin, kinds: e.kinds }) }), [])
+  useEffect(() => window.desktop.web?.onPermissionEnd((e) => setPerm((p) => (p?.reqId === e.reqId ? null : p))), [])
   const closeSheet = useCallback(() => setSheet(false), [])
   useDismiss(pop, popRef, closePop)
   const closeMore = useCallback(() => setMore(false), [])

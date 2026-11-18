@@ -50,7 +50,8 @@ export default {
       (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER),
     ),
     extendInfo: {
-      NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase.',
+      NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase, and for a website in a Browser tab when you allow it.',
+      NSCameraUsageDescription: 'Boathouse uses the camera only when you allow a website in a Browser tab to use it.',
       NSSpeechRecognitionUsageDescription: 'Boathouse uses on-device speech recognition to notice the wake phrase Hey Boathouse. That audio stays on this Mac.',
       NSScreenCaptureUsageDescription: 'Boathouse captures the screen and system audio to record and summarize meetings.',
       NSAppleEventsUsageDescription: 'Boathouse controls Messages to read and send iMessages on your behalf.',
