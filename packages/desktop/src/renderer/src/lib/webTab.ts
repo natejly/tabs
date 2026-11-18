@@ -11,17 +11,20 @@ const URLS = 'boathouse.web.urls', HANDED = 'boathouse.web.handed', HANDED_SITE 
 const read = <T,>(key: string, dflt: T, st?: Store): T => { try { return JSON.parse((st ?? localStorage).getItem(key) ?? 'null') ?? dflt } catch { return dflt } }
 const write = (key: string, v: unknown, st?: Store): void => { try { (st ?? localStorage).setItem(key, JSON.stringify(v)) } catch { /* private mode */ } }
 
-export const webUrlOf = (ref: string, st?: Store): string => read<Record<string, string>>(URLS, {}, st)[ref] ?? ''
+/** The full address of each open tab this session: a tab that is just opening must load the whole address even when the stored copy is capped. */
+const full = new Map<string, string>()
+export const webUrlOf = (ref: string, st?: Store): string => full.get(ref) ?? read<Record<string, string>>(URLS, {}, st)[ref] ?? ''
 export function setWebUrl(ref: string, url: string, st?: Store): void {
   const m = read<Record<string, string>>(URLS, {}, st)
-  if (url.length > 2048) { try { const u = new URL(url); url = (u.origin + u.pathname).slice(0, 2048) } catch { url = '' } } // a 200 KB query must not fill the store and stop every later write: keep the site and path
+  full.set(ref, url)
+  if (url.length > 2048) { try { const u = new URL(url); url = (u.origin + u.pathname).slice(0, 2048) } catch { url = '' } } // a 200 KB query must not fill the store and stop every later write: after a restart a long address restores as its site and path
   if (m[ref] === url) return
   m[ref] = url
   const keys = Object.keys(m)
   for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete m[k] // old tabs that never closed cleanly
   write(URLS, m, st)
 }
-export function forgetWeb(ref: string, st?: Store): void { const m = read<Record<string, string>>(URLS, {}, st); if (ref in m) { delete m[ref]; write(URLS, m, st) } }
+export function forgetWeb(ref: string, st?: Store): void { full.delete(ref); const m = read<Record<string, string>>(URLS, {}, st); if (ref in m) { delete m[ref]; write(URLS, m, st) } }
 
 /** Bot browser tabs that were handed over from a Browser tab (they get "Take back"). */
 const legacyHandedId = (tabId: string): string => {
