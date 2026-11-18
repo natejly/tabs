@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner, Sec } from '../pages/common'
-import { Segmented, Skeleton } from '../ui'
+import { Segmented, Skeleton, Button } from '../ui'
 import { blockTitles, forRendering } from '../lib/systemPrompt'
 import { Markdown } from './Markdown'
 
@@ -21,7 +21,7 @@ function Card({ title, block }: { title: string; block: Block }) {
         {block.cached && <span className="badge info">cached</span>}
         <span className="hint tnum">{block.text.length.toLocaleString()} characters · ~{approxTokens(block.text.length).toLocaleString()} tokens</span>
         <Segmented<'rendered' | 'raw'> label={`${title} view`} value={raw ? 'raw' : 'rendered'} onChange={(v) => setRaw(v === 'raw')} options={[{ value: 'rendered', label: 'Rendered' }, { value: 'raw', label: 'Raw' }]} />
-        <button className="btn sm" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        <Button onClick={copy} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
       </div>
       {raw
         ? <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: '12px/1.5 var(--font-mono, ui-monospace, monospace)', color: 'var(--text-2)' }}>{block.text}</pre>
@@ -63,7 +63,7 @@ export function SystemPromptView({ agentId }: { agentId?: string }) {
         <div className="stack gap">
           <div className="row gap wrap">
             <span className="hint tnum grow">{data.chars.toLocaleString()} characters · ~{approxTokens(data.chars).toLocaleString()} tokens · {data.blocks.length} blocks</span>
-            <button className="btn sm" onClick={copyAll}>{copied ? 'Copied' : 'Copy all'}</button>
+            <Button onClick={copyAll} size="sm">{copied ? 'Copied' : 'Copy all'}</Button>
           </div>
           {data.blocks.map((b, i) => <Card key={i} title={titles[i]!} block={b} />)}
         </div>

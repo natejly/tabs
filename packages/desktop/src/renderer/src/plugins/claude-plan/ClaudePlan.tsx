@@ -5,7 +5,7 @@ import { ExtLink } from '../../components/ExtLink'
 import { providersChanged } from '../../components/ModelSelect'
 import { useApp } from '../../context'
 import { SettingRow } from '../../pages/settingRow'
-import { Skeleton, Switch } from '../../ui'
+import { Skeleton, Switch, Button } from '../../ui'
 import { ClaudeSignIn } from './ClaudeSignIn'
 import { CLAUDE_INSTALL_URL, CLAUDE_LIMITS, claudeState } from './state'
 
@@ -42,9 +42,9 @@ export function ClaudePlan() {
       {s?.showLimits && <p className="hint">{CLAUDE_LIMITS}</p>}
       {s && (
         <div className="row gap">
-          {s.steps.length > 0 && <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => void run(api.claudePlan)}>Check again</button>}
-          {s.action === 'enable' && <button className="btn sm primary" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: true }), true)}>Use my Claude plan</button>}
-          {(s.action === 'disable' || s.canTurnOff) && <button className="btn sm ghost" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: false }), true)}>Turn off</button>}
+          {s.steps.length > 0 && <Button disabled={busy} loading={busy} onClick={() => void run(api.claudePlan)} size="sm">Check again</Button>}
+          {s.action === 'enable' && <Button disabled={busy} loading={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: true }), true)} variant="primary" size="sm">Use my Claude plan</Button>}
+          {(s.action === 'disable' || s.canTurnOff) && <Button disabled={busy} loading={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: false }), true)} variant="ghost" size="sm">Turn off</Button>}
         </div>
       )}
       {devMode && st && (

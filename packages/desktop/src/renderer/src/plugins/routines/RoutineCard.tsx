@@ -3,7 +3,7 @@ import type { Routine } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
 import { buildCron, FREQUENCIES, lastText, nextText, parseCron, routineSubtitle, WEEKDAYS, type Frequency } from '../../lib/routines'
-import { Field, Switch, Tip } from '../../ui'
+import { Field, Switch, Tip, Button } from '../../ui'
 import { Icon } from '../../components/icons'
 
 /** One routine as its own card: title + toggle, schedule, next/last, a 2-line prompt preview, a footer of actions. Shared by every routines list. */
@@ -74,8 +74,8 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
             </div>
           )}
           <div className="row gap">
-            <button type="submit" className="btn sm primary" disabled={!name.trim() || !text.trim()}>Save</button>
-            <button type="button" className="btn sm" onClick={onEditDone}>Cancel</button>
+            <Button type="submit" disabled={!name.trim() || !text.trim()} variant="primary" size="sm">Save</Button>
+            <Button type="button" onClick={onEditDone} size="sm">Cancel</Button>
           </div>
         </form>
       ) : (
@@ -83,13 +83,13 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
       )}
       {children}
       <div className="routine-foot row" onClick={stop}>
-        {r.state !== 'done' && !editing && !onMore && <button className="btn sm ghost" aria-label={`Edit ${r.name}`} onClick={onEdit}>Edit</button>}
+        {r.state !== 'done' && !editing && !onMore && <Button aria-label={`Edit ${r.name}`} onClick={onEdit} type="submit" variant="ghost" size="sm">Edit</Button>}
         {onMore ? (
-          <Tip label="More"><button className="btn icon sm ghost" aria-label={`More for ${r.name}`} aria-haspopup="menu" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onMore({ x: b.left, y: b.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>
+          <Tip label="More"><Button aria-label={`More for ${r.name}`} aria-haspopup="menu" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onMore({ x: b.left, y: b.bottom + 4 }) }} type="submit" variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>
         ) : (
           <>
-            <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={onRun}><Icon name="play" /></button>
-            <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={onDelete}><Icon name="trash" /></button>
+            <Button title="Run now" aria-label={`Run ${r.name} now`} onClick={onRun} type="submit" variant="ghost" size="sm" className="icon"><Icon name="play" /></Button>
+            <Button title="Delete" aria-label={`Delete ${r.name}`} onClick={onDelete} type="submit" variant="ghost" size="sm" className="icon"><Icon name="trash" /></Button>
           </>
         )}
       </div>

@@ -68,15 +68,15 @@
 }
 
 /* Send: the button sinks, the arrow nudges, then launches on the spring. */
-.btn.send svg { transition: translate var(--dur-btn-release) var(--spring-snappy); }
-.btn.send:active:not(:disabled) svg { translate: 0 -2px; transition-duration: var(--dur-btn-press); transition-timing-function: var(--ease-out); }
-.btn.send svg.launch { animation: send-launch var(--dur-btn-launch) var(--spring-snappy); }
+.btn.send svg, .ui-btn.send svg { transition: translate var(--dur-btn-release) var(--spring-snappy); }
+.btn.send:active:not(:disabled) svg, .ui-btn.send:active:not(:disabled) svg { translate: 0 -2px; transition-duration: var(--dur-btn-press); transition-timing-function: var(--ease-out); }
+.btn.send svg.launch, .ui-btn.send svg.launch { animation: send-launch var(--dur-btn-launch) var(--spring-snappy); }
 
 
 .chev { transition: transform var(--dur-snap) var(--spring-snappy); }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn:active:not(:disabled), .chip:active, .card.interactive:active, .btn.send:active svg { translate: none; }
+  .btn:active:not(:disabled), .chip:active, .card.interactive:active, .btn.send:active svg, .ui-btn.send:active svg { translate: none; }
 }
 
 /* ---------- Playful motion ----------

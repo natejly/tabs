@@ -7,7 +7,7 @@ import { Hash } from '../components/plugins/ReviewDialog'
 import { formatRelative } from '../lib/format'
 import { autoLabel, confirmText, optionDisabled, optionLabel, providerPill, visibleSlots } from '../lib/capabilities'
 import { originLabel } from '../lib/plugins'
-import { Banner, EmptyState, Field, Switch } from '../ui'
+import { Banner, EmptyState, Field, Switch, Button } from '../ui'
 import { SearchModelStatus } from '../components/LocalFallbacks'
 import { ErrorBanner, Sec } from './common'
 
@@ -88,11 +88,11 @@ export function PluginAdmin({ r, onBack, reload, onStage }: { r: AppRow; onBack(
       {r.package && (
         <div className="row gap wrap">
           {confirming && <p className="hint" role="status">Deletes the package, its skills and its MCP servers (with any saved token), and turns it off for every Bot.</p>}
-          <button type="button" className="btn" disabled={busy} aria-busy={busy} onClick={check}>Check for updates</button>
+          <Button type="button" disabled={busy} loading={busy} onClick={check}>Check for updates</Button>
           <span className="spacer" />
           {confirming
-            ? <><button className="btn danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button className="btn" onClick={() => setConfirming(false)}>Cancel</button></>
-            : <button className="btn danger" disabled={busy} onClick={remove}>Remove</button>}
+            ? <><Button disabled={busy} onClick={remove} variant="danger">Confirm remove</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></>
+            : <Button disabled={busy} onClick={remove} variant="danger">Remove</Button>}
         </div>
       )}
     </>
@@ -139,8 +139,8 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
               {shown?.state === 'needs_connection' && shown.hint && <span className="hint" role="status">{shown.hint}</span>}
               {pending && (
                 <span className="row gap wrap" role="status"><span className="hint">{confirmText(s.id, s.providers.find((p) => p.id === s.global)?.label ?? s.global, s.providers.find((p) => p.id === pending.to)?.label ?? pending.to)}</span>
-                  <button type="button" className="btn primary sm" onClick={() => set(s, pending.to)}>Switch</button>
-                  <button type="button" className="btn sm" onClick={() => setAsk(null)}>Cancel</button></span>
+                  <Button type="button" onClick={() => set(s, pending.to)} variant="primary" size="sm">Switch</Button>
+                  <Button type="button" onClick={() => setAsk(null)} size="sm">Cancel</Button></span>
               )}
             </div>
           </li>
@@ -174,22 +174,22 @@ export function Catalog({ installed, onStage, onError }: { installed: AppRow[]; 
         <div className="stack gap">
           <p className="hint desc">Add a catalog: a GitHub repo with a boathouse-catalog.json. Anyone with write access to that repo controls what is offered here; every install still goes through review.</p>
           <Field label="GitHub repo (owner/repo, optionally @branch and /path)">{(id) => <input id={id} className="input" placeholder="owner/repo" value={draft} onChange={(e) => setDraft(e.target.value)} />}</Field>
-          <div className="row gap"><button className="btn primary" disabled={busy === 'save'} aria-busy={busy === 'save'} onClick={save}>Save catalog</button>{editing && <button className="btn" onClick={() => { setEditing(false); setDraft(repo ?? '') }}>Cancel</button>}</div>
+          <div className="row gap"><Button disabled={busy === 'save'} loading={busy === 'save'} onClick={save} variant="primary">Save catalog</Button>{editing && <Button onClick={() => { setEditing(false); setDraft(repo ?? '') }}>Cancel</Button>}</div>
         </div>
       )}
       {repo && !editing && (
         <div className="stack gap">
           <div className="row gap wrap"><span className="hint grow">Catalog: <span className="mono">{repo}</span>{at ? ` · loaded ${formatRelative(at, Date.now())}` : ''}</span>
-            <button className="btn sm" disabled={busy === 'load'} onClick={() => load(true)}>{entries ? 'Refresh' : 'Load catalog'}</button>
-            <button className="btn sm ghost" onClick={() => setEditing(true)}>Change</button></div>
+            <Button disabled={busy === 'load'} onClick={() => load(true)} size="sm">{entries ? 'Refresh' : 'Load catalog'}</Button>
+            <Button onClick={() => setEditing(true)} variant="ghost" size="sm">Change</Button></div>
           {entries && (entries.length === 0 ? <EmptyState title="The catalog is empty" /> : (
             <ul className="list">{entries.map((e) => (
               <li key={e.id}><AppIcon icon={e.icon ?? 'plug'} name={e.name} size={32} homepage={e.homepage} />
                 <div className="grow stack"><strong>{e.name} <span className="hint">v{e.version}</span></strong><span className="hint">{e.description}</span></div>
-                <button className="btn sm" disabled={busy === e.id} aria-busy={busy === e.id} onClick={async () => {
+                <Button disabled={busy === e.id} loading={busy === e.id} onClick={async () => {
                   setBusy(e.id)
                   try { onStage(await api.stagePackage({ catalogId: e.id })) } catch (er) { onError(er) } finally { setBusy(null) }
-                }}>{vOf(e.id) ? (vOf(e.id) === e.version ? 'Reinstall' : 'Update') : 'Install'}</button></li>
+                }} size="sm">{vOf(e.id) ? (vOf(e.id) === e.version ? 'Reinstall' : 'Update') : 'Install'}</Button></li>
             ))}</ul>
           ))}
         </div>

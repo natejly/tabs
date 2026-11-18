@@ -7,7 +7,7 @@ import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAud
 import { formatRelative } from '../lib/format'
 import { isMock, mockAudit } from '../lib/mock'
 import { useDevMode } from '../lib/devMode'
-import { Avatar, EmptyState, SkeletonList, Switch, useNow } from '../ui'
+import { Avatar, EmptyState, SkeletonList, Switch, useNow, Button } from '../ui'
 import { BotMessages } from '../components/BotMessages'
 import { ErrorBanner, Sec } from './common'
 import { takeAutomated } from '../lib/tour'
@@ -105,7 +105,7 @@ export function Activity() {
           <label className="check" title="Refresh every 10 seconds">
             <Switch checked={auto} onChange={setAuto} label="Auto-refresh" /> Auto-refresh
           </label>
-          <button className="btn" onClick={() => { setLoading(true); void load(false) }} disabled={loading}>Refresh</button>
+          <Button onClick={() => { setLoading(true); void load(false) }} disabled={loading}>Refresh</Button>
         </div>
       </div>
 
@@ -160,7 +160,7 @@ export function Activity() {
                         <button className="row-btn" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); setOpen(isOpen ? null : ev.id) }}>
                           {auditLine(ev) || <span className="muted">—</span>}
                         </button>
-                        {undoId && (undone.has(undoId) ? <span className="hint"> Undone</span> : <button className="btn sm" onClick={(e) => { e.stopPropagation(); void undo(undoId) }}>Undo</button>)}
+                        {undoId && (undone.has(undoId) ? <span className="hint"> Undone</span> : <Button onClick={(e) => { e.stopPropagation(); void undo(undoId) }} size="sm">Undo</Button>)}
                       </td>
                       <td className="muted" aria-hidden="true">{isOpen ? '▾' : '▸'}</td>
                     </tr>
@@ -170,7 +170,7 @@ export function Activity() {
                           <div className="row gap activity-detail-head">
                             <span className="hint mono">{ev.id}</span>
                             <span className="spacer" />
-                            <button className="btn sm" onClick={() => copy(ev)}>{copied === ev.id ? 'Copied' : 'Copy JSON'}</button>
+                            <Button onClick={() => copy(ev)} size="sm">{copied === ev.id ? 'Copied' : 'Copy JSON'}</Button>
                           </div>
                           <pre className="json">{JSON.stringify(ev, null, 2)}</pre>
                         </td>
@@ -183,7 +183,7 @@ export function Activity() {
           </table>
           <div className="row gap center-row">
             <span className="hint">{shown.length} of {events.length} loaded</span>
-            {more && <button className="btn" onClick={loadMore} aria-busy={loadingMore} disabled={loadingMore}>Load more</button>}
+            {more && <Button onClick={loadMore} loading={loadingMore} disabled={loadingMore}>Load more</Button>}
           </div>
         </>
       )}

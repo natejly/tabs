@@ -7,6 +7,7 @@ import { ExtLink } from '../ExtLink'
 import { Icon } from '../icons'
 import { providersChanged } from '../ModelSelect'
 import { claudeFound, claudeOn, claudeReady, FAIL, keyOk, OK, type Route } from './connectLogic'
+import { Button } from '../../ui'
 
 const KEY_PROVIDERS: ProviderId[] = ['anthropic', 'openai', 'fireworks']
 const ROWS: { id: Route; title: string; body: string }[] = [
@@ -73,7 +74,7 @@ export function Connect({ onNext, onLater }: { onNext(): void; onLater(): void }
           <div key={r.id} className="setup-row" data-route={r.id}>
             <div className="setup-row-text"><strong>{r.title}</strong><span className={done(r.id) ? 'on' : undefined}>{status(r.id)}</span></div>
             {done(r.id) && <span className="setup-check" role="img" aria-label="Connected"><Icon name="check" size={16} /></span>}
-            {(!done(r.id) || r.id === 'key') && <button type="button" className="btn sm" disabled={busy !== ''} aria-busy={busy === r.id} onClick={() => void act(r.id)}>{busy === r.id ? 'Connecting' : r.id === 'key' ? 'Add key' : 'Connect'}</button>}
+            {(!done(r.id) || r.id === 'key') && <Button type="button" disabled={busy !== ''} loading={busy === r.id} onClick={() => void act(r.id)} size="sm">{busy === r.id ? 'Connecting' : r.id === 'key' ? 'Add key' : 'Connect'}</Button>}
           </div>
         ))}
       </div>
@@ -84,7 +85,7 @@ export function Connect({ onNext, onLater }: { onNext(): void; onLater(): void }
             {KEY_PROVIDERS.map((p) => <option key={p} value={p}>{providers.find((x) => x.id === p)?.name ?? p}</option>)}
           </select>
           <input type="password" autoComplete="off" aria-label="API key" placeholder="Paste your key" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button type="submit" className="btn sm" disabled={!keyOk(key) || busy !== ''}>Save</button>
+          <Button type="submit" disabled={!keyOk(key) || busy !== ''} size="sm">Save</Button>
         </form>
       )}
       {fail && <p className="setup-bad" role="alert">{fail.text}{fail.route === 'claude' && claude?.state === 'not_installed' && <> <ExtLink href={CLAUDE_INSTALL_URL}>Install Claude Code</ExtLink></>}</p>}

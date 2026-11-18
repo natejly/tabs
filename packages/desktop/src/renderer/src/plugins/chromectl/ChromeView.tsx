@@ -4,6 +4,7 @@ import { api } from '../../api'
 import { chromeLabel, type ChromeStatus } from './chromeStatus'
 import { browserWho } from '../../lib/webTab'
 import { Sec } from '../../pages/common'
+import { Button } from '../../ui'
 
 const steps = [
   'Open chrome://extensions in Chrome and turn on Developer mode.',
@@ -35,8 +36,8 @@ export function ChromeView(_: { plugin: AppRow; onChanged(): void }) {
           <summary><strong>Install or connect the extension</strong></summary>
           <ol className="stack">{steps.map((s) => <li key={s}>{s}</li>)}</ol>
           <div className="row gap">
-            <button className="btn sm" onClick={copy}>Copy chrome://extensions</button>
-            <button className="btn sm" onClick={show}>Show extension folder</button>
+            <Button onClick={copy} size="sm">Copy chrome://extensions</Button>
+            <Button onClick={show} size="sm">Show extension folder</Button>
           </div>
           {note && <p className="hint" role="status">{note}</p>}
         </details>

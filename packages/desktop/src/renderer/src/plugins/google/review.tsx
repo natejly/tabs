@@ -5,6 +5,7 @@ import { AccountChip } from './accounts'
 import { ComposeReview } from './composeReview'
 import { CalGrid, type Proposed } from './calview'
 import { zoneOf } from './cal'
+import { Button } from '../../ui'
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 480]
 const durLabel = (m: number) => (m < 60 ? `${m} min` : `${m / 60 === Math.floor(m / 60) ? m / 60 : (m / 60).toFixed(1)} h`)
@@ -144,7 +145,7 @@ export const EventReview: FC<ReviewProps> = (props) => {
   const more = [p.location ? String(p.location) : '', shortList(at)].filter(Boolean).join(' \u00b7 ')
   return (
     <div className="cr-lite">
-      <Row className="wg-head"><strong className="wg-title">{String(p.title || '(no title)')}</strong><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{pending && <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>Edit</button>}</Row>
+      <Row className="wg-head"><strong className="wg-title">{String(p.title || '(no title)')}</strong><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{pending && <Button type="button" onClick={() => setEditing(true)} variant="ghost" size="sm">Edit</Button>}</Row>
       <div className="cr-when">{when}</div>
       {more && <Meta>{more}</Meta>}
     </div>

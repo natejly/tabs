@@ -9,7 +9,7 @@ import { prefs } from './lib/prefs'
 import { recorder, type DialogInit } from './lib/recorder'
 import { CONSENT_LINE, CONSENT_TEXT, NO_KEY_HINT } from './lib/text'
 import { pickUpcoming } from './lib/upcoming'
-import { Field, Modal } from '../../ui'
+import { Field, Modal, Button } from '../../ui'
 import { useRecorder } from './hooks'
 
 export function StartMeetingDialog({ init }: { init: DialogInit }) {
@@ -58,8 +58,8 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
   return (
     <Modal title="Start a meeting" onClose={() => recorder.closeDialog()} footer={
       <>
-        <button className="btn ghost" onClick={() => recorder.closeDialog()}>Cancel</button>
-        <button className="btn primary" disabled={blocked || !setup || !consent || starting} aria-busy={starting} onClick={start}>Start</button>
+        <Button onClick={() => recorder.closeDialog()} variant="ghost">Cancel</Button>
+        <Button disabled={blocked || !setup || !consent || starting} loading={starting} onClick={start} variant="primary">Start</Button>
       </>
     }>
       <div className="mt-dialog">
@@ -68,8 +68,8 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
           <div className="mt-consent" role="note">
             <p>{CONSENT_TEXT}</p>
             <div className="mt-actions">
-              <button className="btn sm" onClick={copy}>{copied ? 'Copied' : 'Copy a line to say'}</button>
-              <button className="btn sm primary" onClick={gotIt}>Got it</button>
+              <Button onClick={copy} size="sm">{copied ? 'Copied' : 'Copy a line to say'}</Button>
+              <Button onClick={gotIt} variant="primary" size="sm">Got it</Button>
             </div>
           </div>
         )}

@@ -4,7 +4,7 @@ import { errText } from '../../api'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
-import { Spinner, useNow } from '../../ui'
+import { Spinner, useNow, Button } from '../../ui'
 import { useRecorder } from './hooks'
 import { clock, LOST_AUDIO, MIC_ONLY_NOTE, writingLabel } from './lib/text'
 import { EMPTY_SAY, editSay, KIND_COLOR, KIND_LABEL, liveMood, liveStatus, TAG_COLOR, togglePick, whenLabel } from './lib/liveSay'
@@ -47,9 +47,9 @@ export function LiveMeeting() {
           <div className="lm-actions">
             <span className="mt-chip" data-paused={r.paused || undefined}><span className="mt-dot" aria-hidden="true" />{r.paused ? 'Paused' : `Live · ${r.hasThem ? 'Me + Them' : 'Me'}`}</span>
             {r.paused
-              ? <button className="btn sm" onClick={() => recorder.resume()}>Resume</button>
-              : <button className="btn sm" onClick={() => void recorder.pause()}>Pause</button>}
-            <button className="btn sm danger" onClick={() => void recorder.stop()}>End meeting</button>
+              ? <Button onClick={() => recorder.resume()} size="sm">Resume</Button>
+              : <Button onClick={() => void recorder.pause()} size="sm">Pause</Button>}
+            <Button onClick={() => void recorder.stop()} variant="danger" size="sm">End meeting</Button>
           </div>
         )}
       </header>
@@ -98,8 +98,8 @@ export function LiveMeeting() {
               <label htmlFor="lm-say" className="lm-h">Say this</label>
               <textarea id="lm-say" rows={3} value={say.say} placeholder="Pick a suggestion and it lands here. Edit it, then say it your way." onChange={(e) => setSay(editSay(e.target.value))} />
               <div className="lm-btns">
-                <button className="btn sm primary" disabled={!say.say.trim()} onClick={() => void copy()}>{say.copied ? 'Copied' : 'Copy'}</button>
-                <button className="btn sm" disabled={!say.say} onClick={() => setSay(EMPTY_SAY)}>Clear</button>
+                <Button disabled={!say.say.trim()} onClick={() => void copy()} variant="primary" size="sm">{say.copied ? 'Copied' : 'Copy'}</Button>
+                <Button disabled={!say.say} onClick={() => setSay(EMPTY_SAY)} size="sm">Clear</Button>
               </div>
             </div>
           </section>

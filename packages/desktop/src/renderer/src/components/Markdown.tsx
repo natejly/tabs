@@ -17,6 +17,7 @@ import { Icon } from './icons'
 import { LinkIcon } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
+import { Button } from '../ui'
 
 // KaTeX and its plugins load the first time a reply has math in it.
 type Plug = NonNullable<Options['remarkPlugins']>[number]
@@ -104,9 +105,9 @@ export function SaveButton({ agentId, get, format, lang, label = 'Save to Files'
   }
   const failed = !['idle', 'busy', 'saved'].includes(state)
   return (
-    <button type="button" className="btn ghost sm" disabled={state === 'busy' || state === 'saved'} title={failed ? state : undefined} onClick={() => void save()}>
+    <Button type="button" disabled={state === 'busy' || state === 'saved'} title={failed ? state : undefined} onClick={() => void save()} variant="ghost" size="sm">
       <Icon name={state === 'saved' ? 'check' : 'file'} size={13} /> {state === 'saved' ? 'Saved' : failed ? 'Could not save' : label}
-    </button>
+    </Button>
   )
 }
 
@@ -133,9 +134,9 @@ function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
         {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label="Save" />}
-        <button type="button" className="btn ghost sm" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'}>
+        <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'} variant="ghost" size="sm">
           <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}
-        </button>
+        </Button>
       </div>
       <pre tabIndex={0}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>
     </div>

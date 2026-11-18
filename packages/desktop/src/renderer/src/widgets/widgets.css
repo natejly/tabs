@@ -19,7 +19,7 @@
 .wg-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--text-2); font-size: 11px; font-weight: 600; }
 .wg-people { gap: calc(var(--s-1) / 2); }
 .wg-actions { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; padding-top: var(--s-1); }
-.wg-actions .btn.armed { border-color: var(--accent); color: var(--accent); }
+.wg-actions .btn.armed, .wg-actions .ui-btn.armed { border-color: var(--accent); color: var(--accent); }
 .wg-compose { display: flex; flex-direction: column; gap: var(--s-1); width: 100%; }
 .wg .textarea { width: 100%; font-size: var(--fs-1); resize: vertical; }
 .wg-line { display: flex; gap: var(--s-2); width: 100%; padding: calc(var(--s-1) / 2) 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }

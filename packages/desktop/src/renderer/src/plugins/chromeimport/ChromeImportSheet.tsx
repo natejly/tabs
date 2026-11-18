@@ -1,7 +1,7 @@
 import type { OwnerCounts, OwnerProfile, OwnerWant } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { Icon } from '../../components/icons'
-import { Banner, Modal } from '../../ui'
+import { Banner, Modal, Button } from '../../ui'
 import { doneLine, KEYCHAIN_NOTE, profileOption, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
 import './chromeimport.css'
 
@@ -54,7 +54,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             </div>
             <p className="cis-note">{STAYS_LOCAL}</p>
             <p className="cis-note">{KEYCHAIN_NOTE}</p>
-            <div className="cis-act"><button type="button" className="btn sm" onClick={onClose}>{inline ? 'Skip for now' : 'Cancel'}</button><button type="button" className="btn sm primary" disabled={!steps.length} onClick={() => void go()}>Import</button></div>
+            <div className="cis-act"><Button type="button" onClick={onClose} size="sm">{inline ? 'Skip for now' : 'Cancel'}</Button><Button type="button" disabled={!steps.length} onClick={() => void go()} variant="primary" size="sm">Import</Button></div>
           </>
         )}
         {phase === 'run' && (
@@ -74,7 +74,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             <p className="cis-note">Remove it any time in Settings, Browser. Your Chrome profile is not touched.</p>
             <div className="cis-act">
               <button type="button" className={inline ? 'btn sm primary' : 'btn sm'} onClick={onClose}>{inline ? 'Continue' : 'Done'}</button>
-              {!inline && res.want.bookmarks && <button type="button" className="btn sm primary" onClick={() => { onOpenFavorites?.(); onClose() }}>Open my favorites</button>}
+              {!inline && res.want.bookmarks && <Button type="button" onClick={() => { onOpenFavorites?.(); onClose() }} variant="primary" size="sm">Open my favorites</Button>}
             </div>
           </>
         )}

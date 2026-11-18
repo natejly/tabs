@@ -10,12 +10,12 @@
 .chat .chat-id-name { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .chat .chat-bar .chat-float, .chat .chat-head .chat-float { position: absolute; top: 4px; right: 8px; gap: 2px; pointer-events: auto; opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
 .chat:is(:hover, :focus-within) .chat-float { opacity: 1; }
-.chat .chat-float .btn, .chat .chat-float .tile-close { width: 32px; height: 32px; background: transparent; } /* 32px hit, 16px glyph (F20) */
-.chat .chat-float .btn svg { width: 16px; height: 16px; }
-.chat .chat-float .btn.ghost { color: var(--text-2); }
-.chat .chat-float .btn.ghost:hover { color: var(--text); }
-.chat .chat-float .btn.on { background: var(--surface-hover); }
-.chat .chat-float .tile-close:hover, .chat .chat-float .btn:hover { background: var(--surface-hover); }
+.chat .chat-float .btn, .chat .chat-float .tile-close, .chat .chat-float .ui-btn { width: 32px; height: 32px; background: transparent; } /* 32px hit, 16px glyph (F20) */
+.chat .chat-float .btn svg, .chat .chat-float .ui-btn svg { width: 16px; height: 16px; }
+.chat .chat-float .btn.ghost, .chat .chat-float .ui-btn.ghost { color: var(--text-2); }
+.chat .chat-float .btn.ghost:hover, .chat .chat-float .ui-btn.ghost:hover { color: var(--text); }
+.chat .chat-float .btn.on, .chat .chat-float .ui-btn.on { background: var(--surface-hover); }
+.chat .chat-float .tile-close:hover, .chat .chat-float .btn:hover, .chat .chat-float .ui-btn:hover { background: var(--surface-hover); }
 /* the transcript starts under the identity: 36px + the column's own padding */
 .chat:has(.chat-bar, .chat-head) .transcript.transcript { padding-top: 48px; scroll-padding-top: 48px; }
 @media (prefers-reduced-motion: reduce) { .chat .chat-float { transition: none; } }

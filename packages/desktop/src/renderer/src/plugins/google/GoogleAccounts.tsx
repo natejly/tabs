@@ -5,7 +5,7 @@ import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { ACCESS, ACCOUNT_COLORS, botsUsing, colorName, colorVar, DEFAULT_HOLD, defaultChoices, googleClientError, HOLD_OPTIONS, levelLabel, toggleAllowed } from './accountsLib'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Avatar, Field, Spinner } from '../../ui'
+import { Avatar, Field, Spinner, Button } from '../../ui'
 import { AccountChip, useGoogleAccounts } from './accounts'
 import { signIn } from '../../components/apps/signIn'
 
@@ -69,11 +69,11 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconn
           <span className="hint">Connected {formatRelative(a.connectedAt, Date.now())}</span>
         </div>
         {a.invalid && <span className="badge warn">Needs sign-in</span>}
-        {a.invalid && <button type="button" className="btn sm primary" disabled={busy || reconnectOff} title={reconnectOff ? 'Add the OAuth client first' : `Sign in as ${a.email} again to replace its saved sign-in`} aria-label={`Reconnect ${a.email}`} onClick={() => onReconnect(a)}>Reconnect</button>}
-        {a.needsGrant && !a.invalid && <button type="button" className="btn sm primary" disabled={busy || reconnectOff} title={`Sign in as ${a.email} to grant the access you chose`} onClick={() => onReconnect(a)}>Grant access in Google</button>}
+        {a.invalid && <Button type="button" disabled={busy || reconnectOff} title={reconnectOff ? 'Add the OAuth client first' : `Sign in as ${a.email} again to replace its saved sign-in`} aria-label={`Reconnect ${a.email}`} onClick={() => onReconnect(a)} variant="primary" size="sm">Reconnect</Button>}
+        {a.needsGrant && !a.invalid && <Button type="button" disabled={busy || reconnectOff} title={`Sign in as ${a.email} to grant the access you chose`} onClick={() => onReconnect(a)} variant="primary" size="sm">Grant access in Google</Button>}
         {confirming
-          ? <><button type="button" className="btn sm danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button type="button" className="btn sm" onClick={() => setConfirming(false)}>Cancel</button></>
-          : <button type="button" className="btn sm danger" disabled={busy} onClick={remove}>Remove</button>}
+          ? <><Button type="button" disabled={busy} onClick={remove} variant="danger" size="sm">Confirm remove</Button><Button type="button" onClick={() => setConfirming(false)} size="sm">Cancel</Button></>
+          : <Button type="button" disabled={busy} onClick={remove} variant="danger" size="sm">Remove</Button>}
       </div>
       <div className="gacct-fields">
         <Field label="Label">{(id) => <input id={id} className="input" value={label} maxLength={30} placeholder="Optional, e.g. Work" onChange={(e) => setLabel(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />}</Field>
@@ -133,17 +133,17 @@ function ClientSection({ info, onSaved }: { info: GoogleClientInfo | null; onSav
           <Field label="Client ID">{(id) => <input id={id} className="input" value={clientId} placeholder="123-abc.apps.googleusercontent.com" autoComplete="off" spellCheck={false} onChange={(e) => setClientId(e.target.value)} />}</Field>
           <Field label="Client secret">{(id) => <input id={id} className="input" type="password" value={secret} autoComplete="off" onChange={(e) => setSecret(e.target.value)} />}</Field>
           <div className="row gap">
-            <button type="button" className="btn sm primary" disabled={busy || googleClientError(clientId, secret) !== null} onClick={() => void run(() => api.setGoogleClient({ clientId: clientId.trim(), clientSecret: secret.trim() }))}>Save</button>
-            {editing && <button type="button" className="btn sm" onClick={() => setEditing(false)}>Cancel</button>}
+            <Button type="button" disabled={busy || googleClientError(clientId, secret) !== null} onClick={() => void run(() => api.setGoogleClient({ clientId: clientId.trim(), clientSecret: secret.trim() }))} variant="primary" size="sm">Save</Button>
+            {editing && <Button type="button" onClick={() => setEditing(false)} size="sm">Cancel</Button>}
           </div>
         </>
       ) : (
         <div className="row gap">
           <span className="grow truncate">Client ID <strong>{info.clientId}</strong> · from {info.source === 'settings' ? 'Settings' : "the server's .env"}</span>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => setEditing(true)}>Replace</button>
+          <Button type="button" disabled={busy} onClick={() => setEditing(true)} size="sm">Replace</Button>
           {info.source === 'settings' && (confirming
-            ? <><button type="button" className="btn sm danger primary" disabled={busy} onClick={() => void run(api.removeGoogleClient)}>Confirm remove</button><button type="button" className="btn sm" onClick={() => setConfirming(false)}>Cancel</button></>
-            : <button type="button" className="btn sm danger" disabled={busy} onClick={() => setConfirming(true)}>Remove</button>)}
+            ? <><Button type="button" disabled={busy} onClick={() => void run(api.removeGoogleClient)} variant="danger" size="sm">Confirm remove</Button><Button type="button" onClick={() => setConfirming(false)} size="sm">Cancel</Button></>
+            : <Button type="button" disabled={busy} onClick={() => setConfirming(true)} variant="danger" size="sm">Remove</Button>)}
         </div>
       )}
     </Sec>
@@ -215,7 +215,7 @@ export function GoogleAccounts({ onChanged, reconnect }: { plugin: AppRow; onCha
   return (
     <>
       <ClientSection info={client} onSaved={(i) => { setClient(i); onChanged() }} />
-      <Sec title="Accounts" actions={<button type="button" className="btn sm" disabled={busy || !ready} title={ready ? undefined : 'Add the OAuth client first'} aria-busy={busy} onClick={() => void act(() => signIn('google'))}>Add account</button>}>
+      <Sec title="Accounts" actions={<Button type="button" disabled={busy || !ready} title={ready ? undefined : 'Add the OAuth client first'} loading={busy} onClick={() => void act(() => signIn('google'))} size="sm">Add account</Button>}>
         <ErrorBanner error={err ?? loadErr} onRetry={() => void refresh()} onDismiss={() => setErr(null)} />
         {accounts === null ? <Spinner label="Loading accounts…" /> : accounts.length === 0 ? <p className="hint">No Google account is connected yet. Add one to let your Bots use Gmail, Calendar, Drive and Tasks.</p> : (
           <ul className="list">

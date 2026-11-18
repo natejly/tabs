@@ -15,7 +15,7 @@ import { parseHref } from './lib/href'
 import { isMock } from './lib/mock'
 import type { PanelItem } from './lib/panel'
 import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
-import { askConfirm, BoathouseMark, modalOpen } from './ui'
+import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey } from './lib/inEditor'
@@ -462,14 +462,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       <div className="splash" role="alert">
         <h1>Can't reach the server</h1>
         <p>{error}</p>
-        <button className="btn primary" onClick={boot}>Retry</button>
+        <Button onClick={boot} variant="primary">Retry</Button>
       </div>
     )
   }
   return (
     <>
       {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
-      {toast && <div className="toast-region" role="status"><div className={toastOn ? 'toast' : 'toast leaving'}>{toast.text}{toast.undo && <button type="button" className="btn sm ghost toast-undo" onClick={() => { const u = toast.undo!; setToastOn(false); u.run() }}>{toast.undo.label}</button>}</div></div>}
+      {toast && <div className="toast-region" role="status"><div className={toastOn ? 'toast' : 'toast leaving'}>{toast.text}{toast.undo && <Button type="button" onClick={() => { const u = toast.undo!; setToastOn(false); u.run() }} variant="ghost" size="sm" className="toast-undo">{toast.undo.label}</Button>}</div></div>}
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />

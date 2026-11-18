@@ -4,12 +4,13 @@ import { api, errText } from '../../api'
 import { on } from '../../lib/bus'
 import { clock, nearestSegment } from './lib/text'
 import { Markdown } from '../../components/Markdown'
+import { Button } from '../../ui'
 
 export function More({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" className="btn sm ghost" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}>More</button>
+      <Button type="button" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">More</Button>
       {open && <span className="row gap" role="menu">{children}</span>}
     </>
   )
@@ -28,12 +29,12 @@ export function Expanded({ text, busy }: { text: string; busy: boolean }) {
 export function HintCard({ title, hits, open, onDismiss }: { title: string; hits: RetrievalHit[]; open(h: RetrievalHit): void; onDismiss(): void }) {
   return (
     <div className="mt-hint">
-      <div className="row gap-2"><strong className="grow truncate">{title.length > 90 ? `${title.slice(0, 90)}…` : title}</strong><button className="btn sm ghost" aria-label="Dismiss" onClick={onDismiss}>×</button></div>
+      <div className="row gap-2"><strong className="grow truncate">{title.length > 90 ? `${title.slice(0, 90)}…` : title}</strong><Button aria-label="Dismiss" onClick={onDismiss} variant="ghost" size="sm">×</Button></div>
       {hits.length === 0 && <p className="hint">Nothing found.</p>}
       {hits.map((h, i) => (
         <div key={i} className="stack">
           <span>{h.snippet}</span>
-          <span className="row gap-2"><span className="hint grow truncate">{h.title}</span><button className="btn sm" disabled={!h.fileId} onClick={() => open(h)}>Open</button></span>
+          <span className="row gap-2"><span className="hint grow truncate">{h.title}</span><Button disabled={!h.fileId} onClick={() => open(h)} size="sm">Open</Button></span>
         </div>
       ))}
     </div>

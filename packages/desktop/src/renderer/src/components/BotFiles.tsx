@@ -7,7 +7,7 @@ import { getTree, putTree, treeKey } from '../lib/treeCache'
 import { LIBRARY_ACCEPT, LIBRARY_UPLOAD_HINT, libraryUploadError } from '@boathouse/protocol'
 import { displayName } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
-import { EmptyState, Skeleton, Tip } from '../ui'
+import { EmptyState, Skeleton, Tip, Button } from '../ui'
 import { FileMenu } from './FileMenu'
 import { FileThumb } from './FileThumb'
 import { kindIcon } from '../lib/thumb'
@@ -148,7 +148,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             <span className="truncate item-title grow">{n.name}</span>
             <span className="hint tnum">{n.count}</span>
           </button>
-          {!viewOnly && <Tip label="Move the folder's files to Trash"><button type="button" className="btn ghost sm icon ftree-actions" aria-label={`Move ${n.name} to Trash`} onClick={() => void trashFolder(n.path)}><Icon name="trash" size={12} /></button></Tip>}
+          {!viewOnly && <Tip label="Move the folder's files to Trash"><Button type="button" aria-label={`Move ${n.name} to Trash`} onClick={() => void trashFolder(n.path)} variant="ghost" size="sm" className="icon ftree-actions"><Icon name="trash" size={12} /></Button></Tip>}
         </div>
       </li>
     )
@@ -158,7 +158,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
     <div className="stack gap">
       <div className="row gap">
         <span className="hint grow">Deleted files stay here for 30 days.</span>
-        {!!trash?.length && <button type="button" className={`btn sm${confirmEmpty ? ' danger' : ''}`} onClick={() => (confirmEmpty ? void forever() : (setConfirmEmpty(true), setTimeout(() => setConfirmEmpty(false), 4000)))}>{confirmEmpty ? 'Confirm: delete forever' : 'Empty Trash'}</button>}
+        {!!trash?.length && <Button type="button" onClick={() => (confirmEmpty ? void forever() : (setConfirmEmpty(true), setTimeout(() => setConfirmEmpty(false), 4000)))} size="sm" variant={confirmEmpty ? 'danger' : undefined}>{confirmEmpty ? 'Confirm: delete forever' : 'Empty Trash'}</Button>}
       </div>
       {!trash?.length ? <EmptyState title="The Trash is empty." /> : (
         <ul className="list compact">
@@ -169,8 +169,8 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
                 <span className="truncate item-title row gap"><Icon name={kindIcon(t.kind)} size={13} />{t.path}</span>
                 <span className="row gap">
                   <span className="hint grow tnum">{kb(t.size)} · removed in {left} day{left === 1 ? '' : 's'}</span>
-                  <button type="button" className="btn sm" onClick={() => void restore(t)}>Restore</button>
-                  <button type="button" className="btn sm danger" onClick={() => void forever(t)}>Delete forever</button>
+                  <Button type="button" onClick={() => void restore(t)} size="sm">Restore</Button>
+                  <Button type="button" onClick={() => void forever(t)} variant="danger" size="sm">Delete forever</Button>
                 </span>
               </li>
             )
@@ -185,11 +185,11 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
       onDragOver={(e) => dragOver(e, '')} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
       {!viewOnly && <span className="hint">Always available to {forWhom}.</span>}
       {!viewOnly && <div className="row gap ftree-bar">
-        {canReveal() && !showTrash && <Tip label="Show the folder in Finder"><button type="button" className="btn sm" onClick={() => void reveal()}>Reveal in Finder</button></Tip>}
-        {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => setNaming('')}>New folder</button>}
-        {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
+        {canReveal() && !showTrash && <Tip label="Show the folder in Finder"><Button type="button" onClick={() => void reveal()} size="sm">Reveal in Finder</Button></Tip>}
+        {!viewOnly && !showTrash && <Button type="button" onClick={() => setNaming('')} size="sm">New folder</Button>}
+        {!viewOnly && !showTrash && <Button type="button" onClick={() => pick.current?.click()} size="sm">Upload</Button>}
         <span className="grow" />
-        <button type="button" className="btn sm" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)}>{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</button>
+        <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
       </div>}
       {toast && <div className="toast-region" role="alert"><div className="toast">{toast}</div></div>}
@@ -198,8 +198,8 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
           {naming !== null && (
             <form className="row gap" onSubmit={(e) => { e.preventDefault(); void makeFolder() }}>
               <input className="input grow" autoFocus aria-label="New folder name" placeholder="Folder name (a/b makes nested folders)" value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} />
-              <button type="submit" className="btn sm primary">Create</button>
-              <button type="button" className="btn sm ghost" onClick={() => setNaming(null)}>Cancel</button>
+              <Button type="submit" variant="primary" size="sm">Create</Button>
+              <Button type="button" onClick={() => setNaming(null)} variant="ghost" size="sm">Cancel</Button>
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (

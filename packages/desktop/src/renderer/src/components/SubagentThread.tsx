@@ -5,6 +5,7 @@ import { mergeEntries } from '../lib/entries'
 import { subagentThread, withResult, type ThreadLine } from '../lib/subagents'
 import { useEvents } from '../useEvents'
 import { Markdown } from './Markdown'
+import { Button } from '../ui'
 
 /** Read-only, live transcript between the orchestrator and one subagent. */
 export function SubagentThread({ agentId, task, sessionId, onBack }: { agentId: string; task: Task; sessionId?: string; onBack(): void }) {
@@ -38,7 +39,7 @@ export function SubagentThread({ agentId, task, sessionId, onBack }: { agentId: 
   return (
     <section className="pane-section subagent-thread" aria-label={`Conversation: ${task.title}`}>
       <div className="row gap">
-        <button type="button" className="btn sm ghost" onClick={onBack}>Back</button>
+        <Button type="button" onClick={onBack} variant="ghost" size="sm">Back</Button>
         <h3 className="pane-title grow truncate">{task.title}</h3>
         <span className={`badge ${task.status}`}>{task.status}</span>
       </div>
