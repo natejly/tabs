@@ -39,7 +39,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
 
     // 2. A Browser page: its own icon (fetched by main, shown as a data: image), not the globe.
     await page.keyboard.press('ControlOrMeta+t')
-    await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+    { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
     await gotoUrl(page, url)
     await expect(page.locator('.bs-tab', { hasText: 'Icon Fixture' })).toBeVisible()
     await page.locator('.sw-btn').first().click() // the switcher rows carry the page's icon

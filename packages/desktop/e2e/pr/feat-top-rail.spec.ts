@@ -10,7 +10,7 @@ const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/top-rail'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 async function newPage(page: Page): Promise<void> {
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
 }
 async function stageOn(page: Page): Promise<void> {
@@ -430,19 +430,17 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
     expect((await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: auth, body: JSON.stringify({ ...cur, stageSide: side }) })).ok).toBe(true)
   }
   const narrow = vp.width < 1000
-  const box = page.getByRole('dialog', { name: 'Open' })
+  const box = page.getByTestId('newtab')
   const halves = page.locator('.stage-item.split')
   const openFile = async (q: string, beside: boolean) => {
     await page.keyboard.press(`${MOD}+t`)
-    await box.getByRole('option', { name: /Open a file/ }).click()
     await box.getByRole('combobox').fill(q)
-    await expect(box.getByRole('option').first()).toContainText(q)
-    await page.keyboard.press(beside ? 'Shift+Enter' : 'Enter')
+    await box.getByRole('option').filter({ hasText: `${q}.md` }).click({ modifiers: beside ? ['Shift'] : [] })
   }
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').nth(1).click()
+  await page.locator('.rail .rail-bot').first().click()
   await newPage(page)
-  await openFile('notes', false)
+  await openFile('extra-2', false)
   await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible()
   await expect(halves).toHaveCount(0)
   // ⌘-click the page's tab: it opens beside the file
@@ -488,6 +486,6 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
   await expect(page.locator('.stage-half')).toHaveCount(0)
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)')).toBeVisible()
   // ⇧↵ in the Open box opens the next beside again
-  await openFile('notes', true)
+  await openFile('extra-3', true)
   await expect(halves).toHaveCount(2)
 })

@@ -135,7 +135,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
 
   // 5. The owner's own Browser tab keeps its page when it is not shown (kept mounted, not reloaded).
   await page.keyboard.press('ControlOrMeta+t')
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await gotoUrl(page, `http://127.0.0.1:${port}/owner`)
   const tab = (t: string) => page.locator('.bs-tab', { hasText: t }).locator('.bs-body')
   await expect(tab('Owner Fixture')).toBeVisible({ timeout: 20_000 })

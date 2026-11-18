@@ -65,6 +65,7 @@ export const navigateWeb = (id: string, url: string): boolean => { const f = nav
 let n = 0
 /** A new browser page (unique ref) that starts on `url`, or blank. */
 export function newWebTab(botId: string, url?: string): OpenItem {
+  if (url === 'about:blank') url = undefined // typed into the New tab: a blank page
   const ref = `${Date.now().toString(36)}${n++}`
   if (url) setWebUrl(ref, url)
   return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New page' }

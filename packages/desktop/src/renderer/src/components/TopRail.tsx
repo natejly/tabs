@@ -76,7 +76,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
         )}
         <div className="tr-right">
           {st.items.length > 0 && <StageSwitcher />}
-          <button type="button" className="btn primary stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('open-box')}><Icon name="plus" size={14} /><span>Open</span></button>
+          <button type="button" className="btn primary stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}><Icon name="plus" size={14} /><span>Open</span></button>
           {layout !== 'hidden' && !narrow && (
             <Tip label={`${strip ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} side="bottom"><button type="button" className={`btn ghost icon tr-full${strip ? ' on' : ''}`} data-testid="fullscreen" aria-label={strip ? 'Exit full screen' : 'Full screen'} aria-pressed={strip} onClick={() => stageDispatch({ t: 'full' })}><Icon name={strip ? 'collapse' : 'expand'} size={16} /></button></Tip>
           )}

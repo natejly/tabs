@@ -32,7 +32,7 @@ const api = (env: { url: string; token: string }) => async (m: string, p: string
 const step = (input: Record<string, unknown>, holdMs?: number) => ({ tool: 'boathouse_browser', input, ...(holdMs ? { holdMs } : {}) })
 async function newPage(page: Page): Promise<void> {
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
 }
 async function botReady(call: ReturnType<typeof api>, name: string): Promise<string> {
