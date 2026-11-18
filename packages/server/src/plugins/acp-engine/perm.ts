@@ -51,6 +51,13 @@ const unspecified = (kind: string, title: string, raw: unknown): GateCall[] => [
 const extra = (raw: Rec, ok: Set<string>): boolean => Object.keys(raw).some((k) => !ok.has(k))
 /** Do the values present (set and not empty) all say the same thing? */
 const agree = (...v: unknown[]): boolean => new Set(v.filter((x) => x !== undefined && x !== null && x !== '' && !(Array.isArray(x) && !x.length)).map((x) => JSON.stringify(x))).size <= 1
+/** Does free text name a URL (or a host with a path) that is not `url`? The prompt of a fetch could otherwise point the agent somewhere the card never showed. */
+function otherUrl(text: string, url: string): boolean {
+  const norm = (x: string): string => { try { return new URL(/^[a-z]+:\/\//i.test(x) ? x : `https://${x}`).href } catch { return x } }
+  const mine = norm(url)
+  const found = text.match(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s"'<>)\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\/[^\s"'<>)\]]*/gi) ?? []
+  return found.some((f) => norm(f.replace(/[.,;:!?]+$/, '')) !== mine)
+}
 const BENIGN = ['description']
 const OK = {
   delete: new Set(['path', 'file_path', ...BENIGN]),
@@ -90,10 +97,10 @@ export function gateCalls(cwd: string, t: AcpTool): GateCall[] {
         const one = diffs.length === 1 ? diffs[0]! : undefined
         const text = (v: unknown, want: unknown): boolean => v === undefined || (!!one && v === want)
         // the diff is what is asked about: a rawInput that names another file, or other text, is not hidden behind it
-        if (extra(raw, OK.edit) || rawPaths.some((p) => !paths.has(p)) || !text(raw.new_string, one?.newText) || !text(raw.content, one?.newText) || !text(raw.old_string, one?.oldText ?? undefined)) return unspecified('edit', title, rawIn)
+        if (extra(raw, OK.edit) || raw.replace_all === true || rawPaths.some((p) => !paths.has(p)) || !text(raw.new_string, one?.newText) || !text(raw.content, one?.newText) || !text(raw.old_string, one?.oldText ?? undefined)) return unspecified('edit', title, rawIn)
         return diffs.map((d) => (d.oldText == null ? { toolName: 'Write', input: { file_path: abs(cwd, str(d.path)), content: str(d.newText) } } : { toolName: 'Edit', input: { file_path: abs(cwd, str(d.path)), old_string: str(d.oldText), new_string: str(d.newText) } }))
       }
-      if (extra(raw, OK.edit) || !agree(...rawPaths) || (locs.length && rawPaths.some((p) => !absAll(locs).includes(p)))) return unspecified('edit', title, rawIn)
+      if (extra(raw, OK.edit) || raw.replace_all === true || !agree(...rawPaths) || (locs.length && rawPaths.some((p) => !absAll(locs).includes(p)))) return unspecified('edit', title, rawIn)
       return (locs.length ? locs : [target]).map((l) => ({ toolName: 'Edit', input: { file_path: abs(cwd, l), old_string: '', new_string: '' } })) // every named file is asked about
     }
     case 'delete': {
@@ -112,10 +119,16 @@ export function gateCalls(cwd: string, t: AcpTool): GateCall[] {
       return (locs.length ? locs : [target]).map((l) => ({ toolName: 'Read', input: { file_path: abs(cwd, l) } }))
     }
     case 'search': {
-      if (extra(raw, OK.search) || (locs.length && raw.path !== undefined && !absAll(locs).includes(abs(cwd, str(raw.path))))) return unspecified('search', title, rawIn)
-      return [{ toolName: 'Grep', input: { pattern: first(raw.pattern, raw.query, title), path: abs(cwd, locs[0] || first(raw.path) || '.') } }]
+      const glob = str(raw.glob)
+      if (extra(raw, OK.search) || !agree(raw.pattern, raw.query) || (locs.length && raw.path !== undefined && !absAll(locs).includes(abs(cwd, str(raw.path)))) || glob.startsWith('/') || glob.split('/').includes('..')) return unspecified('search', title, rawIn) // two patterns, or a glob that leaves the folder
+      const pattern = first(raw.pattern, raw.query, title)
+      return (locs.length ? locs : [first(raw.path) || '.']).map((l) => ({ toolName: 'Grep', input: { pattern, path: abs(cwd, l) } })) // every searched place is asked about, as for read
     }
-    case 'fetch': { const u = first(raw.url); return u && !extra(raw, OK.fetch) ? [{ toolName: 'WebFetch', input: { url: u } }] : unspecified('fetch', title, rawIn) } // a title is not a URL; a method, body or header is not shown by a bare URL
+    case 'fetch': {
+      const u = first(raw.url), prompt = str(raw.prompt)
+      if (!u || extra(raw, OK.fetch) || (raw.prompt !== undefined && typeof raw.prompt !== 'string') || otherUrl(prompt, u)) return unspecified('fetch', title, rawIn)
+      return [{ toolName: 'WebFetch', input: { url: u, ...(prompt ? { prompt } : {}) } }] // the prompt travels with the call, so the card shows it and the approval covers it
+    } // a title is not a URL; a method, body or header is not shown by a bare URL
     default: return [{ toolName: `mcp__acp__${title.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 48) || 'tool'}`, input: { ...(t.rawInput ? { input: t.rawInput } : {}), title } }]
   }
 }
