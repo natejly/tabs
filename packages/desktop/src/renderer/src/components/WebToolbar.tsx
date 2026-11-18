@@ -9,7 +9,7 @@ import './addressbar.css'
 
 /**
  * The web tab's one toolbar row (as Chrome's): back, forward and reload, the address and search pill filling the rest, then the agent button.
- * The agent button is the Bot's face and "Ask": its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
+ * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * or picks another Bot. While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
 export function WebToolbar({ url, loading, nav, focusToken, bots, bot, onBot, driver, act, onAsk, onHand, onTakeBack }: {
@@ -57,8 +57,8 @@ export function WebToolbar({ url, loading, nav, focusToken, bots, bot, onBot, dr
             <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate">{driver.name} is driving</span>
             <Button size="sm" onClick={onTakeBack}>Take back</Button>
           </div>
-        : bot && <MenuTrigger label={`Ask ${bot.name}`} items={items} side="bottom" align="end">{(p) => (
-            <Button {...p} variant="ghost" className="wtb-agent bot-scope" style={botStyleOf(bot)} aria-label={`Ask ${bot.name}`} tip={`Ask ${bot.name} or hand over this tab`}><Avatar agent={bot} size={20} /><span className="wtb-agent-t">Ask</span></Button>
+        : bot && <MenuTrigger label={`${bot.name}: hand off or ask about this page`} items={items} side="bottom" align="end">{(p) => (
+            <Button {...p} variant="ghost" className="wtb-agent bot-scope" style={botStyleOf(bot)} aria-label={`${bot.name}: hand off or ask about this page`} tip={`${bot.name}: hand off or ask about this page`}><Avatar agent={bot} size={20} /><span className="wtb-agent-t truncate">{bot.name}</span></Button>
           )}</MenuTrigger>}
     </div>
   )

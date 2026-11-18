@@ -45,7 +45,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   await expect(stage).toHaveAttribute('data-stage', 'on')
   await expect(page.locator('.stage-item[data-kind="web"]')).toBeVisible()
-  await expect(page.locator('.top-rail .bs-tab.field')).toBeVisible() // the toolbar is the rail's one row
+  await expect(page.locator('.top-rail .bs-tab[data-kind="web"].on')).toBeVisible() // the toolbar is the rail's one row
 
   // Open a file…: Library files by name; Enter opens one; Shift+Enter opens the next beside it.
   await page.keyboard.press(`${MOD}+t`)
@@ -64,7 +64,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await shot('split')
   await expect(tabsOpen).toHaveCount(3)
   await page.locator('.top-rail .bs-tab', { hasText: 'New page' }).locator('.bs-body').click() // select it: the active page chip becomes the address field
-  await page.locator('.top-rail .bs-tab.field').click({ button: 'middle' }) // the page is a tab: middle-click closes it (its × is hover-only, and clipped out of a 110px field chip)
+  await page.locator('.top-rail .bs-tab[data-kind="web"].on').click({ button: 'middle' }) // the page is a tab: middle-click closes it (its × is hover-only, and clipped out of a 110px field chip)
   await expect(tabsOpen).toHaveCount(2)
   await page.keyboard.press('Escape') // then leaves the split
   await expect(page.locator('.stage-item.split')).toHaveCount(0)
@@ -107,7 +107,7 @@ test('Stage: divider resizes within bounds and the width survives a reload', asy
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   const stage = page.locator('aside.stage')
   const w0 = (await stage.boundingBox())!.width
@@ -129,7 +129,7 @@ test('Stage at 900px: the Stage has the window, the chat is a tab of the rail', 
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   await expect(page.locator('.cs-chat')).toBeHidden() // the Stage has the window
   await expect(page.locator('.stage')).toBeVisible()
@@ -201,7 +201,7 @@ test('the rail fits at the Stage minimum and at 900px, never scrolling', async (
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   const bar = page.locator('.top-rail')
   const fits = async () => bar.evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, kids: [...e.querySelectorAll('.tr-full, [data-shortcut="details"]')].every((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.right <= b.right + 1 && r.left >= b.left - 1 }) }))

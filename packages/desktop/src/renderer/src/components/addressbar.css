@@ -18,7 +18,8 @@
 .wtb-back:disabled, .wtb-fwd:disabled { opacity: .35; }
 .wtb .ab { margin: 0 var(--s-1); }
 .wtb-agent { flex: none; gap: var(--s-2); padding: 0 var(--s-2); }
-.wtb-agent-t { font-size: var(--t-13); font-weight: 600; }
+.wtb-agent { max-width: 160px; }
+.wtb-agent-t { min-width: 0; font-size: var(--t-13); font-weight: 600; }
 .wtb-drive { flex: none; display: flex; align-items: center; gap: var(--s-2); max-width: 280px; padding: 0 var(--s-1) 0 var(--s-2); height: 32px; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); font-size: var(--t-13); font-weight: 600; }
 .wtb-drive-t { min-width: 0; }
 @container (max-width: 560px) { .wtb-agent-t { display: none; } .wtb-drive-t { display: none; } }
