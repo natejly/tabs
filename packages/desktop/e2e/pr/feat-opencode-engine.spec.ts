@@ -4,15 +4,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { startFakeOpenAI, writeFakeConfig, type FakeOpenAI } from '../../../server/src/plugins/opencode/fakeopenai'
-import { expect, test } from '../fixtures'
+import { expect, OPENCODE_BIN, OPENCODE_HOME, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
-import { openStagePanel } from '../stage'
+import { openStagePanel, showChat } from '../stage'
 
 // REAL OpenCode (its own isolated HOME and XDG dirs, never the owner's config, auth or sessions) against a local fake OpenAI server: no model provider is ever called.
-// The server (spawned by the fixture) inherits these two seams, so they are set before it starts. A run that did not get them (the nightly suite, where an earlier spec started the server first) skips.
-const BIN = ['/opt/homebrew/bin/opencode', '/usr/local/bin/opencode'].find(existsSync)
-const HOME = mkdtempSync(join(tmpdir(), 'oc-e2e-'))
-if (BIN) { process.env.BOATHOUSE_OPENCODE_BIN = BIN; process.env.BOATHOUSE_OPENCODE_HOME = HOME }
+// The seams (BOATHOUSE_OPENCODE_BIN and _HOME) are set in e2e/fixtures.ts, before any spec's server starts, so this spec gets them whatever ran before it in the worker.
+const BIN = OPENCODE_BIN
+const HOME = OPENCODE_HOME
 
 const OUT = process.env.OC_SHOTS ?? join(import.meta.dirname, '..', '..', 'test-results', 'screenshots', 'opencode')
 let fake: FakeOpenAI
@@ -120,6 +119,7 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await send('oc-run-deny')
   await started('OpenCode deny')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'OpenCode deny')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
+  await showChat(page) // 900px: the Computer panel has the window, the card is in the chat
   const card2 = page.getByRole('group', { name: /^Coding "OpenCode deny"/ })
   await expect(card2).toBeVisible()
   await card2.getByRole('button', { name: 'Deny', exact: true }).click()
