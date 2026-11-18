@@ -97,9 +97,9 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
 /** The coding engines a session can run on. Claude Code is the default; OpenCode and Codex are the plugins in plugins/opencode and plugins/codex. */
-export const CODE_ENGINES = ['claude-code', 'opencode', 'codex'] as const
+export const CODE_ENGINES = ['claude-code', 'opencode', 'codex', 'acp'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex', acp: 'Other agent' }
 /** What a session's engine is called in copy; a record from before OpenCode has no engine. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 /** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
@@ -2418,6 +2418,7 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
+import type { CodeControl } from './codeSession.js'
 export interface CodeSession {
   id: string
   agentId: string
@@ -2432,6 +2433,8 @@ export interface CodeSession {
   origin?: 'user' | 'agent'
   /** The engine that runs it. Missing = 'claude-code' (every record from before OpenCode). */
   engine?: CodeEngineId
+  /** Who may drive it (codeSession.ts). Missing = the starting Bot; read through controlOf. */
+  control?: CodeControl
   /** From the SDK init message (OpenCode: its session id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
@@ -2599,3 +2602,4 @@ export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './v
 export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rememberSecret } from './redact.js'
 export * from './settings-registry.js'
 export * from './botRelay.js'
+export * from './codeSession.js'
