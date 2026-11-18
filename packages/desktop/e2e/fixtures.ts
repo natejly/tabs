@@ -21,6 +21,12 @@ export const CODEX_HOME = mkdtempSync(join(tmpdir(), 'codex-e2e-'))
 process.env.BOATHOUSE_CODEX_BIN = CODEX_BIN
 process.env.BOATHOUSE_CODEX_HOME = CODEX_HOME
 
+/** Cursor is always the scripted fake SDK (server/src/plugins/cursor-engine/fakesdk.mjs) with its own HOME: never the real @cursor/sdk, ~/.cursor or a Cursor account. */
+export const CURSOR_SDK = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/cursor-engine/fakesdk.mjs')
+export const CURSOR_HOME = mkdtempSync(join(tmpdir(), 'cursor-e2e-'))
+process.env.BOATHOUSE_CURSOR_SDK = CURSOR_SDK
+process.env.BOATHOUSE_CURSOR_HOME = CURSOR_HOME
+
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark'; keys: boolean }
 const here = dirname(fileURLToPath(import.meta.url))
 const desktopDir = join(here, '..')

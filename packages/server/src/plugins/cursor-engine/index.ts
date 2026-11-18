@@ -1,0 +1,54 @@
+import { execFileSync } from 'node:child_process'
+import { denyNonOwner } from '../../auth.js'
+import { HttpError } from '../../util.js'
+import { registerEngine } from '../claude-code/engines.js'
+import type { PluginManifest } from '../types.js'
+import { killGroup, NOT_INSTALLED, resolveSdk } from './cli.js'
+import { cancelLogin, loginState, logout, startLogin } from './login.js'
+import { cursorQuery, HINT } from './query.js'
+import { cursorStatus } from './status.js'
+
+/**
+ * Cursor as a coding engine for the Claude Code app's sessions (runner, cards and the Computer tab are shared), through Cursor's own `@cursor/sdk` (local agent), not ACP.
+ * Design and the approval verdict: docs/cursor-engine.md. The plugin id is `cursor-engine`, not `cursor`: `cursor` was a removed plugin whose id is still stripped from stored Bot plugin
+ * lists at boot (agents migrate). The engine id (Bot.codingEngine, session.engine) is `cursor`.
+ */
+registerEngine({
+  id: 'cursor',
+  // The SDK has no approval callback (no hook before a shell command or edit runs), so Boathouse cannot make Cursor ask. Cursor decides; see query.ts tripwire for what is still caught.
+  enforcesAsk: false,
+  hint: HINT,
+  admit(ctx) {
+    if (ctx.plugins.isOff('cursor-engine')) throw new HttpError(409, 'Cursor is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
+    if (!resolveSdk()) throw new HttpError(409, NOT_INSTALLED)
+  },
+  query: cursorQuery,
+  kill: killGroup, // a worker that ignores SIGTERM must not outlive the restart that orphaned it
+  isProcess: (pid) => { try { return /cursor-engine\/worker\.mjs/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' })) } catch { return false } },
+})
+
+const cursor: PluginManifest = {
+  id: 'cursor-engine',
+  name: 'Cursor',
+  icon: 'code',
+  version: '1.0.0',
+  app: true,
+  description: 'Run coding sessions on Cursor, through its SDK',
+  tools: [],
+  hot: [],
+  outbound: [],
+  defaultEnabled: true,
+  // Status stays ready: a needs-setup plugin would put a "connect Cursor" note in every Bot's prompt. The settings card shows the real state.
+  routes: (app, ctx) => {
+    app.get('/api/cursor/status', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      return c.json(await cursorStatus(ctx, c.req.query('fresh') === '1'))
+    })
+    // Owner only: these change which Cursor account is spent.
+    app.get('/api/cursor/login', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(loginState()) })
+    app.post('/api/cursor/login', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(startLogin()) })
+    app.post('/api/cursor/login/cancel', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(cancelLogin()) })
+    app.post('/api/cursor/logout', async (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(await logout().catch((e) => { throw new HttpError(503, e instanceof Error ? e.message : 'Cursor could not sign out') })) })
+  },
+}
+export default cursor
