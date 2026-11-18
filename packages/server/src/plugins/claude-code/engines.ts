@@ -18,6 +18,8 @@ export interface CodeEngine {
   query(ctx: Ctx, rec: Rec, o: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query
   /** Is this pid one of the engine's own processes? Guards pid reuse when boot recovery reaps what a crashed server left behind. */
   isProcess(pid: number): boolean
+  /** How boot recovery ends such a process (default: SIGTERM to its group). An engine whose server can hang past SIGTERM says SIGKILL here. */
+  kill?(pid: number): void
 }
 
 const engines = new Map<string, CodeEngine>()
