@@ -8,11 +8,11 @@ import { PINNED_PANELS, type StageItem } from './stage'
 export const isPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'web' || i.kind === 'botweb' || i.kind === 'browser'
 /** A tab after the rail's divider: a page, a file, a canvas or a session log, or a panel that is not pinned (Context, Meetings). A pinned icon is a list; what you open from it is the tab. The pinned panels have their own icon slots, so they are never tabs here. */
 export const isTab = (i: Pick<StageItem, 'kind' | 'ref'>): boolean => isPage(i) || i.kind === 'newtab' || i.kind === 'subagent' || i.kind === 'file' || i.kind === 'canvas' || i.kind === 'viewer' || i.kind === 'code' || i.kind === 'computer' || i.kind === 'preview' || i.kind === 'history' || (i.kind === 'pane' && !(PINNED_PANELS as readonly string[]).includes(i.ref))
-/** What the Stage shows for the open chat: your own pages always, everything else only when it belongs to the Bot (a crew: its members). */
-export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => i.kind === 'web' || bots.has(i.botId)
+/** What the Stage shows for the open chat: only what belongs to the Bot (a crew: its members). Your own web pages belong to the Bot they were opened in (the item's `botId`); the tab menu's Move to changes that. */
+export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => bots.has(i.botId)
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
-const ORDER = 'boathouse.browser.order', ACTIVE = 'boathouse.browser.active'
+const ORDER = 'boathouse.browser.order', ACTIVE = 'boathouse.browser.active', SPLITS = 'boathouse.browser.splits'
 const read = <T,>(k: string, d: T, st?: Store): T => { try { return JSON.parse((st ?? localStorage).getItem(k) ?? 'null') ?? d } catch { return d } }
 const write = (k: string, v: unknown, st?: Store): void => { try { (st ?? localStorage).setItem(k, JSON.stringify(v)) } catch { /* private mode */ } }
 
@@ -69,6 +69,15 @@ export function rememberActive(owner: string, id: string): void {
   write(ACTIVE, a)
 }
 export const activeOf = (owner: string): string | undefined => actNow()[owner]
+/** The split each owner (a Bot or crew) last had, so switching Bots and back restores it. Null clears it. */
+let spl: Record<string, [string, string]> | undefined
+const splNow = (): Record<string, [string, string]> => (spl ??= read<Record<string, [string, string]>>(SPLITS, {}))
+export function rememberSplit(owner: string, pair: readonly [string, string] | null): void {
+  const m = splNow()
+  if (!pair) { if (!(owner in m)) return; delete m[owner] } else { if (m[owner]?.[0] === pair[0] && m[owner]?.[1] === pair[1]) return; m[owner] = [pair[0], pair[1]] }
+  write(SPLITS, m)
+}
+export const splitOf = (owner: string): [string, string] | undefined => splNow()[owner]
 /** What the Stage should have in front for this owner: an item of this Bot already in front (just opened, or picked from a toast), else what they last had, else your page in front, else the first of their pages, else the first item. */
 export function pickActive(items: readonly StageItem[], bots: ReadonlySet<string>, current: string | null, owner: string): string | undefined {
   const vis = items.filter((i) => visibleFor(i, bots))
@@ -77,7 +86,7 @@ export function pickActive(items: readonly StageItem[], bots: ReadonlySet<string
   return vis.find((i) => i.id === activeOf(owner))?.id ?? cur?.id ?? vis.find(isPage)?.id ?? vis[0]?.id
 }
 /** Test hook. */
-export function resetBrowserTabs(): void { order = []; act = {} }
+export function resetBrowserTabs(): void { order = []; act = {}; spl = {} }
 
 /** The tab `dir` steps from `current` in strip order, wrapping. */
 export function stepTab(ids: readonly string[], current: string | null, dir: 1 | -1): string | undefined {

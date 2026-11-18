@@ -101,6 +101,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const handed = useHandedTabs()
   const guestId = (): number | null => { try { return ready.current && wv.current ? wv.current.getWebContentsId() : null } catch { return null } }
   const gid = guestId()
+  useEffect(() => { if (gid !== null) void window.desktop.botweb?.ownerTab(gid, tab.botId) }, [gid, tab.botId]) // which Bot's tab set this page is in: scopes what that Bot is told about the owner's tabs
   const driver = gid !== null ? agents.find((a) => a.id === handed.get(gid)) : undefined // the Bot driving this very tab, if any
   const [sheet, setSheet] = useState(false) // the hand-over sheet
   const [pop, setPop] = useState(false) // the "Shared with" popover

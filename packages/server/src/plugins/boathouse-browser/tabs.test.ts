@@ -198,3 +198,10 @@ test('no action fails because the browser was not opened first: a page action op
   assert.equal(started, 1, 'the browser opened once')
   assert.equal(tabs.size, 1, 'one blank tab, reused')
 })
+
+test('tab context lists exactly the owner tabs the relay returns for this Bot (the desktop scopes that list to the Bot\'s own set)', async () => {
+  const { ctx } = setup(own(1), [{ id: 'o3', title: 'In this Bot', url: 'https://example.com/a' }])
+  const text = (await tabContext(ctx, bot))!
+  assert.match(text, /Owner's open tabs: o3 "In this Bot" example\.com/)
+  assert.doesNotMatch(text, /o4|another Bot's tab/)
+})
