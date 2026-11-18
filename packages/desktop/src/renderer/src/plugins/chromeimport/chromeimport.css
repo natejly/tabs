@@ -8,7 +8,7 @@
 .cis-wants { display: flex; flex-direction: column; gap: 8px; }
 .cis-want { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: 13px; }
 .cis-want > span { display: flex; flex-direction: column; gap: 2px; }
-.cis-s { font-size: 12px; color: var(--text-2); }
+.cis-s { display: block; margin-top: 2px; font-size: 12px; color: var(--text-2); } /* the Checkbox primitive wraps the label, so the old column rule on the span no longer applies: title and hint ran together */
 .cis-act { display: flex; justify-content: flex-end; gap: 8px; }
 .cis-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--text-3); }
 .cis-steps li { display: flex; align-items: center; gap: 8px; min-height: 16px; }
