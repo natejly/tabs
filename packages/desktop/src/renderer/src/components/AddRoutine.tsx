@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { buildCron, FREQUENCIES, pluginEvents, WEEKDAYS, type Frequency } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
-import { Field, Button } from '../ui'
+import { Field, Button, Checkbox } from '../ui'
 import { triggerFields } from './triggerFields'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
@@ -109,7 +109,7 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
       {reminderMode
         ? <p className="hint">The Bot sends this exact message at that time. No model run.</p>
         : <>
-            <label className="check"><input type="checkbox" checked={until} onChange={(e) => setUntil(e.target.checked)} /> Keep watching until done</label>
+            <Checkbox checked={until} onChange={(v) => setUntil(v)} label="Keep watching until done" />
             <p className="hint">Runs are silent unless the Bot decides you should know.</p>
           </>}
       <div className="row gap">

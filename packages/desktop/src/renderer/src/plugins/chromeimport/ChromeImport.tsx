@@ -5,7 +5,7 @@ import { api } from '../../api'
 import { useApp } from '../../context'
 import { confirmForget, confirmRevoke, confirmSensitive, consumeRenew, EXPIRY_OPTIONS, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, SENSITIVE_WARNING, SIGNIN_DONE, SIGNIN_LINK, signinHint, signinNeedsName, WARNING } from './lib'
 import { ErrorBanner } from '../../pages/common'
-import { askConfirm, Banner, Combobox, Field, Modal, useNow, Button } from '../../ui'
+import { askConfirm, Banner, Combobox, Field, Modal, useNow, Button, Checkbox } from '../../ui'
 
 /** Computer tab: import logins from Chrome on this Mac, then revoke or re-import them. */
 export function ChromeImport({ agent }: { agent: Agent }) {
@@ -135,7 +135,7 @@ function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId
                 <p className="hint">Banks, payments, password managers and other sign-in providers. Off by default.</p>
                 <ul className="plain">
                   {sensitiveOffered.map((o) => (
-                    <li key={o.site}><label><input type="checkbox" checked={chosen.includes(o.site)} onChange={(e) => setChosen((c) => (e.target.checked ? [...c, o.site] : c.filter((s) => s !== o.site)))} /> {o.site}</label></li>
+                    <li key={o.site}><Checkbox checked={chosen.includes(o.site)} onChange={(v) => setChosen((c) => (v ? [...c, o.site] : c.filter((s) => s !== o.site)))} label={<>{o.site}</>} /></li>
                   ))}
                 </ul>
               </details>
