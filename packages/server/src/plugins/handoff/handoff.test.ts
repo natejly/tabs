@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { buildHandoff, chipOf, joinMax } from './build.js'
+import { buildHandoff, failedOnly, joinMax } from './build.js'
 import type { HandoffData } from './build.js'
 
 const widgets = (es: Entry[]) => es.filter((e) => e.body.kind === 'widget' && e.body.type === 'handoff.summary')
@@ -73,6 +73,14 @@ test('an unverified write alone posts no card (the outcome is still recorded)', 
   const w = rig([[toolUse('t1', 'box_write_file', { path: '/home/box/a.txt', content: 'x' })], [text('Saved.')]])
   try {
     await w.say('m1', 'save a file')
+    assert.equal(widgets(w.entries()).length, 0)
+  } finally { w.cleanup() }
+})
+
+test('a run whose only step failed posts no card (the reply and the failed step are the record)', async () => {
+  const w = rig([[toolUse('t1', 'memory_note', {})], [text('That failed.')], [toolUse('t2', 'memory_note', {})], [text('Still failing.')]])
+  try {
+    await w.say('m1', 'remember it')
     assert.equal(widgets(w.entries()).length, 0)
   } finally { w.cleanup() }
 })
@@ -152,13 +160,12 @@ test('the outcome reaches the trace turn_end event and the turnDone hook; plain 
   } finally { cleanup() }
 })
 
-test('buildHandoff: an approved write that errors says what failed and why, not "Partly done"', () => {
+test('buildHandoff: a failed step with nothing else wrong is failed-only (no card); other open work keeps the card', () => {
   const d = buildHandoff({ outcome: 'partial', reasons: ['failed:box_write_file'], files: [], todos: [], failed: [{ name: 'box_write_file', input: { path: 'ux.txt', content: 'x' }, reason: 'EACCES: permission denied' }], asks: [] })
-  assert.equal(d.failedOnly, true)
   assert.match(d.notDone[0]!, /ux\.txt \(failed: EACCES: permission denied\)/)
-  assert.equal(chipOf(d), "Didn't finish")
-  // with other open work the card stays "Partly done"
+  assert.equal(failedOnly(d, 1), true)
   const e = buildHandoff({ outcome: 'partial', reasons: ['failed:box_write_file', 'todos'], files: [], todos: [{ id: 'a', content: 'ship it', status: 'pending' } as never], failed: [{ name: 'box_write_file', input: { path: 'ux.txt' } }], asks: [] })
-  assert.equal(e.failedOnly, undefined)
-  assert.equal(chipOf(e), 'Partly done')
+  assert.equal(failedOnly(e, 1), false)
+  const n = buildHandoff({ outcome: 'blocked', reasons: ['failed:x', 'question'], files: [], todos: [], failed: [{ name: 'x', input: {} }], asks: [] })
+  assert.equal(failedOnly(n, 1), false) // a run that needs the owner still gets its card
 })

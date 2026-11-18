@@ -26,7 +26,7 @@ const Handoff: FC<WidgetProps> = ({ data, state, act, createdAt }) => {
   const guard = (p: Promise<unknown>) => { setErr(null); p.catch((e) => setErr(errText(e))) }
   return (
     <Card label="Handoff">
-      {!(status === 'done' && files.length) && <Row><Chip tone={status === 'done' ? 'ok' : status === 'needs' ? 'bad' : undefined}>{data?.failedOnly ? "Didn't finish" : CHIP[status]}</Chip></Row>}
+      {!(status === 'done' && files.length) && <Row><Chip tone={status === 'done' ? 'ok' : status === 'needs' ? 'bad' : undefined}>{CHIP[status]}</Chip></Row>}
       {rows.filter(([, xs]) => xs.length).map(([k, xs]) => <Row key={k}><span className="wg-meta-line"><strong>{k}:</strong> {join(xs)}</span></Row>)}
       {files.map((f) => (
         <div key={f.id} className="wg-file">
