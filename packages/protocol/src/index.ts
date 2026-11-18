@@ -2418,7 +2418,7 @@ export interface CodeResult {
   ship?: { mode: 'pr' | 'branch'; why?: string }
   /** Parsed from the message (github.com/<o>/<r>/pull/<n>). */
   claimedPrUrl?: string
-  pr?: { url: string; number: number; state: 'open' | 'merged' | 'closed'; draft: boolean; checks: 'pending' | 'passed' | 'failed' | 'none'; verifiedAt: number }
+  pr?: { url: string; number: number; state: 'open' | 'merged' | 'closed'; draft: boolean; /** 'unknown': this forge's CI state is not read (Azure DevOps, Forgejo/Gitea), which is not the same as none. */ checks: 'pending' | 'passed' | 'failed' | 'none' | 'unknown'; verifiedAt: number }
   /** Plain sentences about the PR or why there is none. */
   prNote?: string
   reviewOn?: 'pr' | 'branch' | 'local'

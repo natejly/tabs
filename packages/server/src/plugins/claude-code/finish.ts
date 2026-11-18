@@ -44,7 +44,7 @@ export async function refreshPr(ctx: Ctx, id: string): Promise<void> {
   const r = s?.result
   const ref = r?.pr?.url ?? r?.claimedPrUrl ?? (r?.pushed ? s?.branch : undefined)
   if (!s || !r || !ref) return
-  const got = await viewPr(ref, fs.existsSync(s.cwd) ? s.cwd : undefined, s.ship?.forge)
+  const got = await viewPr(ref, fs.existsSync(s.cwd) ? s.cwd : repoOf(ctx, s.repoId)?.path, s.ship?.forge) // a removed worktree still has the repo's origin
   const fresh = cur(ctx, id)! // the record may have moved during the await
   fresh.result = { ...(fresh.result ?? r) }
   if (!got.ok) {

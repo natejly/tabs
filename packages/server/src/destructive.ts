@@ -230,3 +230,33 @@ const clobber = (argv: string[]): boolean => {
 /** Ask first only: the stricter tripwire. Any shell command that deletes or overwrites a file, even one plain file (`rm x`, `mv a b`, `echo > f`), not just the bulk/force shapes of `isDestructive`. */
 // ponytail: mv/cp/`>` cannot tell an existing target from a new one (the Mac's disk is not ours), so they all count; -n, `>>` and /dev sinks are the escapes. Not covered: interpreters (python, node, osascript), scripts, git rm, rsync, install, `>|` and `>&file` split by the tokeniser, ${VAR} and aliases.
 export const clobbersFiles = (cmd: string): boolean => overwritesByRedirect(cmd) || parse(cmd).some(clobber)
+
+// ---- `gh|glab|tea api`: reading vs writing, in every flag spelling (`-X PUT`, `-XPUT`, `--method=PUT`, `-fa=b`, `-Fa=b`, `--field=a=@f`, `--input=f`) ----
+const GET = /^get$/i
+/** Args after `api`: does any flag make it a write (non-GET method, or request fields / a request body)? */
+export const apiWriteFlags = (a: string[]): boolean =>
+  a.some((x, i) => (x === '-X' || x === '--method') && !GET.test(a[i + 1] ?? ''))
+  || a.some((x) => (/^-X./.test(x) && !/^-X(get)$/i.test(x)) || (/^--method=/.test(x) && !/^--method=get$/i.test(x)) || /^(-f|-F)./.test(x) || /^(-f|-F|--field|--raw-field|--input)$/.test(x) || /^(--field|--raw-field|--input)=/.test(x))
+const API_BARE = new Set(['--paginate', '--silent', '-i', '--include', '--slurp'])
+const API_VAL = new Set(['--jq', '-q', '--template', '-t', '--cache'])
+/**
+ * Allowlist: `api` is a pure read only with one endpoint, a GET (explicit or default) and these flags. Any other flag (-f/-F/--input, -H, --hostname, -R, a method other than GET in any spelling) is not.
+ * `a` = the args after `api`.
+ */
+export function apiReadOnly(a: string[]): boolean {
+  let endpoints = 0
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!
+    if (x === '-X' || x === '--method') { if (!GET.test(a[++i] ?? '')) return false; continue }
+    if (/^-XGET$/i.test(x) || /^--method=get$/i.test(x) || API_BARE.has(x)) continue
+    if (API_VAL.has(x)) { if (a[++i] === undefined) return false; continue }
+    if (/^--(jq|template|cache)=/.test(x)) continue
+    if (x.startsWith('-') || x.startsWith('@')) return false
+    if (++endpoints > 1) return false
+  }
+  return true
+}
+/** An API write to a merge endpoint or mutation (gh, GitLab, Gitea/Forgejo, Azure REST). `a` = args after `api` (or `rest` for az). */
+export const apiMergeWrite = (a: string[]): boolean =>
+  (apiWriteFlags(a) || a.some((x, i) => /^--(method|m)$/.test(x) && /^(put|post|patch)$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--method=(put|post|patch)$/i.test(x)))
+  && a.some((x) => /\/(pulls|merge_requests|pullrequests)\/\d+\/(merge|rebase)\b|\/merge-upstream\b|mergePullRequest|enablePullRequestAutoMerge|merge_when_pipeline_succeeds|auto_merge|\/pullrequests\/\d+/i.test(x))

@@ -152,7 +152,7 @@ test('az: PR by id, URL or branch; completed is merged, abandoned is closed; mis
   await withFake(async (f) => {
     const pr = { pullRequestId: 12, status: 'active', isDraft: true, sourceRefName: 'refs/heads/feat-x', repository: { webUrl: 'https://dev.azure.com/o/p/_git/r' } }
     f.pr('12', pr); f.azList('feat-x', [{ ...pr, pullRequestId: 11, status: 'abandoned' }, pr])
-    const want = { ok: true, pr: { url: 'https://dev.azure.com/o/p/_git/r/pullrequest/12', number: 12, state: 'open', draft: true, head: 'feat-x', checks: 'none' } }
+    const want = { ok: true, pr: { url: 'https://dev.azure.com/o/p/_git/r/pullrequest/12', number: 12, state: 'open', draft: true, head: 'feat-x', checks: 'unknown' } }
     assert.deepEqual(await FORGES.azure.view('12'), want)
     assert.deepEqual(await FORGES.azure.view('https://dev.azure.com/o/p/_git/r/pullrequest/12'), want)
     assert.deepEqual(await FORGES.azure.view('feat-x'), want) // the active one wins over an older abandoned one
@@ -176,7 +176,7 @@ test('tea: PR found in the repo list by number, URL or branch; WIP titles are dr
   await withFake(async (f) => {
     f.teaList([{ index: '9', state: 'open', head: 'feat-x', url: 'https://git.example.com/o/r/pulls/9', title: 'WIP: thing' }, { index: '8', state: 'merged', head: 'old', url: 'https://git.example.com/o/r/pulls/8', title: 'old' }, { index: '7', state: 'closed', head: 'older', url: 'https://git.example.com/o/r/pulls/7', title: 'x' }])
     const remote = { host: 'git.example.com', path: '/o/r' }
-    for (const ref of ['feat-x', '9', 'https://git.example.com/o/r/pulls/9']) assert.deepEqual(await FORGES.forgejo.view(ref, undefined, remote), { ok: true, pr: { url: 'https://git.example.com/o/r/pulls/9', number: 9, state: 'open', draft: true, head: 'feat-x', checks: 'none' } }, ref)
+    for (const ref of ['feat-x', '9', 'https://git.example.com/o/r/pulls/9']) assert.deepEqual(await FORGES.forgejo.view(ref, undefined, remote), { ok: true, pr: { url: 'https://git.example.com/o/r/pulls/9', number: 9, state: 'open', draft: true, head: 'feat-x', checks: 'unknown' } }, ref)
     const m = await FORGES.forgejo.view('old', undefined, remote)
     assert.ok(m.ok && m.pr.state === 'merged' && !m.pr.draft)
     const c = await FORGES.forgejo.view('7', undefined, remote)

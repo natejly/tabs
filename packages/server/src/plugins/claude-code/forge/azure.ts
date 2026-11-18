@@ -14,7 +14,7 @@ const toView = (j: AzPr): PrLookup => {
   if (typeof j.pullRequestId !== 'number' || typeof j.repository?.webUrl !== 'string') return { ok: false, missing: false, why: 'az returned something unexpected' }
   const st = String(j.status).toLowerCase()
   // ponytail: policy/build checks are not read (az repos pr policy list is a second call); checks show as none until measured against a real org.
-  return { ok: true, pr: { url: `${j.repository.webUrl}/pullrequest/${j.pullRequestId}`, number: j.pullRequestId, state: st === 'completed' ? 'merged' : st === 'abandoned' ? 'closed' : 'open', draft: !!j.isDraft, head: j.sourceRefName?.replace(/^refs\/heads\//, ''), checks: 'none' } }
+  return { ok: true, pr: { url: `${j.repository.webUrl}/pullrequest/${j.pullRequestId}`, number: j.pullRequestId, state: st === 'completed' ? 'merged' : st === 'abandoned' ? 'closed' : 'open', draft: !!j.isDraft, head: j.sourceRefName?.replace(/^refs\/heads\//, ''), checks: 'unknown' } }
 }
 
 const AZ_HOST = /^(dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)$/i
@@ -58,8 +58,20 @@ export const azure: Forge = {
   rule: azRule,
 }
 
-/** Only reading a pull request is allowed outright (and never with --debug/--verbose, which can print the bearer token); everything else stays with policy.ts's rule for az (it asks, outward). Creating asks too, except through the owner's start approval. */
+/**
+ * Only two read shapes are allowed outright: `az repos pr show --id N` and `az repos pr list`, with these flags and no `@` value (az expands `@file` into the value, which would read any file),
+ * and never --organization/--project/--repository or --debug/--verbose. Anything else returns undefined, so it asks (outward) under policy.ts's rule for az.
+ */
+const AZ_FLAGS: Record<string, 'v' | 'b'> = { '--id': 'v', '--detect': 'v', '--output': 'v', '-o': 'v', '--only-show-errors': 'b', '--status': 'v', '--top': 'v', '--source-branch': 'v', '--target-branch': 'v' }
 function azRule(a: string[]): RuleResult | undefined {
   if (a[0] !== 'repos' || a[1] !== 'pr' || !['show', 'list'].includes(a[2] ?? '')) return undefined
-  return a.some((x) => /^--(debug|verbose)$/.test(x)) ? { r: 'ask', why: 'az --debug can print credentials', out: true } : { r: 'allow', why: `az repos pr ${a[2]}` }
+  const seen = new Set<string>()
+  for (let i = 3; i < a.length; i++) {
+    const f = a[i]!, kind = Object.hasOwn(AZ_FLAGS, f) ? AZ_FLAGS[f] : undefined
+    if (!kind || seen.has(f)) return undefined
+    seen.add(f)
+    if (kind === 'v') { const v = a[++i]; if (v === undefined || v.startsWith('@') || v.startsWith('-')) return undefined }
+  }
+  if (a[2] === 'show' && !seen.has('--id')) return undefined
+  return { r: 'allow', why: `az repos pr ${a[2]}` }
 }

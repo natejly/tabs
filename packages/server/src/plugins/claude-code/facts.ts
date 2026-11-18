@@ -91,6 +91,6 @@ export function measuredLine(r: CodeResult | undefined): string {
 
 /** "PR: <url> · open · checks passed", or the note that says why there is none. */
 export function prLine(r: CodeResult | undefined): string | undefined {
-  if (r?.pr) return `PR: ${r.pr.url} · ${r.pr.state}${r.pr.draft ? ' (draft)' : ''} · ${r.pr.checks === 'none' ? 'no checks' : `checks ${r.pr.checks}`}`
+  if (r?.pr) return `PR: ${r.pr.url} · ${r.pr.state}${r.pr.draft ? ' (draft)' : ''} · ${r.pr.checks === 'none' ? 'no checks' : r.pr.checks === 'unknown' ? 'checks not read' : `checks ${r.pr.checks}`}`
   return r?.prNote
 }

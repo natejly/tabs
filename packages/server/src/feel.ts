@@ -2,7 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
-import { gitForceOrReset, parse, unwrap } from './destructive.js'
+import { apiMergeWrite, gitForceOrReset, parse, unwrap } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -186,21 +186,30 @@ const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
 
 const seq = (a: string[], ...w: string[]): boolean => a.some((_, i) => w.every((x, k) => a[i + k] === x))
 const flagOn = (a: string[], f: string): boolean => a.some((x, i) => x === f && !/^(false|no|0)$/i.test(a[i + 1] ?? '')) || a.some((x) => x.startsWith(`${f}=`) && !/=(false|no|0)$/i.test(x))
-/** `gh api` writes that merge or auto-merge: PUT .../pulls/N/merge, and the GraphQL mergePullRequest / enablePullRequestAutoMerge mutations. A plain GET of the merge status stays a read. */
-function ghApiMerge(a: string[]): boolean {
-  if (a[0] !== 'api') return false
-  const write = a.some((x, i) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--method=(?!get$)/i.test(x) || /^(-f|-F|--field|--raw-field|--input)(=|$)/.test(x) || /^-[fF]./.test(x))
-  return write && a.some((x) => /\/pulls\/\d+\/merge\b|mergePullRequest|enablePullRequestAutoMerge|\/merge-upstream\b/i.test(x))
-}
-/** Merge and repo deletion on the other forges' CLIs (glab, tea, az repos): owner-only like gh's. Leading flags (`-R x`) do not hide them. Any merge form floors, not just an admin one. */
-function forgeMergeOrDelete(name: string, a: string[]): boolean {
-  if (name === 'glab') return seq(a, 'mr', 'merge') || seq(a, 'repo', 'delete')
-  if (name === 'tea') return ['pulls', 'pull', 'pr', 'prs'].some((g) => seq(a, g, 'merge') || seq(a, g, 'm')) || ['repos', 'repo'].some((g) => seq(a, g, 'delete'))
+/** Merge (any form) on gh, glab, tea and az, by CLI and by API write: the owner's on every forge. Leading flags (`-R x`) do not hide the subcommand. */
+function mergeArgs(name: string, a: string[]): boolean {
+  const api = a.indexOf('api') >= 0 ? a.slice(a.indexOf('api') + 1) : undefined
+  if (api && ['gh', 'glab', 'tea'].includes(name) && apiMergeWrite(api)) return true
+  if (name === 'gh') return seq(a, 'pr', 'merge')
+  if (name === 'glab') return seq(a, 'mr', 'merge') || seq(a, 'mr', 'accept')
+  if (name === 'tea') return ['pulls', 'pull', 'pr', 'prs'].some((g) => seq(a, g, 'merge') || seq(a, g, 'm'))
   if (name === 'az') {
     const completes = a.some((x, i) => x === '--status' && /^completed$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--status=completed$/i.test(x)) || flagOn(a, '--auto-complete') || flagOn(a, '--bypass-policy') || flagOn(a, '--squash') || a.includes('--merge-commit-message')
-    return (seq(a, 'repos', 'pr', 'update') || seq(a, 'repos', 'pr', 'create')) && completes || seq(a, 'repos', 'delete')
+    const rest = a.indexOf('rest') >= 0 ? a.slice(a.indexOf('rest') + 1) : undefined
+    return (seq(a, 'repos', 'pr', 'update') || seq(a, 'repos', 'pr', 'create')) && completes || (!!rest && apiMergeWrite(rest))
   }
   return false
+}
+const repoDelete = (name: string, a: string[]): boolean => (name === 'gh' && a[0] === 'repo' && a[1] === 'delete') || (name === 'glab' && seq(a, 'repo', 'delete')) || (name === 'tea' && (seq(a, 'repos', 'delete') || seq(a, 'repo', 'delete'))) || (name === 'az' && seq(a, 'repos', 'delete'))
+/** Is this command a merge on any forge (for the card heading, which says merge rather than force-push). */
+export function mergeHit(cmd: string): boolean {
+  return parse(cmd).some((argv) => {
+    const u = unwrap(argv)
+    if (!u) return false
+    const name = u.name.toLowerCase()
+    if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) { const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)); return i >= 0 && i + 1 < u.args.length && mergeHit(u.args[i + 1]) }
+    return name === 'eval' ? mergeHit(u.args.join(' ')) : mergeArgs(name, u.args)
+  })
 }
 
 /** A git force push (--force*, -f, +refspec) or hard reset in any simple command, through wrappers, sh -c, eval, $(...) and `\git`; shared with Claude Code's `dangerous`. */
@@ -210,11 +219,7 @@ export function forceOrReset(cmd: string): boolean {
     if (!u) return false
     const name = u.name.toLowerCase()
     if (name === 'git') return gitForceOrReset(u.args)
-    if (name === 'gh') {
-      const a = u.args
-      return seq(a, 'pr', 'merge') || (a[0] === 'repo' && a[1] === 'delete') || ghApiMerge(a) // merge is the owner's on every forge: any `pr merge` form (--auto, --squash, --rebase, --merge, -d, --admin)
-    }
-    if (forgeMergeOrDelete(name, u.args)) return true
+    if (mergeArgs(name, u.args) || repoDelete(name, u.args)) return true // merge is the owner's on every forge, in every form
     if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
       const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
       return i >= 0 && i + 1 < u.args.length && forceOrReset(u.args[i + 1])
