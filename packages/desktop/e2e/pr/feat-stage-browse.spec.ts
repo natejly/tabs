@@ -130,7 +130,8 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   await sheet.getByRole('button', { name: 'Hand off' }).click()
   await expect(sheet).toHaveCount(0)
   // the page is now the Bot's: a tab with the Bot's face (its Stage came with the hand-off), with the Bot's control area and Take back
-  await showChat(page).catch(() => {})
+  // 900px: a hand-off brings the Bot's chat back first (the Stage had the window), so open the Stage again to see the tab
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
   const handed = page.locator('.bs-tab[data-kind="browser"]')
   await expect(handed).toBeVisible()
   await handed.locator('.bs-body').click()
