@@ -67,7 +67,8 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
     { label: 'Download', icon: 'arrowIn', onSelect: () => void download() },
     { label: saved ? 'Added to Files' : 'Add to Files', icon: 'plus', onSelect: () => { if (!saved) void save() } },
   ] : []
-  const body = gone ? <ViewerGone kind={isAtt ? 'attachment' : 'file'} />
+  const restore = () => { if (f?.agentId) void api.restoreTrash(f.agentId, item.id, f.ownerKind === 'crew' ? 'crew' : undefined).then(() => load()).catch((e) => setErr(errText(e))) }
+  const body = gone ? <ViewerGone kind={isAtt ? 'attachment' : 'file'} onRestore={!isAtt && f?.agentId ? restore : undefined} />
     : err && !f ? <ViewerError name={title} message={err} onRetry={() => void load()} onDownload={undefined} />
     : !f ? <ViewerLoading name={title} agentId={owner} />
     : view === 'pdf' ? <PdfView load={loadBlob} text={f.text} bar={slot} />
