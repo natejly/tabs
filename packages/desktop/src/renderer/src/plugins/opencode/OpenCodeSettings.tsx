@@ -21,13 +21,15 @@ export function OpenCodeSettings() {
   const badge = st ? openCodeBadge(st) : null
   return (
     <>
-      <SettingRow label="Coding engine" setting="models.coding-engine" desc="Which CLI runs your Bots' coding sessions. A Bot can pick its own in its settings.">
-        {(id) => (
-          <select id={id} value={st?.defaultEngine ?? 'claude-code'} disabled={!st || busy} onChange={(e) => void run(() => api.setCodingEngine(e.target.value as CodeEngineId), (s) => s)}>
-            {CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}
-          </select>
-        )}
-      </SettingRow>
+      <div className="card" role="group" aria-label="Coding engine">
+        <SettingRow label="Coding engine" setting="models.coding-engine" desc="Which CLI runs your Bots' coding sessions. A Bot can pick its own in its settings.">
+          {(id) => (
+            <select id={id} value={st?.defaultEngine ?? 'claude-code'} disabled={!st || busy} onChange={(e) => void run(() => api.setCodingEngine(e.target.value as CodeEngineId), (s) => s)}>
+              {CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}
+            </select>
+          )}
+        </SettingRow>
+      </div>
       <div className="card" role="group" aria-label="OpenCode" data-setting="models.opencode">
         <div className="row gap">
           <strong className="grow">OpenCode</strong>

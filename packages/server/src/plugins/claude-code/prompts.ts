@@ -271,7 +271,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
     input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input),
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
-    ...(m?.by === 'model' ? { card: { model: { decision: m.decision, reason: m.reason, by: m.by } } } : {}),
+    card: { folded: true, ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
     signal, source: rec.source,
     onAsk: (approvalId) => {
