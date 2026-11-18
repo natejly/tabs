@@ -10,6 +10,7 @@ import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { engineFor, pickEngine } from '../claude-code/engines.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
+import claudeCode from '../claude-code/index.js'
 import { mem } from '../claude-code/memory.js'
 import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
 import { events, sessions, type Rec } from '../claude-code/store.js'
@@ -642,4 +643,23 @@ test('killGroup: a command in its own process group dies with the worker', async
   } finally { for (const p of [child, parent.pid!]) try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
 })
 
-test.todo('attended-only per turn: a routine or heartbeat `code message` to an owner-started Cursor session is refused (waits on the shared guard and CodeEngine.attendedOnly from #1046)')
+for (const source of ['routine', 'heartbeat', 'agent']) {
+  for (const action of ['message', 'finish']) {
+    test(`attended-only per turn: a ${source} turn's code ${action} to an owner-started Cursor session is refused, and nothing is sent`, async () => {
+      fs.rmSync(logFile, { force: true })
+      const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [claudeCode])
+      try {
+        assert.equal(engineFor({ engine: 'cursor' })!.attendedOnly, true)
+        const agentId = ctx.agents.ensureMain().id
+        const rec = newRec(agentId, '/tmp', { engine: 'cursor', state: 'idle', source: 'user' })
+        sessions(ctx).put(rec)
+        const tool = ctx.plugins.get('claude-code')!.tools.find((x) => x.name === 'code')!
+        const agent = ctx.agents.get(agentId)!
+        const tc = { ctx, source, signal: new AbortController().signal, t: { agent, tAgentId: agentId, tSessionId: agent.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source } } as never
+        await assert.rejects(Promise.resolve(tool.run({ action, session: rec.id, prompt: 'keep going' }, tc)), /only you can send it work/)
+        assert.equal(sessions(ctx).get(rec.id)!.state, 'idle') // not resumed
+        assert.ok(!lines().some((l) => l.create || l.send)) // no worker work
+      } finally { cleanup() }
+    })
+  }
+}
