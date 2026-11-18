@@ -1825,6 +1825,10 @@ export interface DesktopApi {
     passwords: { list(): Promise<OwnerLoginInfo[]>; remove(id: string): Promise<void>; removeAll(): Promise<void> }
     /** The saved logins that match the page in this Browser tab (main reads the address itself). */
     autofill: { list(guestId: number): Promise<OwnerLoginInfo[]>; fill(guestId: number, id: string): Promise<{ ok: boolean; error?: string }> }
+    /** Does the page in this Browser tab show a sign-in form (true or false; main looks, the page's text never leaves it). */
+    loginForm(guestId: number): Promise<boolean>
+    /** Brings only this page's site (its cookies and saved logins) from a Chrome profile. Owner gesture; main reads the page's address itself. */
+    runSite(guestId: number, profile: string): Promise<{ ok: true; cookies: number; passwords: number } | { ok: false; error: string }>
     sites(query: string): Promise<OwnerSite[]>
     /** The bookmarks-bar items only, in Chrome's order (the Open box's favorites). Empty until a Bookmarks import that carries the bar flag. */
     favorites(): Promise<OwnerSite[]>
