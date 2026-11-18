@@ -14,11 +14,19 @@ const showDevTools = (wc: WebContents): void => {
 }
 export const toggleDevTools = (wc: WebContents): void => { if (wc.isDevToolsOpened()) wc.closeDevTools(); else showDevTools(wc) }
 
+/** A Bot drives its tab over CDP (right-click, keys), which must never pop a menu or DevTools on the owner's screen. isFocused() cannot tell (Bot focus emulation makes guest and window report focused), so a Bot tab's wc.debugger.sendCommand (the relay's only way in) stamps every Input.*, and menus and the DevTools key are ignored for a moment after. The Bot is held while the owner has taken over, so the owner's own input never follows a stamp. */
+const driven = new WeakMap<WebContents, number>()
+const ownerHere = (wc: WebContents, bot: boolean): boolean => !bot || Date.now() - (driven.get(wc) ?? 0) > 1500
+
 /** Right-click menu and the DevTools shortcut for one Browser-tab guest (owner or Bot). Called once per guest from web.ts. */
 export function installWebMenu(wc: WebContents, bot: boolean): void {
+  if (bot) {
+    const send = wc.debugger.sendCommand.bind(wc.debugger)
+    wc.debugger.sendCommand = ((method: string, ...a: unknown[]) => { if (method.startsWith('Input.')) driven.set(wc, Date.now()); return (send as (m: string, ...r: unknown[]) => Promise<unknown>)(method, ...a) }) as typeof wc.debugger.sendCommand
+  }
   wc.on('context-menu', (_e, p) => {
     const host = wc.hostWebContents, win = host && !host.isDestroyed() ? BrowserWindow.fromWebContents(host) : null
-    if (!win) return
+    if (!win || !ownerHere(wc, bot)) return
     const items = webMenuItems(p, { bot, canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() })
     const open = (url: string) => { if (!host!.isDestroyed()) host!.send('web:open', { guestId: wc.id, url }) }
     const run: Record<string, () => void> = {
@@ -32,5 +40,5 @@ export function installWebMenu(wc: WebContents, bot: boolean): void {
     const tpl = (i: MenuItem): MenuItemConstructorOptions => i.separator ? { type: 'separator' } : { label: i.label, enabled: i.enabled !== false, click: () => (i.id.startsWith('spell:') ? wc.replaceMisspelling(p.dictionarySuggestions[Number(i.id.slice(6))]!) : run[i.id]?.()) }
     Menu.buildFromTemplate(items.map(tpl)).popup({ window: win })
   })
-  wc.on('before-input-event', (e, input) => { if (isDevToolsKey(input, process.platform === 'darwin')) { e.preventDefault(); toggleDevTools(wc) } })
+  wc.on('before-input-event', (e, input) => { if (isDevToolsKey(input, process.platform === 'darwin') && ownerHere(wc, bot)) { e.preventDefault(); toggleDevTools(wc) } })
 }
