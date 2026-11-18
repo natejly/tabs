@@ -14,7 +14,7 @@ import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Crewmate } from './crewmate/Crewmate'
 import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
-import { askConfirm, Field, Modal, Spinner, Switch, Button, Tip, Checkbox } from '../ui'
+import { askConfirm, Field, Modal, Spinner, Switch, Button, Tip, Checkbox, Tabs } from '../ui'
 import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
@@ -408,13 +408,7 @@ export function BotEditor() {
       }
     >
       <form id="bot-editor" className="stack gap-4 ed" style={{ '--ed': tint } as CSSProperties} onSubmit={submit}>
-        <div className="tabs" role="tablist">
-          {(['general', 'proactivity', ...(existing ? (['memory', 'routines', 'spending'] as const) : []), ...(devMode && existing ? (['computer', 'context'] as const) : [])] as const).map((t) => (
-            <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-              {TAB_LABEL[t]}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Bot sections" value={tab} onChange={setTab} tabs={(['general', 'proactivity', ...(existing ? (['memory', 'routines', 'spending'] as const) : []), ...(devMode && existing ? (['computer', 'context'] as const) : [])] as const).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
 
         {tab === 'general' && (
           <>

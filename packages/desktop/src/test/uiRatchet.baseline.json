@@ -1,7 +1,7 @@
 {
   "buttons": {
     "components/Bench.tsx": 1,
-    "components/BotEditor.tsx": 6,
+    "components/BotEditor.tsx": 5,
     "components/BotFiles.tsx": 2,
     "components/BotId.tsx": 1,
     "components/BotIdGallery.tsx": 1,
@@ -82,9 +82,7 @@
     "plugins/docs/DocCard.tsx": 1,
     "plugins/docs/ImageView.tsx": 1,
     "plugins/docs/LiveDoc.tsx": 1,
-    "plugins/docs/SheetView.tsx": 1,
     "plugins/files/widgets.tsx": 1,
-    "plugins/genui/GenUi.tsx": 1,
     "plugins/genui/data.tsx": 1,
     "plugins/genui/safe.tsx": 1,
     "plugins/google/calview.tsx": 3,

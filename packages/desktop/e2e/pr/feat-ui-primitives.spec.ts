@@ -212,6 +212,36 @@ test('bare dialog: no header, the caller class draws the panel, focus goes to th
   await expect(opener).toBeFocused()
 })
 
+test('tabs: tablist, one tab stop, arrows and Home/End select, disabled skipped, underline on the selected tab', async ({ page }) => {
+  const list = page.getByRole('tablist', { name: 'Gallery tabs' })
+  expect(await list.getByRole('tab').first().evaluate((e) => getComputedStyle(e).height)).toBe('32px')
+  expect(await list.locator('[tabindex="0"]').count()).toBe(1)
+  const one = list.getByRole('tab', { name: 'One' })
+  await focusByKeyboard(page, one)
+  expect(await one.evaluate((e) => getComputedStyle(e).outlineWidth)).toBe('2px')
+  await page.keyboard.press('ArrowRight')
+  await expect(list.getByRole('tab', { name: 'Two' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('p-tab')).toHaveText('two')
+  await page.keyboard.press('ArrowRight') // Three is disabled
+  await expect(list.getByRole('tab', { name: 'Four' })).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('ArrowRight') // wraps to One
+  await expect(one).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('End'); await expect(page.getByTestId('p-tab')).toHaveText('four')
+  await page.keyboard.press('Home'); await expect(page.getByTestId('p-tab')).toHaveText('one')
+  await expect(one).toHaveAttribute('aria-controls', 'p-panel')
+})
+
+test('select option groups: headings, flat keyboard order, grouped roles', async ({ page }) => {
+  const sel = page.getByRole('combobox', { name: 'Grouped' })
+  await sel.focus(); await page.keyboard.press('Enter')
+  const list = page.getByRole('listbox')
+  await expect(list.getByRole('group', { name: 'Bots' }).getByRole('option')).toHaveText(['Pebble', 'Kite'])
+  await expect(list.getByRole('group', { name: 'Crews' }).getByRole('option')).toHaveText(['Rowers'])
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown') // Pebble -> Kite -> Rowers
+  await page.keyboard.press('Enter')
+  await expect(sel).toContainText('Rowers')
+})
+
 test('segmented: radiogroup, one tab stop, arrows move and select, disabled skipped, 32/24 sizes, icons when narrow', async ({ page }) => {
   const g = page.getByRole('radiogroup', { name: 'View', exact: true })
   expect(await css(g, ['height', 'borderRadius', 'paddingTop'])).toEqual({ height: '32px', borderRadius: '8px', paddingTop: '4px' })

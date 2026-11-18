@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Checkbox, Combobox, ContextMenu, Dialog, Menu, MenuTrigger, Popover, PopoverTrigger, RadioGroup, SegmentedControl, Select, Switch, Tooltip } from '../ui/index'
+import { Button, Tabs, Checkbox, Combobox, ContextMenu, Dialog, Menu, MenuTrigger, Popover, PopoverTrigger, RadioGroup, SegmentedControl, Select, Switch, Tooltip } from '../ui/index'
 import type { MenuEntry } from '../ui/index'
 import { askConfirm, ConfirmHost } from '../ui'
 import { useRef } from 'react'
@@ -20,6 +20,8 @@ export function PrimitivesGallery() {
   const [radio, setRadio] = useState('auto')
   const [dlg, setDlg] = useState<null | 'sm' | 'md' | 'lg'>(null)
   const [bare, setBare] = useState(false)
+  const [tab, setTab] = useState('one')
+  const [grp, setGrp] = useState('b1')
   const [menu, setMenu] = useState(false)
   const [pt, setPt] = useState<{ x: number; y: number } | null>(null)
   const [pop, setPop] = useState(false)
@@ -68,6 +70,11 @@ export function PrimitivesGallery() {
         <div style={{ width: 200 }}><Combobox label="Timezone" value={zone} options={ZONES} onChange={setZone} /></div>
         <div style={{ width: 200 }}><Combobox label="Stored" value="gpt-4o-old" options={ZONES} onChange={setZone} /></div>
         <span data-testid="p-pick">{model}|{zone}</span>
+      </section>
+      <section style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+        <Tabs label="Gallery tabs" value={tab} onChange={setTab} panelId="p-panel" tabs={[{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }, { value: 'three', label: 'Three', disabled: true }, { value: 'four', label: 'Four' }]} />
+        <span id="p-panel" role="tabpanel" data-testid="p-tab">{tab}</span>
+        <div style={{ width: 200 }}><Select label="Grouped" value={grp} onChange={setGrp} options={[{ value: 'b1', label: 'Pebble', group: 'Bots' }, { value: 'b2', label: 'Kite', group: 'Bots' }, { value: 'c1', label: 'Rowers', group: 'Crews' }]} /></div>
       </section>
       <section style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
         <Checkbox checked={all} indeterminate={!all && sw} onChange={setAll} label="Select all" />
