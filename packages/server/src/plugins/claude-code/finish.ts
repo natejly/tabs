@@ -1,10 +1,10 @@
 import fs from 'node:fs'
-import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { viewPr } from './gh.js'
 import { gather } from './facts.js'
-import { BRANCH_NAME, git, worktreeParent } from './git.js'
+import { BRANCH_NAME, git } from './git.js'
+import { ownWorktree } from './ship.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
 import { config, env as clock, repoOf, sessions, type Rec } from './store.js'
 
@@ -21,7 +21,7 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   const keep = (why: string): void => { r.worktreeKept = why; save(ctx, s, true) }
   if (!fs.existsSync(s.cwd)) { r.worktreeGone = true; delete r.worktreeKept; return save(ctx, s, true) }
   const repo = repoOf(ctx, s.repoId)
-  if (!repo || !s.branch || !BRANCH_NAME.test(s.branch) || s.cwd === repo.path || !(s.cwd.includes('/worktrees/') || s.cwd.startsWith(worktreeParent(repo, config(ctx)) + path.sep))) return keep('it is not a task worktree Boathouse made')
+  if (!repo || !s.branch || !BRANCH_NAME.test(s.branch) || s.cwd === repo.path || !ownWorktree(s)) return keep('it is not a task worktree Boathouse made')
   const f = await gather({ cwd: s.cwd, branch: s.branch, ship: s.ship, prev: s.result, now: clock.now(), fallbackBase: repo.base, noPr: true })
   if (f.dirty === undefined || f.commitsAhead === undefined) return keep('git could not be read to check it')
   if (f.dirty) return keep('uncommitted changes')
