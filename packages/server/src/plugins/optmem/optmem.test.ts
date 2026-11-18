@@ -273,14 +273,14 @@ test('supersede: old line stays in the log, hidden from wake, recall and list; i
 test('migration: profile text becomes shared lines once (lines, then sentences, <=280 bytes)', async () => {
   await withCtx([], async ({ ctx }) => {
     const long = Array.from({ length: 12 }, (_, i) => `Sentence number ${i} is here.`).join(' ')
-    ctx.settings.put({ loop: { profile: `Name: Ada\n- Lives in Lisbon\n\n${long}` } })
+    ctx.settings.put({ loop: { profile: `Name: Ada\n- Lives in Lisbon\n\n${long}` } }, 'owner')
     kvSet(ctx.db, 'memory.owner_migrated', '')
     migrateMemory(ctx)
     const l = mem(ctx).list(OWNER)
     assert.deepEqual(l.slice(0, 2).map((m) => m.text), ['Name: Ada', 'Lives in Lisbon'])
     assert.ok(l.length > 3 && l.every((m) => Buffer.byteLength(m.text) <= ENTRY_BYTES && m.by === 'owner'))
     migrateMemory(ctx)
-    ctx.settings.put({ loop: { profile: 'Changed later' } })
+    ctx.settings.put({ loop: { profile: 'Changed later' } }, 'owner')
     migrateMemory(ctx)
     assert.equal(mem(ctx).len(OWNER), l.length) // guarded by the flag
   })

@@ -77,7 +77,7 @@ test('scoped ctx stays warn-only: safety writes apply, approvals returns the rea
   try {
     const warns: string[] = []
     const s = scoped(ctx, (_p, k) => void warns.push(k))
-    assert.doesNotThrow(() => s.settings.put({ trustedDomains: ['example.com'] }))
+    assert.doesNotThrow(() => s.settings.put({ trustedDomains: ['example.com'] }, 'owner'))
     assert.deepEqual(ctx.settings.get().trustedDomains, ['example.com'])
     const id = ctx.agents.ensureMain().id
     assert.doesNotThrow(() => s.agents.update(id, { skipPermissions: true }))
