@@ -123,7 +123,7 @@
   --dur-hover: 120ms;
   --lift: 0px;
   --rail-w: 76px;
-  --col-w: 720px;
+  --col-w: 960px;
   --bot: #8e8cf8; --bot-contrast: #0b0b10; --bot-tint: color-mix(in srgb, var(--bot) 22%, transparent); --bot-ring: color-mix(in srgb, var(--bot) 40%, transparent); /* per-Bot color: lib/botColor.ts overrides these on .app; lavender until then */
   --bot-strong-d: #9391f8; --bot-strong-l: #7270c6;
   color-scheme: dark;
@@ -1019,7 +1019,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .viewer-body:has(> .chunk-scroll), .editor-prev:has(> .chunk-scroll) { overflow: hidden; }
 .viewer-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
 .viewer-source { margin: 0; padding: var(--s-2) var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
-.viewer-doc { padding: var(--s-5) clamp(var(--s-4), 6%, var(--s-12)); flex: 1 0 auto; box-sizing: border-box; width: calc(100% - 2 * var(--s-3)); max-width: 88ch; margin-inline: auto; border-radius: var(--radius-md); } /* the page: one white sheet, centred, the same in view and edit; in a column pane, short docs still fill the height */
+.viewer-doc { padding: var(--s-5) clamp(var(--s-4), 4%, var(--s-8)); flex: 1 0 auto; box-sizing: border-box; width: calc(100% - 2 * var(--s-3)); max-width: 140ch; margin-inline: auto; border-radius: var(--radius-md); } /* the page: one white sheet, centred, the same in view and edit; in a column pane, short docs still fill the height */
 .viewer-cols { flex: 1; min-height: 0; display: flex; }
 .viewer-cols > .viewer-body { flex: 1; min-width: 0; padding-bottom: var(--s-3); }
 .viewer-history-bar { padding: var(--s-2) var(--s-3); align-items: center; flex-wrap: wrap; }
@@ -2048,7 +2048,7 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub-user { align-items: flex-end; }
 .bubbles .bub-agent { align-items: flex-start; }
 .bubbles .bub:not(.bub-tail) { margin-bottom: calc(4px - var(--chat-gap, var(--s-5))); } /* same-sender bubbles 4px apart; gap is the speaker-change spacing (20 outside .chat, 12 in it) */
-.bubbles .bub > div { max-width: min(70%, 720px); min-width: 0; text-align: left; }
+.bubbles .bub > div { max-width: min(70%, var(--col-w)); min-width: 0; text-align: left; }
 .bubbles .bub-user .bubble.user { border-radius: 18px; max-width: none; }
 .bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--s-1); }
 /* owner bubble in the chat's Bot color; vars set inline from bubblePair (fg is AA on bg) */

@@ -12,7 +12,7 @@ test('composer, bubbles, one column, whole-px type', async ({ page, env, theme }
   await page.waitForTimeout(300)
   const rest = await page.locator('.composer').evaluate((c) => { const s = getComputedStyle(c); const b = c.getBoundingClientRect(); const send = c.querySelector('.btn.send') as HTMLElement; const sb = send.getBoundingClientRect(); return { h: b.height, w: b.width, r: s.borderRadius, shadow: s.boxShadow, border: s.borderColor, sendW: sb.width, sendH: sb.height, sendR: getComputedStyle(send).borderRadius } })
   expect(rest).toMatchObject({ h: 48, r: '16px', shadow: 'none', sendW: 32, sendH: 32, sendR: '8px' })
-  expect(rest.w).toBe(720)
+  expect(rest.w).toBe(960)
   await area.focus()
   await page.waitForTimeout(300)
   const focus = await page.locator('.composer').evaluate((c) => { const s = getComputedStyle(c); const t = getComputedStyle(c.querySelector('textarea')!); return { shadow: s.boxShadow, border: s.borderColor, ta: [t.outlineStyle, t.boxShadow, t.backgroundColor] } })
@@ -30,9 +30,9 @@ test('composer, bubbles, one column, whole-px type', async ({ page, env, theme }
   expect(b.bot).toMatchObject({ bw: '0px', r: '16px', lh: '22px', fs: '15px' })
   expect(b.own).toMatchObject({ bw: '0px', r: '16px', lh: '22px' })
   expect(b.own.bg).not.toBe(b.bot.bg)
-  expect(b.botW).toBeLessThanOrEqual(720)
+  expect(b.botW).toBeLessThanOrEqual(960)
   expect(Math.abs(b.botLeft - b.comp)).toBeLessThanOrEqual(1) // one shared left edge
-  expect(b.col.width).toBe(720)
+  expect(b.col.width).toBe(960)
 
   // a run of Bot bubbles: 2px apart, 4px where they join, full 16 at the ends (synthetic neighbour: the fake model replies in one bubble)
   const run = await page.evaluate(() => {
