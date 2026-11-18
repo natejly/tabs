@@ -34,7 +34,7 @@ const tabs = (page: Page) => page.locator('.bs-tab')
 const tab = (page: Page, t: string) => page.locator('.bs-tab', { hasText: t })
 async function newPage(page: Page): Promise<void> {
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
 }
 async function pickBot(page: Page, name: string): Promise<void> {
@@ -48,10 +48,10 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+i`)
-  await expect(page.locator('.bs')).toHaveCount(0) // nothing open: the empty Browser state, no strip
+  await expect(page.locator('.bs-list')).toHaveCount(0) // nothing open: no tabs (just the +)
   await newPage(page); await newPage(page); await newPage(page)
   await expect(tabs(page)).toHaveCount(3)
-  expect((await tabs(page).first().boundingBox())!.height).toBe(30)
+  expect((await tabs(page).first().boundingBox())!.height).toBe(28)
   expect((await tabs(page).first().boundingBox())!.width).toBeLessThanOrEqual(200)
   await expect(page.getByRole('tablist', { name: 'Browser tabs' })).toBeVisible()
   await expect(page.locator('.bs [role="tab"][aria-selected="true"]')).toHaveCount(1)
@@ -60,7 +60,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
 
   // + opens the Open box into a new page
   await page.getByRole('button', { name: 'New tab' }).click()
-  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
   await expect(tabs(page)).toHaveCount(4)
 
@@ -75,7 +75,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   // Ctrl+Tab steps to the next tab in strip order, Ctrl+Shift+Tab back
   const sel = async () => page.locator('.bs-tab.on').getAttribute('data-tab-id')
   const first = (await ids())[0]!
-  await tabs(page).first().locator('.bs-body').click()
+  if (!(await tabs(page).first().evaluate((e) => e.classList.contains('on')))) await tabs(page).first().locator('.bs-body').click() // the active page tab is the address field: its click would open the Open box
   expect(await sel()).toBe(first)
   await page.keyboard.press('Control+Tab')
   expect(await sel()).toBe((await ids())[1])
@@ -88,18 +88,15 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   await tabs(page).nth(1).click({ button: 'middle' })
   await expect(tabs(page)).toHaveCount(2)
 
-  // many tabs shrink to 64px, then the strip scrolls
-  const more = vp.width < 1000 ? 24 : 14 // at 900 the idle tabs are 40px favicons, so it takes more of them to fill the strip
+  // many tabs shrink to 32px favicon chips, then the strip scrolls and a chevron lists them all
+  const more = 16
   for (let i = 0; i < more; i++) await newPage(page)
   await expect(tabs(page)).toHaveCount(2 + more)
-  const w = await tabs(page).first().evaluate((e) => e.getBoundingClientRect().width)
-  expect(w).toBeGreaterThanOrEqual(vp.width < 1000 ? 39.5 : 63.5)
+  const idle = tabs(page).filter({ hasNot: page.locator('.on') }).first()
+  expect((await idle.boundingBox())!.width).toBeGreaterThanOrEqual(31.5)
+  await expect(page.getByRole('button', { name: 'All tabs' })).toBeVisible()
   const list = page.getByRole('tablist', { name: 'Browser tabs' })
   expect(await list.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
-  if (vp.width < 1000) { // 900: favicons, the active tab keeps its title
-    const off = tabs(page).filter({ hasNot: page.locator('.on') }).first()
-    expect((await off.boundingBox())!.width).toBeLessThanOrEqual(41)
-  }
 })
 
 test('Bot tabs: face, locked tab with a Bot underline while it drives, one toolbar, the action ring and caption on the page, Steps, hover hint, ⓘ, Stop', async ({ page, env, theme, size: vp }) => {
@@ -203,7 +200,7 @@ test('Bot tabs: face, locked tab with a Bot underline while it drives, one toolb
 
   // Your own tabs stay fully usable while the Bot drives; the Bot's tab is the one locked.
   await tab(page, 'New page').first().locator('.bs-body').click()
-  await expect(page.locator('.stage-item[data-kind="web"]:not(.kept) .web-bar')).toBeVisible()
+  await expect(page.locator('.top-rail .bs-tab.field')).toBeVisible() // your page: its address is the active tab
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept) .web-view')).toBeVisible()
   await botTab.locator('.bs-body').click()
 
@@ -281,10 +278,6 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   await expect(page.locator('.stage-item[data-kind="botweb"]:not(.kept)')).toHaveCount(0)
   await expect(page.locator('.stage-empty')).toBeVisible()
   await expect(page.locator('.stage-empty')).toContainText('Nothing open')
-  await page.locator('.top-rail .sw-btn').click()
-  const menu = page.getByRole('menu', { name: 'Open on the Stage' })
-  await expect(menu.getByRole('group', { name: 'Bots are using' })).toContainText('Fixture a')
-  await page.keyboard.press('Escape')
   // your own page shows for any Bot; B's own tabs would join it
   await newPage(page)
   await expect(tabs(page)).toHaveCount(1)
@@ -332,11 +325,10 @@ test('focus stays in the Open box and the hand-off sheet; the switcher never run
   // a file with a long name makes the switcher wide: it gives way, Open keeps its place
   await box.getByRole('combobox').fill('extra-2')
   await box.getByRole('option').filter({ hasText: 'extra-2.md' }).click()
-  const sw = page.locator('.top-rail .sw-btn'), open = page.locator('.top-rail .stage-open')
-  await expect(sw).toBeVisible()
-  const a = (await sw.boundingBox())!, b = (await open.boundingBox())!
-  expect(a.x + a.width).toBeLessThanOrEqual(b.x + 0.5)
-  expect(b.width).toBeGreaterThanOrEqual(32)
+  const plus = page.locator('.top-rail .bs-new'), layout = page.locator('.top-rail .tr-layout')
+  await expect(plus).toBeVisible()
+  const a = (await plus.boundingBox())!, b = (await layout.boundingBox())!
+  expect(a.x + a.width).toBeLessThanOrEqual(b.x + 0.5) // + keeps its place left of the controls
   // the hand-off sheet: Tab and Shift+Tab wrap inside it
   await newPage(page)
   await gotoUrl(page, `http://127.0.0.1:${port}/`)

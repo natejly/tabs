@@ -47,7 +47,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   const botItem = page.locator('.stage-item[data-kind="botweb"]')
   const active = () => page.locator('.chat-stage').getAttribute('data-stage') // whether the Stage is showing
   /** Show an item by title from the switcher (the menu closes on pick). */
-  const show = async (title: string) => { await page.locator('.sw-btn').first().click(); await page.getByRole('menu', { name: 'Open on the Stage' }).locator('.sw-pick', { hasText: title }).click() }
+  const show = async (title: string) => { if (await active() !== 'on') await page.keyboard.press('ControlOrMeta+i'); await page.locator('.top-rail .bs-tab', { hasText: title }).locator('[role="tab"]').first().click() }
 
   /** Sends a prompt, approves what the Bot asks (a loopback address is never pre-trusted), and waits for the run to end. */
   const run = async (text: string) => {
@@ -67,7 +67,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await page.locator('.cs-chat').waitFor() // the rail opens the selected Bot's chat; let it settle
   const focusedBefore = await active()
   await run('bt open the page')
-  await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /1 open/, { timeout: 20_000 }) // listed under "Bots are using"; a background page is not mounted until shown
+  await expect(page.getByTestId('pages-chip')).toContainText('1 page', { timeout: 20_000 }) // the Bot has one page open; a background page is not mounted until shown
   expect(await active(), 'a Bot page never steals focus').toBe(focusedBefore)
   expect(loads['/']).toBe(1)
   const outs = await outputs()
@@ -135,7 +135,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
 
   // 5. The owner's own Browser tab keeps its page when it is not shown (kept mounted, not reloaded).
   await page.keyboard.press('ControlOrMeta+t')
-  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await gotoUrl(page, `http://127.0.0.1:${port}/owner`)
   const tab = (t: string) => page.locator('.bs-tab', { hasText: t }).locator('.bs-body')
   await expect(tab('Owner Fixture')).toBeVisible({ timeout: 20_000 })
