@@ -28,7 +28,7 @@ function setup() {
   sent.length = 0
   const cast = new Cast()
   const { ctx, cleanup } = makeCtx(cast, new FakeBox(), [sender])
-  ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' } }) // an untainted send runs unasked; a tainted one still asks
+  ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' } }, 'owner') // an untainted send runs unasked; a tainted one still asks
   ctx.plugins.start()
   const main = ctx.agents.ensureMain()
   const bots = ['Kite', 'Ann', 'Ben', 'Cy'].map((name) => ctx.agents.create({ name, instructions: `${name} works on the crew's tasks.` }))

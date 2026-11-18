@@ -13,7 +13,7 @@ test('contextIndex + ctxtree together offer no duplicate tool names', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
   try {
     const a = ctx.agents.ensureMain()
-    ctx.settings.put({ loop: { ctxtree: true }, context: { contextIndex: true } } as any)
+    ctx.settings.put({ loop: { ctxtree: true }, context: { contextIndex: true } } as any, 'owner')
     const s = buildSnapshot(ctx, ctx.agents.get(a.id)!, { provider: 'anthropic' } as any)
     const names = s.params.map((p: any) => p.name)
     assert.deepEqual(names.filter((n: string, i: number) => names.indexOf(n) !== i), [])

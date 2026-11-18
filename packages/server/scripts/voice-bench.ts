@@ -266,7 +266,7 @@ async function main() {
     chunkMed = r.chunkMed
     if (!r.ok && process.env.OPENAI_API_KEY) { // e.g. the Anthropic account is out of credit: measure the OpenAI medium tier instead, labelled
       notes.push('The default Anthropic model failed every run (see errors above), so the model rows and estimates below use the OpenAI medium tier, NOT the default.')
-      ctx.settings.put({ model: tierModel('openai', 'medium') })
+      ctx.settings.put({ model: tierModel('openai', 'medium') }, 'owner')
       chunkMed = (await benchModel(' [OpenAI fallback]')).chunkMed
     }
     if (LABEL === 'After') {

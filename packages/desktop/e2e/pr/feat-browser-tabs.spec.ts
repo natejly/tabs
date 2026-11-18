@@ -34,7 +34,7 @@ const tabs = (page: Page) => page.locator('.bs-tab')
 const tab = (page: Page, t: string) => page.locator('.bs-tab', { hasText: t })
 async function newPage(page: Page): Promise<void> {
   await page.keyboard.press(`${MOD}+t`)
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
 }
 async function pickBot(page: Page, name: string): Promise<void> {
@@ -60,7 +60,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
 
   // Open (after the last tab) opens the Open box into a new page
   await page.getByRole('button', { name: 'New tab', exact: true }).click()
-  { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
+  { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
   await expect(tabs(page)).toHaveCount(4)
 
@@ -200,7 +200,7 @@ test('Bot tabs: face, locked tab with a Bot underline while it drives, one toolb
 
   // Your own tabs stay fully usable while the Bot drives; the Bot's tab is the one locked.
   await tab(page, 'New page').first().locator('.bs-body').click()
-  await expect(page.locator('.top-rail .bs-tab.field')).toBeVisible() // your page: its address is the active tab
+  await expect(page.locator('.top-rail .bs-tab[data-kind="web"].on')).toBeVisible() // your page: its address is the active tab
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept) .web-view')).toBeVisible()
   await botTab.locator('.bs-body').click()
 
@@ -332,7 +332,7 @@ test('focus stays in the Open box and the hand-off sheet; Open never runs under 
   // the hand-off sheet: Tab and Shift+Tab wrap inside it
   await newPage(page)
   await gotoUrl(page, `http://127.0.0.1:${port}/`)
-  await page.getByRole('button', { name: /^Hand this page to / }).click()
+  await page.locator('.wtb .wtb-agent').click(); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
   await expect(sheet).toBeVisible()
   for (let i = 0; i < 9; i++) { await page.keyboard.press('Tab'); expect(await page.evaluate(() => !!document.activeElement?.closest('.hos'))).toBe(true) }

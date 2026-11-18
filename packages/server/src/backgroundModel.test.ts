@@ -23,7 +23,7 @@ test('default per route: provider low tier, a local Bot keeps its own model, cla
     ctx.settings.lowFallback = () => 'local:default'
     assert.equal(ctx.settings.lowModel(on('anthropic:claude-sonnet-5-5')), 'local:default')
     ctx.settings.lowFallback = undefined
-    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }) // the owner's pick wins for every Bot and for no Bot
+    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }, 'owner') // the owner's pick wins for every Bot and for no Bot
     assert.equal(ctx.settings.lowModel(on('anthropic:claude-sonnet-5-5')), 'openai:gpt-6-luna')
     assert.equal(ctx.settings.lowModel(), 'openai:gpt-6-luna')
   } finally { cleanup() }
@@ -39,7 +39,7 @@ test('migration: the stored reviewerModel value is kept; removed settings are ig
     assert.equal('quickChecks' in s, false)
     assert.deepEqual(s.activity, { enabled: false }) // the switch survives, the model row is gone
     // an old desktop PUTs the whole object back, removed keys included
-    const out = ctx.settings.put({ ...s, quickChecks: { enabled: true, model: 'x' }, activity: { enabled: true, model: 'y' } } as never) as unknown as Record<string, any>
+    const out = ctx.settings.put({ ...s, quickChecks: { enabled: true, model: 'x' }, activity: { enabled: true, model: 'y' } } as never, 'owner') as unknown as Record<string, any>
     assert.equal('quickChecks' in out, false)
     assert.deepEqual(out.activity, { enabled: true })
     assert.equal(out.reviewerModel, 'fireworks:accounts/fireworks/models/glm-5p3-flash')
@@ -53,10 +53,10 @@ test('removed custom providers fall back from a Bot or Background slot to the De
   try {
     const a = ctx.agents.ensureMain()
     const custom = { id: 'old-lab', name: 'Old lab', baseUrl: 'https://old-lab.example/v1', keyRef: 'custom:old-lab', models: ['chat'] }
-    ctx.settings.put({ model: 'openai:gpt-6.1-sol', reviewerModel: 'old-lab:chat', customProviders: [custom] })
+    ctx.settings.put({ model: 'openai:gpt-6.1-sol', reviewerModel: 'old-lab:chat', customProviders: [custom] }, 'owner')
     ctx.agents.update(a.id, { model: 'old-lab:chat' })
     ctx.settings.setTurnModel(a.id, 'old-lab:chat', 'voice')
-    ctx.settings.put({ customProviders: [] })
+    ctx.settings.put({ customProviders: [] }, 'owner')
     assert.equal(ctx.settings.modelFor(ctx.agents.get(a.id)!), 'openai:gpt-6.1-sol')
     assert.equal(ctx.settings.lowModel(ctx.agents.get(a.id)!), 'openai:gpt-6.1-terra')
   } finally { cleanup() }
@@ -67,7 +67,7 @@ test('steer ack and meeting notes run on the Background model', async () => {
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const a = ctx.agents.ensureMain()
-    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' })
+    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }, 'owner')
     ctx.agents.setStatus(a.id, 'working')
     await ack(ctx, { agentId: a.id, sessionId: a.currentSessionId, since: 0, text: 'also add tests' })
     assert.equal(claude.reviews.at(-1)!.source, 'steer_ack')
