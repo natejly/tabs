@@ -166,11 +166,15 @@ const Notice: FC<WidgetProps> = ({ data, state, act }) => {
     <Card>
       <Head d={data} />
       {data?.summary ? <Row><Meta>{String(data.summary)}</Meta></Row> : null}
-      {state === 'active' && actions.length > 0 && (
-        <Actions>{actions.map((a) => <ActionButton key={a.id} primary={a.style === 'primary'} label={String(a.label)} onClick={() => run(a)} />)}</Actions>
-      )}
+      {/* A link out of the app (navigate or url) needs no server call, so it stays after the notice settles; calling actions only while it waits. */}
+      {(() => {
+        const shown = actions.filter((a) => state === 'active' || a.navigate || a.url)
+        return shown.length > 0 ? <Actions>{shown.map((a) => <ActionButton key={a.id} primary={a.style === 'primary'} label={String(a.label)} onClick={() => run(a)} />)}</Actions> : null
+      })()}
     </Card>
   )
 }
+
+;(Notice as { alwaysEnabled?: boolean }).alwaysEnabled = true // its links work after it settles; its calling actions are hidden then
 
 export const renderers: Record<string, FC<WidgetProps>> = { 'core.choice': Choice, 'core.confirm': Confirm, 'core.plan': Plan, 'core.questions': Questions, 'core.notice': Notice }

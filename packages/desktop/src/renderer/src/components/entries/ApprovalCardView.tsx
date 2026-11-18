@@ -390,7 +390,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           )}
           {hasMore && (
             <details ref={more} className="approval-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
-              <summary aria-label="More options"><Icon name="moreH" size={14} /></summary>
+              <summary aria-label="More options" title="More options: always allow, make a rule"><Icon name="moreH" size={14} /></summary>
               <div className="bar-pop menu">
                 {showRemember && <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember} variant="ghost">{remember}</Button>}
                 {showAlways && (
