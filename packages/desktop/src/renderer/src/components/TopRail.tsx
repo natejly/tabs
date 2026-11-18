@@ -12,7 +12,6 @@ import { Avatar, Tip } from '../ui'
 import { BotPillMenu } from './BotPillMenu'
 import { BrowserStrip } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
-import { StageSwitcher } from './StageSwitcher'
 import { useStageScope } from './useStageScope'
 import './toprail.css'
 
@@ -72,7 +71,6 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
         {/* One new-tab control, right after the last tab (the strip shrinks and scrolls, this never leaves). */}
         <button type="button" className="btn primary stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}><Icon name="plus" size={14} /><span>Open</span></button>
         <div className="tr-right">
-          {st.items.length > 0 && <StageSwitcher />}
           {layout !== 'hidden' && !narrow && (
             <Tip label={`${strip ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} side="bottom"><button type="button" className={`btn ghost icon tr-full${strip ? ' on' : ''}`} data-testid="fullscreen" aria-label={strip ? 'Exit full screen' : 'Full screen'} aria-pressed={strip} onClick={() => stageDispatch({ t: 'full' })}><Icon name={strip ? 'collapse' : 'expand'} size={16} /></button></Tip>
           )}

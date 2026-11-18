@@ -28,7 +28,7 @@ test('⌘T opens a browser page; links with target=_blank open beside; Ask and H
     await attachOpenPage(page, 'Fixture')
     await expect(page.locator('.page-chip').first()).toContainText('Page attached') // two chat panes can each show it
     // (the sent message shows the same `.page-chip`, never the address as prose)
-    if (await page.locator('.stage-item[data-kind="web"]:not(.kept)').count() === 0) { await page.locator('.sw-btn').first().click(); await page.getByRole('menu', { name: 'Open on the Stage' }).locator('.sw-pick', { hasText: 'Fixture' }).click() } // below 1000px the chat replaced the page: return to the Browser page
+    if (await page.locator('.stage-item[data-kind="web"]:not(.kept)').count() === 0) { await page.locator('.top-rail .bs-body', { hasText: 'Fixture' }).first().click() } // below 1000px the chat replaced the page: return to the Browser page
     await page.getByRole('button', { name: /^Hand this page to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
     await expect(sheet).toContainText('uses its own browser')
