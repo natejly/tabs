@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** The sidebar hidden entirely (⌘\\), per window, remembered across restarts. ⌘B cycles wide -> icons -> hidden -> wide (nextRailStep). */
+/** The sidebar hidden entirely (⌘\\), per window, remembered across restarts. ⌘B toggles icons <-> hidden (nextRailStep). */
 export const RAIL_HIDDEN_KEY = 'boathouse.railHidden'
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export function loadRailHidden(st?: Store): boolean {
@@ -24,8 +24,8 @@ export function setRailHidden(v: boolean, animate = false): void {
   el.toggleAttribute('data-rail-hidden', v)
   subs.forEach((f) => f())
 }
-/** ⌘B: the step after `state`; hidden is the third stop. */
-export const nextRailStep = (hidden: boolean, wide: boolean): 'wide' | 'icons' | 'hidden' => hidden ? 'wide' : wide ? 'icons' : 'hidden'
+/** ⌘B: the step after `hidden`. */
+export const nextRailStep = (hidden: boolean): 'icons' | 'hidden' => hidden ? 'icons' : 'hidden'
 export const toggleRail = (animate = false): void => setRailHidden(!railHidden(), animate)
 
 /** Apply the saved state to <html> before first paint (CSS keys off data-rail-hidden / data-mac). */
@@ -33,5 +33,7 @@ export function initRail(): void {
   const el = document.documentElement
   el.toggleAttribute('data-rail-hidden', railHidden())
   el.toggleAttribute('data-mac', /Mac/.test(navigator.platform))
+  const fs = () => el.toggleAttribute('data-fs', innerWidth === screen.width && innerHeight === screen.height) // OS full screen hides the traffic lights
+  fs(); addEventListener('resize', fs)
 }
 export const useRailHidden = (): boolean => useSyncExternalStore((cb) => (subs.add(cb), () => { subs.delete(cb) }), railHidden)
