@@ -93,14 +93,14 @@ registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
 async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {
   const bot = env.agents.find((a) => a.id === t.botId), st = feedStateOf(t.botId), e = botWebEntry(t.ref)
-  const driven = (bot?.status === 'working' || bot?.status === 'thinking') && !st?.held && !!st?.tabId && e?.wc !== undefined && st.tabId === `t${e.wc}`
+  const driven = (bot?.status === 'working' || bot?.status === 'thinking') && !st?.held && !!st?.tabId && e?.wc !== undefined && st.tabId === `t${e.wc}` && !st.heldTabs?.includes(st.tabId)
   if (!driven) return true
   const name = bot?.name ?? 'the Bot'
   if (!(await askConfirm({ title: `Stop ${name}?`, body: `${name} is working in this tab. Closing it stops the run.`, confirmLabel: 'Stop and close', danger: true }))) return false
   await api.interrupt(t.botId).catch(() => {})
   return true
 }
-registerTabKind({ kind: 'botweb', icon: 'globe', canClose: confirmDriven, onClose: (t) => { const st = feedStateOf(t.botId), e = botWebEntry(t.ref); if (botWebHeld(t.ref) || (st?.held && e?.wc !== undefined && st.tabId === `t${e.wc}`)) feedSend(t.botId, { t: 'control', on: false }) }, // closing a page you hold gives it back (the Bot would stay paused on a page that is gone)
+registerTabKind({ kind: 'botweb', icon: 'globe', canClose: confirmDriven, onClose: (t) => { const st = feedStateOf(t.botId), e = botWebEntry(t.ref); if (botWebHeld(t.ref) || (st?.held && e?.wc !== undefined && st.tabId === `t${e.wc}`)) feedSend(t.botId, { t: 'control', on: false, ...(e?.wc !== undefined ? { tab: `t${e.wc}` } : {}) }) }, // closing a page you hold gives it back (the Bot would stay paused on a page that is gone)
   title: (t) => t.title || 'Bot browser', component: (p: TabViewProps) => <Suspense fallback={null}><BotWebTab {...p} /></Suspense> })
 registerTabKind({ kind: 'browser', icon: 'globe', title: (t) => t.title || 'Browser', component: BrowserKind })
 registerTabKind({ kind: 'viewer', icon: 'panel', component: ItemView })
