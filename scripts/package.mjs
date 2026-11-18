@@ -1,4 +1,4 @@
-// pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (unsigned unless CSC_* set).
+// pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (signs with CSC_*, else the local "Grain Local Signing" identity, else ad-hoc).
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
 import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -66,7 +66,16 @@ if (existsSync(cuaPlist)) {
 mkdirSync(`${stage}/canvas-kit`, { recursive: true })
 cpSync(resolve(root, 'packages/desktop/out/canvas-kit/runtime.js'), `${stage}/canvas-kit/runtime.js`) // read by the server for sandboxed canvas thumbnails
 const env = { ...process.env }
-if (!env.CSC_LINK && !env.CSC_NAME) env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+const LOCAL_IDENTITY = 'Grain Local Signing' // self-signed, login keychain; gives the Computer Use helper a real signature
+if (!env.CSC_LINK && !env.CSC_NAME) {
+  let ids = ''
+  try { ids = execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }) } catch { /* treat as not found */ }
+  if (ids.includes(`"${LOCAL_IDENTITY}"`)) { env.CSC_NAME = LOCAL_IDENTITY; console.log(`signing with local identity "${LOCAL_IDENTITY}"`) }
+  else {
+    env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+    console.warn(`WARNING: no CSC_LINK/CSC_NAME and no "${LOCAL_IDENTITY}" identity: the app will be ad-hoc signed and the Boathouse Computer Use helper will refuse native Mac control (why: unsigned). Set CSC_NAME to a local code-signing identity to fix it.`)
+  }
+}
 run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
 
 // Post-build checks on the produced app: the SDK's native claude binary shipped (extraResources, outside app.asar), fuses as intended and (when signing) every Mach-O under Resources signed.
