@@ -12,7 +12,7 @@ import { engineFor, pickEngine } from './engines.js'
 import { pickSession, readIntent } from './intent.js'
 import { contractFor } from './ship.js'
 import { git } from './git.js'
-import { ghProblem } from './gh.js'
+import { forgeProblem } from './forge/index.js'
 import { measuredLine, prLine } from './facts.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
 import { events, sessions, type Rec } from './store.js'
@@ -127,7 +127,7 @@ export const codeTools: ToolDef[] = [
       const w = opt(q.worktree)
       if (!repo || opt(q.resume) || (w && w !== 'new')) return mapped
       const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60))
-      const why = await git(repo.path, ['remote', 'get-url', 'origin']).then(() => ghProblem(), () => 'There is no origin remote')
+      const why = await git(repo.path, ['remote', 'get-url', 'origin']).then((url) => forgeProblem(url, repo.forge), () => 'There is no origin remote')
       return { ...mapped, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
     },
     summary: (i, x) => {

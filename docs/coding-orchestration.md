@@ -73,7 +73,7 @@ Status: have / partial / missing, judged against `origin/build`. Size is for the
 |---|---|---|---|---|---|---|---|
 | 17 | Commit, push, open PR | one button, stacked action `commit_push_pr` (`apps/server/src/git/GitWorkflowService.ts`, `GitActionsControl.tsx`, `packages/contracts/src/git.ts`) | agent does it under a ship contract; `finish` sends the contract; push/PR gated (`ship.ts`, `gh.ts`, `claude-code/tools.ts`) | have | owner buttons in the tab call the same `finish` path | S (in P5) | gate stays; never merges by Bot |
 | 18 | PR status, checks, auto-settle on merge | `PullRequestSyncReactor.ts`, `ThreadSettlementService.ts` | `pollPrs`, phase `done` on merge (`finish.ts`) | have | none | | |
-| 19 | Other forges (GitLab, Bitbucket, Azure, Forgejo...) | `packages/source-control-*` | `gh` only (`gh.ts`) | missing | not now; add `glab` shape behind same allowlist when asked | L | non-goal for first pass |
+| 19 | Other forges (GitLab, Bitbucket, Azure, Forgejo...) | `packages/source-control-*` | `plugins/claude-code/forge/`: `gh`, `glab`, `az repos`, `tea`, picked by origin host, per-repo override select (Settings > Coding > repo > Git host); Bitbucket has no official CLI so it ends on the branch | partial | real-forge QA (only fake CLIs so far); Bitbucket via CLI if Atlassian ships one | L | each forge: one allowlisted create shape for the start approval, read-only state view, merge never from the server |
 | 20 | Diff of the whole branch | Diff pane, branch comparison (`DiffPanel.tsx`) | read-only per-task diff vs merge-base, capped patches (`CodeDiff.tsx`, `git.ts` `diffFiles`) | have | none | | |
 | 21 | Per-turn diffs, checkpoints, revert | hidden git refs (`checkpointing/CheckpointStore.ts`), `CheckpointRollbackService.ts` | none; only whole-task diff | missing | checkpoint ref per turn, per-turn diff, "undo that turn" (restore files, tell the session) | M | restore is a gated write; not available on engines that cannot rewind |
 | 22 | Commit-by-commit review | Diff source "Commits" | none | missing | commits list in the diff tab | S | |
@@ -111,7 +111,7 @@ Status: have / partial / missing, judged against `origin/build`. Size is for the
 | 44 | Titles, branch names, commit text generated | text-generation models | title and branch from the brief (`intent.ts`) | have | none | | |
 | 45 | Delegation / orchestrator tools for agents | orchestrator MCP: `delegate_task`, wait, interrupt, schedule (`docs/orchestration-v2/orchestrator-mcp-server.md`) | `code` start/message/finish/stop, `code_status` (`tools.ts`) | partial | add `wait`, take/give (section 5) | M | minimal tools |
 
-Counts (45 rows): 16 have, 17 partial, 12 missing.
+Counts (45 rows): 16 have, 18 partial, 11 missing.
 
 ## 3. Session model: the worktree owns the session
 
@@ -179,7 +179,7 @@ Rule: plugin code only. The only core touches are one line in `packages/protocol
 
 Order: 0, then 1, 2, 3, 4, 9 in parallel; then 5, 6, 7, 8, 10; then 11, 12. PRs 1 and 2 touch different trees (server vs renderer), PR 3 a new plugin, PR 4 mostly new files, so they do not collide; PR 5, 6, 7, 8 each add a file under `tab/` and only touch `Composer`/toolbar by agreed extension points set in PR 2.
 
-Non-goals (with reason): scratch no-project threads (Bots do quick file work directly), other forges (add when asked), outside agents over MCP (the Bot is the orchestrator), hosted web, voice, `/goal`, guest links.
+Non-goals (with reason): scratch no-project threads (Bots do quick file work directly), outside agents over MCP (the Bot is the orchestrator), hosted web, voice, `/goal`, guest links.
 
 ## 7. Open questions for the owner
 

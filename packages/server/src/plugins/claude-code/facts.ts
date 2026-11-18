@@ -1,16 +1,14 @@
 import fs from 'node:fs'
 import type { CodeResult, CodeShip } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
-import { viewPr } from './gh.js'
+import { claimedPr, forgeOf, viewPr } from './forge/index.js'
 import { git } from './git.js'
 
 export const MESSAGE_CAP = 100_000
 /** Redacted, and cut with an explicit marker (never silently). */
 export const capMessage = (m: string): string => { const r = redactSecrets(m); return r.length > MESSAGE_CAP ? `${r.slice(0, MESSAGE_CAP)}\n\n[cut at ${MESSAGE_CAP} characters]` : r }
 
-const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g
-/** The last PR URL the worker wrote: its claim, which the server then checks. */
-export const claimedPr = (message?: string): string | undefined => message?.match(PR_URL)?.at(-1)
+export { claimedPr } // the last PR/MR URL the worker wrote on the task's forge: its claim, which the server then checks (forge/)
 
 export interface FactsIn { cwd: string; branch?: string; ship?: CodeShip; prev?: CodeResult; message?: string; now: number; /** Old records: the repo's configured base when no base was recorded. */ fallbackBase?: string; /** Boot migration: no network (gh) calls, just git and the claimed URL. */ noPr?: boolean }
 
@@ -47,14 +45,14 @@ export async function gather(i: FactsIn): Promise<CodeResult> {
     const has = await ok(() => git(cwd, ['rev-parse', '-q', '--verify', `refs/remotes/origin/${branch}`], { timeout: T }))
     r.pushed = has === undefined ? false : await ok(() => git(cwd, ['merge-base', '--is-ancestor', 'HEAD', `refs/remotes/origin/${branch}`], { timeout: T }).then(() => true, () => false)) ?? false
   }
-  if (i.noPr) { const c = claimedPr(i.message ?? i.prev?.message); if (c) r.claimedPrUrl = c } else await verifyPr(r, cwd, i)
+  if (i.noPr) { const c = claimedPr(i.message ?? i.prev?.message, ship?.forge); if (c) r.claimedPrUrl = c } else await verifyPr(r, cwd, i)
   r.reviewOn = r.pr ? 'pr' : r.pushed ? 'branch' : 'local'
   return r
 }
 
-/** Checks the PR with gh: the claimed URL if the worker gave one, else the task branch. */
+/** Checks the PR with the task forge's CLI (gh for GitHub): the claimed URL if the worker gave one, else the task branch. */
 async function verifyPr(r: CodeResult, cwd: string, i: FactsIn): Promise<void> {
-  const claim = claimedPr(i.message ?? i.prev?.message)
+  const claim = claimedPr(i.message ?? i.prev?.message, i.ship?.forge)
   if (claim) r.claimedPrUrl = claim
   const b = i.branch
   const changed = !!r.commitsAhead || !!r.dirty
@@ -67,13 +65,13 @@ async function verifyPr(r: CodeResult, cwd: string, i: FactsIn): Promise<void> {
     if (changed && b) r.prNote = r.commitsAhead ? `Nothing was pushed and no pull request was opened: the work is on branch ${b} only.` : `Uncommitted changes remain on branch ${b}; nothing was committed, pushed or opened as a pull request.`
     return
   }
-  const got = await viewPr(claim ?? b!, cwd)
+  const got = await viewPr(claim ?? b!, cwd, i.ship?.forge)
   if (got.ok) {
     if (b && got.pr.head && got.pr.head !== b) { r.prNote = `The pull request ${got.pr.url} is for branch ${got.pr.head}, not this task's branch ${b}.`; return }
     r.pr = { url: got.pr.url, number: got.pr.number, state: got.pr.state, draft: got.pr.draft, checks: got.pr.checks, verifiedAt: i.now }
     return
   }
-  if (got.missing) r.prNote = claim ? `The worker says it opened ${claim} but no such pull request exists (checked with gh at ${at}).` : `Branch ${b} is pushed but no pull request was opened for it (checked with gh at ${at}).`
+  if (got.missing) r.prNote = claim ? `The worker says it opened ${claim} but no such pull request exists (checked with ${forgeOf(i.ship?.forge).cli} at ${at}).` : `Branch ${b} is pushed but no pull request was opened for it (checked with ${forgeOf(i.ship?.forge).cli} at ${at}).`
   else r.prNote = `${claim ? `The worker says it opened ${claim}, but` : 'Boathouse'} could not check for a pull request (${got.why}).`
 }
 
