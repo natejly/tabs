@@ -23,7 +23,6 @@
 .stage-body { flex: 1; min-height: 0; position: relative; }
 .stage-item { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .stage-item.kept { visibility: hidden; pointer-events: none; } /* a parked page: mounted at full size, never display:none, so it keeps its state */
-.stage-item.split + .stage-item.split { border-left: 1px solid var(--border); }
 .stage-item-x { position: absolute; z-index: 3; top: var(--s-1); right: var(--s-1); opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
 .stage-item:is(:hover, :focus-within) > .stage-item-x { opacity: 1; }
 
@@ -237,3 +236,27 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .code-tab[data-taken] .code-tab-term .code-term { outline: 1px solid var(--border-strong); }
 .code-tab-note { flex: none; margin: 0; padding: 0 var(--s-3) var(--s-2); }
 .web-esc-hint { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 6px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border-strong); font-size: 13px; pointer-events: none; }
+
+/* Split panes: a slim header per pane (title, Unsplit, close). The focused pane's header is tinted; no glow, no focus rectangle. */
+.stage-item.split { --head: 28px; }
+.stage-item.split[data-slot="1"] { border-left: 1px solid var(--border); }
+.stage-body[data-stacked] .stage-item.split[data-slot="1"] { border-left: 0; border-top: 1px solid var(--border); }
+.stage-body[data-stacked] .stage-item.split { left: 0; width: 100%; }
+.stage-item.split > :not(.stage-item-head) { flex: 1 1 0; min-height: 0; height: auto; }
+.stage-item-head { flex: none; height: var(--head); box-sizing: border-box; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-1) 0 var(--s-3); border-bottom: 1px solid var(--border); color: var(--text-3); font-size: var(--t-12); font-weight: 500; }
+.stage-item-head[data-focused] { background: var(--glass-fill-hover); color: var(--text); }
+.sih-title { flex: 1; min-width: 0; }
+.stage-body[data-stacked] .stage-divider.stage-half { left: 0; right: 0; width: auto; height: var(--s-2); margin: -4px 0 0; cursor: row-resize; }
+.stage-body[data-stacked] .stage-divider.stage-half::after { left: 0; right: 0; top: 3px; bottom: auto; width: auto; height: 2px; }
+/* Dragging a tab chip over the Stage: two drop zones. */
+.split-drop { position: fixed; z-index: 30; display: flex; background: color-mix(in srgb, var(--bg) 30%, transparent); }
+.split-drop[data-stacked] { flex-direction: column; }
+.split-zone { flex: 1; display: grid; place-items: center; border: 2px dashed transparent; margin: var(--s-2); border-radius: var(--radius-md); transition: background var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease); }
+.split-zone[data-over] { background: color-mix(in srgb, var(--info) 18%, transparent); border-color: var(--info); }
+.split-zone-label { font-size: var(--t-13); font-weight: 600; color: var(--text); opacity: 0; }
+.split-zone[data-over] .split-zone-label { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .split-zone { transition: none; } }
+/* The pill is a ui Button: keep its own box and let its children lay out directly in it. */
+.ui-btn.fp { height: auto; min-width: 0; justify-content: flex-start; padding: 6px var(--s-4) 6px 6px; font-weight: inherit; font-size: inherit; background: var(--surface); }
+.ui-btn.fp:hover { background: var(--surface-hover); }
+.fp .ui-btn-label { display: contents; }
