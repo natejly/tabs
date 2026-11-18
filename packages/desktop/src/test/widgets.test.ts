@@ -175,7 +175,7 @@ test('agenda: day grid has an all-day strip, labelled events with times, a free-
   const out = html('google.agenda', { date: '2026-10-21', tz: NY, events: day })
   assert.match(out, /aria-label="Standup, 10 AM to 10:30 AM, Wednesday, Oct 21, Work calendar"/)
   assert.match(out, /cg-allday/); assert.match(out, /Holiday/); assert.match(out, /cg-free/)
-  assert.match(out, /aria-pressed="true">Day/); assert.match(out, />Week</); assert.match(out, /Show 24 h/)
+  assert.match(out, /aria-checked="true"[^>]*>Day</); assert.match(out, />Week</); assert.match(out, /Show 24 h/)
   assert.match(out, /data-slot="account"/)
   assert.match(out, /--c:#fa573c/)
 })
@@ -184,7 +184,7 @@ test('agenda: a week card gets seven columns and day buttons', () => {
   const out = html('google.agenda', { date: '2026-10-19', tz: NY, view: 'week', days, events: day })
   assert.equal(out.match(/class="cg-col"/g)?.length, 7)
   assert.equal(out.match(/class="cg-day"/g)?.length, 7)
-  assert.match(out, /aria-pressed="true">Week/)
+  assert.match(out, /aria-checked="true"[^>]*>Week</)
 })
 test('agenda: bad zone, bad dates and no events never throw', () => {
   for (const d of [{ date: 'x', events: [] }, { date: '2026-10-21', tz: 'Mars/Base', events: [ge('z', 'x', 'nope', 'nope')] }]) assert.doesNotThrow(() => html('google.agenda', d))
