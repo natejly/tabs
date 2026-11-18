@@ -167,7 +167,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       if (o.child && TERMINAL.has(name)) return false
       return true
     }
-    const shown = (def: ToolDef) => def.when?.(ctx, agent) !== false
+    const shown = (def: ToolDef) => def.when?.(ctx, agent, o.session) !== false
     for (const def of v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name, !!def.readOnly)) continue
       if (readOnly && !def.readOnly) continue
