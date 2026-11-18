@@ -55,6 +55,12 @@ test('cardModel: every phase has one chip word, at most one primary action, and 
   for (const p of Object.keys(PHASE_VOCAB) as CodePhase[]) assert.ok(cardModel(ready({ phase: p, waiting: { kind: 'approval', approvalId: 'x', title: 't' } })).actions.filter((a) => a.primary).length <= 1, p)
 })
 
+test('cardModel: a running card with no real step yet says Starting (chip and line agree)', () => {
+  assert.equal(cardModel(card({ phase: 'running', state: 'running', live: true, step: 'Starting' })).chip.label, 'Starting')
+  assert.equal(cardModel(card({ phase: 'running', state: 'running', live: true })).chip.label, 'Starting')
+  assert.equal(cardModel(card({ phase: 'running', state: 'running', live: true, step: 'Reading' })).chip.label, 'Running')
+})
+
 test('cardModel: cost and turns only in Dev mode; the clock only while running', () => {
   assert.equal(cardModel(ready()).dev, undefined)
   assert.deepEqual(cardModel(ready(), { dev: true }).dev, { costUsd: 0.5, turns: 3 })
