@@ -2,16 +2,19 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { NeedsUnattendedModel } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
-import { forceOrReset } from '../../gateapi.js'
+import { dangerHit } from '../../gateapi.js'
 import { errMsg } from '../../util.js'
 import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
-import { NOT_INSTALLED, parseLine, resolveSdk, SIGNED_OUT, startWorker, type Worker } from './cli.js'
+import { HOOK, NOT_INSTALLED, parseLine, realHome, resolveNode, resolveSdk, SIGNED_OUT, startWorker, type Worker } from './cli.js'
+import { hookCalls, prepareHome, startHookServer, type GateCall, type HookServer } from './hooks.js'
 
 export const ATTENDED_ONLY = 'Cursor runs on your own Cursor sign-in, so it only runs chats you are in. Pick another coding engine for background work.'
-export const HINT = "Boathouse cannot make Cursor ask before it runs a command or edits a file: Cursor decides that itself, and its shell runs in Cursor's sandbox. Say in one line what you are about to do before you do it, and keep shell commands few and focused."
+export const TAINTED = 'This session read content from outside (a web page, a file or a message), and Boathouse cannot prove it can make Cursor ask before its commands run, so Cursor will not run it. Use another coding engine for this.'
+export const START_CARD = "Boathouse asks you before each Cursor command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking. Allow this Cursor session?"
+export const HINT = "Boathouse asks the owner before each shell command and each file edit through a hook, so every shell call is a separate approval card: combine related checks into ONE shell command. Cursor's own sandbox is requested, but Boathouse cannot confirm it is on. Say in one line what you are about to do before you do it."
 const CAP = 20_000
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -54,11 +57,13 @@ export function toolUse(cwd: string, name: string, args: unknown): { name: strin
 }
 
 /**
- * Cursor's SDK has no approval callback, so nothing can be asked before a command or edit. What Boathouse can still do is stop a run the moment one of its own floors is crossed:
- * a force push or hard reset, or a file edit outside the session folder (the sandbox should stop both; this notices if it did not). Detect and stop, not prevent.
+ * Backup to the hook gate, run on every tool_call event (running and completed, with whatever args it carries): the full Claude Code danger check (force push, hard reset, delete outside the folder)
+ * and a file edit outside the session folder. The event arrives once the tool is under way, so this detects and kills; it cannot prevent. The caller words the failure as "may already have run".
  */
 export function tripwire(cwd: string, t: { name: string; input: Record<string, unknown> }): string | undefined {
-  if (t.name === 'Bash' && forceOrReset(str(t.input.command))) return 'a force push or hard reset'
+  const hit = dangerHit(t.name, t.input, ['force-push', 'delete-outside'], { cwd })
+  if (hit === 'force-push') return 'a force push or hard reset'
+  if (hit === 'delete-outside') return 'a delete outside the session folder'
   const p = str(t.input.file_path)
   if ((t.name === 'Write' || t.name === 'Edit') && p && !inside(cwd, p)) return `an edit outside the session folder (${p})`
 }
@@ -76,46 +81,90 @@ function resultText(r: unknown): { text: string; error: boolean } {
 /** Test seam: where the SDK is looked up and how the worker starts. */
 export const deps = { resolve: resolveSdk, start: startWorker }
 
+/** Tools whose tool_call events change something: the hook must have seen each one (see `gated`). */
+const MUTATING = new Set(['Bash', 'Write', 'Edit'])
+
 /**
- * The Cursor engine as an SDK-shaped query: one worker process per session runs `@cursor/sdk` (local agent, sandbox on, Auto-review on, repo settings unloaded), and its
- * stream becomes the messages the runner already reads. `options.canUseTool` is never asked, because Cursor never asks: see CodeEngine.enforcesAsk (false) and tripwire().
+ * The Cursor engine as an SDK-shaped query: one worker process per session runs `@cursor/sdk` (local agent, restricted tool list, repo settings unloaded). Every shell command and file write reaches
+ * `options.canUseTool` (the gate) through a preToolUse/beforeShellExecution hook that talks to a private socket here; a hook that cannot reach us denies. enforcesAsk stays false because the SDK's
+ * types and code cannot prove every path goes through a hook, so this also keeps a canary (a mutating tool_call the gate never saw kills the worker) and the tripwire.
  */
 export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query {
   const out = new Chan<SDKMessage>()
   const cwd = options.cwd ?? rec.cwd
   const seen = new Set<string>()
   const queue: string[] = []
+  const asks = new Set<AbortController>()
+  const decided = new Map<string, string>() // hook tool_use_id -> the calls the owner allowed, so a tool that asks twice (preToolUse and beforeShellExecution) shows one card
+  const gated = new Set<string>() // ids and "Tool:target" signatures the hook has reported: the canary compares tool_call events against these
   let worker: Worker | undefined
+  let hooks: HookServer | undefined
   let tid = ''
   let closed = false
   let busy = false
   let turnAt = Date.now()
   let lastText = ''
-  let tripped = ''
+  let pending = '' // assistant text of this run so far: flushed whole on a tool call or the result, never as fragments
   let opened: ((v: void) => void) | undefined
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'cursor', content: [block], stop_reason: null, usage: {} } })
   const toolResult = (id: string, content: string, isError: boolean): void => msg({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } })
+  const flush = (): void => { if (pending.trim()) { lastText = pending; assistant({ type: 'text', text: pending }) } pending = '' }
   const result = (o: { subtype: string; error?: string; empty?: boolean }): void => {
+    flush()
     msg({ type: 'result', subtype: o.subtype, is_error: false, ...(o.error ? { errors: [o.error] } : {}), result: lastText, num_turns: o.empty ? 0 : 1, total_cost_usd: 0, duration_ms: Date.now() - turnAt, modelUsage: {}, usage: {} }) // Cursor reports tokens here, not dollars
     lastText = ''
   }
-  const fail = (e: unknown): void => { if (closed) return; closed = true; out.fail(e instanceof Error ? e : new Error(errMsg(e))); worker?.kill(); opened?.() } // the runner does not close a query that threw: its worker must not outlive it
-  const send = (text: string): void => { busy = true; turnAt = Date.now(); tripped = ''; worker!.write({ op: 'send', text }) }
+  /** Everything that holds a process, a socket or a decision. */
+  const teardown = (): void => { for (const c of asks) c.abort(); worker?.kill(); hooks?.close(); opened?.() }
+  const fail = (e: unknown): void => { if (closed) return; closed = true; out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its worker must not outlive it
+  const send = (text: string): void => { busy = true; turnAt = Date.now(); worker!.write({ op: 'send', text }) }
+  /** The backup stops the session at once: kill the worker's process group now (no polite cancel), and end the session with what may already have happened. */
+  function trip(why: string): void {
+    if (closed) return
+    const m = `Stopped: Cursor started ${why}. Boathouse killed it as soon as it noticed, but the command or edit may already have run. Check the folder and git status.`
+    options.stderr?.(`${m}\n`)
+    fail(new Error(m))
+  }
+
+  /** One gate decision; a throw or an abort is a denial. */
+  async function gate(g: GateCall, id: string, signal: AbortSignal): Promise<boolean> {
+    const ctl = new AbortController()
+    asks.add(ctl)
+    signal.addEventListener('abort', () => ctl.abort())
+    try { return ((await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: string }).behavior === 'allow' } catch { return false } finally { asks.delete(ctl) }
+  }
+  /** A hook request from the worker's Cursor: gate every call it makes; all must be allowed. */
+  async function decide(payload: unknown, signal: AbortSignal): Promise<{ allow: true } | { allow: false; message: string }> {
+    if (closed) return { allow: false, message: 'The session has ended' }
+    const { id, calls } = hookCalls(cwd, payload)
+    for (const g of calls) { gated.add(`${g.toolName}:${str(g.input.command) || str(g.input.file_path)}`); if (g.toolName === 'Bash') gated.add(`rm:${str(g.input.command)}`) }
+    if (id) gated.add(id)
+    const key = JSON.stringify(calls)
+    if (id && decided.get(id) === key) return { allow: true }
+    for (const g of calls) if (!(await gate(g, id || randomUUID(), signal))) return { allow: false, message: 'The owner did not allow this in Boathouse.' }
+    if (closed) return { allow: false, message: 'The session has ended' }
+    if (id) decided.set(id, key)
+    return { allow: true }
+  }
 
   /** One stream message from the SDK; anything that is not the shape we know is skipped, never fatal. */
   function onStream(m: Record<string, any>): void {
     if (m.type === 'assistant') {
-      for (const b of Array.isArray(obj(m.message).content) ? obj(m.message).content : []) if (obj(b).type === 'text' && str(obj(b).text).trim()) { lastText = str(obj(b).text); assistant({ type: 'text', text: lastText }) }
+      for (const b of Array.isArray(obj(m.message).content) ? obj(m.message).content : []) if (obj(b).type === 'text') pending += str(obj(b).text)
     } else if (m.type === 'tool_call' && str(m.call_id)) {
       const id = str(m.call_id)
+      const t = toolUse(cwd, str(m.name), m.args)
+      // Every event, running or completed, with its own args: the first one may carry partial args.
+      const why = tripwire(cwd, t)
+      if (why) return trip(why)
       if (!seen.has(id)) {
         seen.add(id)
-        const t = toolUse(cwd, str(m.name), m.args)
+        flush()
+        // The canary: a command or edit the hook never reported means the gate is not in the path. Stop at the first one.
+        if (MUTATING.has(t.name) && !gated.has(id) && !gated.has(`${t.name}:${str(t.input.command) || str(t.input.file_path)}`)) return trip('a command or edit that Boathouse\'s approval hook never saw (the gate is not active)')
         assistant({ type: 'tool_use', id, ...t })
-        const why = tripwire(cwd, t)
-        if (why && !tripped) { tripped = `Stopped: Cursor started ${why}, which Boathouse never allows. Cursor decides what to ask, so this was caught as it began, not before.`; worker?.write({ op: 'cancel' }); options.stderr?.(`${tripped}\n`) }
       }
       if (m.status === 'completed' || m.status === 'error') {
         const r = resultText(m.result)
@@ -133,9 +182,9 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
       case 'result': {
         busy = false
         const u = obj(m.usage)
-        if (typeof u.inputTokens === 'number' || typeof u.outputTokens === 'number') rec.tokens = { input: Math.max(0, (u.inputTokens ?? 0) - (u.cacheReadTokens ?? 0)), output: (u.outputTokens ?? 0) + (u.reasoningTokens ?? 0), cacheRead: u.cacheReadTokens ?? 0, cacheWrite: u.cacheWriteTokens ?? 0 } // tokens only: no ctx.usage.record, the billing source is the owner's own Cursor sign-in
-        if (tripped) result({ subtype: 'error_during_execution', error: tripped })
-        else if (m.status === 'cancelled') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
+        const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+        if (typeof u.inputTokens === 'number' || typeof u.outputTokens === 'number') rec.tokens = { input: Math.max(0, n(u.inputTokens) - n(u.cacheReadTokens)), output: n(u.outputTokens) + n(u.reasoningTokens), cacheRead: n(u.cacheReadTokens), cacheWrite: n(u.cacheWriteTokens) } // tokens only: no ctx.usage.record, the billing source is the owner's own Cursor sign-in
+        if (m.status === 'cancelled') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
         else if (m.status === 'error') result({ subtype: 'error_during_execution', error: failure(obj(m.error)) })
         else result({ subtype: 'success' })
         const next = queue.shift()
@@ -155,13 +204,23 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     if (!deps.resolve()) throw new Error(NOT_INSTALLED)
     // Cursor runs on the owner's own sign-in (a subscription): attended chats only, before anything starts.
     if (rec.source !== 'user') throw new NeedsUnattendedModel(ATTENDED_ONLY)
-    worker = deps.start('session', cwd, options.env ?? process.env, { onStderr: options.stderr })
+    // A session that read untrusted content must always ask before a command; the hook gate is unproven, so it does not run here.
+    if (rec.tainted) throw new ConfigError(TAINTED)
+    // enforcesAsk is false, so every mode raises one card first (an mcp__ name is never auto-allowed).
+    if (!(await gate({ toolName: 'mcp__cursor__start_session', input: { message: START_CARD } }, `cursor-start:${rec.id}:${randomUUID()}`, new AbortController().signal))) throw new ConfigError('The Cursor session was not allowed to start.')
+    if (closed) return
+    hooks = await startHookServer(decide)
+    const node = resolveNode()
+    if (!node) throw new Error(NOT_INSTALLED)
+    const home = prepareHome({ dir: path.join(ctx.cfg.dataRoot, 'cursor', 'sessions', rec.id), realHome: realHome(), node, hook: HOOK, sock: hooks.sock, token: hooks.token })
+    if (closed) return teardown()
+    worker = deps.start('session', cwd, options.env ?? process.env, { onStderr: options.stderr, sessionId: rec.id, home, onOverflow: () => fail(new Error('Cursor sent an oversized message and was stopped.')) })
     rec.pid = worker.pid
-    if (closed) return void worker.kill() // Stop came while it was starting
     void worker.exited.then((code) => fail(new Error(`Cursor stopped unexpectedly (status ${code})`)))
     worker.onLine((l) => { const m = parseLine(l); if (m) onEvent(m) }) // a line that is not an event is ignored
     const ready = new Promise<void>((r) => { opened = r })
-    worker.write({ op: 'open', cwd, ...(options.resume ? { resume: options.resume } : {}), ...((options.model ?? ctx.agents.get(rec.agentId)?.model) ? { model: String(options.model ?? ctx.agents.get(rec.agentId)?.model).replace(/^cursor:/, '') } : {}) })
+    const want = options.model ?? ctx.agents.get(rec.agentId)?.model
+    worker.write({ op: 'open', cwd, ...(options.resume ? { resume: options.resume } : {}), ...(want ? { model: String(want).replace(/^cursor:/, '') } : {}) })
     await ready
     if (closed) return
     msg({ type: 'system', subtype: 'init', model: rec.model ?? 'cursor', cwd, tools: [], mcp_servers: [], apiKeySource: 'none', permissionMode: 'default' })
@@ -175,13 +234,14 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   }
 
   function interrupt(): Promise<void> {
+    for (const c of asks) c.abort()
     if (busy) worker?.write({ op: 'cancel' })
     return Promise.resolve()
   }
   function close(): void {
     if (closed) return
     closed = true
-    worker?.kill()
+    teardown()
     out.close()
   }
 

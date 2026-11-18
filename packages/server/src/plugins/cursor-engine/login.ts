@@ -28,7 +28,7 @@ export function startLogin(): CursorLogin {
   if (state.phase === 'waiting') return state
   if (!resolveSdk()) return (state = { phase: 'failed', error: NOT_INSTALLED })
   state = { phase: 'waiting' }
-  const w = startWorker('login', os.tmpdir(), process.env)
+  const w = startWorker('login', os.tmpdir(), process.env, { onOverflow: () => { if (worker === w) end({ phase: 'failed', error: 'Cursor sent an oversized answer and was stopped.' }) } })
   worker = w
   void w.exited.then(() => { if (worker === w) end({ phase: 'failed', error: 'Cursor stopped before the sign-in finished.' }) })
   w.onLine((l) => {

@@ -26,6 +26,8 @@ export const CURSOR_SDK = join(dirname(fileURLToPath(import.meta.url)), '../../s
 export const CURSOR_HOME = mkdtempSync(join(tmpdir(), 'cursor-e2e-'))
 process.env.BOATHOUSE_CURSOR_SDK = CURSOR_SDK
 process.env.BOATHOUSE_CURSOR_HOME = CURSOR_HOME
+process.env.FAKE_CURSOR_STATE = join(CURSOR_HOME, 'state') // the fake's sign-in marker and agent store (a session's own HOME is private)
+mkdirSync(process.env.FAKE_CURSOR_STATE, { recursive: true })
 
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark'; keys: boolean }
 const here = dirname(fileURLToPath(import.meta.url))

@@ -9,13 +9,41 @@ import path from 'node:path'
 
 export const version = '0.0.0-fake'
 const home = process.env.HOME ?? '/nonexistent'
-const marker = path.join(home, 'fake-cursor-auth')
-const store = path.join(home, 'fake-agents.json')
+const state = process.env.FAKE_CURSOR_STATE ?? home // sign-in marker and agent store (the session's own HOME is private, so a test points this elsewhere)
+const marker = path.join(state, 'fake-cursor-auth')
+const store = path.join(state, 'fake-agents.json')
 const log = (o) => { if (process.env.FAKE_CURSOR_LOG) fs.appendFileSync(process.env.FAKE_CURSOR_LOG, JSON.stringify(o) + '\n') }
 const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (process.env.FAKE_CURSOR_AUTH ?? 'in'))
 const agents = () => { try { return JSON.parse(fs.readFileSync(store, 'utf8')) } catch { return [] } }
 const named = (name, message, extra = {}) => Object.assign(new Error(message), { name, ...extra })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** Cursor's hook runner, as far as the engine relies on it: hooks come from $HOME/.cursor/hooks.json when the "user" setting source is on; each matching command gets the request on stdin; exit 2, a deny, or (failClosed) any failure blocks the tool. FAKE_CURSOR_NOHOOKS=1 runs tools ungated (a build whose hooks did not load). */
+async function runHooks(options, events, payload) {
+  const sources = options?.local?.settingSources ?? []
+  if (process.env.FAKE_CURSOR_NOHOOKS || !sources.includes('user')) return { ok: true }
+  let cfg
+  try { cfg = JSON.parse(fs.readFileSync(path.join(home, '.cursor', 'hooks.json'), 'utf8')) } catch { return { ok: true } }
+  for (const event of events) {
+    for (const h of cfg.hooks?.[event] ?? []) {
+      const r = await new Promise((resolve) => {
+        const c = spawn('/bin/sh', ['-c', h.command], { env: process.env, stdio: ['pipe', 'pipe', 'ignore'] })
+        let out = ''
+        c.stdout.on('data', (b) => (out += b))
+        c.stdin.on('error', () => undefined)
+        c.stdin.end(JSON.stringify({ ...payload, hook_event_name: event }))
+        c.on('error', () => resolve({ code: 1, out: '' }))
+        c.on('close', (code) => resolve({ code, out }))
+      })
+      let j = {}
+      try { j = JSON.parse(r.out) } catch { /* no JSON */ }
+      const denied = r.code === 2 || j.permission === 'deny' || (h.failClosed === true && r.code !== 0)
+      log({ hook: event, permission: denied ? 'deny' : 'allow' })
+      if (denied) return { ok: false, message: j.user_message ?? 'blocked by hook' }
+    }
+  }
+  return { ok: true }
+}
 
 export const Cursor = {
   auth: {
@@ -43,12 +71,12 @@ export class Agent {
   async send(text) {
     if (this.run && this.run.status === 'running') throw named('AgentBusyError', 'agent already has an active run')
     log({ send: text.slice(0, 300) })
-    return (this.run = new Run(this.agentId, this.options.local?.cwd ?? process.cwd(), text))
+    return (this.run = new Run(this.agentId, this.options.local?.cwd ?? process.cwd(), text, this.options))
   }
 }
 
 class Run {
-  constructor(agentId, cwd, text) { this.agentId = agentId; this.cwd = cwd; this.text = text; this.id = `run-${Math.random().toString(36).slice(2, 8)}`; this.status = 'running'; this.cancelled = false; this.child = undefined; this.out = ''; this.final = undefined }
+  constructor(agentId, cwd, text, options) { this.options = options; this.agentId = agentId; this.cwd = cwd; this.text = text; this.id = `run-${Math.random().toString(36).slice(2, 8)}`; this.status = 'running'; this.cancelled = false; this.child = undefined; this.out = ''; this.final = undefined }
   async cancel() { this.cancelled = true; log({ cancel: true }); if (this.child) try { process.kill(-this.child.pid, 'SIGKILL') } catch { /* gone */ } }
   async wait() { while (!this.final) await sleep(20); return this.final }
   async *stream() {
@@ -58,36 +86,48 @@ class Run {
     const done = (status, extra = {}) => { this.status = status; this.final = { id: this.id, status, usage: { inputTokens: 20, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 0, totalTokens: 30 }, ...extra } }
     if (/MALFORMED:/.test(text)) {
       process.stdout.write('this is not json\n'); process.stdout.write('[1,2,3]\n'); process.stdout.write('{"ev":"nonsense"}\n')
-      yield null; yield 42; yield { type: 'tool_call' }; yield { type: 'assistant', message: null }; yield { type: 'tool_call', call_id: 'weird', name: 'shell', status: 'completed', args: 'a string', result: 7 }; yield { type: 'mystery', x: 1 }
+      yield null; yield 42; yield { type: 'tool_call' }; yield { type: 'assistant', message: null }; yield { type: 'tool_call', call_id: 'weird', name: 'read', status: 'completed', args: 'a string', result: 7 }; yield { type: 'mystery', x: 1 }
       yield say('survived the junk'); return done('finished', { result: 'survived the junk' })
     }
     if (/FAIL now/.test(text)) return done('error', { error: { message: 'refused the sign-in', code: 'unauthenticated' } })
     const sh = /SHELL:[ \t]*(.+)/.exec(text)
     const pa = /PATCH:[ \t]*([^=\s]+)=(.*)/.exec(text)
     const wo = /WRITEOUT:[ \t]*([^=\s]+)=(.*)/.exec(text)
+    const blocked = async (id, name, args, toolInput) => {
+      const events = name === 'shell' ? ['preToolUse', 'beforeShellExecution'] : ['preToolUse']
+      const h = await runHooks(this.options, events, { tool_use_id: id, tool_name: name === 'shell' ? 'Shell' : 'Write', tool_input: toolInput, ...(name === 'shell' ? { command: toolInput.command, cwd: this.cwd } : {}) })
+      if (h.ok) return undefined
+      return [{ ...base, type: 'tool_call', call_id: id, name, status: 'error', args, result: { status: 'error', error: h.message } }, say(`Blocked: ${h.message}`)]
+    }
     if (sh) {
       const command = sh[1].trim()
-      yield { ...base, type: 'tool_call', call_id: `c-${this.id}`, name: 'shell', status: 'running', args: { command } }
-      await sleep(400) // the tool is already under way when Boathouse hears of it
+      const id = `c-${this.id}`
+      const stop = await blocked(id, 'shell', { command }, { command })
+      if (stop) { for (const e of stop) yield e; return done('finished', { result: 'blocked' }) }
       if (this.cancelled) return done('cancelled')
+      // The real SDK reports a tool once it is under way: start the command, then say so.
       const child = spawn('/bin/sh', ['-c', command], { cwd: this.cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       this.child = child
       log({ ran: command, pid: child.pid })
       let out = ''
       child.stdout.on('data', (b) => (out += b)); child.stderr.on('data', (b) => (out += b))
-      const code = await new Promise((res) => child.once('exit', (c) => res(c)))
+      const exited = new Promise((res) => child.once('exit', (c) => res(c)))
+      yield { ...base, type: 'tool_call', call_id: id, name: 'shell', status: 'running', args: { command } }
+      const code = await exited
       if (this.cancelled) return done('cancelled')
-      yield { ...base, type: 'tool_call', call_id: `c-${this.id}`, name: 'shell', status: code === 0 ? 'completed' : 'error', args: { command }, result: { status: code === 0 ? 'success' : 'error', value: { exitCode: code ?? 1, stdout: out, stderr: '' } } }
+      yield { ...base, type: 'tool_call', call_id: id, name: 'shell', status: code === 0 ? 'completed' : 'error', args: { command }, result: { status: code === 0 ? 'success' : 'error', value: { exitCode: code ?? 1, stdout: out, stderr: '' } } }
       yield say(`Ran it (exit ${code}).`); return done('finished', { result: `Ran it (exit ${code}).` })
     }
     if (pa || wo) {
       const [, file, content] = pa ?? wo
       const target = pa ? path.resolve(this.cwd, file) : file
-      yield { ...base, type: 'tool_call', call_id: `w-${this.id}`, name: 'write', status: 'running', args: { path: file, fileText: content } }
-      await sleep(400)
+      const id = `w-${this.id}`
+      const stop = await blocked(id, 'write', { path: file, fileText: content }, { path: file, fileText: content })
+      if (stop) { for (const e of stop) yield e; return done('finished', { result: 'blocked' }) }
       if (this.cancelled) return done('cancelled')
       fs.writeFileSync(target, content); log({ wrote: target })
-      yield { ...base, type: 'tool_call', call_id: `w-${this.id}`, name: 'write', status: 'completed', args: { path: file, fileText: content }, result: { status: 'success', value: { path: file } } }
+      yield { ...base, type: 'tool_call', call_id: id, name: 'write', status: 'running', args: { path: file, fileText: content } }
+      yield { ...base, type: 'tool_call', call_id: id, name: 'write', status: 'completed', args: { path: file, fileText: content }, result: { status: 'success', value: { path: file } } }
       yield say(`Wrote ${file}.`); return done('finished', { result: `Wrote ${file}.` })
     }
     const last = text.trim().split('\n').pop() ?? ''

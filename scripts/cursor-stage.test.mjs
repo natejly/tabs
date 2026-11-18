@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { CURSOR_NATIVE, CURSOR_PACKAGES, CURSOR_WORKER } from './cursor-stage.mjs'
+import { CURSOR_HOOK, CURSOR_NATIVE, CURSOR_PACKAGES, CURSOR_WORKER } from './cursor-stage.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8')
@@ -12,10 +12,12 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8')
 test('the staging list names the worker and both SDK package dirs, and package.mjs and the signing list use it', () => {
   assert.ok(fs.existsSync(path.join(root, CURSOR_WORKER.from)), 'the worker source exists')
   assert.equal(CURSOR_WORKER.to, 'server/cursor-worker.mjs')
+  assert.ok(fs.existsSync(path.join(root, CURSOR_HOOK.from)) && CURSOR_HOOK.to === 'server/cursor-hook.mjs', 'the approval hook is staged beside the worker')
   assert.deepEqual(CURSOR_PACKAGES, ['@cursor/sdk', '@cursor/sdk-darwin-arm64'])
   const pkg = read('scripts/package.mjs')
   assert.match(pkg, /CURSOR_PACKAGES\.map\(\(p\) => `\$\{p\}@\$\{cursorVersion\}`\)/) // installed into .stage/server/node_modules
   assert.match(pkg, /cpSync\(resolve\(root, CURSOR_WORKER\.from\), `\$\{stage\}\/\$\{CURSOR_WORKER\.to\}`\)/)
+  assert.match(pkg, /cpSync\(resolve\(root, CURSOR_HOOK\.from\), `\$\{stage\}\/\$\{CURSOR_HOOK\.to\}`\)/)
   assert.match(read('packages/desktop/electron-builder.config.mjs'), /CURSOR_NATIVE\.map\(\(f\) => `Contents\/Resources\/server\/node_modules\/@cursor\/sdk-darwin-arm64\/\$\{f\}`\)/)
   assert.ok(CURSOR_NATIVE.includes('bin/cursorsandbox') && CURSOR_NATIVE.every((f) => /^(bin|vendor)\//.test(f)))
   const v = JSON.parse(read('packages/server/package.json')).dependencies['@cursor/sdk']
@@ -25,6 +27,8 @@ test('the staging list names the worker and both SDK package dirs, and package.m
 test('the server finds the worker at Resources/server/cursor-worker.mjs when packaged (and beside cli.ts in source)', () => {
   const cli = read('packages/server/src/plugins/cursor-engine/cli.ts')
   assert.match(cli, /resourcePath\('server', 'cursor-worker\.mjs'\)/)
+  assert.match(cli, /resourcePath\('server', 'cursor-hook\.mjs'\)/)
+  assert.match(cli, /resourcePath\('server', 'cursor-hook\.mjs'\)/)
   assert.match(cli, /CURSOR_WORKER|cursor-worker\.mjs/)
   assert.ok(!/ELECTRON_RUN_AS_NODE/.test(cli), 'the RunAsNode fuse is off in the packaged app')
 })

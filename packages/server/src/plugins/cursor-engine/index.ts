@@ -3,7 +3,7 @@ import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import { registerEngine } from '../claude-code/engines.js'
 import type { PluginManifest } from '../types.js'
-import { killGroup, NOT_INSTALLED, resolveSdk } from './cli.js'
+import { killGroup, NOT_INSTALLED, resolveSdk, WORKER_CMD } from './cli.js'
 import { cancelLogin, loginState, logout, startLogin } from './login.js'
 import { cursorQuery, HINT } from './query.js'
 import { cursorStatus } from './status.js'
@@ -15,7 +15,7 @@ import { cursorStatus } from './status.js'
  */
 registerEngine({
   id: 'cursor',
-  // The SDK has no approval callback (no hook before a shell command or edit runs), so Boathouse cannot make Cursor ask. Cursor decides; see query.ts tripwire for what is still caught.
+  // Shell and edits are gated through a preToolUse hook (hooks.ts), but the SDK's types and code cannot prove every mutating path goes through one, so this stays false: every session starts with a card, tainted sessions are refused, and a canary and tripwire kill a run that gets past the hook. See docs/cursor-engine.md.
   enforcesAsk: false,
   hint: HINT,
   admit(ctx) {
@@ -24,7 +24,7 @@ registerEngine({
   },
   query: cursorQuery,
   kill: killGroup, // a worker that ignores SIGTERM must not outlive the restart that orphaned it
-  isProcess: (pid) => { try { return /cursor-engine\/worker\.mjs/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' })) } catch { return false } },
+  isProcess: (pid) => { try { return WORKER_CMD.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }).trim()) } catch { return false } },
 })
 
 const cursor: PluginManifest = {
