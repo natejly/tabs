@@ -4,6 +4,7 @@ import { useApp } from '../context'
 import { useLastReply } from '../lib/lastReply'
 import { Icon } from './icons'
 import { reportChatError } from '../lib/bus'
+import { Button } from '../ui'
 
 const plain = (t: string): string => t.replace(/```[\s\S]*?```/g, ' code ').replace(/[*_`#>]+/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim()
 
@@ -31,8 +32,8 @@ export function FloatingChat({ onOpen }: { onOpen(): void }) {
         <div className="fc-card" role="status">
           <div className="fc-text">{working && !card ? `${name} is working…` : plain(card!.text)}</div>
           <div className="fc-actions">
-            <button type="button" className="btn ghost sm" onClick={onOpen}>Open chat <kbd className="kbd">⌘J</kbd></button>
-            {card && <button type="button" className="btn ghost icon sm" aria-label="Dismiss reply" onClick={() => setDismissed(card.id)}><Icon name="x" size={12} /></button>}
+            <Button type="button" onClick={onOpen} variant="ghost" size="sm">Open chat <kbd className="kbd">⌘J</kbd></Button>
+            {card && <Button type="button" aria-label="Dismiss reply" onClick={() => setDismissed(card.id)} variant="ghost" size="sm" className="icon"><Icon name="x" size={12} /></Button>}
           </div>
         </div>
       )}
@@ -40,8 +41,8 @@ export function FloatingChat({ onOpen }: { onOpen(): void }) {
         {agent
           ? <textarea ref={area} rows={1} value={text} placeholder={`Message ${name}…`} aria-label={`Message ${name}`} onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
-          : <button type="button" className="btn ghost" onClick={onOpen}>Open the crew chat <kbd className="kbd">⌘J</kbd></button>}
-        {agent && <button type="button" className="btn primary sm fc-send" aria-label="Send" disabled={!text.trim()} onClick={send}><Icon name="send" size={14} /></button>}
+          : <Button type="button" onClick={onOpen} variant="ghost">Open the crew chat <kbd className="kbd">⌘J</kbd></Button>}
+        {agent && <Button type="button" aria-label="Send" disabled={!text.trim()} onClick={send} variant="primary" size="sm" className="fc-send"><Icon name="send" size={14} /></Button>}
       </div>
     </div>
   )
