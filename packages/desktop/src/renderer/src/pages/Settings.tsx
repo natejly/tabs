@@ -116,6 +116,11 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <NeedsAttention />
+            <Sec title="Get started">
+              <SettingRow setting="general.setup" label="Get started" desc="Connect a model, import from Chrome and make a Bot. Opens the same steps you saw on first run.">
+                <Button onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Run setup again</Button>
+              </SettingRow>
+            </Sec>
             <Appearance save={save} />
             <Placed title="Menu bar pill" place="notch" />
             <Placed title="Browser" place="browser" setting="general.browser" />
@@ -140,9 +145,6 @@ export function Settings() {
             <Placed title="Voice" place="voice-more" />
             {blocks}
             <Sec title="Setup">
-              <SettingRow setting="general.setup" label="Setup" desc="Walk through connecting a model, importing your browser and meeting your first Bot again.">
-                <Button onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Run setup again</Button>
-              </SettingRow>
               <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
             </Sec>
             </>
