@@ -1463,9 +1463,11 @@ export interface SseChannelMap {
   threads: { agentId: string; threads: ThreadInfo[] }
   /** The whole Settings blob after any write (any client or endpoint); replaces polling. Same readers as GET /api/settings. */
   settings: Settings
+  /** A coding session's holder changed (codeSession.ts). Refetch or merge `control`. */
+  codecontrol: CodeControlChanged
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings', 'codecontrol']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -2427,7 +2429,7 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
-import type { CodeControl } from './codeSession.js'
+import type { CodeControl, CodeControlChanged } from './codeSession.js'
 export interface CodeSession {
   id: string
   agentId: string

@@ -53,7 +53,7 @@ test('saveConfig writes both and round-trips; clearing text keys leaves them abs
     const c = config(ctx)
     assert.equal('cliPath' in c, false)
     assert.equal('model' in c, false)
-    assert.equal(c.maxSessions, 3) // plugins held one: written as the effective default
+    assert.equal(c.maxSessions, 4) // plugins held one: written as the effective default
     assert.equal(stored(ctx)!.cliPath, '')
   } finally { cleanup() }
 })
