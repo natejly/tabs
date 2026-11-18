@@ -192,3 +192,15 @@ function saveAndLoadFull(s: StageState): boolean {
   void s
   return loadState(st).full
 }
+
+test('a page with a very long title cannot push the saved state past the store quota', () => {
+  const st = mem()
+  const items = Array.from({ length: 30 }, (_, i) => ({ kind: 'web', ref: `r${i}`, botId: 'a', title: 'T'.repeat(300_000) }))
+  const s = run(items.map((item) => open(item as OpenItem)))
+  saveState(s, st)
+  const raw = st.getItem('boathouse.stage')!
+  assert.ok(raw.length < 100_000, `${raw.length}`)
+  const back = loadState(st)
+  assert.equal(back.items.length, 30)
+  assert.ok(back.items.every((i) => i.title.length <= 200))
+})

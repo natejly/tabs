@@ -61,3 +61,14 @@ test('browser tab labels keep browser ownership when the page title is empty or 
   assert.equal(browserTabLabel('bot', 'Hex', 'Quarterly Financial Reconciliation and Audit Assistant'), 'Hex\u2019s browser \u00b7 its own logins \u2014 Quarterly Financial Reconciliation and Audit Assistant')
   assert.equal(browserTabLabel('you', undefined, ''), 'Your browser \u00b7 your logins')
 })
+
+test('a huge address cannot fill the store: it is kept as its origin and path, so the restore still lands on the site', () => {
+  const st = mem()
+  const long = `https://example.com/app/page?data=${'x'.repeat(200_000)}#${'y'.repeat(1000)}`
+  setWebUrl('big', long, st)
+  const back = webUrlOf('big', st)
+  assert.ok(back.length <= 2048, `${back.length}`)
+  assert.equal(back, 'https://example.com/app/page')
+  setWebUrl('ok', 'https://example.com/a?b=1', st)
+  assert.equal(webUrlOf('ok', st), 'https://example.com/a?b=1')
+})
