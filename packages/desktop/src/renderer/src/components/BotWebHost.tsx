@@ -2,8 +2,10 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState, type CSSPr
 import { createPortal } from 'react-dom'
 import { botPartition } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
+import { api } from '../api'
 import { useApp } from '../context'
-import { addBotWeb, botWebLayer, botWebSlot, hasBotWeb, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { Avatar, Button } from '../ui'
+import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, hasBotWeb, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
 import { useBrowserFeed } from '../lib/browserFeed'
 import { presentTense } from '../lib/browserTabs'
@@ -68,7 +70,8 @@ const RING_MS = 2200
 /** What the Bot is doing on its page, drawn above the webview (the page is a separate surface, so this lives in the same layer): a Bot-colored ring on the element it acts on, one short caption, and the hint while you only watch. */
 function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number; width: number; height: number } }) {
   const { agents } = useApp()
-  const { acts, hover, held } = useBotWeb()
+  const { acts, hover, held, down } = useBotWeb()
+  const full = useStage().full
   const { state } = useBrowserFeed(e.agentId, true)
   const bot = agents.find((a) => a.id === e.agentId)
   const act = acts[e.key]
@@ -81,19 +84,33 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
   const step = state?.steps.find((s) => s.state === 'current')
   // The action's own step names its target ("Clicking Add to cart"); a read after it must not hide that while the ring is up.
   const acting = fresh && act ? [...(state?.steps ?? [])].reverse().find((s) => (act.kind === 'click' ? /^Clicked /.test(s.text) : /^Typing/.test(s.text))) : undefined
-  const caption = lit && !mine && (fresh || working) ? (acting ? presentTense(acting.text) : step ? presentTense(step.text) : act ? (act.kind === 'type' ? 'Typing' : 'Clicking') : '') : ''
-  const rect = lit && !mine && fresh && act ? { x: Math.max(0, act.rect.x - 2), y: Math.max(0, act.rect.y - 2), w: Math.min(box.width, act.rect.w + 4), h: Math.min(box.height, act.rect.h + 4) } : null
+  const driving = lit && !mine && working && !down // presence: cursor, edge and pill while the Bot acts here and the relay is up
+  const caption = !down && lit && !mine && (fresh || working) ? (acting ? presentTense(acting.text) : step ? presentTense(step.text) : act ? act.caption : '') : ''
+  const rect = !down && lit && !mine && fresh && act ? { x: Math.max(0, act.rect.x - 2), y: Math.max(0, act.rect.y - 2), w: Math.min(box.width, act.rect.w + 4), h: Math.min(box.height, act.rect.h + 4) } : null
   const hint = !!hover[e.key] && !mine && !!state?.desktop
-  if (!caption && !rect && !hint) return null
+  if (!caption && !rect && !hint && !driving) return null
   const below = rect ? rect.y + rect.h + 40 < box.height : true
   const cap: CSSProperties = rect
     ? { left: Math.min(Math.max(0, rect.x), Math.max(0, box.width - 240)), top: below ? rect.y + rect.h + 8 : Math.max(0, rect.y - 32) }
     : { left: '50%', top: 8, transform: 'translateX(-50%)' }
+  // The cursor sits at the centre of the last box the relay really acted on (a refused or stale action never moves it).
+  const cur = driving && act ? { x: Math.min(box.width - 4, Math.max(0, act.rect.x + act.rect.w / 2)), y: Math.min(box.height - 4, Math.max(0, act.rect.y + act.rect.h / 2)) } : null
+  const name = bot?.name ?? 'The Bot'
   return (
-    <div className="bw-ov bot-scope" style={{ ...botStyleOf(bot), left: box.left, top: box.top, width: box.width, height: box.height }} aria-hidden={hint && !caption ? undefined : true}>
-      {rect && <div className="bw-ring" data-testid="act-ring" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} />}
-      {caption && <div className="bw-cap" data-testid="act-caption" style={cap}><span className="bw-cap-dot" />{caption}</div>}
-      {hint && <div className="bw-hint">You&apos;re watching. Take over to click.</div>}
+    <div className="bw-ov bot-scope" style={{ ...botStyleOf(bot), left: box.left, top: box.top, width: box.width, height: box.height }}>
+      {driving && <div className="bw-edge" data-testid="act-edge" aria-hidden="true" />}
+      {rect && <div className="bw-ring" data-testid="act-ring" aria-hidden="true" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} />}
+      {cur && <div className="bw-cursor" data-testid="act-cursor" aria-hidden="true" style={{ left: cur.x, top: cur.y }}>
+        <svg width="16" height="20" viewBox="0 0 16 20"><path d="M1 1 L1 15 L5 11.5 L8 18.5 L10.6 17.4 L7.6 10.6 L13 10.4 Z" fill="var(--bot)" stroke="#fff" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+        {bot && <span className="bw-cursor-face"><Avatar agent={bot} size={12} /></span>}
+      </div>}
+      {caption && <div className="bw-cap" data-testid="act-caption" aria-hidden="true" style={cap}><span className="bw-cap-dot" />{caption}</div>}
+      {hint && !(driving && full) && <div className="bw-hint">You&apos;re watching. Take over to click.</div>}
+      {driving && full && <div className="bw-pill" data-testid="stop-pill" role="group" aria-label={`${name} is driving`}>
+        {bot && <Avatar agent={bot} size={16} />}
+        <span className="bw-pill-t">{name} is driving</span>
+        <Button size="sm" variant="secondary" aria-label={`Stop ${name}`} onClick={() => { api.interrupt(e.agentId).catch(() => {}) }}>Stop</Button>
+      </div>}
     </div>
   )
 }
@@ -129,6 +146,7 @@ export function BotWebHost() {
       d.onClose((m) => { removeBotWeb(m.key); stageDispatch({ t: 'close', id: itemId('botweb', m.key) }) }),
       d.onReveal((m) => stageDispatch({ t: 'focus', id: itemId('botweb', m.key) })),
       d.onAct((m) => setBotWebAct(m.key, m)),
+      d.onRelayClosed(() => clearBotWebPresence()),
     ]
     return () => offs.forEach((f) => f())
   }, [])

@@ -1826,7 +1826,9 @@ export interface DesktopApi {
     onClose(cb: (e: { key: string }) => void): () => void
     onReveal(cb: (e: { key: string }) => void): () => void
     /** The Bot just clicked or typed on this tab: `rect` is the element's box in the page's CSS pixels (numbers only, never page data). */
-    onAct(cb: (e: { key: string; kind: 'click' | 'type'; rect: { x: number; y: number; w: number; h: number } }) => void): () => void
+    onAct(cb: (e: { key: string; kind: 'click' | 'type'; /** A short generic label ("Clicking", "Typing"): never page text. */ caption: string; rect: { x: number; y: number; w: number; h: number } }) => void): () => void
+    /** The relay socket to the server closed: every cursor, edge and Driving mark drops. */
+    onRelayClosed(cb: () => void): () => void
     ready(key: string, guestId: number): Promise<void>
     closed(key: string): Promise<void>
   }

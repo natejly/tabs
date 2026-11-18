@@ -41,7 +41,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     },
     closeTab(_agentId, wc) { const key = keyOf.get(wc.id); if (key) { win().webContents.send('botweb:close', { key }); keyOf.delete(wc.id); wcOf.delete(key) } },
     reveal(_agentId, wc) { const key = keyOf.get(wc.id), w = win(); if (!key) return; if (!w.isVisible()) w.show(); w.webContents.send('botweb:reveal', { key }) },
-    act(_agentId, wc, a) { const key = keyOf.get(wc.id); if (key) try { win().webContents.send('botweb:act', { key, kind: a.kind, rect: a.rect }) } catch { /* the window is closing */ } },
+    act(_agentId, wc, a) { const key = keyOf.get(wc.id); if (key) try { win().webContents.send('botweb:act', { key, kind: a.kind, caption: a.caption, rect: a.rect }) } catch { /* the window is closing */ } },
     async checkUrl(url) { if (await botRequestBlocked(url, lookupAll)) throw new Error('Blocked: that address is private, local or a cloud-metadata endpoint') },
     cookies: {
       all: async (agentId) => (await ses(agentId).cookies.get({})).map(toCdpCookie),
@@ -94,7 +94,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
         })
         ws.on('error', () => {})
         ws.on('unexpected-response', () => done(false))
-        ws.on('close', () => done(up))
+        ws.on('close', () => { if (up) { try { deps.getWindow()?.webContents.send('botweb:relay-closed') } catch { /* the window is closing */ } } done(up) }) // presence in the renderer ends with the socket
       })
       await sleep(opened ? 500 : Math.min(15_000, 1000 * 2 ** Math.min(attempt, 4)))
       if (opened) attempt = 0
