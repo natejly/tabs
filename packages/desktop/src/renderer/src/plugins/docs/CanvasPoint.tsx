@@ -4,7 +4,7 @@ import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon } from '../../components/icons'
-import { Tip, Button } from '../../ui'
+import { Tip, Button, Menu } from '../../ui'
 import { describePoint, placePopover, pointLine, rectToSurface, type OutlineItem, type PointInfo } from '../../lib/canvasPoint'
 import { parseCanvasMsg } from '../../lib/canvasState'
 
@@ -29,6 +29,7 @@ export function usePointAsk({ frame, z, canvasId, agentId, version, title, enabl
   const [pin, setPin] = useState<PointInfo | null>(null)
   const [items, setItems] = useState<OutlineItem[]>([])
   const [menu, setMenu] = useState(false)
+  const elementsBtn = useRef<HTMLButtonElement>(null)
   const [draft, setDraft] = useState('')
   const [state, setState] = useState<{ sent?: boolean; err?: string }>({})
   const area = useRef<HTMLDivElement>(null)
@@ -81,12 +82,8 @@ export function usePointAsk({ frame, z, canvasId, agentId, version, title, enabl
       </Tip>
       {on && items.length > 0 && (
         <div className="canvas-elements">
-          <Button type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} variant="ghost" size="sm">Elements</Button>
-          {menu && (
-            <div className="canvas-elements-menu" role="menu" aria-label="Page elements">
-              {items.map((it) => <button key={it.sel} type="button" role="menuitem" className="truncate" onClick={() => { setMenu(false); post({ t: 'canvas-point-select', sel: it.sel }) }}>{it.label}</button>)}
-            </div>
-          )}
+          <Button ref={elementsBtn} type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} variant="ghost" size="sm">Elements</Button>
+          {menu && <Menu anchor={elementsBtn} side="top" align="start" label="Page elements" onClose={() => setMenu(false)} items={items.map((it) => ({ label: it.label, onSelect: () => post({ t: 'canvas-point-select', sel: it.sel }) }))} />}
         </div>
       )}
     </>

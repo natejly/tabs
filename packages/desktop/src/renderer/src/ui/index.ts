@@ -1,7 +1,7 @@
 // The shared primitives. Import from here (or from '../ui' via ui.tsx, which re-exports this barrel).
 export { Button, type ButtonProps } from './Button'
 export { Tooltip, type TooltipProps } from './Tooltip'
-export { Popover, type PopoverProps } from './Popover'
+export { Popover, PopoverTrigger, type PopoverProps } from './Popover'
 export { Menu, ContextMenu, MenuTrigger, type MenuProps, type MenuEntry, type MenuLeaf, type MenuGroup } from './Menu'
 export { Dialog, type DialogProps } from './Dialog'
 export { SegmentedControl, type SegmentOption } from './SegmentedControl'

@@ -21,7 +21,7 @@ import { DocCard } from '../../plugins/docs/DocCard'
 import { ChangesMenu } from '../../plugins/docs/DiffLines'
 import { openEventLine } from '../../lib/eventline'
 import { costLabel, decisionWidget, errorView, formatMs, noticeBlock, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
-import { Avatar, useNow, Button } from '../../ui'
+import { Avatar, useNow, Button, PopoverTrigger } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { canRetry } from '../Workers'
@@ -110,19 +110,18 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   const openArtifact = (version?: number) => openInLibrary({ type: b.type, id: b.id, title: b.title, ...(version ? { version } : {}) }, entry.agentId)
   if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
   const versions = hist.length > 1 && (
-    <details className="version-menu">
-      <summary className="btn sm ghost" aria-label="Version history">History</summary>
+    <PopoverTrigger label="Version history" align="start" content={(close) => (
       <ul className="version-list">
         {[...hist].reverse().map((v, i) => (
           <li key={i}>
             {b.type === 'canvas' && v.version
-              ? <button type="button" className="link-btn" onClick={() => openArtifact(v.version)}>v{v.version}</button>
+              ? <button type="button" className="link-btn" onClick={() => { close(); openArtifact(v.version) }}>v{v.version}</button>
               : <span>{v.version ? `v${v.version}` : 'Earlier'}</span>}
             <span className="hint"> · {formatRelative(v.at, now)}</span>
           </li>
         ))}
       </ul>
-    </details>
+    )}>{(p) => <Button {...p} variant="ghost" size="sm" aria-label="Version history">History</Button>}</PopoverTrigger>
   )
   const changes = settings.docDiffs !== false && (b.type === 'file' || b.type === 'canvas') && (b.version ?? 0) > 1 && <ChangesMenu kind={b.type} id={b.id} version={b.version!} onAll={() => openArtifact(b.type === 'canvas' ? b.version : undefined)} />
   const hist2 = changes || versions ? <>{changes}{versions}</> : undefined

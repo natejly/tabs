@@ -4,7 +4,7 @@
  * Changes: React 18, JS placement with flip and shift (position.ts) instead of CSS anchor positioning, no bottom-sheet or touch presentation,
  * one surface (radius 16, padding 8, one shadow) in ui/primitives.css. See THIRD_PARTY_NOTICES.md.
  */
-import { forwardRef, useRef, type CSSProperties, type KeyboardEventHandler, type ReactNode, type RefObject } from 'react'
+import { forwardRef, useId, useRef, useState, type CSSProperties, type KeyboardEventHandler, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useDismiss, useFocusTrap } from './hooks'
 import { usePlacement, type Align, type Side } from './position'
@@ -56,3 +56,30 @@ export const Popover = forwardRef<HTMLDivElement, PopoverProps>(function Popover
       style={{ ...style, left: p?.x ?? 0, top: p?.y ?? 0, maxHeight: p?.maxHeight }} // placed in a layout effect, so the first paint is already in position
     >{children}</div>, document.body)
 })
+
+/**
+ * A trigger that opens a Popover under it: owns the open state, sets `aria-haspopup`, `aria-expanded` and `aria-controls` on the trigger, and hands `content` a `close` function.
+ * @example
+ * <PopoverTrigger label="Version history" content={() => <ul>…</ul>}>{(p) => <Button {...p} variant="ghost" size="sm">History</Button>}</PopoverTrigger>
+ */
+export function PopoverTrigger({ label, side, align, role = 'dialog', className, content, children }: {
+  /** Accessible name of the popover. */
+  label: string
+  side?: Side
+  align?: Align
+  role?: 'dialog' | 'group'
+  className?: string
+  content: (close: () => void) => ReactNode
+  children: (p: { ref: RefObject<HTMLButtonElement>; 'aria-haspopup': 'dialog' | 'true'; 'aria-expanded': boolean; 'aria-controls'?: string; onClick: () => void }) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLButtonElement>(null)
+  const id = useId()
+  const close = () => setOpen(false)
+  return (
+    <>
+      {children({ ref, 'aria-haspopup': role === 'group' ? 'true' : 'dialog', 'aria-expanded': open, 'aria-controls': open ? id : undefined, onClick: () => setOpen((o) => !o) })}
+      {open && <Popover id={id} anchor={ref} onClose={close} side={side} align={align} role={role} label={label} className={className}>{content(close)}</Popover>}
+    </>
+  )
+}
