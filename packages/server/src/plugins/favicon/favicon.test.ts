@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { Hono } from 'hono'
 import { BUILTIN } from '../builtin.js'
 import { HIT_TTL, HTML_MAX, ICON_MAX, MISS_TTL, isBlockedIp, mountFavicon, normalizeDomain, resolveFavicon, type FaviconNet } from './favicon.js'
-import favicon from './index.js'
+import favicon, { knownSite } from './index.js'
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
@@ -47,10 +47,10 @@ function world(pages: Record<string, { status: number; body?: Buffer; location?:
 
 const pub = { 'example.com': ['1.1.1.1'], 'www.example.com': ['1.1.1.1'], 'cdn.example': ['8.8.8.8'], 'icons.duckduckgo.com': ['1.1.1.1'] }
 
-async function run(domain: string, pages: Record<string, { status: number; body?: Buffer; location?: string }>, extra?: { ips?: Record<string, string[]>; ddg?: boolean; now?: number; dir?: string }) {
+async function run(domain: string, pages: Record<string, { status: number; body?: Buffer; location?: string }>, extra?: { ips?: Record<string, string[]>; ddg?: boolean; now?: number; dir?: string; known?: (d: string) => boolean }) {
   const dir = extra?.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fav-'))
   const w = world(pages, { ...pub, ...extra?.ips })
-  const res = await resolveFavicon(domain, { dir, now: extra?.now ?? 1_700_000_000_000, ddg: extra?.ddg ?? false, net: w.net })
+  const res = await resolveFavicon(domain, { dir, now: extra?.now ?? 1_700_000_000_000, ddg: extra?.ddg ?? false, net: w.net, known: extra?.known ?? (() => true) })
   return { ...w, res, dir }
 }
 
@@ -208,7 +208,7 @@ test('GET /api/favicon sets Cache-Control and serves the image', async () => {
     'https://example.com/favicon.ico': { status: 200, body: PNG },
   }, pub)
   const app = new Hono()
-  mountFavicon(app, dir, w.net, false)
+  mountFavicon(app, dir, w.net, false, (d) => d === 'example.com' || d === 'no-icon.example')
   const bad = await app.request('http://localhost/api/favicon?domain=https://nope')
   assert.equal(bad.status, 400)
   const ok = await app.request('http://localhost/api/favicon?domain=example.com')
@@ -229,4 +229,56 @@ test('favicon is a hidden built-in with no tools', () => {
   assert.equal(favicon.suggestable, false)
   assert.equal(favicon.tools.length, 0)
   assert.equal(BUILTIN.some((p) => p.id === 'favicon'), true)
+})
+
+const icon = { 'https://example.com/': { status: 200 as const, body: html('<link rel="icon" href="/i.png">') }, 'https://example.com/i.png': { status: 200 as const, body: PNG } }
+
+test('an unknown domain makes no DNS lookup and no GET, and is not cached', async () => {
+  const { res, gets, lookups, dir } = await run('evil.example', icon, { known: () => false, ips: { 'evil.example': ['1.1.1.1'] } })
+  assert.equal(res.status, 404)
+  assert.equal(gets.length, 0)
+  assert.equal(lookups.length, 0)
+  assert.equal(fs.existsSync(path.join(dir, 'favicons')), false)
+})
+
+test('a known domain still resolves; a cached icon is served for an otherwise unknown domain', async () => {
+  const ok = await run('example.com', icon, { known: (d) => d === 'example.com' })
+  assert.equal(ok.res.status, 200)
+  const again = await run('example.com', {}, { known: () => false, dir: ok.dir })
+  assert.equal(again.res.status, 200)
+  assert.equal(again.gets.length + again.lookups.length, 0)
+})
+
+test('route: unknown is a no-store 204 with no network; a reported visit makes it fetchable; bad visits are refused', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fav-'))
+  const w = world(icon, pub)
+  const app = new Hono<{ Variables: { principal: unknown } }>()
+  let kind = 'owner'
+  app.use('*', async (c, next) => { c.set('principal', { kind }); await next() })
+  mountFavicon(app as unknown as Hono, dir, w.net, false, (d) => d === 'trusted.example')
+  const miss = await app.request('http://localhost/api/favicon?domain=example.com')
+  assert.equal(miss.status, 204)
+  assert.equal(miss.headers.get('cache-control'), 'no-store')
+  assert.equal(w.gets.length + w.lookups.length, 0)
+  const post = (url: unknown) => app.request('http://localhost/api/favicon/visit', { method: 'POST', body: JSON.stringify({ url }), headers: { 'content-type': 'application/json' } })
+  for (const bad of ['', 'javascript:alert(1)', 'file:///etc/passwd', 'not a url', 5]) assert.equal((await post(bad)).status, 400, String(bad))
+  assert.equal((await app.request('http://localhost/api/favicon?domain=example.com')).status, 204)
+  kind = 'device'
+  assert.equal((await post('https://example.com/page')).status, 403)
+  assert.equal((await app.request('http://localhost/api/favicon?domain=example.com')).status, 204)
+  kind = 'owner'
+  assert.equal((await post('https://example.com/page')).status, 204)
+  const hit = await app.request('http://localhost/api/favicon?domain=example.com')
+  assert.equal(hit.status, 200)
+  // exact host only: a sibling of a visited host stays unknown
+  const sib = await app.request('http://localhost/api/favicon?domain=www.example.com')
+  assert.equal(sib.status, 204)
+  assert.equal(w.gets.every((g) => g.url.includes('//example.com/')), true)
+})
+
+test('knownSite: trusted domains and subdomains, connected-app homepages, nothing else', () => {
+  const ctx = { settings: { get: () => ({ trustedDomains: ['trusted.example'] }) }, plugins: { list: () => [{ homepage: 'https://app.example/x' }, { homepage: 'not a url' }, {}] } }
+  const k = (d: string) => knownSite(ctx as never, d)
+  for (const d of ['trusted.example', 'a.trusted.example', 'app.example']) assert.equal(k(d), true, d)
+  for (const d of ['evil.example', 'trusted.example.evil.example', 'xtrusted.example', 'example']) assert.equal(k(d), false, d)
 })
