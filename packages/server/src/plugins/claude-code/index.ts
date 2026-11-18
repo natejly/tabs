@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
@@ -5,6 +6,7 @@ import type { PluginManifest, WidgetAction } from '../types.js'
 import { discard, pollPrs, refresh } from './finish.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
+import { prune, startCheckpoints } from './checkpoint.js'
 import { codeRoutes } from './routes.js'
 import { haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
@@ -104,7 +106,8 @@ const plugin: PluginManifest = {
     }, 15_000)
     t.unref()
     const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
-    return () => (clearInterval(t), off())
+    const offCk = startCheckpoints(ctx)
+    return () => (clearInterval(t), off(), offCk())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
@@ -114,6 +117,7 @@ const plugin: PluginManifest = {
       if (repo && s.branch && s.cwd !== repo.path && s.cwd.includes('/worktrees/')) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
+      if (repo && s.cwd.includes('/worktrees/') && fs.existsSync(repo.path)) await prune(repo.path, s.id)
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
     }
