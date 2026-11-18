@@ -59,7 +59,7 @@ test('always allow: a remembered forge command never covers its CLI\'s other com
     ['tea pulls create --title x', ['tea login add', 'tea pulls merge 3', 'tea api -X POST x', 'tea actions secrets create A', 'tea releases create v1']],
     ['az repos pr create --title x', ['az rest --method put --url x', 'az keyvault secret show --name n', 'az account get-access-token', 'az login', 'az repos delete --id x', 'az devops login']],
   ] as const) for (const o of others) assert.equal(covered(remembered, o), false, `${remembered} covers ${o}`)
-  assert.deepEqual(key('az repos pr create --title x'), ['Bash:az repos pr'])
+  assert.deepEqual(key('az repos pr create --title x'), ['Bash:az repos pr create'])
   assert.deepEqual(key('glab mr create --title x'), ['Bash:glab mr create'])
   assert.deepEqual(key('git status'), ['Bash:git status']) // unchanged for the rest
 })

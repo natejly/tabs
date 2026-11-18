@@ -58,10 +58,11 @@ export const gitlab: Forge = {
 
 /** Same classes as ghRule, stricter where the CLI has more admin surface. Reads allow; merge, approve, account, secrets, runners, releases and any `repo` change ask (outward); creating is gray (it runs unasked only through the owner's start approval). */
 function glabRule(a: string[]): RuleResult | undefined {
-  const [grp, act] = sub2(a)
-  if (!grp) return { r: 'gray', why: 'glab with a leading flag' }
   const ask = (why: string): RuleResult => ({ r: 'ask', why, out: true })
+  const [grp, act, odd] = sub2(a)
+  if (!grp) return ask('glab with a flag before the subcommand')
   if (grp === 'api') return apiRule('glab', a.slice(1))
+  if (odd) return ask('glab with an unknown flag before the subcommand')
   if (grp === 'mr' && ['view', 'list', 'diff'].includes(act ?? '')) return { r: 'allow', why: `glab mr ${act}` }
   if (grp === 'ci' && ['status', 'view', 'list', 'get'].includes(act ?? '')) return { r: 'allow', why: `glab ci ${act}` }
   if (grp === 'issue' && ['view', 'list'].includes(act ?? '')) return { r: 'allow', why: `glab issue ${act}` }

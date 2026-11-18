@@ -270,7 +270,7 @@ test('policy: reads allow, merge and account commands ask outward on every forge
     assert.ok(v.out, c)
   }
   for (const c of ['glab mr create --title x', 'tea pulls create --title x', 'glab mr note 3 -m hi', 'tea pulls close 3', 'glab -R a/b mr merge 3', 'tea --login x pulls merge 3']) assert.notEqual(rule(c), 'allow', c)
-  assert.equal(rule('glab -R a/b mr merge 3'), 'gray') // a leading flag could hide the subcommand: never allow
+  assert.equal(rule('glab -R a/b mr merge 3'), 'ask') // a leading flag could hide the subcommand: never allow
   // GitHub's own rules did not move
   assert.equal(rule('gh pr view 3'), 'allow'); assert.equal(rule('gh pr merge 12'), 'ask'); assert.equal(rule('gh pr create --base main'), 'allow')
 })

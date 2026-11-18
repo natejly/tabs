@@ -2,7 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
-import { apiMergeWrite, gitForceOrReset, parse, unwrap } from './destructive.js'
+import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, unwrap, wordsAfter } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -189,28 +189,34 @@ const flagOn = (a: string[], f: string): boolean => a.some((x, i) => x === f && 
 /** Merge (any form) on gh, glab, tea and az, by CLI and by API write: the owner's on every forge. Leading flags (`-R x`) do not hide the subcommand. */
 function mergeArgs(name: string, a: string[]): boolean {
   const api = a.indexOf('api') >= 0 ? a.slice(a.indexOf('api') + 1) : undefined
-  if (api && ['gh', 'glab', 'tea'].includes(name) && apiMergeWrite(api)) return true
-  if (name === 'gh') return seq(a, 'pr', 'merge')
-  if (name === 'glab') return seq(a, 'mr', 'merge') || seq(a, 'mr', 'accept')
-  if (name === 'tea') return ['pulls', 'pull', 'pr', 'prs'].some((g) => seq(a, g, 'merge') || seq(a, g, 'm'))
+  if (api && ['gh', 'glab', 'tea'].includes(name) && (apiMergeWrite(api) || (name === 'gh' && graphqlFromFile(api)))) return true
+  // the verb is one of the first two words after the group: flags and their values (`-R o/r`, `--login x`) between them never hide it. Over-flooring is safe.
+  const verb = (groups: string[], verbs: string[]): boolean => !!wordsAfter(a, groups)?.words.slice(0, 2).some((w) => verbs.includes(w))
+  if (name === 'gh') return verb(['pr'], ['merge'])
+  if (name === 'glab') return verb(['mr'], ['merge', 'accept'])
+  if (name === 'tea') return verb(['pulls', 'pull', 'pr', 'prs'], ['merge', 'm'])
   if (name === 'az') {
     const completes = a.some((x, i) => x === '--status' && /^completed$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--status=completed$/i.test(x)) || flagOn(a, '--auto-complete') || flagOn(a, '--bypass-policy') || flagOn(a, '--squash') || a.includes('--merge-commit-message')
     const rest = a.indexOf('rest') >= 0 ? a.slice(a.indexOf('rest') + 1) : undefined
-    return (seq(a, 'repos', 'pr', 'update') || seq(a, 'repos', 'pr', 'create')) && completes || (!!rest && apiMergeWrite(rest))
+    return (seq(a, 'repos', 'pr', 'update') || seq(a, 'repos', 'pr', 'create')) && completes || (!!rest && apiMergeWrite(rest)) || (seq(a, 'devops', 'invoke') && azInvokeWrite(a))
   }
   return false
 }
-const repoDelete = (name: string, a: string[]): boolean => (name === 'gh' && a[0] === 'repo' && a[1] === 'delete') || (name === 'glab' && seq(a, 'repo', 'delete')) || (name === 'tea' && (seq(a, 'repos', 'delete') || seq(a, 'repo', 'delete'))) || (name === 'az' && seq(a, 'repos', 'delete'))
-/** Is this command a merge on any forge (for the card heading, which says merge rather than force-push). */
-export function mergeHit(cmd: string): boolean {
-  return parse(cmd).some((argv) => {
-    const u = unwrap(argv)
-    if (!u) return false
-    const name = u.name.toLowerCase()
-    if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) { const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)); return i >= 0 && i + 1 < u.args.length && mergeHit(u.args[i + 1]) }
-    return name === 'eval' ? mergeHit(u.args.join(' ')) : mergeArgs(name, u.args)
-  })
+const repoDelete = (name: string, a: string[]): boolean => {
+  const verb = (groups: string[]): boolean => !!wordsAfter(a, groups)?.words.slice(0, 2).includes('delete')
+  return (name === 'gh' && verb(['repo'])) || (name === 'glab' && verb(['repo'])) || (name === 'tea' && verb(['repos', 'repo'])) || (name === 'az' && verb(['repos']))
 }
+const anyCmd = (cmd: string, hit: (name: string, a: string[]) => boolean): boolean => parse(cmd).some((argv) => {
+  const u = unwrap(argv)
+  if (!u) return false
+  const name = u.name.toLowerCase()
+  if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) { const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)); return i >= 0 && i + 1 < u.args.length && anyCmd(u.args[i + 1], hit) }
+  return name === 'eval' ? anyCmd(u.args.join(' '), hit) : hit(name, u.args)
+})
+/** Is this command a merge on any forge (for the card heading, which says merge rather than force-push). */
+export const mergeHit = (cmd: string): boolean => anyCmd(cmd, mergeArgs)
+/** Is this command a repository deletion on any forge (card heading). */
+export const repoDeleteHit = (cmd: string): boolean => anyCmd(cmd, repoDelete)
 
 /** A git force push (--force*, -f, +refspec) or hard reset in any simple command, through wrappers, sh -c, eval, $(...) and `\git`; shared with Claude Code's `dangerous`. */
 export function forceOrReset(cmd: string): boolean {
