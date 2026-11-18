@@ -1758,6 +1758,8 @@ export class Loop {
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
+    // `_`-prefixed fields are the server's own (prepare sets them): a model-supplied one never reaches a tool that prepares, so it cannot mask or forge a verdict.
+    if (def?.prepare) input = Object.fromEntries(Object.entries(input).filter(([k]) => !k.startsWith('_') || k === INVALID_ARGS))
     const rawOutbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint || !!turn.chatPrior, { ctx, t, turn })
     // A connected app's outbound tool defaults to Ask; a call its `outboundIf` clears (no attendees) is just a write. The owner's own override still wins.
     const policyFor = (ob: boolean) => def?.outboundIf && !ob && !ctx.settings.get().toolPolicy[u.name] ? 'allow' : ctx.plugins.policy(snap.owner.get(u.name), u.name)
@@ -1838,10 +1840,6 @@ export class Loop {
     const dangerOf = (inp: Record<string, unknown>, ob: boolean) => dangerHit(u.name, inp, ctx.settings.get().assistant.danger, { outbound: ob, irreversible: !!def.irreversible?.(inp), cwd: typeof inp.cwd === 'string' ? inp.cwd : undefined })
     const kFloorOf = (inp: Record<string, unknown>) => skipFloor(u.name, inp, { send: snap.outbound.has(u.name) && (def.outboundIf?.(inp) ?? true) })
     const pFloor = pluginFloor(ctx, snap.owner.get(u.name), u.name)
-    // What the raw input already raises. A surface-less call is gated for a danger signal only when `prepare` is what introduced it, so shipped tools keep today's behaviour.
-    const safely = <T,>(f: () => T, d: T): T => { try { return f() } catch { return d } }
-    const raw = def.prepare ? { destructive: safely(() => destructiveOf(input), false), hit: safely(() => dangerOf(input, rawOutbound), undefined), floor: safely(() => kFloorOf(input), undefined) ?? pFloor } : undefined
-
     try {
       authorizedBy = 'standing'
       if (def.prepare) {
@@ -1849,7 +1847,9 @@ export class Loop {
         ctx.tx.update(entryId, { input: redactValue(input) }) // the card shows what will really happen
         outbound = rawOutbound || isOutbound(def, snap.outbound.has(u.name), input, softTaint || !!turn.chatPrior, { ctx, t, turn })
         policy = outbound === rawOutbound ? policy : policyFor(outbound)
-        surface = surfaceOf(def, outbound, policy, input) ?? rawSurface
+        // Monotone: a host_* (Mac) surface of the raw call is never dropped; otherwise the prepared surface wins, falling back to the raw one.
+        const prepared = surfaceOf(def, outbound, policy, input)
+        surface = rawSurface && onMacSurface(ctx, snap.owner.get(u.name), rawSurface) ? rawSurface : prepared ?? rawSurface
         if (surface !== rawSurface) ctx.tx.update(entryId, { surface })
         if (policy === 'block') return finish('error', `${u.name} is blocked by the owner's settings.`, true)
       }
@@ -1865,13 +1865,13 @@ export class Loop {
         if (prev) return finish('done', `Already done in this plan; not run again.\n${prev.result}`, false)
       }
       this.touchInflight(t)
-      // Judged on the final input, before the gate test: a danger signal that only `prepare` introduced may not skip the card for lacking a surface.
+      // Judged on the final input, before the gate test: a tool that prepares may not skip the card for lacking a surface when its prepared input carries a danger signal.
       const hit = dangerOf(input, outbound)
       // A Skip floor (send, payment, force-push, vault) is judged here so the plan, decide and Skip paths all agree on it.
       // Kernel floor first; the owner plugin's risk.floors only adds one when the kernel has none (gate gets both, so the layers agree).
       const kFloor = kFloorOf(input)
       const floor = kFloor ?? pFloor
-      const newSignal = !!raw && ((destructive && !raw.destructive) || (!!hit && !raw.hit) || (!!floor && !raw.floor))
+      const newSignal = !!def.prepare && (destructive || !!hit || !!floor) // a tool that prepares is gated on what it prepared, whatever the raw input said
       const gateSurface = surface ?? ((newSignal || (planned && hard)) ? 'writes' as const : undefined)
       if (gateSurface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
