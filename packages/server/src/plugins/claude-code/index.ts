@@ -15,8 +15,10 @@ import { codeTools } from './tools.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
 
+/** Per-turn orchestration guidance (here, not in prompt.ts). */
+export const ORCHESTRATE = 'Several independent coding tasks: one code start each in the same round (every session gets its own worktree; up to 4 run at once, past the limit a start is refused). Then code_status with wait any or all returns when they reach needs_you, ready, failed or done, instead of polling. To compare approaches, read each one\'s files and measured diff in code_status and tell the owner which to land. Before code finish ask which result to land, unless they already said. When the owner drives a session (code_status says owner drives) message, finish and stop from you are refused; do not retry them.'
 const GUIDE = [
-  'Coding sessions are run by you with the code tool (start, message, finish, stop) and code_status; the owner never starts one by hand.',
+  'Coding sessions are run by you with the code tool (start, message, finish, stop, take, give) and code_status; the owner never starts one by hand.',
   'Take everything from what the owner said: the repo (names in the repo list), the engine, model and effort words, the follow-up. Write a clear, self-contained brief: the worker sees nothing else from this chat. If the tool says the repo or session is unclear, ask in plain words. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
   'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message (you are not woken): do not promise to report back, do not poll, and do not retell the result unless asked. Follow-ups go to the running session with message; do not stop or restart it to deliver them.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
@@ -64,7 +66,7 @@ const plugin: PluginManifest = {
   collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
-  context: (ctx, a, has) => (has('code') ? codeContext(ctx, a.id) : undefined),
+  context: (ctx, a, has) => (has('code') ? [codeContext(ctx, a.id), ORCHESTRATE].filter(Boolean).join(' ') : undefined),
   contextOrder: 50,
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,
