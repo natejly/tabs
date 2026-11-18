@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { ForgeRefused, type CreateShape } from './types.js'
+import { apiReadOnly } from '../../../destructive.js'
+import { ForgeRefused, type CreateShape, type RuleResult } from './types.js'
 
 /** Test seam, like gh.ts and git.ts: the real CLIs are fake scripts on PATH in tests. */
 export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd?: string; timeout: number; maxBuffer: number; env: NodeJS.ProcessEnv }) => Promise<{ stdout: string | Buffer }> }
@@ -9,7 +10,7 @@ export type Pat = string | ((a: string) => boolean)
 const matches = (shapes: Pat[][], a: string[]): boolean => shapes.some((p) => p.length === a.length && p.every((x, i) => (typeof x === 'string' ? x === a[i] : x(a[i]!))))
 
 /** A branch, number or ref: no leading dash, no shell or URL syntax beyond what a branch name uses. */
-export const REF = /^(?!-)[\w./:@-]{1,300}$/
+export const REF = /^(?![-@])[\w./:@-]{1,300}$/
 export const ref: Pat = (a) => REF.test(a)
 export const HOST = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/i
 export const host: Pat = (a) => HOST.test(a)
@@ -31,6 +32,9 @@ export const firstLine = (s: string, fallback: string): string => s.split('\n').
  * May this argv (already split by the shell parser) be pre-authorised? It must be `shape.cmd` then only the shape's flags, each at most once, with --base/--head (or the forge's own names) equal to the task's, and the base flag present.
  * Anything else (force, other base or head, --web, --repo, merge, short flags) is false and takes the normal approval path.
  */
+/** An `api` call is allowed outright only as a pure read (destructive.ts apiReadOnly); anything else asks and goes outward. `a` = args after `api`. */
+export const apiRule = (who: string, a: string[]): RuleResult => (apiReadOnly(a) ? { r: 'allow', why: `${who} api GET` } : { r: 'ask', why: `${who} api write, request body or unusual flags`, out: true })
+
 export function createAllowed(shape: CreateShape | undefined, argv: string[], base: string, branch: string): boolean {
   if (!shape || argv.length < shape.cmd.length || !shape.cmd.every((x, i) => argv[i] === x)) return false
   const a = argv.slice(shape.cmd.length)
@@ -42,7 +46,7 @@ export function createAllowed(shape: CreateShape | undefined, argv: string[], ba
     seen.add(f)
     if (kind === 'bool') continue
     const v = a[++i]
-    if (v === undefined) return false
+    if (v === undefined || v.startsWith('@')) return false // az (and others) expand a leading @ into a file's contents
     if ((kind === 'base' && v !== base) || (kind === 'head' && v !== branch) || (kind === 'tf' && v !== 'true' && v !== 'false') || (kind === 'on' && v !== 'true')) return false
   }
   return Object.entries(shape.flags).some(([f, k]) => k === 'base' && seen.has(f))

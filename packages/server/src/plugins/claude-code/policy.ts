@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { Hono } from 'hono'
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { isDestructive, parse } from '../../destructive.js'
+import { apiReadOnly, isDestructive, parse } from '../../destructive.js'
 import { errMsg } from '../../util.js'
 import { dangerous, inside } from './perms.js'
 import { ask } from './prompts.js'
@@ -70,6 +70,8 @@ const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', '
 const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
 const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PAGER|EDITOR|VISUAL|BASH_ENV|ENV|NODE_OPTIONS)=/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
+/** Programs whose bare name carries allow rules; the same name reached by a path (`./glab`, `/tmp/x/git`) is unknown and asks. */
+const TRUSTED_NAMES = new Set(['git', 'gh', 'glab', 'az', 'tea'])
 const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout'])
 
 const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: string[] } => {
@@ -88,6 +90,11 @@ function gitRule(i: PolicyInput, a: string[]): R {
     g.splice(0, g[0] === '-C' ? 2 : 1)
   }
   const [sub, ...r] = g
+  if (sub === 'remote') { // only listing is a read: add, set-url (also --push), remove, rename and the rest change where code is sent
+    const ops = r.filter((x) => !x.startsWith('-'))
+    return r.every((x) => ['-v', '--verbose', '--push', '--all'].includes(x) || !x.startsWith('-')) && (!ops.length || ops[0] === 'show' || ops[0] === 'get-url') ? A('lists remotes') : QO('git remote changes where code is sent')
+  }
+  if (sub === 'config' && r.some((x) => /insteadof|^url\./i.test(x))) return QO('git config rewrites remote URLs (insteadOf)')
   if (r.some((x) => /^--(ext-diff|textconv|output|upload-pack|receive-pack|exec|open-files-in-pager|pager|no-index)\b/.test(x) || (/^-[oO]/.test(x) && ['diff', 'log', 'show', 'grep', 'format-patch'].includes(sub ?? '')))) return Q('git flag that runs a program or writes a file')
   const flags = r.filter((x) => x.startsWith('-')), args = r.filter((x) => !x.startsWith('-'))
   switch (sub) {
@@ -118,7 +125,7 @@ function gitRule(i: PolicyInput, a: string[]): R {
 
 function ghRule(a: string[]): R {
   const [grp, act] = a.filter((x) => !x.startsWith('-'))
-  if (grp === 'api') return a.some((x, n) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[n + 1] ?? '') || /^(-f|-F|--field|--raw-field|--input)$/.test(x)) ? QO('gh api write') : A('gh api GET')
+  if (grp === 'api') return apiReadOnly(a.slice(a.indexOf('api') + 1)) ? A('gh api GET') : QO('gh api write, request body or unusual flags') // an allowlist of read flags: -XPUT, --method=DELETE, -fa=b, --input=f, --hostname all ask
   if (grp === 'pr' && ['view', 'list', 'diff', 'status', 'checks', 'create'].includes(act ?? '')) return A(`gh pr ${act}`)
   if (['issue', 'run', 'repo', 'workflow'].includes(grp ?? '') && ['view', 'list', 'status', 'watch'].includes(act ?? '')) return A(`gh ${grp} ${act}`)
   if (grp === 'auth' || grp === 'secret' || grp === 'release' || (grp === 'pr' && act === 'merge')) return QO(`gh ${grp} ${act ?? ''} is outward-facing`.trim())
@@ -135,6 +142,7 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   }
   if (envs.some((x) => BAD_ENV.test(x))) return Q('sets an environment variable that can run code')
   if (!a.length) return A('no command')
+  if (a[0]!.includes('/') && TRUSTED_NAMES.has(path.basename(a[0]!))) return Q(`${a[0]!.slice(0, 80)} is a program run by path, not the real ${path.basename(a[0]!)}`) // never the bare name's allow rules
   const name = path.basename(a[0]!), args = a.slice(1)
   const rm = name === 'rm' ? args.filter((x) => !x.startsWith('-')) : []
   if (name === 'rm') {
@@ -265,6 +273,7 @@ export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
     const name = path.basename(clean[0]!), args = clean.slice(1), ops = args.filter((x) => !x.startsWith('-'))
     if (name === 'cd' || name === 'pushd' || name === 'popd') { const d = ops[0]; if (name === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true; continue }
     if (['mkdir', 'touch', 'cp'].includes(name)) { if (away || !ops.length || ops.some((x) => pathRule(i, x, true).r !== 'allow')) return undefined; res = 'local'; continue }
+    if (clean[0]!.includes('/') && TRUSTED_NAMES.has(name)) return undefined
     if (name === 'git') { if (!GIT_READ.has(subOf(args).sub ?? '') || gitRule(i, args).r !== 'allow') return undefined }
     else if (name === 'sips') { if (args.some((x) => x.startsWith('-') && !SIPS_OK.has(x))) return undefined }
     else if (!READ_CMDS.has(name) || readWrites(name, args)) return undefined
