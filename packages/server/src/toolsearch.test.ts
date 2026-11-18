@@ -121,14 +121,14 @@ test('local search: a routine run keeps its extra tools after tool_search refres
 test('tool_search: exact names load only themselves, report available ones, never fuzzy-search', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const lazy = [{ name: 'file_create', description: 'Create a file with this code' }, { name: 'mail_send', description: 'Send mail' }, { name: 'cal_list', description: 'List events' }]
-  const s = searchDef(lazy, ['claude_code_resume'])
+  const s = searchDef(lazy, ['code_status'])
   const go = async (query: string) => String(await s.run({ query }, { ctx, t: { mSessionId: 's' } } as never))
   assert.match(await go('+mail_send'), /^Loaded 1 tool; call them now:\n- mail_send: Send mail$/)
   assert.deepEqual(loadedTools(ctx, 's'), ['mail_send'])
-  assert.equal(await go('+claude_code_resume'), 'claude_code_resume is already available; call it directly.')
+  assert.equal(await go('+code_status'), 'code_status is already available; call it directly.')
   assert.match(await go('routine_x'), /^No tool named routine_x is available here\. Do not search for it again\. If you are a worker, finish/)
-  const both = await go('+cal_list +claude_code_resume gone_one')
-  assert.match(both, /Loaded 1 tool[^]*- cal_list[^]*claude_code_resume is already available[^]*No tool named gone_one/)
+  const both = await go('+cal_list +code_status gone_one')
+  assert.match(both, /Loaded 1 tool[^]*- cal_list[^]*code_status is already available[^]*No tool named gone_one/)
   assert.deepEqual(loadedTools(ctx, 's'), ['mail_send', 'cal_list'])
   assert.match(await go('+a_b +c_d'), /No tool named a_b[^]*No tool named c_d/)
   assert.deepEqual(loadedTools(ctx, 's'), ['mail_send', 'cal_list']) // nothing unrelated loaded
