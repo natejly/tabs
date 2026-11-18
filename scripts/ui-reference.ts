@@ -194,6 +194,7 @@ const rules = `## Rules
 - Spacing and sizes come from the tokens above. No fractional pixel font sizes, no hex literals outside token definitions.
 - Known option sets (models, providers, Bots, crews, timezones) use \`Combobox\` or a select, never free text.
 - Icon-only buttons get \`aria-label\` and a \`Tip\`. Never the native \`title\` attribute.
+- A unit test (\`uiRatchet.test.ts\`) fails on a new raw \`<button>\`, a new hand-rolled \`mousedown\`/\`pointerdown\` outside-press listener, or a new CSS class ending in \`-pop\` or \`-menu\` outside \`ui/\`. Use \`Button\`, \`Menu\`, \`Popover\` or \`Dialog\`; when you migrate a file, lower its baseline with \`UPDATE_UI_RATCHET=1\`.
 `
 
 const dos = `## Do and don't
