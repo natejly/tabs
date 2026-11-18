@@ -82,10 +82,10 @@ export function resolvedLine(a: Approval, status: Approval['status'], bot: strin
   const pres = a.presentation
   const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface }, bot).replace(/\?+$/, '')
   // Rows saved before the server named elements still carry "[e12]": the ref means nothing to the owner.
-  const [verb = '', ...rest] = (a.summary || label).replace(/\s+(?:into\s+)?\[e\d+\]/g, '').split(/\s+/)
+  const [verb = '', ...rest] = (a.summary || label).replace(/\s+(?:into\s+)?\[e?\d+\]/g, '').split(/\s+/)
   const v = verb.toLowerCase()
   const plain = /^[a-z]+$/i.test(verb)
-  let target = (pres?.items?.[0]?.primary || rest.join(' ')).replace(/\s+(?:into\s+)?\[e\d+\]/g, '').trim()
+  let target = (pres?.items?.[0]?.primary || rest.join(' ')).replace(/\s+(?:into\s+)?\[e?\d+\]/g, '').trim()
   try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
   if (target.length > 80) target = `${target.slice(0, 79)}…`
   // A calendar item carries its time in `secondary`: keep it on the one-liner.

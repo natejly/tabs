@@ -71,6 +71,8 @@ export const approvals = {
   browserNamed: approval('ap-browser-named', { status: 'approved', decidedBy: 'user', surface: 'browser', toolName: 'boathouse_browser', title: "Use the Bot's browser?", summary: 'Click "Send request" on 127.0.0.1', presentation: { title: "Use the Bot's browser?", fields: [{ label: 'Action', value: 'Click "Send request"' }, { label: 'Site', value: '127.0.0.1' }] } }),
   // A row saved before the fix: the summary carries the ref, the desktop strips it.
   browserLegacy: approval('ap-browser-legacy', { status: 'approved', decidedBy: 'user', surface: 'browser', toolName: 'boathouse_browser', title: "Use the Bot's browser?", summary: 'Click [e1] on 127.0.0.1', presentation: { title: "Use the Bot's browser?", fields: [{ label: 'Site', value: '127.0.0.1' }] } }),
+  // Chrome extension refs are bare numbers.
+  browserLegacyChrome: approval('ap-browser-legacy-chrome', { status: 'approved', decidedBy: 'user', surface: 'browser', toolName: 'chrome', title: 'Use your Chrome?', summary: 'Click [12] on example.com', presentation: { title: 'Use your Chrome?', fields: [{ label: 'Site', value: 'example.com' }] } }),
   browser: approval('ap-browser', { surface: 'outbound', title: 'Click "Buy now" on shop.example?', summary: 'The Bot wants to click a button on a page in your Chrome.', presentation: { title: 'Click "Buy now" on shop.example?', summary: 'The Bot wants to click a button on a page in your Chrome.', items: [{ icon: 'globe', primary: 'shop.example', secondary: 'Checkout', meta: 'Chrome' }], fields: [{ label: 'Step', value: 'Click "Buy now"' }] }, toolName: 'chrome', remember: 'Always allow shop.example' }),
 }
 
