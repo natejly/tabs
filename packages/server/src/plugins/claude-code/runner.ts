@@ -16,7 +16,7 @@ import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { engineFor, pickEngine } from './engines.js'
 import { fakeQuery } from './fakeprovider.js'
-import { addWorktree, resolveBase, worktrees } from './git.js'
+import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { phaseOf } from './phase.js'
 import { syncInbox } from './codeinbox.js'
@@ -775,7 +775,7 @@ export const shipNote = (ship: CodeShip): string => `${ship.mode === 'pr' ? `Shi
 
 const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
 /** The task branch name for a title; the start card shows it before the session exists. */
-export const defaultBranch = (title: string): string => `${slug(title)}-${uid().slice(0, 4)}`
+export const defaultBranch = (title: string, prefix = ''): string => `${prefix}${slug(title)}-${uid().slice(0, 4)}`
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
 export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
@@ -796,7 +796,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     if (wt === 'new') {
       // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
       const rb = await resolveBase(repo.path, repo.base)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title), rb.ref, '.claude', false)
+      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false)
       cwd = made.path
       branch = made.branch
       ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised })

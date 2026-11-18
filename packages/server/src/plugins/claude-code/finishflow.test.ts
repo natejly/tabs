@@ -15,7 +15,7 @@ import { buildReport } from './report.js'
 import plugin from './index.js'
 import { create, env as runnerEnv, liveRec, recoverAll, save, tick, watch } from './runner.js'
 import { sessionRoutes } from './routes.sessions.js'
-import { env as clock, sessions, type Rec } from './store.js'
+import { config, env as clock, saveConfig, sessions, type Rec } from './store.js'
 import { env as watchEnv } from './watch.js'
 
 const URL7 = 'https://github.com/o/r/pull/7'
@@ -87,6 +87,32 @@ h('PR merged upstream: the poll marks done, removes a clean pushed worktree and 
   await pollPrs(x.ctx)
   assert.equal(JSON.stringify(x.get(r.id)), snap, 'done records are not polled or touched again')
   for (const c of x.gh.calls()) assert.match(c, /^pr view \S+ --json /) // read-only gh, nothing else
+})
+
+h('autoCleanup off: a merged PR still marks done but the worktree and branch stay', async (x) => {
+  saveConfig(x.ctx, { ...config(x.ctx), autoCleanup: false })
+  const r = x.task('t-keep', { commit: true, push: true })
+  x.merged(r)
+  await pollPrs(x.ctx)
+  assert.equal(x.get(r.id).phase, 'done')
+  assert.ok(exists(r))
+  assert.match(branches(x), /t-keep/)
+  assert.equal(x.get(r.id).result?.worktreeGone, undefined)
+})
+
+h('autoCleanup on: a prefixed branch in a custom folder is removed after merge', async (x) => {
+  const out = fs.mkdtempSync(path.join(x.fix.dir, 'out-'))
+  saveConfig(x.ctx, { ...config(x.ctx), worktreeLocation: 'folder', worktreeFolder: out })
+  const wt = path.join(out, 'Repo-r1', 'pf')
+  x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', 'bh/pf', wt, 'origin/main')
+  fs.writeFileSync(path.join(wt, 'pf.txt'), 'x\n'); x.fix.g(wt, 'add', '.'); x.fix.g(wt, 'commit', '-q', '-m', 'pf'); x.fix.g(wt, 'push', '-q', '-u', 'origin', 'bh/pf')
+  const rec = newRec(x.agentId, wt, { id: 's-pf', state: 'idle', branch: 'bh/pf', title: 'pf', ship: { mode: 'pr', base: 'origin/main', authorised: true }, result: { at: 1, branch: 'bh/pf', base: 'origin/main', pushed: true } })
+  save(x.ctx, rec, true)
+  x.merged(rec)
+  await pollPrs(x.ctx)
+  assert.equal(fs.existsSync(wt), false)
+  assert.doesNotMatch(branches(x), /bh\/pf/)
+  assert.equal(x.get(rec.id).result?.worktreeGone, true)
 })
 
 h('PR merged but the worktree is dirty: kept with the reason, still done', async (x) => {
