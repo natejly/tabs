@@ -15,16 +15,16 @@ const ids = (m: ReturnType<typeof cardModel>) => m.actions.map((a) => a.id)
 
 test('cardModel: every phase has one chip word, at most one primary action, and only its own sections', () => {
   const run = cardModel(card({ phase: 'running', state: 'running', live: true, step: 'Editing a.ts' }))
-  assert.deepEqual([run.chip.label, ids(run), run.clock, run.steer, run.step], ['Running', ['stop'], true, true, 'Editing a.ts'])
-  assert.equal(run.actions.some((a) => a.primary), false) // Stop is the only button; it is not styled as the call to action
+  assert.deepEqual([run.chip.label, ids(run), run.clock, run.steer, run.step], ['Running', ['open', 'stop'], true, true, 'Editing a.ts'])
+  assert.equal(run.actions.some((a) => a.primary), false) // Open and Stop are plain buttons; it is not styled as the call to action
   assert.deepEqual(run.menu.map((x) => x.id), ['log'])
 
   const appr = cardModel(card({ phase: 'needs_you', state: 'waiting', live: true, waiting: { kind: 'approval', approvalId: 'a1', title: 'Run npm test?', detail: 'npm test\nsecond\nthird' } }))
-  assert.deepEqual([appr.chip.label, ids(appr), appr.actions.filter((a) => a.primary).map((a) => a.id)], ['Needs you', ['approve', 'deny'], ['approve']])
+  assert.deepEqual([appr.chip.label, ids(appr), appr.actions.filter((a) => a.primary).map((a) => a.id)], ['Needs you', ['approve', 'deny', 'open'], ['approve']])
   assert.deepEqual(appr.wait, { title: 'Run npm test?', detail: 'npm test\nsecond' }) // the first lines only
   for (const kind of ['question', 'resume', undefined] as const) {
     const q = cardModel(card({ phase: 'needs_you', state: 'waiting', waiting: { kind, entryId: 'e1', title: 'Which branch?' } }))
-    assert.deepEqual(ids(q), ['answer'], String(kind)) // one Answer: the chat card or the terminal
+    assert.deepEqual(ids(q), ['answer', 'open'], String(kind)) // one Answer (the chat card or the terminal), and Open for the terminal
   }
 
   const r = cardModel(ready())

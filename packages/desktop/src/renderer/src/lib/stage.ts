@@ -145,6 +145,7 @@ export const currentItem = (s: StageState): StageItem | undefined => itemOf(s, s
 
 /** A viewer item as a Stage item: canvases and docs are 'canvas', files and attachments 'file', everything else the generic viewer (meeting, code log, UI card, preview). */
 export function itemFor(item: PanelItem, botId: string): OpenItem {
+  if (item.type === 'code' && !/^(diff|task):/.test(item.id)) return { kind: 'code', ref: item.id, botId, title: item.title, item } // a coding session's terminal is a tab of its own (CodeTab); `term:<id>` is a bare coding terminal
   const kind = item.type === 'canvas' || item.type === 'doc' ? 'canvas' : item.type === 'file' || item.type === 'attachment' ? 'file' : 'viewer'
   return { kind, ref: `${item.type}:${item.id}`, botId, title: item.title, item }
 }
