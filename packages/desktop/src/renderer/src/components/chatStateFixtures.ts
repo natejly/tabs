@@ -51,6 +51,7 @@ const LONG_CMD = 'find . -name "*.ts" -not -path "./node_modules/*" -not -path "
 export const tools = {
   running: [tool('Bash', { command: 'pnpm test' }, 'running'), tool('Read', { file_path: 'src/db.ts' }, 'running'), tool('Bash', { command: 'git status' }, 'done')],
   done: [tool('Bash', { command: 'ls backups' }, 'done', { output: 'a.db\nb.db' }), tool('Bash', { command: 'du -sh backups' }, 'done', { output: '14M backups' }), tool('Bash', { command: 'git status' }, 'done', { output: 'clean' })],
+  failedMany: [tool('Bash', { command: 'ls backups' }, 'done'), tool('Bash', { command: 'pnpm migrate' }, 'error', { output: 'Error: no such table: entries' }), tool('Read', { file_path: 'notes.md' }, 'error', { output: 'ENOENT' })],
   failed: [tool('Bash', { command: 'ls backups' }, 'done'), tool('Bash', { command: 'pnpm migrate' }, 'error', { output: 'Error: no such table: entries' }), tool('Bash', { command: 'git status' }, 'done')],
   single: [tool('Bash', { command: LONG_CMD }, 'done', { output: '3 src/api.ts\n1 src/http.ts', ms: 2400 })],
 }
@@ -66,6 +67,10 @@ export const approvals = {
   approved: approval('ap-approved', { status: 'approved', decidedBy: 'user' }),
   denied: approval('ap-denied', { status: 'denied', decidedBy: 'user' }),
   expired: approval('ap-expired', { status: 'expired' }),
+  // Server form after the fix: the element is named, no ref.
+  browserNamed: approval('ap-browser-named', { status: 'approved', decidedBy: 'user', surface: 'browser', toolName: 'boathouse_browser', title: "Use the Bot's browser?", summary: 'Click "Send request" on 127.0.0.1', presentation: { title: "Use the Bot's browser?", fields: [{ label: 'Action', value: 'Click "Send request"' }, { label: 'Site', value: '127.0.0.1' }] } }),
+  // A row saved before the fix: the summary carries the ref, the desktop strips it.
+  browserLegacy: approval('ap-browser-legacy', { status: 'approved', decidedBy: 'user', surface: 'browser', toolName: 'boathouse_browser', title: "Use the Bot's browser?", summary: 'Click [e1] on 127.0.0.1', presentation: { title: "Use the Bot's browser?", fields: [{ label: 'Site', value: '127.0.0.1' }] } }),
   browser: approval('ap-browser', { surface: 'outbound', title: 'Click "Buy now" on shop.example?', summary: 'The Bot wants to click a button on a page in your Chrome.', presentation: { title: 'Click "Buy now" on shop.example?', summary: 'The Bot wants to click a button on a page in your Chrome.', items: [{ icon: 'globe', primary: 'shop.example', secondary: 'Checkout', meta: 'Chrome' }], fields: [{ label: 'Step', value: 'Click "Buy now"' }] }, toolName: 'chrome', remember: 'Always allow shop.example' }),
 }
 
