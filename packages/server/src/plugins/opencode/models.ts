@@ -21,7 +21,7 @@ export function mapModel(model: string | undefined): Ref | undefined {
 
 export interface Listed { providerID: string; id: string; enabled?: boolean }
 /** The wanted model when this OpenCode lists it (and has it enabled); else OpenCode's own default. */
-export function pickModel(models: Listed[], want: Ref | undefined, fallback: Ref | undefined): { ref?: Ref; fromBot: boolean } {
+export function pickListed(models: Listed[], want: Ref | undefined, fallback: Ref | undefined): { ref?: Ref; fromBot: boolean } {
   if (want && models.some((m) => m.providerID === want.providerID && m.id === want.id && m.enabled !== false)) return { ref: want, fromBot: true }
   return { ...(fallback ? { ref: fallback } : {}), fromBot: false }
 }

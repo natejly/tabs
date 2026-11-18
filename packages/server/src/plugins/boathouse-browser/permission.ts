@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import { uid } from '../../util.js'
 
 const KINDS = { camera: 'camera', microphone: 'microphone', geolocation: 'location' } as const
@@ -10,7 +11,7 @@ export const PermissionBody = z.object({ agentId: z.string().min(1).max(64), ori
 const WAIT_MS = 120_000
 const MAX_DENIALS = 3
 /** Per server run: the Bots with a card open, and how often the owner said no to a Bot+origin. Memory only: a restart forgets them. */
-const state = new WeakMap<Ctx, { pending: Set<string>; denied: Map<string, number> }>()
+const state = new CtxWeakMap<{ pending: Set<string>; denied: Map<string, number> }>()
 
 /**
  * One approval card in the Bot's main chat: "<Bot> wants to use your camera on <origin>". Allow once or deny, nothing is remembered and no Always is offered

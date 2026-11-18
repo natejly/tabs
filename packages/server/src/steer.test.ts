@@ -592,7 +592,7 @@ test('steer: steering neither adds nor clears taint', async () => {
 })
 
 test('skip permissions: a destructive Mac call runs with no card and is audited', async () => {
-  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [text('done')]])
+  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm -rf x' })], [text('done')]])
   const { ctx, cleanup } = makeCtx(claude)
   addMac(ctx)
   try {

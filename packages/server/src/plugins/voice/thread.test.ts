@@ -126,7 +126,7 @@ test('a handoff speaks no acknowledgement, on the small model', async () => {
   const order: string[] = []
   const claude = new FakeClaude([(req) => {
     order.push('model')
-    assert.match(req.model, /haiku/)
+    assert.match(req.model, /sonnet/) // the Background model: Anthropic's low tier is Sonnet 5.5 (3c9fd040)
     return [toolUse('h1', 'voice_task', { task: 'Draft the email' })]
   }, () => [text('Sent.')]])
   const { ctx, cleanup } = makeCtx(claude)
@@ -202,7 +202,7 @@ test('a calendar lookup is answered in the voice thread, and is not handed to th
   const claude = new FakeClaude([(req) => {
     order.push('model')
     assert.match(String((req.messages.at(-1) as { content?: string }).content), /Calendar data/)
-    assert.match(req.model, /haiku/)
+    assert.match(req.model, /sonnet/) // the Background model: Anthropic's low tier is Sonnet 5.5 (3c9fd040)
     return [text('You have a meeting at three.')]
   }])
   const { ctx, cleanup } = makeCtx(claude, undefined, [calPlugin(async () => { order.push('tool'); return '[{"title":"Meeting"}]' })])
