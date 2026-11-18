@@ -20,6 +20,7 @@ test('code tab: a hung pty socket falls back to polling once per page, and closi
       if (u.pathname === `/api/agents/${agentId}/transcript`) return json({ entries: [{ seq: 1, updatedSeq: 1, entryId: 'live-1', agentId, sessionId, createdAt: Date.now(), body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding "refactor"', data } }] })
       if (u.pathname === '/api/coding/terminals') return json([{ id: 's-live', agentId, cli: 'Claude Code', title: 'refactor', startedAt: 1, live: true, interactive: true }])
       if (u.pathname.endsWith('/s-live/term')) return term(u)
+      if (u.pathname.endsWith('/events')) return json([]) // the session tab's transcript
       if (u.pathname === '/api/claude-code/sessions') return json([session])
       if (u.pathname === '/api/claude-code/sessions/s-live') return json(session)
       return orig(input, init)
@@ -27,14 +28,16 @@ test('code tab: a hung pty socket falls back to polling once per page, and closi
   }, { agentId: env.throwaway, sessionId })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await page.locator('.wg').filter({ hasText: 'refactor' }).getByRole('button', { name: 'Open', exact: true }).click()
-  const tab = page.locator('.stage-item[data-kind="code"]:not(.kept)')
+  await expect(page.getByTestId('code-session')).toBeVisible()
+  await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
+  const tab = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')
   await expect(tab.getByTestId('code-tab')).toBeVisible()
   await expect.poll(() => tab.locator('.xterm-rows').innerText(), { timeout: 20_000 }).toContain('UNIQUE-MARKER') // after the 5 s socket timeout
   await page.waitForTimeout(2500)
   const text = await tab.locator('.xterm-rows').innerText()
   expect(text.split('UNIQUE-MARKER').length - 1).toBe(1)
 
-  await page.getByRole('button', { name: /^Close tab/ }).first().click()
+  await page.getByRole('button', { name: /^Close Terminal/ }).click() // the split pane's own X (the terminal is a Stage item of its own now)
   await expect(page.locator('.xterm')).toHaveCount(0)
   const polls = () => page.evaluate(() => (window as unknown as { __polls: number }).__polls)
   const at = await polls()

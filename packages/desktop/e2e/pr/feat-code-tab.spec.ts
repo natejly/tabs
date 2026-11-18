@@ -25,6 +25,7 @@ test('the card’s Open shows the session as a watch-only tab; Take over lets ty
       if (path === '/api/coding/terminals/s-live/term') return json({ text: screen, next: screen.length, reset: false, source: 'pty' })
       if (path === '/api/coding/terminals/s-live/resize') return json({ ok: true })
       if (path === '/api/coding/terminals/s-live/input') { w.__sent.push(typeof init?.body === 'string' ? init.body : ''); return json({ ok: true }) }
+      if (path.endsWith('/events')) return json([]) // the session tab's transcript
       if (path === '/api/claude-code/sessions') return json([session])
       if (path === '/api/claude-code/sessions/s-live') return json(session)
       if (path === '/api/claude-code/sessions/s-live/stop') { w.__stops++; return json({ ok: true }) }
@@ -34,7 +35,9 @@ test('the card’s Open shows the session as a watch-only tab; Take over lets ty
   }, { agentId: env.throwaway, sessionId })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await page.locator('.wg').filter({ hasText: 'refactor' }).getByRole('button', { name: 'Open', exact: true }).click()
-  const tab = page.locator('.stage-item[data-kind="code"]:not(.kept)')
+  await expect(page.getByTestId('code-session')).toBeVisible()
+  await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
+  const tab = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')
   const sent = () => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))
   await expect(tab.getByTestId('code-tab')).toBeVisible()
   await expect(tab.locator('.code-tab-title')).toContainText('refactor')
