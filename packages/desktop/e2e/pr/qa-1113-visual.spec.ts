@@ -38,7 +38,7 @@ test('visual capture', async ({ page, env, theme, size }) => {
       await gotoUrl(page, url)
       await expect(page.locator('.bs-tab', { hasText: 'Fixture' }).first()).toBeVisible()
       await page.screenshot({ path: `${OUT}/browser-${tag}.png` })
-      await page.locator('.web-addr-show').last().click(); await page.getByRole('dialog', { name: 'Open' }).getByRole('combobox').fill('127')
+      await page.locator('.bs-field .bs-addr').last().click(); await page.getByRole('dialog', { name: 'Open' }).getByRole('combobox').fill('127')
       await page.waitForTimeout(500)
       await page.screenshot({ path: `${OUT}/autocomplete-${tag}.png` })
       await page.keyboard.press('Escape')
