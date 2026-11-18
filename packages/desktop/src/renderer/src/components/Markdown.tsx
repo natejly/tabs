@@ -153,7 +153,11 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
       if (ml) return emit('meeting:open', ml)
       const cl = href && parseConnectLink(href)
       if (cl) return emit('navigate', `connect:${cl}`)
-      if (href) void window.desktop.openExternal(href).catch(() => {})
+      if (!href) return
+      // A link in chat opens as a tab on the Stage (⌘-click: beside); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
+      const d = { href, beside: e.metaKey || e.ctrlKey, handled: false }
+      emit('open-link', d)
+      if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
     }}
   >
     <LinkIcon href={href} />
