@@ -21,7 +21,8 @@ export function AcpSettings() {
   const [pick, setPick] = useState('gemini')
   const [cmd, setCmd] = useState('')
   const [name, setName] = useState('')
-  const [browse, setBrowse] = useState<AcpRegistryEntry[] | 'loading' | null>(null) // null = Browse not opened: the registry is never fetched until it is
+  const [browse, setBrowse] = useState<AcpRegistryEntry[] | 'loading' | null>(null)
+  const [browseNote, setBrowseNote] = useState('') // null = Browse not opened: the registry is never fetched until it is
   const [chosen, setChosen] = useState<AcpRegistryEntry | null>(null)
   const [copied, setCopied] = useState(false)
   const run = async (fn: () => Promise<AcpAgentsRes>) => {
@@ -40,7 +41,7 @@ export function AcpSettings() {
   }
   const openBrowse = async (fresh = false) => {
     setBrowse('loading'); setNote(null)
-    try { setBrowse((await acpApi.registry(fresh)).entries) } catch (e) { setBrowse(null); setNote(errText(e)) }
+    try { const r = await acpApi.registry(fresh); setBrowse(r.entries); setBrowseNote(r.note ?? '') } catch (e) { setBrowse(null); setNote(errText(e)) }
   }
   /** Picking a registry agent fills the form (name, command, args) for the owner to check and add. Nothing is installed. */
   const choose = (id: string) => {
@@ -75,6 +76,7 @@ export function AcpSettings() {
           {Array.isArray(browse) && (
             <div className="stack gap" data-browse>
               <Field label="Browse agents">{(id) => <Combobox id={id} label="Browse agents" placeholder="Search the ACP Registry" value={chosen?.id ?? ''} options={browse.map((e) => ({ value: e.id, label: e.name }))} onChange={choose} />}</Field>
+              {browseNote && <p className="hint">{browseNote}</p>}
               {browse.length === 0 && <p className="hint">The registry has no agent Boathouse can show.</p>}
               {chosen && (
                 <div className="stack gap" data-registry-entry={chosen.id}>

@@ -109,7 +109,7 @@ export interface AcpAgentView { id: string; preset?: string; name: string; /** T
 export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string }[] }
 /** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Boathouse never runs it. */
 export interface AcpRegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; install: string; installed: boolean }
-export interface AcpRegistryRes { entries: AcpRegistryEntry[] }
+export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Boathouse connects natively). */ note?: string }
 /** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
 export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; enabled: boolean }
 /** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */

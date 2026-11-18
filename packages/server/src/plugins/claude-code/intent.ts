@@ -10,7 +10,7 @@ const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9. ]+/g, ' '
 const has = (w: string, re: RegExp): boolean => re.test(w)
 
 /** Words for the other agents (plugins/acp-engine presets). The word is kept as the session's agent name; the plugin matches it to what the owner configured. "codex" and "opencode" alone stay the native engines. */
-const ACP_WORDS: [RegExp, string][] = [[/\bgemini\b/, 'gemini'], [/\bkiro\b/, 'kiro'], [/\bgrok\b/, 'grok'], [/\bcodex acp\b/, 'codex-acp'], [/\bclaude agent acp\b/, 'claude-agent-acp'], [/\bopen ?code acp\b/, 'opencode'], [/\bother agents?\b|\bacp\b/, 'acp']]
+const ACP_WORDS: [RegExp, string][] = [[/\bgemini\b/, 'gemini'], [/\bkiro\b/, 'kiro'], [/\bgrok\b/, 'grok'], [/\bopen ?code acp\b/, 'opencode'], [/\bother agents?\b|^acp$/, 'acp']]
 const acpWord = (w: string): string | undefined => ACP_WORDS.find(([re]) => re.test(w))?.[1]
 
 const mapEngine = (w: string): CodeEngineId | undefined =>
