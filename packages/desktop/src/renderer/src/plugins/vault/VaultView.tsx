@@ -4,7 +4,7 @@ import { api, ApiError, errText } from '../../api'
 import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from './lib'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Banner, EmptyState, Field, Modal, Switch, Button } from '../../ui'
+import { Banner, EmptyState, Field, Modal, Switch, Button, Checkbox } from '../../ui'
 import { Icon } from '../../components/icons'
 
 const KINDS = Object.keys(KIND_LABELS) as SecretKind[]
@@ -103,7 +103,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
       )}
       <fieldset className="stack vault-tools"><legend className="hint">Allowed tools</legend>
         {tools.map((t) => (
-          <label key={t.name} className="check"><input type="checkbox" checked={picked.has(t.name)} onChange={() => toggle(t.name)} /><span className="mono">{t.name}</span>{!t.site && <span className="hint">no site check</span>}</label>
+          <Checkbox key={t.name} checked={picked.has(t.name)} onChange={() => toggle(t.name)} label={<><span className="mono">{t.name}</span>{!t.site && <span className="hint">no site check</span>}</>} />
         ))}
         {!tools.length && <span className="hint">No tool can take secrets yet.</span>}
         <span className="hint">None selected means no tool can use it yet.</span>
