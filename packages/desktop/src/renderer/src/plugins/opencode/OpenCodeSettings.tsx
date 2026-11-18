@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
 import { SettingRow } from '../../pages/settingRow'
-import { Skeleton } from '../../ui'
+import { Skeleton, Button } from '../../ui'
 import { OPENCODE_INSTALL_URL, openCodeBadge } from './state'
 
 /** The coding engine default and what Boathouse can see of the OpenCode CLI. Boathouse never signs you in to OpenCode and never reads its login: it asks OpenCode which providers it can use. */
@@ -43,8 +43,8 @@ export function OpenCodeSettings() {
         {st && st.saved ? <p className="hint">OpenCode has {st.saved} saved "always allow" {st.saved === 1 ? 'answer' : 'answers'}. They skip approvals, so Boathouse will not start OpenCode sessions next to them.</p> : null}
         {st && (
           <div className="row gap">
-            <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.opencodeStatus(true), (s) => s)}>Check again</button>
-            {st.saved ? <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.clearOpenCodeApprovals(), (r) => r.status)}>Clear saved approvals</button> : null}
+            <Button disabled={busy} loading={busy} onClick={() => void run(() => api.opencodeStatus(true), (s) => s)} size="sm">Check again</Button>
+            {st.saved ? <Button disabled={busy} loading={busy} onClick={() => void run(() => api.clearOpenCodeApprovals(), (r) => r.status)} size="sm">Clear saved approvals</Button> : null}
           </div>
         )}
         {note && <div className="error-text" role="alert">{note}</div>}
