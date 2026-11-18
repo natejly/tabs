@@ -111,7 +111,7 @@ Status: have / partial / missing, judged against `origin/build`. Size is for the
 | 44 | Titles, branch names, commit text generated | text-generation models | title and branch from the brief (`intent.ts`) | have | none | | |
 | 45 | Delegation / orchestrator tools for agents | orchestrator MCP: `delegate_task`, wait, interrupt, schedule (`docs/orchestration-v2/orchestrator-mcp-server.md`) | `code` start/message/finish/stop, `code_status` (`tools.ts`) | partial | add `wait`, take/give (section 5) | M | minimal tools |
 
-Counts (45 rows): see the tally at the end of the PR description.
+Counts (45 rows): 16 have, 17 partial, 12 missing.
 
 ## 3. Session model: the worktree owns the session
 
