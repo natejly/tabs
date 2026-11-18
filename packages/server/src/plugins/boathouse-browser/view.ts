@@ -50,13 +50,15 @@ class Feed {
     if (this.viewers.size === 1) { this.timer = setInterval(() => void this.tick(), TICK_MS); this.timer.unref(); stepsFor(this.ctx).onChange = () => pokeAll(this.ctx) }
     void this.tick()
   }
-  /** `took`: the tab this viewer took over (`true`: the Bot's whole browser). A closed Browser tab hands that back, not the Bot's other tabs. */
-  remove(ws: WebSocket, took?: string | true): void {
+  /** `took`: the tabs this viewer took over (`true`: the Bot's whole browser). A closed window hands each of those back, not the Bot's other tabs. A viewer can hold several (the desktop shares one socket for all of a Bot's pages). */
+  remove(ws: WebSocket, took?: string | true | ReadonlySet<string | true>): void {
     this.viewers.delete(ws)
-    const tab = typeof took === 'string' ? took : undefined
-    if (took && holds(this.ctx, this.id, tab) && handBack(this.ctx, this.id, undefined, tab)) {
-      this.ctx.audit.log('browser_control', this.id, { agentId: this.id, on: false, reason: 'tab closed' })
-      pokeAll(this.ctx)
+    for (const k of took === undefined ? [] : typeof took === 'object' ? took : [took]) {
+      const tab = typeof k === 'string' ? k : undefined
+      if (holds(this.ctx, this.id, tab) && handBack(this.ctx, this.id, undefined, tab)) {
+        this.ctx.audit.log('browser_control', this.id, { agentId: this.id, on: false, reason: 'tab closed' })
+        pokeAll(this.ctx)
+      }
     }
     if (this.viewers.size) return
     clearInterval(this.timer)
@@ -195,13 +197,17 @@ export function viewUpgrades(ctx: Ctx) {
       if (feed.viewers.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
       wss.handleUpgrade(req, socket, head, (ws) => {
         const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
-        let took: string | true | undefined
+        const took = new Set<string | true>() // every tab this socket holds
         feed.add(ws)
         ws.on('error', () => {})
         ws.on('message', (raw) => {
           let msg: BrowserClientMsg
           try { msg = JSON.parse(String(raw)) } catch { return }
-          if (msg?.t === 'control') { void control(ctx, id, msg.on, msg.note, typeof msg.tab === 'string' ? msg.tab.slice(0, 64) : undefined).then((held) => { took = held ? (msg.tab ?? B.browsersOf(ctx).sessions.get(id)?.current ?? true) : undefined; pokeAll(ctx) }).catch(() => {}); return }
+          if (msg?.t === 'control') {
+            const tab = typeof msg.tab === 'string' ? msg.tab.slice(0, 64) : undefined
+            void control(ctx, id, msg.on, msg.note, tab).then((held) => { const k = tab ?? B.browsersOf(ctx).sessions.get(id)?.current ?? true; if (held) took.add(k); else took.delete(k); pokeAll(ctx) }).catch(() => {})
+            return
+          }
           void feed.input(msg).catch(() => {})
         })
         ws.once('close', () => {
