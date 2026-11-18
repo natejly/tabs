@@ -7,6 +7,7 @@ import { writeFileAtomic } from './jsonFile'
 import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
 import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
 import { sealer } from './seal'
+import { openSealedJson } from './sealLogic'
 import type { IpcHandle } from './ipc'
 
 /**
@@ -21,11 +22,17 @@ let sealOk = false
 /** The seal is async now, so the store is read once, on first use (never at launch: nothing touches the Keychain until the owner browses or imports). IPC handlers wait for it; `visited` skips visits until it is loaded. */
 let ready: Promise<void> | undefined
 const ensure = (): Promise<void> => (ready ??= (async () => {
-  sealOk = await sealer.available().catch(() => false)
-  try { cache = existsSync(file()) ? cleanStore(JSON.parse(await sealer.open(readFileSync(file())))) : emptyStore() } catch { cache = emptyStore() }
+  const r = await openSealedJson(sealer, () => (existsSync(file()) ? readFileSync(file()) : undefined), emptyStore)
+  cache = cleanStore(r.value)
+  sealOk = r.writable
+  if (!sealOk) ready = undefined // read again on next use; until then nothing is written over the file
 })())
 const load = (): OwnerStore => cache ?? (cache = emptyStore())
-const save = async (s: OwnerStore): Promise<void> => { cache = s; writeFileAtomic(file(), await sealer.seal(JSON.stringify(s))) }
+const save = async (s: OwnerStore): Promise<void> => {
+  if (!sealOk) throw new Error('Imported data could not be read or protected (Keychain unavailable), so nothing was changed.')
+  cache = s
+  writeFileAtomic(file(), await sealer.seal(JSON.stringify(s)))
+}
 let timer: NodeJS.Timeout | null = null
 const flush = (): Promise<void> => { if (!timer) return Promise.resolve(); clearTimeout(timer); timer = null; return cache ? save(cache).catch(() => {}) : Promise.resolve() }
 let quitting = false
