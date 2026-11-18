@@ -4,7 +4,7 @@ import { S, str, type ToolDef } from '../../tools/types.js'
 import { cap } from '../../util.js'
 import { guard } from '../chromectl/guard.js'
 import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from '../chromectl/policy.js'
-import { label as chromeLabel, presentChrome } from '../chromectl/tool.js'
+import { label as chromeLabel, nameOf, presentChrome } from '../chromectl/tool.js'
 import { push } from '../notify/push.js'
 import { controlFor } from './control.js'
 import { stepsFor } from './steps.js'
@@ -25,7 +25,7 @@ const bare = (h?: string) => h?.replace(/^www\./, '')
 
 /** The card/summary line. Typed text shows as a character count when the field is a password. */
 export const label = (i: Record<string, unknown>): string =>
-  i.action === 'type' && i._sensitive === 'password' ? `Type ${String(i.text ?? '').length} characters${i.ref ? ` into [${String(i.ref)}]` : ''}` : chromeLabel(i)
+  i.action === 'type' && i._sensitive === 'password' ? `Type ${String(i.text ?? '').length} characters${nameOf(i) ? ` into "${nameOf(i)}"` : ''}` : chromeLabel(i)
 
 type Prep = { ctx: Ctx; t: { agent: { id: string } }; turn: Parameters<typeof hasGrant>[0] }
 /** Names the site, whether it is allowed and what is sensitive, from what the page says about the target. Throws a tool error for a bad URL, a private address or a stale snapshot. Never starts the browser. */
@@ -35,6 +35,7 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   const { ctx } = c, id = c.t.agent.id
   let url: string | undefined
   let target: Info['target']
+  let targetName: string | undefined
   if (action === 'navigate' || (action === 'tab_new' && input.url)) url = (await checkUrl(str(input.url, 'url'))).href
   else if (NEEDS_PAGE.has(action)) {
     const s = B.browsersOf(ctx).sessions.get(id)
@@ -47,13 +48,14 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
     else if (action === 'key' && input.snapshotId !== undefined) B.refOf(s, epoch, input.snapshotId, [...(s.snap?.refs.keys() ?? [])][0])
     url = t.url
     if (action === 'click' || action === 'type' || action === 'key') target = await B.factsOf(s, targetId, backend)
+    if (action === 'click' || action === 'type') targetName = (typeof input.ref === 'string' ? s.snap?.refs.get(input.ref)?.name : undefined) || target?.text
   }
   const keys = typeof input.keys === 'string' ? input.keys : undefined
   const cl = classify(action, { url, target, keys, sites: getSites(ctx) })
   const host = url ? grantHost(url) : undefined
   const granted = !!host && !cl.sensitive && hasGrant(c.turn, host) && grantCovers(action, { url, keys, target })
   // Always overwritten: the model must not be able to supply its own verdict.
-  return { ...input, _site: cl.site, _allowed: cl.allowed, _sensitive: cl.sensitive, _host: host, _granted: granted, _url: url }
+  return { ...input, _site: cl.site, _allowed: cl.allowed, _sensitive: cl.sensitive, _host: host, _granted: granted, _url: url, _target: targetName }
 }
 
 const note = (i: Record<string, unknown>): string | undefined => i._sensitive ? `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even on Act on its own or on a trusted site.` : undefined
@@ -180,7 +182,7 @@ export async function withRelayRecovery(ctx: Ctx, id: string, once: () => Promis
 
 async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['run']>[1]): Promise<string> {
   {
-    const { action, _site, _allowed, _sensitive, _granted, _host, _url, ...args } = input
+    const { action, _site, _allowed, _sensitive, _granted, _host, _url, _target, ...args } = input
     const act = action as string
     const { ctx } = c, id = c.t.agent.id
     const ctl = controlFor(ctx)
