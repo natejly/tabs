@@ -257,8 +257,8 @@ const settingsCtx = (): { ctx: Ctx; cleanup(): void } => {
   return { ctx: t.ctx, cleanup: t.cleanup }
 }
 
-test('presets are command templates for Gemini CLI, native OpenCode, claude-agent-acp, codex-acp, Grok and Kiro', () => {
-  assert.deepEqual(PRESETS.map((p) => p.id), ['gemini', 'opencode', 'claude-agent-acp', 'codex-acp', 'grok', 'kiro'])
+test('presets are command templates for Gemini CLI, native OpenCode, Grok and Kiro (Claude Code and Codex stay native)', () => {
+  assert.deepEqual(PRESETS.map((p) => p.id), ['gemini', 'opencode', 'grok', 'kiro'])
   const g = PRESETS.find((p) => p.id === 'gemini')!
   assert.deepEqual([g.command, ...g.args], ['gemini', '--experimental-acp'])
   const o = PRESETS.find((p) => p.id === 'opencode')!
@@ -316,12 +316,13 @@ test('pickAgent: "use gemini" picks the configured Gemini; no word picks the fir
   assert.match((pickAgent([], undefined) as { error: string }).error, /No other agent is set up/)
 })
 
-test('intent words: gemini, kiro, grok, codex-acp and "other agent" start an ACP session; plain codex and opencode stay native', () => {
+test('intent words: gemini, kiro, grok and "other agent" start an ACP session; plain codex and opencode stay native', () => {
   const e = (engine: string, model?: string) => readIntent({ engine, model }, 'claude-code')
   assert.deepEqual([e('gemini').engine, e('gemini').model], ['acp', 'gemini'])
   assert.deepEqual([e('use Kiro').engine, e('use Kiro').model], ['acp', 'kiro'])
   assert.equal(e('grok').model, 'grok')
-  assert.equal(e('codex-acp').model, 'codex-acp')
+  assert.equal(e('codex acp').engine, 'codex') // the native engine, not an ACP adapter
+  assert.equal(e('claude agent acp').engine, 'claude-code')
   assert.deepEqual([e('other agent').engine, e('other agent').model], ['acp', undefined])
   assert.equal(e('codex').engine, 'codex')
   assert.equal(e('opencode').engine, 'opencode')

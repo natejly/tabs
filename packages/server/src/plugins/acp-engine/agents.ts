@@ -7,13 +7,12 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
 
-/** Command templates only. Nothing here installs or downloads anything: an agent that is not on the owner's PATH shows "not installed". */
+/** Command templates only. Claude Code and Codex are not here on purpose: the built-in engines give them real approvals. Nothing here installs or downloads anything: an agent that is not on the owner's PATH shows "not installed". */
 export const PRESETS = [
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', args: ['--experimental-acp'] },
   { id: 'opencode', label: 'OpenCode (native acp)', command: 'opencode', args: ['acp'] },
-  { id: 'claude-agent-acp', label: 'claude-agent-acp', command: 'claude-agent-acp', args: [] as string[] },
-  { id: 'codex-acp', label: 'codex-acp', command: 'codex-acp', args: [] as string[] },
-  { id: 'grok', label: 'Grok', command: 'grok', args: ['agent', 'stdio'] }, // ponytail: launch args not confirmed against a real Grok install; edit via a custom entry if they differ
+  // UNVERIFIED: the Grok args below were not confirmed against a real Grok install (no public doc found); use a custom entry if they differ.
+  { id: 'grok', label: 'Grok', command: 'grok', args: ['agent', 'stdio'] },
   { id: 'kiro', label: 'Kiro', command: 'kiro-cli', args: ['acp'] },
 ] as const
 export type PresetId = (typeof PRESETS)[number]['id']

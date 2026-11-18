@@ -78,6 +78,28 @@
           "package": "loose@latest"
         }
       }
+    },
+    {
+      "id": "claude-agent-acp",
+      "name": "Claude Agent",
+      "version": "0.9.0",
+      "description": "x",
+      "distribution": {
+        "npx": {
+          "package": "@agentclientprotocol/claude-agent-acp@0.9.0"
+        }
+      }
+    },
+    {
+      "id": "codex-acp",
+      "name": "Codex ACP",
+      "version": "2.0.0",
+      "description": "x",
+      "distribution": {
+        "npx": {
+          "package": "@agentclientprotocol/codex-acp@2.0.0"
+        }
+      }
     }
   ]
 }

@@ -49,6 +49,7 @@ test('Other agents: add a custom agent in Settings, start a session from chat by
   await expect(list.getByRole('option')).toHaveText(['Fixture Gemini', 'Fixture Uv Agent']) // binary-only and hostile entries are not shown
   await browse.fill('uv')
   await expect(list.getByRole('option')).toHaveText(['Fixture Uv Agent'])
+  await expect(card).toContainText('use the built-in Claude Code / Codex connection') // adapters for the native engines are hidden, with a note
   await browse.fill('')
   await list.getByRole('option', { name: 'Fixture Gemini' }).click()
   const entry = card.locator('[data-registry-entry="fake-gem"]')
@@ -61,7 +62,7 @@ test('Other agents: add a custom agent in Settings, start a session from chat by
   expect(reqs.length).toBeGreaterThan(0)
   await card.getByRole('button', { name: 'Close browse' }).click()
   await card.getByRole('combobox', { name: 'Add an agent' }).click()
-  await expect(page.getByRole('option')).toContainText(['Gemini CLI', 'OpenCode (native acp)', 'claude-agent-acp', 'codex-acp', 'Grok', 'Kiro', 'Custom command'])
+  await expect(page.getByRole('option')).toContainText(['Gemini CLI', 'OpenCode (native acp)', 'Grok', 'Kiro', 'Custom command'])
   await page.getByRole('option', { name: 'Custom command' }).click()
 
   // A command that is not on this Mac reads "Not installed" and is skipped.
