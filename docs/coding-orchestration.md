@@ -1,0 +1,189 @@
+# Coding orchestration for Boathouse
+
+Researched 2026-11-18. Owner ask: agentic orchestration for coding, plus whether to use ACP. Scope addition: Boathouse becomes an agentic coding orchestrator with two ways in on the same sessions: a Bot driving sessions from chat, and the owner driving any of them from a Stage coding tab.
+
+No product code in this PR. Boathouse state is read from `origin/build` at `5ef175605` plus `docs/acp-engine.md` on `spike/acp-engine` (#1036, draft).
+
+## 1. How each agent can be reached (the ACP answer)
+
+One approach is not "ACP to everything": one adapter interface picks the best native channel per agent, with ACP as the fallback for the long tail. An agent gets a dedicated driver only when it needs behavior the spec does not cover.
+
+| Agent | Channel | Where (source) |
+|---|---|---|
+| Claude Code | **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`), `query()` with `canUseTool` installed in every mode, `permissionMode` mapped from the thread's mode | `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` (canUseTool at 1382, `permissionModeForClaudeRuntimePolicy` at 3321) |
+| Codex | **Codex app-server** (its own JSON-RPC protocol), one app-server per provider instance serving every thread; `turn/start` carries `approvalPolicy` and `sandboxPolicy` per mode (supervised = `untrusted`) | `Adapters/CodexAdapterV2.ts` (738-780), `packages/effect-codex-app-server` |
+| OpenCode | **`@opencode-ai/sdk`** against `opencode serve` (1.x: one managed server per thread; 2.x: one per instance); permission requests answered `once` | `packages/provider-opencode/src/server/adapter.ts`, `.../v2/adapter.ts`; `docs/internals/providers.md` |
+| Cursor | **`@cursor/sdk`** (local-agent runtime). Docs: "It does not use Cursor's ACP transport for V2 execution." | `packages/provider-cursor`; `docs/user/cursor.md` |
+| Pi | Pi's own RPC mode | `packages/provider-pi` |
+| Muse | native adapter | `Adapters/MuseAdapterV2.testkit.ts`, `packages/provider-muse` |
+| Grok Build, fx, Kiro, Antigravity | **ACP**, as thin flavours over the shared adapter | `packages/provider-acp/src/server/adapter.ts`, `packages/provider-{grok,fx,kiro}` |
+| Any other agent | **ACP Registry** entry or "Local ACP command" (prefers ACP v2 preview, negotiates v1) | `packages/provider-acp-registry`, `packages/effect-acp` (their own client library), `docs/user/providers-acp.md` |
+
+No tokens are resold: the CLIs/SDKs the owner is already signed in to are driven.
+
+### Reconciling approvals with our ACP spike
+
+Our spike (`docs/acp-engine.md`) found ACP cannot force an agent to ask. The design has to work around that instead of pretending:
+
+1. For the big three it never uses ACP, so it gets native enforcement: Claude `canUseTool` and permission modes, Codex `approvalPolicy: untrusted` plus sandbox, OpenCode permission events. This is the same split we reached (keep Claude Code and Codex native).
+2. For ACP agents it answers `session/request_permission` by the thread's mode: Supervised shows the request in the conversation, Auto-accept edits approves edits and shows the rest, Auto and Full access approve automatically; reads and searches never wait (`docs/user/providers-acp.md`, "Permissions and terminals"). It states the limit: registry agents "run their own tools in their own mode ... How far an agent is confined depends on that mode and the agent's own settings." So an ACP thread in "Supervised" asks only when the agent chooses to ask.
+3. A rule for new providers: offer only modes the provider enforces natively, and do not imitate a missing mode by answering approvals in the app, which is weaker than the agent's own enforcement. Providers declare `supportedRuntimeModes`, and the UI hides what the provider cannot enforce.
+4. With no leak detector the gap can only be disclosed. We should do better because our gate is a safety boundary, not a convenience.
+
+Implication for our engine strategy:
+
+- Keep Claude Code, Codex and OpenCode native (`plugins/claude-code` runner, `plugins/codex-cli`, `plugins/opencode`). Do not move any of them to ACP.
+- Add ACP as one generic engine for "any other agent" (finish #1036), with an explicit engine capability `enforcesAsk: false`. For such an engine the session shows "This agent decides what to ask" instead of Ask first / Review / Act; the leak detector from the spike stays on; attended chats only; Bot-started sessions on it need an owner card naming the limit. That is disclosure plus our enforcement after the fact.
+- Offer ACP as the transport for Cursor, Gemini, Goose, Copilot CLI and so on. The Cursor SDK is an alternative to Cursor's ACP; revisit only if someone asks for Cursor.
+- Protocol version: the spike pins v1 and fails on anything else. Keep v1 until the spike's 60-line client is shown to need v2 features (usage, plans, compaction). This fits our "no SDK dependency" call.
+
+## 2. Feature inventory mapped to Boathouse
+
+Status: have / partial / missing, judged against `origin/build`. Size is for the proposed work (S under 1 day, M 1 to 3 days, L more). "Rules" notes how it fits Boathouse: chat-first, Bots drive by natural language, approvals through the gate as cards, plugin architecture, no pickers to start a session.
+
+### A. Connecting agents and models
+
+| # | Feature | Other A behaviour (source) | Boathouse today | Status | Proposed work | Size | Fit |
+|---|---|---|---|---|---|---|---|
+| 1 | Claude Code | Agent SDK, canUseTool in every mode (`ClaudeAdapterV2.ts`) | SDK runner with `canUseToolFor` gate, optional live pty (`plugins/claude-code/runner.ts`, `perms.ts`, `interactive.ts`) | have | none | | native, gated |
+| 2 | Codex | app-server, `untrusted` policy (`CodexAdapterV2.ts`) | app-server engine, `untrusted` pinned (`plugins/codex-cli/rpc.ts`, `perm.ts`; #1025) | have | none | | native, gated |
+| 3 | OpenCode | SDK, `once` replies (`provider-opencode`) | `serve` client, per-session `* ask` (`plugins/opencode/client.ts`) | have | none | | native, gated |
+| 4 | Cursor, Grok, Kiro, Gemini, any ACP agent | ACP Registry, local ACP command (`provider-acp`, `provider-acp-registry`) | prototype only, off (`spike/acp-engine`, `plugins/acp-engine/`); `CODE_ENGINES` is closed (`protocol/src/index.ts:100`) | partial | productionise the spike: settings page in Dev mode, `enforcesAsk` capability, curated presets, real-turn QA | L | engine behind `CodeEngine` (`claude-code/engines.ts`); owner-only command setting |
+| 5 | Several accounts per provider | provider instances with separate config dirs (`docs/user/providers-claude.md`) | one Claude CLI path/auth mode (`CodeConfig.auth`, `cliPath`) | partial | named engine profiles (env, config dir) later; not now | M | settings, not a picker to start |
+| 6 | Choose model/effort per thread | picker; Shift-click sends one prompt to many models (`docs/user/thread-sidebar.md`) | model, effort, engine inferred from words per session (`claude-code/intent.ts`, #1037) | have | none; fan-out is in D | | language, no picker |
+| 7 | Switch provider mid-thread with context handoff | `ProviderSwitchService.ts`, `ContextHandoffService.ts`, `docs/user/portable-handoffs.md` | none; a session is bound to its engine | missing | "continue this on codex": new session in same worktree seeded with transcript digest | M | Bot verb on `code start` (`from` session), no picker |
+
+### B. Sessions, projects, worktrees
+
+| # | Feature | Other A | Boathouse today | Status | Proposed work | Size | Fit |
+|---|---|---|---|---|---|---|---|
+| 8 | Project and thread model | server-owned projects/threads, one app thread = many runs (`orchestration-v2/ProjectStore.ts`, `core-graph-and-data-model.md`) | `Rec` per session scoped to `agentId`; repos in `CodeConfig.repos` (`plugins/claude-code/store.ts`, `repos.ts`) | partial | make the worktree the owner: sessions keyed by repo+worktree, visible to any Bot or tab (section 3) | M | the key redesign |
+| 9 | Git worktree per thread | "New worktree" mode, base branch pick (`BranchToolbar.tsx`, `ThreadLaunchService.ts`) | worktree per session by default, base resolved and fetched (`claude-code/git.ts` `addWorktree`, `resolveBase`) | have | none | | allowlisted git only |
+| 10 | Worktree branch naming, location, fast checkout | prefix/semantic/custom naming; custom location; APFS CoW cache (`docs/user/project-settings.md`) | branch from title; root forced to `.claude` (`git.ts:54-60`) | partial | prefix setting and optional location; skip CoW cache | S | settings only |
+| 11 | Worktree cleanup, storage cleanup | `ResourceCleanupService.ts` | `cleanupWorktree` on finish, keeps dirty (`claude-code/finish.ts`) | have | none | | |
+| 12 | Threads without a project (scratch folder) | scratch folder, "Turn into project" | none; repo must be approved, quick file tasks excluded by design (`docs/coding-by-language.md`) | missing | skip; Bots already do quick file work directly | | non-goal |
+| 13 | Many sessions in parallel | background start (`Cmd+Enter`), many threads, any provider | up to `MAX_SESSIONS = 3`, queueing (`store.ts:26`, setting `maxSessions`) | partial | raise default and make the cap memory-aware (`memory.ts` already probes); spawn N from one round | S | Bot tools, section 5 |
+| 14 | Same prompt to several models | Shift-click models, one worktree each | none | missing | Bot starts N sessions with different engines from one phrase; compare diffs | S | falls out of C-section tools |
+| 15 | Fork a thread | `ThreadForkService.ts` | none | missing | fork = new worktree from a session's branch + seeded context | M | verb on `start` |
+| 16 | Resume, history, import native sessions | native resume, Claude history worker, ACP session import (`claude-history-worker.ts`, `providers-acp.md`) | `resume` by sdk session id, boot recovery re-asks pending approvals (`runner.ts`, `prompts.ts` `restoreWaiting`) | partial | import owner's existing Claude/Codex sessions in a repo; search sessions | M | read-only listing, card to adopt |
+
+### C. Git, review, landing
+
+| # | Feature | Other A | Boathouse today | Status | Proposed work | Size | Fit |
+|---|---|---|---|---|---|---|---|
+| 17 | Commit, push, open PR | one button, stacked action `commit_push_pr` (`apps/server/src/git/GitWorkflowService.ts`, `GitActionsControl.tsx`, `packages/contracts/src/git.ts`) | agent does it under a ship contract; `finish` sends the contract; push/PR gated (`ship.ts`, `gh.ts`, `claude-code/tools.ts`) | have | owner buttons in the tab call the same `finish` path | S (in P5) | gate stays; never merges by Bot |
+| 18 | PR status, checks, auto-settle on merge | `PullRequestSyncReactor.ts`, `ThreadSettlementService.ts` | `pollPrs`, phase `done` on merge (`finish.ts`) | have | none | | |
+| 19 | Other forges (GitLab, Bitbucket, Azure, Forgejo...) | `packages/source-control-*` | `gh` only (`gh.ts`) | missing | not now; add `glab` shape behind same allowlist when asked | L | non-goal for first pass |
+| 20 | Diff of the whole branch | Diff pane, branch comparison (`DiffPanel.tsx`) | read-only per-task diff vs merge-base, capped patches (`CodeDiff.tsx`, `git.ts` `diffFiles`) | have | none | | |
+| 21 | Per-turn diffs, checkpoints, revert | hidden git refs (`checkpointing/CheckpointStore.ts`), `CheckpointRollbackService.ts` | none; only whole-task diff | missing | checkpoint ref per turn, per-turn diff, "undo that turn" (restore files, tell the session) | M | restore is a gated write; not available on engines that cannot rewind |
+| 22 | Commit-by-commit review | Diff source "Commits" | none | missing | commits list in the diff tab | S | |
+| 23 | Review guide for a PR | `ReviewService.ts`, `pullRequestReviewGuide.ts` | none | missing | Bot-written review summary from measured facts; later | M | Bot task, not UI |
+
+### D. Control: approvals, plans, questions, steering
+
+| # | Feature | Other A | Boathouse today | Status | Proposed work | Size | Fit |
+|---|---|---|---|---|---|---|---|
+| 24 | Permission modes | Supervised / Auto-accept edits / Auto / Full access, per thread, provider-enforced only (`docs/user/permission-modes.md`, `RuntimePolicy.ts`) | `ask` / `auto` / `allowed` (`CodePermissions`), plus the Bot's autonomy scale and Skip; per-command cards via `policy.ts` | have | map the three-step chip (`PERMISSION_STEPS`) onto a session in the tab | S | deterministic policy then model judge |
+| 25 | Per-command approvals as cards | approval item in conversation, answer approve/decline/session-wide (`ProviderTurnControlService.ts`) | cards in chat, same `approvalId`, restart-safe (`claude-code/prompts.ts`, `widgets.tsx`) | have | show the same pending ask in the tab (section 3) | S | |
+| 26 | Subagent approvals visible in parent | parent conversation shows subagent name | `Task`/`Agent` tools auto-allowed inside session (`policy.ts:295`); not surfaced | partial | label subagent asks in the transcript | S | |
+| 27 | Questions to the owner | `user_input_request` items | `claude-code.questions` card | have | none | | |
+| 28 | Plan mode | interaction mode "plan", proposed-plan card to accept (`orchestrationV2.ts` node kinds `plan`, `todo_list`) | `ExitPlanMode` auto-answered by `ask` (`policy.ts:350`); no plan view or toggle | partial | plan card in tab and chat: accept / edit / reject; Bot can say "plan first" | M | card via gate |
+| 29 | Steer / queue while running | Queue or Steer, `mod+Enter` flips | `code message` steers; queued behind running turn (`PushQueue`, `runner.ts`) | have | queue indicator in tab | S | |
+| 30 | `/goal` | Codex, Claude, OpenCode (`docs/user/composer.md`) | none | missing | skip until engines expose it uniformly | | non-goal |
+| 31 | Stop / interrupt | per run | `stop`, Stop all, process-group kill (`runner.ts`, `engines.ts kill`) | have | none | | |
+
+### E. Surfaces
+
+| # | Feature | Other A | Boathouse today | Status | Proposed work | Size | Fit |
+|---|---|---|---|---|---|---|---|
+| 32 | Transcript view | rich thread UI (`ChatView.tsx`, `CommandBlock.tsx`, activity log) | read-only log tab (`plugins/claude-code/CodeLog.tsx`, tab kind `code`, `Viewer.tsx`) | partial | full transcript with tool rows, inline approvals, plan card | L | Stage tab kind via `registerTabKind` |
+| 33 | Composer for the owner | rich composer, send shortcuts, prompt stash | one-line steer input on the card (`widgets.tsx`) | partial | real composer in the tab | M | |
+| 34 | Terminal | per-thread terminals, project scripts (`PersistentThreadTerminals.tsx`, `ProjectScriptsControl.tsx`) | pty/tmux for the live Claude session, read/seed API (`claude-code/term.ts`, `termroutes.ts`) | partial | terminal sub-view per session worktree (free shell, gated like other owner shells) | M | |
+| 35 | Attachments, images, @file context | `AttachmentClaims.ts`, `docs/user/composer.md` | none for sessions | missing | image/file attach in the tab composer; engine-specific blocks | M | |
+| 36 | Split / side-by-side | right panel, split view | Stage split generic (`lib/stage.ts` `split`) | have | open diff/terminal beside transcript | S | |
+| 37 | Session list / status | sidebar sections, pin, settle, snooze | dock icon per live session (`claude-code/dock.ts`), chat cards | partial | one Stage "Sessions" strip: state, branch, needs-you | S | |
+| 38 | Notifications | mobile push, Live Activity, in-app (`docs/user/mobile-notifications.md`) | phone push for plan Bots and restarts (`runner.ts:340`), approval push | partial | push on any needs-you/done for owner-held sessions | S | |
+| 39 | Keyboard shortcuts, palette | configurable keybindings | none for coding | missing | tab shortcuts: focus composer, approve/deny, switch session | S | |
+| 40 | Usage and cost | cost per thread, limits (`docs/user/usage.md`) | cost and tokens per session (`CodeSession.costUsd/tokens`), `maxBudgetUsd` | partial | cost chip in tab header | S | |
+| 41 | Remote and phone | remote CLI, hosted connect, phone apps | Boathouse daemon and iOS exist; coding session views on phone not checked | partial | out of scope here | | |
+| 42 | Outside agents via MCP | `/mcp` endpoint (`docs/user/outside-agents.md`) | not applicable: the Bot is the orchestrator | missing | non-goal | | |
+| 43 | Scheduled / webhook tasks | `scheduledTasks` | routines can start sessions (`origin: 'agent'`) | partial | none needed now | | |
+| 44 | Titles, branch names, commit text generated | text-generation models | title and branch from the brief (`intent.ts`) | have | none | | |
+| 45 | Delegation / orchestrator tools for agents | orchestrator MCP: `delegate_task`, wait, interrupt, schedule (`docs/orchestration-v2/orchestrator-mcp-server.md`) | `code` start/message/finish/stop, `code_status` (`tools.ts`) | partial | add `wait`, take/give (section 5) | M | minimal tools |
+
+Counts (45 rows): see the tally at the end of the PR description.
+
+## 3. Session model: the worktree owns the session
+
+Today a session is a `Rec` with an `agentId` and a `parent` (the chat that started it); the tab is a read-only log of it. The new model:
+
+- **Identity.** A session is keyed by `repoId + worktree` (its `id` stays). Any Bot with the repo approved can list it (`code_status`), and any tab can open it. `agentId`/`parent` become provenance (who started it), not ownership. Scoping a Bot to "its own" sessions moves to "sessions for repos this Bot may use".
+- **One live process, explicit control.** Exactly one party holds control at a time: `control: { holder: 'bot' | 'owner', botId? }` on the record. The holder may send messages, steer, finish and stop. The other side sees everything (transcript, diff, state) read-only.
+  - Bot started it: holder is `bot`. Tab shows a "Bot is driving" bar with **Take over**. Take over is an owner action (local IPC/route, no card), like Take back in the browser hand-off (`docs/bot-tabs-handoff.md`).
+  - Owner holds it: `code message/finish` from a Bot are refused in plain words ("you are driving this one"), no card. The owner gives it back with **Hand to <Bot>** (no card), or by saying so in chat.
+  - Bot asks to take a session the owner holds: one card, `destructive` with `_sensitive: 'takeover'` (same class as `take_owner_tab`: never waived by Skip, Act on its own, or a tainted turn).
+  - The hold ends on: Give, owner closing the tab and confirming, Stop, session end. A server restart keeps the holder (stored) but ends the live process as today.
+- **Approvals follow the session, not the chat.** A pending ask is the existing `CodeWaiting.approvalId`. The chat card and the tab show the same ask; the first answer wins (the card already names the ask so a late click cannot answer the next one). With the owner holding, the ask appears only in the tab and by phone push; with a Bot holding, it appears in chat and in the tab.
+- **Taint rule unchanged.** Worker text is untrusted; a Bot that reads status gets the taint gate. Owner-typed messages are owner-sourced (`source: 'user'`, attended chats only for engines whose billing is unknown).
+- **Where it lives.** `plugins/claude-code/store.ts` (the field), `tools.ts` (`take`/`give` and the refusal), `runner.ts` (route owner sends), new `control.ts` for the rules and tests. The transport stays `CodeEngine`; nothing in core.
+
+## 4. The Stage coding tab
+
+Thread view, within Boathouse's Stage rules (tab kind registered once, split and full already exist):
+
+- **Header:** title, engine and model chips, branch and base, state chip (the existing `PHASE_VOCAB`), cost, and the control switch ("Bot is driving / You are driving", Take over / Hand to Bot). Git toolbar: Commit, Push, Open PR as owner actions that go through the same ship contract and `finish` path (still carded where the gate says so; merge stays with the owner).
+- **Body:** transcript. Assistant text, collapsed tool rows (command, exit status, edited files), inline approval cards with Approve / Deny and "Always allow for this session" where `canAlways`, the question card, the plan card (accept / edit / reject), and a "needs you" banner. Hide-tool-calls toggle.
+- **Composer:** send or steer (the queue count shows), attach files and images, permission chip using the existing three steps (Ask first, Review, Act), engine-aware (an `enforcesAsk: false` engine shows "agent decides").
+- **Secondary views via the Stage split, not new chrome:** Diff (branch, then per-turn, then commits), Terminal (worktree shell), Files. Opening one splits beside the transcript.
+- **No picker to start.** The tab is opened by a session card's Open, the dock, or "show me the coding session" in chat. Starting stays language-only (`code start`). The tab never has a "New session" form.
+- **Implementation:** a new tab component under `packages/desktop/src/renderer/src/plugins/claude-code/tab/` registered with `registerTabKind` (replacing the log-only `code` kind for sessions), using the existing routes (`routes.sessions.ts`, `termroutes.ts`) plus the new control and send routes.
+
+## 5. Orchestration primitives for the Bot (minimal tools)
+
+Today: `code` (`start`, `message`, `finish`, `stop`) and `code_status` (`claude-code/tools.ts`), with a strict-mode optional-parameter budget (the Anthropic strict tools count optional parameters; #486). Keep two tools and add the least:
+
+| Need | How | New surface |
+|---|---|---|
+| Spawn N in parallel, one worktree each | call `code start` N times in one round; worktrees are already per session; raise the cap (row 13) | none |
+| Different engines/models for the same task | words per start (`intent.ts`) | none |
+| Wait / any finished | `code_status` with `wait: 'any' \| 'all'` and a capped timeout; returns when a session reaches `needs_you`, `ready`, `failed` or `done`, or on timeout, with the one-line row per session; read-only, `poll`, still `untrusted` | 2 optional params on `code_status` |
+| Diff summary | already in status: measured commits, files, +/-, pushed, PR (`facts.ts`); add the top changed files and a diff stat; full patch stays a tab | none, or 1 field |
+| Monitor | status rows plus the per-turn "Running now" context line | none |
+| Steer | `code message` | none |
+| Approve through cards | unchanged; the owner answers | none |
+| Land: commit, push, PR | `code finish` (ship contract); merge never by a Bot | none |
+| Kill | `code stop`; Stop all | none |
+| Take / give | `code` actions `take`, `give` (section 3) | 2 enum values, no new params |
+
+Net: 2 new enum values plus 2 optional parameters; the strict-budget tests need their counts bumped, nothing else changes. Guidance for the Bot (when to fan out, to wait, to compare diffs, to ask the owner before landing) goes in the plugin's per-turn `context` hook, not `prompt.ts`.
+
+## 6. Prioritised build plan (PR-sized, parallelisable)
+
+Rule: plugin code only. The only core touches are one line in `packages/protocol/src/index.ts` (engine id) and the shared types in PR 0. Each later PR owns disjoint files.
+
+| PR | Scope | Files owned | Depends on | Size |
+|---|---|---|---|---|
+| 0 | Contract: `CodeSession.control`, new routes/events types, tool enum values, `enforcesAsk` capability on `CodeEngine`; no behaviour | `packages/protocol/src/codeSession.ts` (new, re-exported), `claude-code/engines.ts` type only | none | S |
+| 1 | Session control and orchestration tools: holder field, take/give, refusals, `wait`, cap policy, context hook guidance | `plugins/claude-code/{store,tools,control,runner}.ts` + tests | 0 | M |
+| 2 | Stage coding tab shell: header, transcript, inline approvals, composer (send/steer), control switch | `renderer/plugins/claude-code/tab/*` | 0 (mock data until 1) | L |
+| 3 | ACP engine, productionised: settings, presets, `enforcesAsk: false` handling, leak detector kept, real-turn QA notes | `plugins/acp-engine/*`, `protocol` engine id line | 0 | L |
+| 4 | Diff v2: per-turn checkpoints (hidden refs), per-turn diff, commits list, undo turn | `plugins/claude-code/checkpoint.ts` (new), `git.ts` shapes, `CodeDiff.tsx` | 0 | M |
+| 5 | Owner git actions: Commit / Push / Open PR buttons through `finish` and ship contract | `plugins/claude-code/routes.git.ts` (new), toolbar in `tab/` | 1, 2 | S |
+| 6 | Plan and question surfaces: plan card (accept/edit/reject), subagent labels | `plugins/claude-code/plan.ts` (new), `tab/PlanCard.tsx` | 2 | M |
+| 7 | Terminal and files sub-views in the tab | `tab/Terminal.tsx`, `termroutes.ts` | 2 | M |
+| 8 | Attachments and @file context | `plugins/claude-code/attach.ts` (new), engine adapters, `tab/Composer` | 2 | M |
+| 9 | Worktree settings (branch prefix, location) | `git.ts`, `repos`/settings | none | S |
+| 10 | Notifications and tab shortcuts | `runner.ts` push, `tab/keys.ts` | 1, 2 | S |
+| 11 | Provider switch and fork ("continue on codex") | `plugins/claude-code/handoff.ts` (new) | 1 | M |
+| 12 | Import native sessions, session search | `plugins/claude-code/import.ts` (new) | 1 | M |
+
+Order: 0, then 1, 2, 3, 4, 9 in parallel; then 5, 6, 7, 8, 10; then 11, 12. PRs 1 and 2 touch different trees (server vs renderer), PR 3 a new plugin, PR 4 mostly new files, so they do not collide; PR 5, 6, 7, 8 each add a file under `tab/` and only touch `Composer`/toolbar by agreed extension points set in PR 2.
+
+Non-goals (with reason): scratch no-project threads (Bots do quick file work directly), other forges (add when asked), outside agents over MCP (the Bot is the orchestrator), hosted web, voice, `/goal`, guest links.
+
+## 7. Open questions for the owner
+
+1. Is "owner takes over a Bot's session in the tab" free (no card), as proposed, with a card only when a Bot takes from the owner?
+2. ACP engine: attended chats only and Dev mode first (the spike's recommendation), or a visible "Other agents" setting at once?
+3. Raise the default parallel cap from 3? It trades machine memory for speed.
+4. Should the tab's Commit / Push / PR buttons skip the card when the owner presses them (the press is the approval), or always show it?
