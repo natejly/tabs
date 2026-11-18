@@ -1856,6 +1856,8 @@ export interface DesktopApi {
     handTab(agentId: string, guestId: number): Promise<{ ok: true; site: string } | { ok: false; error: string }>
     /** Take the tab back: the Bot stops driving it. */
     takeBackTab(guestId: number): Promise<void>
+    /** Which Bot's tab set an owner web tab (by guest id) is in: scopes the owner tabs a Bot is told about. */
+    ownerTab(guestId: number, botId: string): Promise<void>
     handedTabs(): Promise<{ guestId: number; agentId: string }[]>
     /** A tab was handed to a Bot (agentId) or is its owner's again (null). */
     onHanded(cb: (e: { guestId: number; agentId: string | null }) => void): () => void

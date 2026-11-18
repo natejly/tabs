@@ -11,7 +11,7 @@ const TITLE = 40
 const quote = (t?: string): string => JSON.stringify(dataTitle(t ?? '', TITLE))
 
 /**
- * One short block for every turn: the Bot's own tabs (id, title, host, the active one starred) and the owner's open tabs (id, title, host). Titles and hosts only: never page text, a full address
+ * One short block for every turn: the Bot's own tabs (id, title, host, the active one starred) and the owner's open tabs in this Bot's own tab set (id, title, host; the desktop relay lists only the tabs opened in, or moved to, this Bot, never every tab in the app). Titles and hosts only: never page text, a full address
  * (query strings carry tokens), a cookie or a form value. Nothing to say, nothing returned. Never starts a browser: a Bot with no browser has no tabs of its own to list.
  */
 export async function tabContext(ctx: Ctx, agentId: string): Promise<string | undefined> {
