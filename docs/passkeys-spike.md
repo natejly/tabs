@@ -75,7 +75,7 @@ A keychain access group is normally `<TeamID>.<bundle id>` style, so it needs a 
 
 - `packages/desktop/electron-builder.config.mjs`: `appId: com.natejly.boathouse`, hardened runtime **off** when `BOATHOUSE_LOCAL_SIGN` is set (the self-signed identity has no Team ID, so library validation would kill the helpers), on for real identities. The comment says it is unsigned by default and signs with `CSC_LINK` or a keychain identity otherwise. Notarization is on only when Apple credentials are in the environment.
 - `packages/desktop/build/entitlements.mac.plist` (used for the app and every helper): only `allow-jit`, `audio-input` and `apple-events`. The file says to keep it minimal. No `keychain-access-groups`, no associated domains, no `application-identifier`. No `embedded.provisionprofile` is configured anywhere I looked (not in `electron-builder.config.mjs`).
-- `packages/desktop/scripts/package.mjs` (repo root `scripts/package.mjs`): signs with `CSC_*` if given, else the local "Grain Local Signing" identity, else ad-hoc. That identity is self-signed, so it has **no Team ID**.
+- `scripts/package.mjs` at the repo root: signs with `CSC_*` if given, else the local "Grain Local Signing" identity, else ad-hoc. That identity is self-signed, so it has **no Team ID**.
 
 So today the app is not able to use either mode in a packaged build. Touch ID needs a Team ID in the group string and the entitlement. Passkeys also need a provisioning profile, which is only issued for a real Apple Developer Team.
 
