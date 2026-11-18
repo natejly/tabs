@@ -7,7 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { apiReadOnly, isDestructive, parse } from '../../destructive.js'
 import { sub2 } from './forge/cli.js'
 import { errMsg } from '../../util.js'
-import { dangerous, inside } from './perms.js'
+import { dangerous, inside, real } from './perms.js'
 import { ask } from './prompts.js'
 import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
@@ -16,7 +16,7 @@ import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gat
 import { triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
-export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
+export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
 type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean }
@@ -28,6 +28,18 @@ const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
 
 const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
+/** Folders under the home folder that hold credentials, keys or tokens: the folder, anything under it, and the owner's server data folder. */
+const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone']
+const secretRoots = (i: PolicyInput): string[] => [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ...(i.dataRoot ? [i.dataRoot] : [])].flatMap((d) => [d, real(d)])
+const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
+/** The secret folder this path is, or is under, by its plain or its real (symlink-resolved) spelling. A path inside the task's own worktree is the worktree's, even when the data folder happens to contain it. */
+function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefined {
+  const own = real(path.resolve(i.cwd))
+  const hit = under(rl, own) ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d))
+  return hit ? path.basename(hit) : undefined
+}
+/** Is this path a folder above a secret one (the home folder, `/`, ~/.config)? A recursive search or archive of it would walk into the secrets. */
+const secretBelow = (i: PolicyInput, abs: string, rl: string): boolean => secretRoots(i).some((d) => d !== abs && d !== rl && (d.startsWith(abs + path.sep) || d.startsWith(rl + path.sep) || abs === path.sep))
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
 export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>): boolean => {
@@ -39,16 +51,25 @@ const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', '
 
 const expand = (p: string): string => { const m = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/.exec(p); return m ? path.join(os.homedir(), p.slice(m[0].length)) : p }
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
-function pathRule(i: PolicyInput, p: string, write: boolean): R {
+function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const q = expand(p)
   if (q === '/dev/null') return A('discarded output')
   if (/[$`]/.test(q)) return Q('path uses a shell variable or substitution')
-  if (SECRET.test(q)) return Q(`touches secrets or credentials (${path.basename(q)})`)
+  const abs = path.resolve(i.cwd, q), rl = real(abs) // `..` and symlinks resolved: a link into ~/.ssh is ~/.ssh
+  if (SECRET.test(q) || SECRET.test(abs) || SECRET.test(rl)) return Q(`touches secrets or credentials (${path.basename(q)})`)
+  const dir = secretDirOf(i, abs, rl)
+  if (dir) return Q(`touches a folder of secrets or credentials (${dir})`)
+  if (deep && secretBelow(i, abs, rl)) return Q('searches a folder that contains secrets or credentials')
   if (inside(i.cwd, q)) return A('inside the worktree')
   if (!write && i.repoRoot && inside(i.repoRoot, q)) return A('inside the repo')
   return write ? Q(`writes outside the worktree (${q.slice(0, 80)})`) : G(`reads outside the worktree (${q.slice(0, 80)})`)
 }
-const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w)
+const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w) || w.includes('/') || w.startsWith('.') // a relative `.ssh` or `config/gh` is judged by where it resolves
+/** The folder a glob starts in: its fixed prefix (`/home/x/.ssh/**` -> `/home/x/.ssh`, `~/.ss*` -> `~`). */
+const globBase = (g: string): string => { const k = g.search(/[*?[{]/); if (k < 0) return g; const pre = g.slice(0, k); return pre.endsWith('/') ? pre.replace(/\/+$/, '') || '/' : path.dirname(pre) }
+/** Commands that walk a whole tree below their operand. */
+const isDeep = (name: string, args: string[]): boolean => ['find', 'fd', 'rg', 'tree', 'du'].includes(name) || (['grep', 'egrep', 'fgrep'].includes(name) && args.some((x) => /^-[a-zA-Z]*[rR]/.test(x) || /^--(recursive|dereference-recursive)$/.test(x))) || (name === 'ls' && args.some((x) => /^-[a-zA-Z]*R/.test(x) || x === '--recursive'))
+const ARCHIVERS = new Set(['tar', 'zip', 'ditto', '7z', '7za', 'cpio', 'gzip', 'bzip2', 'xz', 'zstd', 'pax'])
 
 const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr'])
 /** READ_CMDS members that still write a file, run a program or set system state with these flags/operands. */
@@ -249,7 +270,8 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (name === 'find' && args.some((x) => ['-exec', '-execdir'].includes(x))) return G('find -exec')
   if (name === 'env' || name === 'printenv') return G('prints the environment, which can hold secrets')
   if (READ_CMDS.has(name) && readWrites(name, args)) return G(`${name} can write or run commands`)
-  if (READ_CMDS.has(name)) return worst(args.filter(looksPath).map((x) => pathRule(i, x, false)).concat(A(`read-only ${name}`)))
+  if (READ_CMDS.has(name)) return worst(args.filter(looksPath).map((x) => pathRule(i, x, false, isDeep(name, args))).concat(A(`read-only ${name}`)))
+  if (ARCHIVERS.has(name)) return worst(args.filter((x) => !x.startsWith('-')).map((x) => pathRule(i, x, false, true)).concat(G(`${name} reads and writes files`))) // an archive of ~/.ssh is a read of it
   if (WRITE_CMDS.has(name)) {
     const ops = args.filter((x) => !x.startsWith('-')).slice(name === 'chmod' || name === 'chown' || name === 'chgrp' ? 1 : 0)
     return worst(ops.map((x) => pathRule(i, x, true)).concat(A(`${name} inside the worktree`)))
@@ -344,7 +366,12 @@ export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
 export function classify(i: PolicyInput): R {
   const p = s(i.toolInput.file_path) || s(i.toolInput.notebook_path) || s(i.toolInput.path)
   switch (i.toolName) {
-    case 'Read': case 'Glob': case 'Grep': case 'LS': return p ? pathRule(i, p, false) : A('read-only search in the worktree')
+    case 'Read': case 'Glob': case 'Grep': case 'LS': {
+      // a Glob pattern or Grep glob can itself name a folder (`~/.ssh/**`): its fixed prefix is judged like a path
+      const extraP = i.toolName === 'Glob' ? s(i.toolInput.pattern) : i.toolName === 'Grep' ? s(i.toolInput.glob) : ''
+      const ps = [p, extraP && /^(\/|~|\$|\.\.)|\.\.\//.test(extraP) ? globBase(extraP) : ''].filter(Boolean)
+      return ps.length ? worst(ps.map((x) => pathRule(i, x, false, i.toolName === 'Glob' || i.toolName === 'Grep'))) : A('read-only search in the worktree')
+    }
     case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit': return p ? pathRule(i, p, true) : Q('edit without a path')
     case 'WebFetch': case 'WebSearch': return A('read-only web lookup')
     case 'TodoWrite': case 'Task': case 'Agent': case 'ExitPlanMode': case 'BashOutput': case 'KillShell': case 'KillBash': case 'SlashCommand': case 'Skill': return A(`${i.toolName} stays inside the session`)
@@ -401,7 +428,7 @@ export const dropHookSecret = (id: string): void => void secrets.delete(id)
 
 export const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
 
-export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch })
+export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}) })
 const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
 
 /**
