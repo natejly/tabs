@@ -1352,7 +1352,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .lib-view { padding: 0; }
 
 /* slash-command popup */
-[data-ui-layer].slash-list { padding: 0; width: max-content; min-width: 208px; max-width: min(360px, calc(100vw - 2 * var(--s-4))); max-height: 260px; }
+[data-ui-layer].slash-list { padding: 0; max-width: min(720px, calc(100vw - 2 * var(--s-4))); max-height: 260px; } /* as wide as the composer (Popover sameWidth), at most 720 */
 .slash-opts { padding: var(--s-1); }
 .slash-opts > [role='option'] { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-1); cursor: pointer; }
 .slash-opts > [role='option'] > .mono, .slash-opts > [role='option'] > .truncate:not(.hint) { flex: 0 0 22ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one fixed command column, arguments on the same line */
