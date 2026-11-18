@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, zoomedLevel, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -132,4 +132,25 @@ test('zoom keys: = + - 0 step by half a level inside 25%..500%, anything else is
   assert.equal(zoomedLevel('=', 0.3), 1) // a level set elsewhere snaps to the half step
   assert.ok(1.2 ** -7.5 >= 0.25 && 1.2 ** 8.5 <= 5)
   for (const k of ['a', '1', 'Enter', 'ArrowUp', '[', '']) assert.equal(zoomedLevel(k, 0), null, k)
+})
+
+test('popups: window.open with features is a popup window, target=_blank and ⌘-click are tabs, the rest is dropped', () => {
+  assert.deepEqual(popupDecision('https://a.com/oauth', 'new-window', 'width=480,height=600'), { kind: 'popup', width: 480, height: 600 })
+  assert.deepEqual(popupDecision('https://a.com/oauth', 'new-window', 'popup'), { kind: 'popup', width: 500, height: 650 })
+  assert.deepEqual(popupDecision('https://a.com/', 'new-window', 'height=5000, Width = 50'), { kind: 'popup', width: 200, height: 1600 })
+  assert.deepEqual(popupDecision('about:blank', 'new-window', ''), { kind: 'popup', width: 500, height: 650 })
+  for (const u of ['file:///etc/hosts', 'javascript:1', 'chrome://gpu', 'data:text/html,x']) assert.deepEqual(popupDecision(u, 'new-window', ''), { kind: 'deny' }, u)
+  for (const d of ['foreground-tab', 'background-tab']) assert.deepEqual(popupDecision('https://a.com/x', d, ''), { kind: 'tab', url: 'https://a.com/x' }, d)
+  for (const u of ['about:blank', 'file:///x', 'javascript:1']) assert.deepEqual(popupDecision(u, 'foreground-tab', ''), { kind: 'deny' }, u)
+  assert.equal(popupDecision('https://a.com/', 'other', '').kind, 'tab')
+})
+
+test('popup titles show where the page is; a Bot tab attach never allows popups', () => {
+  assert.equal(popupTitle('https://accounts.google.com/o/oauth2/auth?x=1', 'Sign in'), 'accounts.google.com \u2014 Sign in')
+  assert.equal(popupTitle('http://localhost:3000/x', ''), 'localhost:3000')
+  assert.equal(popupTitle('about:blank', ''), 'Popup')
+  const bot: Record<string, unknown> = { src: 'https://a.com', partition: 'persist:bot-abc123', allowpopups: 'true' }
+  const owner: Record<string, unknown> = { src: 'https://a.com', allowpopups: 'true' }
+  guardWebAttach({}, bot as never); guardWebAttach({}, owner as never)
+  assert.equal(bot.allowpopups, undefined); assert.equal(owner.allowpopups, 'true')
 })
