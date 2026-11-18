@@ -32,6 +32,7 @@ import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { takeUndoNote, undoGuard } from './checkpoint.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
@@ -125,7 +126,8 @@ function beginTurn(s: Rec, text: string): string {
   s.turnId = uid().slice(0, 6)
   s.turnAt = clock.now()
   s.lastBrief = text
-  return text
+  const undone = takeUndoNote(s.id) // the owner undid the last turn: the worker is told once
+  return undone ? `${undone}\n\n${text}` : text
 }
 const stale = (s: Rec, expected?: string): void => {
   if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check code_status and retry`)
@@ -840,6 +842,7 @@ const need = (ctx: Ctx, id: string): Rec => {
 
 export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string): Promise<void> {
   assertRunning(ctx)
+  undoGuard(id)
   const s = need(ctx, id)
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
@@ -934,6 +937,7 @@ export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx
 /** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
 export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
   assertRunning(ctx)
+  undoGuard(id)
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   const ask = admit(ctx, confirm)
