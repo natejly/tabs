@@ -31,6 +31,9 @@ const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
+/** E22: fields a paired device reads but never writes (autonomy, grants, which engine/computer/plugins a Bot runs with). */
+const AGENT_OWNER_FIELDS = ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'plugins', 'codeRunsOn', 'codingEngine']
+const touchesOwnerFields = (raw: unknown) => !!raw && typeof raw === 'object' && AGENT_OWNER_FIELDS.some((k) => k in raw)
 const agentPatch = z.object({
   name: z.string().min(1).max(100),
   emoji: z.string().max(16),
@@ -193,7 +196,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/agents/previews', (c) => c.json(ctx.tx.lastTexts()))
   app.get('/api/agents/failed', (c) => c.json(ctx.tx.lastFailed()))
   app.post('/api/agents', async (c) => {
-    const input = agentPatch.partial().parse(await c.req.json())
+    const raw = await c.req.json()
+    if (touchesOwnerFields(raw)) { const no = denyNonOwner(c); if (no) return no } // creating a Bot with Skip or grants is raising autonomy too
+    const input = agentPatch.partial().parse(raw)
     checkAllowTools(ctx, ctx.agents.list().find((x) => x.isMain), input.allowTools, [])
     const a = ctx.agents.create(input)
     for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
@@ -201,8 +206,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.patch('/api/agents/:id', async (c) => {
     const raw = await c.req.json()
-    // E22: a paired device reads autonomy but never raises it.
-    if (raw && typeof raw === 'object' && ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride'].some((k) => k in raw)) { const no = denyNonOwner(c); if (no) return no }
+    if (touchesOwnerFields(raw)) { const no = denyNonOwner(c); if (no) return no }
     const patch = agentPatch.partial().parse(raw)
     const cur = ctx.agents.get(c.req.param('id'))
     checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
@@ -379,7 +383,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
-      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'agentBox'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
       if (top || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device')

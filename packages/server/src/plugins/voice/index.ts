@@ -188,6 +188,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
 
       app.get('/api/voice/local', (c) => c.json(localStatus(ctx)))
       app.post('/api/voice/local/install', (c) => {
+        const no = denyNonOwner(c); if (no) return no
         if (isInstalling()) return c.json({ error: 'busy', message: 'An install is already running.' }, 409)
         if (!findBrew()) return c.json({ error: 'no_brew', message: 'Homebrew was not found. Run brew install whisper-cpp yourself.' }, 400)
         ctx.audit.log('voice.local_install', undefined, {})
@@ -195,6 +196,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         return c.json({ ok: true }, 202)
       })
       app.put('/api/voice/local/model', async (c) => {
+        const no = denyNonOwner(c); if (no) return no
         const b = (await c.req.json().catch(() => ({}))) as { model?: unknown }
         const m = MODELS.find((x) => x.id === b.model)
         if (!m) return c.json({ error: 'bad_model', message: 'Unknown model.' }, 400)

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { denyNonOwner } from '../../auth.js'
 import { actorOf } from '../../scheduler.js'
 import { routineIntent } from '../../gateapi.js'
 import { routineTools } from '../../tools/routines.js'
@@ -75,8 +76,9 @@ const routines: PluginManifest = {
       return c.json(pub(ctx, ctx.scheduler.create(b.agentId, { ...b, prompt: b.reminder ? 'Reminder' : b.prompt! }, actorOf(c)) as Stored), 201)
     })
     // The secret URL path (owner auth). The desktop prefixes its own server address.
-    app.get('/api/routines/:id/webhook', (c) => c.json({ path: webhookPath(ctx, hook(c.req.param('id'))) }))
+    app.get('/api/routines/:id/webhook', (c) => denyNonOwner(c) ?? c.json({ path: webhookPath(ctx, hook(c.req.param('id'))) }))
     app.post('/api/routines/:id/webhook/regenerate', (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const r = hook(c.req.param('id'))
       ctx.scheduler.put({ ...r, ...newSecret(ctx) })
       ctx.audit.log('webhook_regenerated', r.agentId, { routineId: r.id })

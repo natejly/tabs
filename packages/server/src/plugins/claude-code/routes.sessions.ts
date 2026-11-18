@@ -87,6 +87,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
 
   app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path))))
   app.post('/api/claude-code/repos', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
     const { cfg, repo } = await addRepo(ctx, b.path, b.label)
     return c.json({ ...cfg, repoId: repo.id })
@@ -123,6 +124,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Resume, true)
     get(c.req.param('id'))
     const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
