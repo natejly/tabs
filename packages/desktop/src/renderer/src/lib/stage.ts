@@ -30,6 +30,8 @@ export interface StageState {
   items: StageItem[]
   current: string | null
   split: [string, string] | null
+  /** The share of the Stage the left (or, stacked, the top) of a split takes. */
+  half: number
   shown: boolean
   /** The Stage's share of the window width while the chat shows beside it. */
   ratio: number
@@ -40,7 +42,11 @@ export interface StageState {
 export const RATIO_MIN = 0.3
 export const RATIO_MAX = 0.75
 export const RATIO_DEFAULT = 0.58
-export const stageInit: StageState = { items: [], current: null, split: null, shown: false, ratio: RATIO_DEFAULT, mru: [], full: false }
+export const HALF_MIN = 0.2
+export const HALF_MAX = 0.8
+export const HALF_DEFAULT = 0.5
+export const clampHalf = (h: number): number => Math.min(HALF_MAX, Math.max(HALF_MIN, h))
+export const stageInit: StageState = { items: [], current: null, split: null, half: HALF_DEFAULT, shown: false, ratio: RATIO_DEFAULT, mru: [], full: false }
 
 const withBot = new Set(['browser', 'pane'])
 export const itemId = (kind: string, ref: string, botId?: string): string => (withBot.has(kind) && botId ? `${kind}:${botId}:${ref}` : `${kind}:${ref}`)
@@ -54,6 +60,10 @@ export type StageAction =
   | { t: 'hide' }
   | { t: 'full'; on?: boolean }
   | { t: 'unsplit' }
+  /** Put `id` in a split beside `with` (default: the focused item, else the one viewed before). `side` is where `id` goes; `focus` is the side that keeps focus (default `id`). */
+  | { t: 'split'; id: string; with?: string; side?: 'left' | 'right'; focus?: string }
+  | { t: 'swap' }
+  | { t: 'half'; half: number }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'dirty' | 'item'>> }
   | { t: 'step'; dir: 1 | -1 }
   | { t: 'recent' }
@@ -114,6 +124,15 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
     case 'hide': return s.shown || s.full ? { ...s, shown: false, full: false } : s
     case 'full': { const on = a.on ?? !s.full; return on === s.full ? s : { ...s, full: on, shown: s.shown || on } }
     case 'unsplit': return s.split ? { ...s, split: null } : s
+    case 'split': {
+      const partner = a.with ?? (s.current !== a.id ? s.current : s.mru.find((x) => x !== a.id && has(s, x))) ?? null
+      if (!partner || partner === a.id || !has(s, a.id) || !has(s, partner)) return s
+      const split: [string, string] = a.side === 'left' ? [a.id, partner] : [partner, a.id]
+      const focus = a.focus && split.includes(a.focus) ? a.focus : a.id
+      return { ...s, split, current: focus, shown: true, mru: touch(touch(s.mru, partner), focus) }
+    }
+    case 'swap': return s.split ? { ...s, split: [s.split[1], s.split[0]] } : s
+    case 'half': { const half = clampHalf(a.half); return half === s.half ? s : { ...s, half } }
     case 'patch': {
       const cur = s.items.find((i) => i.id === a.id)
       if (!cur) return s
@@ -136,6 +155,14 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       return gone.reduce((acc, id) => stageReducer(acc, { t: 'close', id }), s)
     }
   }
+}
+
+/** ⌘⇧\: split the focused item with the one viewed before it (it goes on the left), or leave the split. */
+export function toggleSplit(): void {
+  const s = get()
+  if (s.split) { stageDispatch({ t: 'unsplit' }); return }
+  const cur = s.current, prev = s.mru.find((x) => x !== cur && has(s, x))
+  if (cur && prev) stageDispatch({ t: 'split', id: prev, with: cur, side: 'left', focus: cur })
 }
 
 /** The ids on show, left to right. */
@@ -210,7 +237,8 @@ export function sanitizeState(raw: unknown): StageState {
   // The old workbench always showed something (a chat pane counted): the Stage is open only when the focused pane was an item.
   const shown = !!current && (old ? true : r.shown !== false)
   const ratio = typeof r.ratio === 'number' && Number.isFinite(r.ratio) ? clampRatio(r.ratio) : RATIO_DEFAULT
-  return { items, current: current ?? null, split, shown, ratio, mru, full: false }
+  const half = typeof r.half === 'number' && Number.isFinite(r.half) ? clampHalf(r.half) : HALF_DEFAULT
+  return { items, current: current ?? null, split, half, shown, ratio, mru, full: false }
 }
 
 export function loadState(st: Store = localStorage): StageState {
@@ -228,7 +256,7 @@ export function loadState(st: Store = localStorage): StageState {
 export function saveState(s: StageState, st: Store = localStorage): void {
   try {
     if (!s.items.length) return st.removeItem(KEY)
-    st.setItem(KEY, JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, shown: s.shown, ratio: s.ratio, mru: s.mru }))
+    st.setItem(KEY, JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, shown: s.shown, ratio: s.ratio, mru: s.mru }))
   } catch { /* private mode */ }
 }
 
