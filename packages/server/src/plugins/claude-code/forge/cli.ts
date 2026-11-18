@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { apiReadOnly } from '../../../destructive.js'
+import { apiReadOnly, wordsAfter } from '../../../destructive.js'
 import { ForgeRefused, type CreateShape, type RuleResult } from './types.js'
 
 /** Test seam, like gh.ts and git.ts: the real CLIs are fake scripts on PATH in tests. */
@@ -55,7 +55,10 @@ export function createAllowed(shape: CreateShape | undefined, argv: string[], ba
 /** The ordered flags of a create command for a brief, e.g. `glab mr create --target-branch main ...`. */
 export const createLine = (cmd: string[], flags: [string, string][]): string => [...cmd, ...flags.flatMap(([f, v]) => [f, v])].join(' ')
 
-/** Positional (non-flag) first two words, only when they come first: a leading flag (`-R x`, `--repo x`) could hide the subcommand, so those are left to the caller's gray default. */
-export function sub2(a: string[]): [string?, string?] {
-  return a[0]?.startsWith('-') ? [] : [a[0], a[1]?.startsWith('-') ? undefined : a[1]]
+/** The group and the verb of a forge CLI command (`pr`, `merge`), skipping the values of -R/--repo/--login and the like between them. `odd` = another flag sits before the verb, so the verb cannot be told from a flag value. A leading flag gives nothing. */
+export function sub2(a: string[]): [string?, string?, boolean?] {
+  const g = a[0]
+  if (!g || g.startsWith('-')) return []
+  const w = wordsAfter(a, [g])
+  return [g, w?.words[0], w?.odd]
 }

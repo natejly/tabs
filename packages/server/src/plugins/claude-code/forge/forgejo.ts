@@ -57,11 +57,12 @@ export const forgejo: Forge = {
 const TEA_READ_ONLY = ['list', 'ls', 'search', 'view']
 /** Same classes as ghRule, stricter on admin surface. Reads allow; merge, approve, logins, secrets and variables, releases, webhooks, branch protection and cleanup ask (outward); creating is gray (only the start approval skips the card). */
 function teaRule(a: string[]): RuleResult | undefined {
-  const [grp, act] = sub2(a)
-  if (!grp) return { r: 'gray', why: 'tea with a leading flag' }
   const ask = (why: string): RuleResult => ({ r: 'ask', why, out: true })
+  const [grp, act, odd] = sub2(a)
+  if (!grp) return ask('tea with a flag before the subcommand')
   const pr = ['pulls', 'pull', 'pr', 'prs'].includes(grp)
   if (grp === 'api') return apiRule('tea', a.slice(1))
+  if (odd) return ask('tea with an unknown flag before the subcommand')
   if (pr && (['list', 'ls'].includes(act ?? '') || /^\d+$/.test(act ?? ''))) return { r: 'allow', why: `tea ${grp} ${act}` }
   if (['issues', 'issue', 'i'].includes(grp) && (['list', 'ls'].includes(act ?? '') || /^\d+$/.test(act ?? ''))) return { r: 'allow', why: `tea ${grp} ${act}` }
   const admin = ['login', 'logins', 'logout', 'release', 'releases', 'r', 'webhooks', 'webhook', 'admin', 'whoami', 'actions', 'open'].includes(grp)

@@ -256,7 +256,33 @@ export function apiReadOnly(a: string[]): boolean {
   }
   return true
 }
+/** Flags of the forge CLIs whose next word is a value, not the subcommand (`gh pr -R o/r merge`). */
+export const FORGE_VALUE_FLAGS = new Set(['-R', '--repo', '--login', '--remote', '-H', '--hostname', '-l', '--org', '--organization', '--project', '-p'])
+/**
+ * The words after the first occurrence of a group (`pr`, `mr`, `pulls`...) with the values of known value flags skipped, so `gh pr -R o/r merge 5` reads as [merge, 5].
+ * `odd` is true when a flag that is not a known value flag sits before the first word (it might take a value we cannot tell apart from the verb).
+ */
+export function wordsAfter(a: string[], groups: string[]): { words: string[]; odd: boolean } | undefined {
+  const g = a.findIndex((x) => groups.includes(x))
+  if (g < 0) return undefined
+  const words: string[] = []
+  let odd = false
+  for (let i = g + 1; i < a.length; i++) {
+    const x = a[i]!
+    if (x.startsWith('-')) {
+      const name = x.split('=')[0]!
+      if (FORGE_VALUE_FLAGS.has(name)) { if (!x.includes('=')) i++ } else if (!words.length) odd = true
+      continue
+    }
+    words.push(x)
+  }
+  return { words, odd }
+}
 /** An API write to a merge endpoint or mutation (gh, GitLab, Gitea/Forgejo, Azure REST). `a` = args after `api` (or `rest` for az). */
 export const apiMergeWrite = (a: string[]): boolean =>
-  (apiWriteFlags(a) || a.some((x, i) => /^--(method|m)$/.test(x) && /^(put|post|patch)$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--method=(put|post|patch)$/i.test(x)))
+  (apiWriteFlags(a) || a.some((x, i) => /^(-m|--method)$/.test(x) && /^(put|post|patch)$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--method=(put|post|patch)$/i.test(x)))
   && a.some((x) => /\/(pulls|merge_requests|pullrequests)\/\d+\/(merge|rebase)\b|\/merge-upstream\b|mergePullRequest|enablePullRequestAutoMerge|merge_when_pipeline_succeeds|auto_merge|\/pullrequests\/\d+/i.test(x))
+/** `az devops invoke` with a write verb (`--http-method PATCH`): can complete a pull request or change anything the REST API can. */
+export const azInvokeWrite = (a: string[]): boolean => a.some((x, i) => (x === '--http-method' && /^(put|post|patch|delete)$/i.test(a[i + 1] ?? '')) || /^--http-method=(put|post|patch|delete)$/i.test(x))
+/** A GraphQL call whose query or body comes from a file, so the mutation cannot be inspected (`-F query=@q.graphql`, `--input q.json`). `a` = args after `api`. */
+export const graphqlFromFile = (a: string[]): boolean => a.includes('graphql') && (a.some((x) => /^--input(=|$)/.test(x)) || a.some((x, i) => (/^(-F|-f|--field|--raw-field)$/.test(x) && /(^|=)@/.test(a[i + 1] ?? '')) || /^(-F|-f).*=@|^--(field|raw-field)=.*=@/.test(x)))
