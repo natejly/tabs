@@ -13,7 +13,7 @@ export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: s
   if (!isWebNav(params.src || 'about:blank')) return false
   delete prefs['preload']
   delete prefs['preloadURL']
-  Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
+  Object.assign(prefs, { javascript: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
   if (botOfPartition(params.partition)) delete params.allowpopups // popups are the owner tab's; a Bot's tab never opens a window
   if (!botOfPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session (validated shape); anything else is the owner's tab session
   return true
