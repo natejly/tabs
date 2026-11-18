@@ -2343,7 +2343,9 @@ export interface MeetingCardData { meetingId: string; title: string; state: 'liv
 // ---- claude code (plugins/claude-code) ----
 export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string
   /** 'ask' (default): every edit asks. 'edits': file edits inside the task's own worktree run without a card (UI: "Auto-approve file edits in the task worktree"). Shell, web and MCP always behave as in 'ask'. */
-  permissionMode?: 'ask' | 'edits' }
+  permissionMode?: 'ask' | 'edits'
+  /** Where this repo's task worktrees go when `CodeConfig.worktreeLocation` is 'perRepo': an absolute folder. */
+  worktreeDir?: string }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2374,6 +2376,13 @@ export interface CodeConfig {
   interactive?: boolean
   /** Global cap on live Claude Code sessions. Default 3. */
   maxSessions?: number
+  /** Worktree settings. Prefix for task branches, e.g. `boathouse/` (git ref rules). Default none. */
+  branchPrefix?: string
+  /** 'repo' (default): `<repo>/.claude/worktrees`. 'folder': one `worktreeFolder` for every repo. 'perRepo': each repo's `worktreeDir`. */
+  worktreeLocation?: 'repo' | 'folder' | 'perRepo'
+  worktreeFolder?: string
+  /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
+  autoCleanup?: boolean
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
 export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { CodeDiffFile } from '@boathouse/protocol'
@@ -9,6 +10,9 @@ export class GitRefused extends Error {}
 export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number }) => Promise<{ stdout: string | Buffer }> }
 
 export const WORKTREE_NAME = /^[\w.-]{1,64}$/
+/** A task branch: WORKTREE_NAME segments, optionally under a prefix (`boathouse/x`). */
+export const BRANCH_NAME = /^(?![.-])[\w.-]+(\/(?!\.)[\w.-]+)*$/
+const branchArg = (a: string) => a.length <= 120 && BRANCH_NAME.test(a)
 const REF = /^(?!-)[\w./-]+$/
 type Pat = string | ((a: string) => boolean)
 const ref: Pat = (a) => REF.test(a)
@@ -19,8 +23,9 @@ const SHAPES: Pat[][] = [
   ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'],
   ['merge-base', ref, 'HEAD'],
   ['worktree', 'list', '--porcelain'],
-  ['worktree', 'remove', pathArg], ['branch', '-d', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-')], // no --force / -D: only clean, merged leftovers go
-  ['worktree', 'add', '-b', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-'), pathArg, ref],
+  ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
+  ['worktree', 'add', '-b', branchArg, pathArg, ref],
+  ['check-ref-format', (a) => /^refs\/heads\/[\w./-]{1,130}$/.test(a)],
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
   ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)], ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a), (a) => /^(?!-)[\w./-]+$/.test(a)],
   // read-only facts for a finished task (phase.ts / facts.ts)
@@ -50,13 +55,30 @@ export async function worktrees(repoPath: string): Promise<{ path: string; branc
   return out
 }
 
-/** New branch `name` off `base` in `<repo>/<root>/worktrees/<name>` (`root` defaults to `.claude`). Fetches the base's remote first when base is `<remote>/<ref>`; a failed fetch (offline) uses the local ref. */
-export async function addWorktree(repoPath: string, name: string, base: string, root = '.claude', fetchFirst = true): Promise<{ path: string; branch: string }> {
-  if (!WORKTREE_NAME.test(name) || name === '.' || name === '..') throw new Error('Branch name must be 1-64 letters, digits, dot, dash or underscore')
-  if (root !== '.claude') throw new Error('worktree root must be .claude')
+export interface WorktreeWhere { root?: string; /** Absolute folder that holds the worktree directly (overrides root). */ dir?: string }
+/** Where a repo's task worktrees go. Folder modes without a usable folder fall back to the repo default. */
+export function worktreeParent(repo: { path: string; id: string; label: string; worktreeDir?: string }, c: { worktreeLocation?: string; worktreeFolder?: string }): string {
+  const abs = (p?: string) => (p && path.isAbsolute(p) && !p.includes('\0') ? p : undefined)
+  if (c.worktreeLocation === 'perRepo' && abs(repo.worktreeDir)) return abs(repo.worktreeDir)!
+  const f = c.worktreeLocation === 'folder' ? abs(c.worktreeFolder) : undefined
+  return f ? path.join(f, `${repo.label.replace(/[^\w.-]+/g, '-').slice(0, 40) || 'repo'}-${repo.id.slice(0, 12).replace(/[^\w.-]/g, '')}`) : path.join(repo.path, '.claude', 'worktrees')
+}
+/** A branch prefix git accepts, or an error message. Empty is fine. */
+export async function checkPrefix(prefix: string): Promise<string | undefined> {
+  if (!prefix) return undefined
+  if (prefix.length > 40 || !/^[\w./-]+$/.test(prefix) || prefix.startsWith('-')) return 'Use letters, digits, dot, dash, underscore and slash only (40 characters at most)'
+  try { await git(os.tmpdir(), ['check-ref-format', `refs/heads/${prefix}x`]); return undefined } catch { return 'Git does not accept that as the start of a branch name' }
+}
+
+/** New branch `name` (the directory is its last path segment) off `base`, in `where.dir` or `<repo>/<root>/worktrees` (`root` defaults to `.claude`). Fetches the base's remote first when base is `<remote>/<ref>`; a failed fetch (offline) uses the local ref. */
+export async function addWorktree(repoPath: string, name: string, base: string, where: WorktreeWhere | string = {}, fetchFirst = true): Promise<{ path: string; branch: string }> {
+  const w = typeof where === 'string' ? { root: where } : where
+  const leaf = name.split('/').pop()!
+  if (!BRANCH_NAME.test(name) || name.length > 120 || !WORKTREE_NAME.test(leaf) || leaf === '.' || leaf === '..') throw new Error('Branch name must be letters, digits, dot, dash or underscore (1-64 per part)')
+  if (!w.dir && (w.root ?? '.claude') !== '.claude') throw new Error('worktree root must be .claude')
   const remote = base.includes('/') ? base.split('/')[0]! : undefined
   if (fetchFirst && remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
-  const dir = path.join(repoPath, root, 'worktrees', name)
+  const dir = path.join(w.dir ?? path.join(repoPath, w.root ?? '.claude', 'worktrees'), leaf)
   await git(repoPath, ['worktree', 'add', '-b', name, dir, base])
   return { path: dir, branch: name }
 }
