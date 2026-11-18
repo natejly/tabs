@@ -23,7 +23,7 @@ test('Open in Chrome with a 4000 character address opens the page itself and doe
   await page.keyboard.press(`${MOD}+t`)
   const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill(long); await f.press('Enter')
   const rail = page.locator('.top-rail')
-  await expect(rail.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
+  await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
   await rail.getByRole('button', { name: 'More' }).click(); await page.getByRole('menuitem', { name: 'Open in Chrome' }).click()
   await expect.poll(() => readFileSync(LOG, 'utf8').trim()).toBe(`chrome ${long}`)
   await expect(page.getByText('Opened in Chrome')).toBeVisible()
