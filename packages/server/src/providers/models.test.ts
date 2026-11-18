@@ -26,7 +26,7 @@ test('describeModel hides non-chat models and labels known ones', () => {
   assert.equal(describeModel('openai', 'whisper-1'), undefined)
   assert.equal(describeModel('openai', 'gpt-4.1'), undefined) // dropped from the catalog
   assert.equal(describeModel('openai', 'gpt-5-2025-08-07'), undefined)
-  assert.deepEqual(describeModel('openai', 'gpt-6.1-sol'), { id: 'openai:gpt-6.1-sol', label: 'GPT-6.1 Sol', contextWindow: 1_050_000, hint: 'Balanced', group: 'latest', price: '$2 / $10 per 1M' })
+  assert.deepEqual(describeModel('openai', 'gpt-6.1-sol'), { id: 'openai:gpt-6.1-sol', label: 'GPT-6.1 Sol', contextWindow: 1_050_000, group: 'latest', price: '$2 / $10 per 1M' })
   assert.equal(describeModel('openai', 'gpt-5-mini')?.group, 'older')
   assert.equal(describeModel('anthropic', 'claude-sonnet-5-5')?.label, 'Claude Sonnet 5.5')
   assert.deepEqual(describeModel('fireworks', 'accounts/fireworks/models/llama-v3p3-70b', 131072), { id: 'fireworks:accounts/fireworks/models/llama-v3p3-70b', label: 'llama-v3p3-70b', contextWindow: 131072 })
@@ -38,12 +38,12 @@ test('OpenAI prices match the published table', () => {
   assert.equal(priceOf('openai:gpt-4.1'), undefined)
 })
 
-test('migrateOpenAi: removed ids -> gpt-6.1-sol, old cheap slots -> gpt-6-luna, idempotent', () => {
-  assert.equal(migrateOpenAi('openai:gpt-4.1'), 'openai:gpt-6.1-sol')
+test('migrateOpenAi: removed ids -> gpt-6.1-terra, old cheap slots -> gpt-6.1-terra, idempotent', () => {
+  assert.equal(migrateOpenAi('openai:gpt-4.1'), 'openai:gpt-6.1-terra')
   assert.equal(migrateOpenAi('openai:gpt-5'), 'openai:gpt-5')
   assert.equal(migrateOpenAi('openai:gpt-5-mini'), 'openai:gpt-5-mini')
-  assert.equal(migrateOpenAi('openai:gpt-5-mini', true), 'openai:gpt-6-luna')
-  assert.equal(migrateOpenAi('openai:gpt-4o-mini', true), 'openai:gpt-6-luna')
+  assert.equal(migrateOpenAi('openai:gpt-5-mini', true), 'openai:gpt-6.1-terra')
+  assert.equal(migrateOpenAi('openai:gpt-4o-mini', true), 'openai:gpt-6.1-terra')
   assert.equal(migrateOpenAi('fireworks:x', true), 'fireworks:x')
   assert.equal(migrateOpenAi('anthropic:claude-haiku-5-5', true), 'anthropic:claude-haiku-5-5')
   for (const m of ['openai:gpt-4.1', 'openai:gpt-5-nano']) assert.equal(migrateOpenAi(migrateOpenAi(m, true), true), migrateOpenAi(m, true))

@@ -335,7 +335,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await expect(plugins).toBeVisible()
   await expect(page.getByLabel('Dictation')).toBeVisible() // the Voice engines block
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'Models')
   await expect(page.getByLabel('Background model')).toBeVisible()
   await shot('models-voice')
     await openSettingsPage(page, 'voice')

@@ -10,16 +10,16 @@ import { FakeClaude, makeCtx } from './testutil.js'
 
 const rawPut = (ctx: ReturnType<typeof makeCtx>['ctx'], extra: Record<string, unknown>) => kvSet(ctx.db, 'settings', JSON.stringify({ ...JSON.parse(kvGet(ctx.db, 'settings') ?? '{}'), ...extra }))
 
-test('default per route: provider low tier, a local Bot keeps its own model, claude-cli is Haiku through the plan, no-key + local runtime is local:default', () => {
+test('default per route: provider low tier, a local Bot keeps its own model, claude-cli is Sonnet through the plan, no-key + local runtime is local:default', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const a = ctx.agents.ensureMain()
     const on = (model: string) => ctx.agents.update(a.id, { model })
-    assert.equal(ctx.settings.lowModel(on('anthropic:claude-sonnet-5-5')), 'anthropic:claude-haiku-5-5')
-    assert.equal(ctx.settings.lowModel(on('openai:gpt-6.1-sol')), 'openai:gpt-6-luna')
+    assert.equal(ctx.settings.lowModel(on('anthropic:claude-sonnet-5-5')), 'anthropic:claude-sonnet-5-5')
+    assert.equal(ctx.settings.lowModel(on('openai:gpt-6.1-sol')), 'openai:gpt-6.1-terra')
     assert.equal(ctx.settings.lowModel(on('fireworks:accounts/fireworks/models/glm-5p3')), 'fireworks:accounts/fireworks/models/glm-5p3-flash')
     assert.equal(ctx.settings.lowModel(on('local:llama')), 'local:llama')
-    assert.equal(ctx.settings.lowModel(on('claude-cli:claude-sonnet-5-5')), 'claude-cli:claude-haiku-5-5')
+    assert.equal(ctx.settings.lowModel(on('claude-cli:claude-sonnet-5-5')), 'claude-cli:claude-sonnet-5-5')
     ctx.settings.lowFallback = () => 'local:default'
     assert.equal(ctx.settings.lowModel(on('anthropic:claude-sonnet-5-5')), 'local:default')
     ctx.settings.lowFallback = undefined
@@ -58,7 +58,7 @@ test('removed custom providers fall back from a Bot or Background slot to the De
     ctx.settings.setTurnModel(a.id, 'old-lab:chat', 'voice')
     ctx.settings.put({ customProviders: [] })
     assert.equal(ctx.settings.modelFor(ctx.agents.get(a.id)!), 'openai:gpt-6.1-sol')
-    assert.equal(ctx.settings.lowModel(ctx.agents.get(a.id)!), 'openai:gpt-6-luna')
+    assert.equal(ctx.settings.lowModel(ctx.agents.get(a.id)!), 'openai:gpt-6.1-terra')
   } finally { cleanup() }
 })
 

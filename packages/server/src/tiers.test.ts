@@ -6,10 +6,12 @@ import { tierModel } from './providers/models.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 test('tierModel maps each provider to medium and low', () => {
-  assert.equal(tierModel('anthropic', 'medium'), 'anthropic:claude-sonnet-5-5')
-  assert.equal(tierModel('anthropic', 'low'), 'anthropic:claude-haiku-5-5')
-  assert.equal(tierModel('openai', 'medium'), 'openai:gpt-6.1-sol')
-  assert.equal(tierModel('openai', 'low'), 'openai:gpt-6-luna')
+  assert.equal(tierModel('anthropic', 'medium'), 'anthropic:claude-opus-5-5')
+  assert.equal(tierModel('anthropic', 'low'), 'anthropic:claude-sonnet-5-5')
+  assert.equal(tierModel('claude-cli', 'medium'), 'claude-cli:claude-opus-5-5')
+  assert.equal(tierModel('claude-cli', 'low'), 'claude-cli:claude-sonnet-5-5')
+  assert.equal(tierModel('openai', 'medium'), 'openai:gpt-6.1-terra')
+  assert.equal(tierModel('openai', 'low'), 'openai:gpt-6.1-terra')
 })
 
 test('voice defaults use the pipeline', () => {
@@ -27,8 +29,9 @@ test('lowModel follows the Bot provider; an explicit reviewer pick wins', () => 
   const env = { k: process.env.OPENAI_API_KEY }
   delete process.env.OPENAI_API_KEY
   try {
-    assert.equal(ctx.settings.lowModel(a), REVIEWER_MODEL)
-    assert.equal(ctx.settings.lowModel({ ...a, model: 'openai:gpt-6.1-sol' }), 'openai:gpt-6-luna')
+    assert.equal(ctx.settings.lowModel(a), 'anthropic:claude-sonnet-5-5')
+    assert.equal(ctx.settings.lowModel({ ...a, model: 'openai:gpt-6.1-sol' }), 'openai:gpt-6.1-terra')
+    assert.equal(ctx.settings.lowModel({ ...a, model: 'claude-cli:claude-opus-5-5' }), 'claude-cli:claude-sonnet-5-5')
     assert.equal(ctx.settings.modelFor({ ...a, model: '' }), DEFAULT_MODEL) // '' = default
     ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' })
     assert.equal(ctx.settings.lowModel(a), 'openai:gpt-6-luna')
@@ -43,8 +46,10 @@ test('untouched default model follows the only connected provider; explicit pick
   try {
     storeKey(ctx, 'openai', 'sk-test-1234')
     if (!ctx.settings.keyed!('anthropic')) {
-      assert.equal(ctx.settings.modelFor(a), 'openai:gpt-6.1-sol')
-      assert.equal(ctx.settings.lowModel(a), 'openai:gpt-6-luna')
+      assert.equal(ctx.settings.modelFor(a), 'openai:gpt-6.1-terra')
+      assert.equal(ctx.settings.lowModel(a), 'openai:gpt-6.1-terra')
+      ctx.settings.put({ model: 'anthropic:claude-sonnet-5-5' }) // the old untouched default also follows
+      assert.equal(ctx.settings.modelFor(a), 'openai:gpt-6.1-terra')
       assert.equal(ctx.settings.modelFor({ ...a, model: 'anthropic:claude-opus-5' }), 'anthropic:claude-opus-5')
     }
   } finally { Object.assign(process.env, saved); cleanup() }

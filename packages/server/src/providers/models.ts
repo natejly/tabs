@@ -32,7 +32,9 @@ interface OpenAiModel { id: string; label: string; hint?: string; in: number; ou
 const M1 = 1_050_000
 export const OPENAI_MODELS: OpenAiModel[] = [
   { id: 'gpt-6-astra', label: 'GPT-6 Astra', hint: 'Most capable', in: 10, out: 50, latest: true, ctx: M1 },
-  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', hint: 'Balanced', in: 2, out: 10, latest: true, ctx: M1 },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', in: 2, out: 10, latest: true, ctx: M1 },
+  // unverified: $1 / $5 per 1M from aggregators (2026-10-26 release); developers.openai.com pricing page is not fetchable as text. Vision and computer use: same openaiCaps as every row.
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', hint: 'Balanced', in: 1, out: 5, latest: true, ctx: M1 },
   { id: 'gpt-6-sol', label: 'GPT-6 Sol', in: 2, out: 10, latest: true, ctx: M1 },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', hint: 'Cheapest', in: 0.1, out: 0.5, latest: true, ctx: M1 },
   { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', in: 4, out: 20, latest: false },
@@ -48,18 +50,18 @@ export const OPENAI_MODELS: OpenAiModel[] = [
   { id: 'gpt-5-mini', label: 'GPT-5 mini', in: 0.25, out: 2, latest: false },
   { id: 'gpt-5-nano', label: 'GPT-5 nano', in: 0.05, out: 0.4, latest: false },
 ]
-export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
-/** The cheap model for background work (activity line, summaries, role refinement, fast spoken turns). */
-export const OPENAI_CHEAP = 'openai:gpt-6-luna'
+export const OPENAI_DEFAULT = 'openai:gpt-6.1-terra'
+/** The background model (activity line, summaries, role refinement, fast spoken turns): Terra too. */
+export const OPENAI_CHEAP = 'openai:gpt-6.1-terra'
 export const FIREWORKS_LOW = 'fireworks:accounts/fireworks/models/glm-5p3-flash'
 
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
 const TIERS: Record<ProviderId, { medium: string; low: string }> = {
-  anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },
+  anthropic: { medium: DEFAULT_MODEL, low: 'anthropic:claude-sonnet-5-5' },
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
   fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_LOW },
   local: { medium: 'local:default', low: 'local:default' },
-  'claude-cli': { medium: 'claude-cli:claude-sonnet-5-5', low: 'claude-cli:claude-haiku-5-5' },
+  'claude-cli': { medium: 'claude-cli:claude-opus-5-5', low: 'claude-cli:claude-sonnet-5-5' },
 }
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
 export const warmable = (p: AnyProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
@@ -127,8 +129,8 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
 }
 
 /**
- * Boot-time, idempotent: an OpenAI id that is no longer offered becomes gpt-6.1-sol; `cheap` slots (reviewer, activity line)
- * holding an old small-model id become gpt-6-luna. Other providers and still-listed ids pass through.
+ * Boot-time, idempotent: an OpenAI id that is no longer offered becomes the OpenAI default; `cheap` slots (reviewer, activity line)
+ * holding an old small-model id become the OpenAI background model. Other providers and still-listed ids pass through.
  */
 const OLD_CHEAP = /^(gpt-5(\.\d)?-(nano|mini)|gpt-4\.1-(nano|mini)|gpt-4o-mini|o\d-mini)/
 export function migrateOpenAi(m: string, cheap = false): string {
