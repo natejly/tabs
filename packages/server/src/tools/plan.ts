@@ -67,6 +67,11 @@ export const planTools: ToolDef[] = [
     summary: () => 'Update plan',
     async run(i, c) {
       const { turn, ctx, t } = c
+      // A later turn that keeps working the same plan updates its card in place (it used to add a second card and leave the first showing old steps).
+      if (!turn.planEntryId) {
+        const open = [...ctx.tx.page(t.tAgentId, undefined, 200, t.sideSessionId ?? t.tSessionId)].reverse().find((e) => e.body.kind === 'plan')
+        if (open?.body.kind === 'plan' && !open.body.replan && open.body.todos.some((x) => x.status === 'pending' || x.status === 'in_progress')) turn.planEntryId = open.entryId
+      }
       const stored = turn.planEntryId ? ctx.tx.get(turn.planEntryId) : undefined
       const prev = stored?.body.kind === 'plan' ? stored.body.todos : undefined
       const prevCp = loadCheckpoint(ctx.db, t.agent.id)
