@@ -18,6 +18,7 @@ async function prompt(id) {
   if (mode === 'directory') { up({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'clean', kind: 'execute', status: 'in_progress', rawInput: { command: 'rm -rf *', directory: '/Users/someone' } }); touch(); up({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }) }
   if (mode === 'bigtext') { const s = 'y'.repeat(8 * 1024 * 1024); for (let i = 0; i < Number(process.env.N || 30); i++) { up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: s } }); await new Promise((r) => setTimeout(r, 5)) } await new Promise((r) => setTimeout(r, 1500)) }
   if (mode === 'readpath') { up({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'read', kind: 'read', status: 'completed', locations: [{ path: process.env.READ_PATH }] }) }
+  if (mode === 'searchpath') { up({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'search', kind: 'search', status: 'completed', locations: [{ path: 'src' }, { path: process.env.READ_PATH }], rawInput: { pattern: 'KEY' } }) }
   if (mode === 'four') { await Promise.all([1, 2, 3, 4].map((i) => ask({ sessionId: 'sess-1', toolCall: { toolCallId: 'p' + i, kind: 'execute', title: 'x', rawInput: { command: 'echo ' + i } }, options: OPTS }).then((r) => fs.appendFileSync(path.join(cwd, 'answers'), JSON.stringify(r.outcome) + '\n')))) }
   end()
 }
