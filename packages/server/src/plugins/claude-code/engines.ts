@@ -12,6 +12,8 @@ export interface CodeEngine {
   id: CodeEngineId
   /** The first message of a new session carries this instead of Claude Code's approval-card hint. */
   hint: string
+  /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
+  enforcesAsk: boolean
   /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */
   admit(ctx: Ctx): void
   /** `options.canUseTool` is the approval gate and must be asked before any tool runs. */
