@@ -35,7 +35,7 @@ export async function runCall(name: string, input: Record<string, unknown>, o: {
     if (o.mac) addMac(ctx)
     const main = ctx.agents.ensureMain()
     if (o.plugins) ctx.agents.update(main.id, { plugins: [...ctx.plugins.idsFor(main), ...(o.plugins as { id: string }[]).map((p) => p.id)] } as never)
-    ctx.settings.put({ autonomyOverride: false, autonomy: 'high', ...(o.settings ?? {}) } as never)
+    ctx.settings.put({ autonomyOverride: false, autonomy: 'high', ...(o.settings ?? {}) } as never, 'owner')
     ctx.agents.update(main.id, { autoMode: o.auto ?? true, ...(o.key ? { model: DEFAULT_MODEL } : {}), ...(o.skip ? { skipPermissions: true } : {}) } as never)
     if (o.allowMac) ctx.approvals.allowMac(main.currentSessionId)
     // The owner pressing Build on the plan card: the only thing that opens a plan for gating.

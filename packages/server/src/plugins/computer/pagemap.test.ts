@@ -192,7 +192,7 @@ test('serializer: the list stops near 8k tokens and keeps the numbers it started
 test('setting: an old saved webPages value is dropped, page maps are always on', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.settings.put({ webPages: 'screenshots' } as never)
+    ctx.settings.put({ webPages: 'screenshots' } as never, 'owner')
     assert.equal('webPages' in ctx.settings.get(), false)
   } finally { cleanup() }
 })

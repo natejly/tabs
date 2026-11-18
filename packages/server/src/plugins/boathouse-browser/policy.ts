@@ -14,7 +14,7 @@ const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch', 'handoff'])
 export const sitesSchema = z.array(z.string().max(255)).max(500)
 /** The owner's trusted domains (Settings; shared with web_fetch and web_search). */
 export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
-export const setSites = (ctx: Ctx, sites: string[]): string[] => rawCtx(ctx).settings.put({ trustedDomains: sites }).trustedDomains // kernel write kept as before 6A; callers: owner-only PUT /api/chromectl/sites, and addSite after an owner's Always (a device's Always writes nothing)
+export const setSites = (ctx: Ctx, sites: string[]): string[] => rawCtx(ctx).settings.put({ trustedDomains: sites }, 'owner').trustedDomains // kernel write kept as before 6A; callers: owner-only PUT /api/chromectl/sites, and addSite after an owner's Always (a device's Always writes nothing)
 /** Whether Settings can store this site as trusted (not localhost, an IP or a public suffix); only then is "Always allow" worth offering. */
 export const canTrust = (site: string | undefined): boolean => !!site && !!normDomain(site)
 export const addSite = (ctx: Ctx, site: string): void => { setSites(ctx, [...getSites(ctx), site]) }
