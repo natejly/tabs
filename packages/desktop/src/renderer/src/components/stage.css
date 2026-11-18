@@ -256,3 +256,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .split-zone-label { font-size: var(--t-13); font-weight: 600; color: var(--text); opacity: 0; }
 .split-zone[data-over] .split-zone-label { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .split-zone { transition: none; } }
+/* The pill is a ui Button: keep its own box and let its children lay out directly in it. */
+.ui-btn.fp { height: auto; min-width: 0; justify-content: flex-start; padding: 6px var(--s-4) 6px 6px; font-weight: inherit; font-size: inherit; background: var(--surface); }
+.ui-btn.fp:hover { background: var(--surface-hover); }
+.fp .ui-btn-label { display: contents; }
