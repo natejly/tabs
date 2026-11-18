@@ -1819,7 +1819,7 @@ export class Loop {
         input = await def.prepare(input, { ctx, t, turn, signal })
         ctx.tx.update(entryId, { input: redactValue(input) }) // the card shows what will really happen
       }
-      const destructive = !!def.destructive?.(input)
+      const destructive = !!def.destructive?.(input) || (!!def.askFirstDestructive && ctx.settings.askFirstFor(ctx.agents.get(t.agent.id) ?? t.agent) && def.askFirstDestructive(input))
       const hard = irreversible(def, input, { outbound, destructive })
       const planned = planOpen(ctx.db, t.agent.id, t.mSessionId)
       const side = u.name !== 'todo_write' && !!(def.write || outbound || surface || hard)
