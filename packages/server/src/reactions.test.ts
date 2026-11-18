@@ -123,3 +123,21 @@ test('reply_to tool: the rest of the turn replies to the chosen message', async 
     assert.ok(reply.kind === 'assistant_text' && reply.replyTo === 'old')
   } finally { s.cleanup() }
 })
+
+test('react tool: an emoji-only text beside the reaction leaves no bubble; real text stays', async () => {
+  const shown = (s: ReturnType<typeof mk>) => s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'assistant_text' && e.body.text.trim()).map((e) => (e.body as { text: string }).text)
+  // "👍" before the call (same message) and "👍" after it (next round)
+  const a = mk([[text('👍'), toolUse('r1', 'react', { emoji: '👍' })], [text('👍')]])
+  try {
+    await a.ctx.loop.sendPrompt({ agentId: a.main.id, messageId: 'm1', text: 'sounds good thanks' })
+    await a.ctx.loop.idle(a.main.id)
+    assert.deepEqual(a.reactions('m1')!.map((r) => r.emoji), ['👍'])
+    assert.deepEqual(shown(a), [])
+  } finally { a.cleanup() }
+  const b = mk([[toolUse('r1', 'react', { emoji: '👍' })], [text("Done, I've sent it.")]])
+  try {
+    await b.ctx.loop.sendPrompt({ agentId: b.main.id, messageId: 'm1', text: 'send it' })
+    await b.ctx.loop.idle(b.main.id)
+    assert.deepEqual(shown(b), ["Done, I've sent it."])
+  } finally { b.cleanup() }
+})

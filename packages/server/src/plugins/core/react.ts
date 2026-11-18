@@ -1,11 +1,24 @@
 import { REACTION_EMOJI, type ReactionEmoji } from '@boathouse/protocol'
 import { S, str, type ToolDef } from '../../tools/types.js'
+import type { Ctx } from '../../ctx.js'
+
+const EMOJI_ONLY = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200D\uFE0F\s]+$/u
+
+/** A reaction is the whole reply: blank this turn's emoji-only bubbles (a blank finished bubble renders nothing). Real text stays. */
+export function dropEmojiEcho(ctx: Ctx, agentId: string, ownerMsgId: string): void {
+  const owner = ctx.tx.get(ownerMsgId)
+  if (!owner || owner.body.kind !== 'user_message' || !owner.body.reactions?.some((r) => r.by === 'bot')) return
+  for (const e of ctx.tx.after(agentId, owner.seq)) {
+    const b = e.body
+    if (b.kind === 'assistant_text' && !b.streaming && b.replyTo === ownerMsgId && b.text.trim() && EMOJI_ONLY.test(b.text.trim())) ctx.tx.update(e.entryId, { text: '' })
+  }
+}
 
 /** Bookkeeping tools for owner chats: no surface, never counted against the inline budget (core is an INLINE_PLUGIN). */
 export const reactTools: ToolDef[] = [
   {
     name: 'react',
-    description: 'React to one of the owner\'s messages with an emoji instead of (or beside) a text reply. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.',
+    description: 'React to one of the owner\'s messages with an emoji instead of a text reply. A reaction is a complete reply: send no text with it. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.',
     properties: { emoji: { type: 'string', enum: [...REACTION_EMOJI], description: 'The reaction' }, message_id: S('Optional: an earlier owner message id (default: the one this turn answers)') },
     required: ['emoji'],
     parentOnly: true,
@@ -19,6 +32,7 @@ export const reactTools: ToolDef[] = [
       if (!e || e.body.kind !== 'user_message' || e.agentId !== c.t.agent.id) throw new Error('No such owner message in this chat')
       const cur = e.body.reactions ?? []
       if (!cur.some((r) => r.emoji === emoji && r.by === 'bot')) c.ctx.tx.update(e.entryId, { reactions: [...cur, { emoji, by: 'bot', at: Date.now() }] })
+      if (c.turn.messageId) dropEmojiEcho(c.ctx, c.t.agent.id, c.turn.messageId)
       return 'Reacted.'
     },
   },
