@@ -32,31 +32,49 @@ export type Verdict = { t: 'allow'; /** the device kinds the OS must also allow 
 
 /** Allowed for the owner's page with no prompt (Chrome: a focused page may write a sanitized clipboard, fullscreen follows a gesture, pointer lock too). */
 const OWNER_FREE = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock'])
-const BOT_FREE = new Set(['fullscreen'])
+// A Bot's page never goes fullscreen: a Bot can supply the gesture over CDP, and a webview fullscreen covers the whole app.
+const BOT_FREE = new Set<string>()
 const BOT_ASKED: readonly SitePermKind[] = ['camera', 'microphone', 'geolocation']
 
+/** After this many dismissals (Esc, outside click, timeout) of one origin+permission in a session, it is denied without asking until restart. */
+export const MAX_DISMISSALS = 3
+export const dismissKey = (origin: string, kind: SitePermKind): string => `${origin}|${kind}`
+
 /**
- * An async permission REQUEST. Owner tab: stored Allow/Block wins, otherwise a prompt in the app. Bot tab: camera, microphone and location need an approval card
- * in that Bot's chat every time (nothing is remembered); notifications and the clipboard are refused. Everything else, and anything on a non-secure origin, is refused.
+ * The origin a decision is about: the page in the address bar (`topUrl`), never an embedded frame. A request from a frame whose origin differs from it
+ * (an iframe asking with allow="camera") is null = denied, so one site's stored Allow can never be used by another site that embeds it. Null also when the top page is not a secure origin.
  */
-export function decide(who: 'owner' | 'bot', permission: string, d: PermDetails, stored: SitePermissions, fallbackUrl?: string): Verdict {
+export function topOrigin(topUrl: string | undefined, d: PermDetails): string | null {
+  const top = permOrigin(topUrl)
+  const frame = d.requestingUrl || d.securityOrigin
+  if (!top) return null
+  if (frame) { try { if (new URL(frame).origin !== top) return null } catch { return null } }
+  return top
+}
+
+/**
+ * An async permission REQUEST from the page at `topUrl`. Owner tab: stored Allow/Block wins, otherwise a prompt in the app. Bot tab: camera, microphone and location need an approval card
+ * in that Bot's chat every time (nothing is remembered); notifications, the clipboard and fullscreen are refused. Everything else, a cross-origin frame, and a non-secure origin are refused.
+ */
+export function decide(who: 'owner' | 'bot', permission: string, d: PermDetails, stored: SitePermissions, topUrl?: string, dismissals: Record<string, number> = {}): Verdict {
   if ((who === 'owner' ? OWNER_FREE : BOT_FREE).has(permission)) return { t: 'allow' }
   const kinds = kindsOf(permission, d)
-  const origin = permOrigin(d.requestingUrl, d.securityOrigin, fallbackUrl)
+  const origin = topOrigin(topUrl, d)
   if (!kinds.length || !origin) return { t: 'deny' }
   if (who === 'bot') return kinds.every((k) => BOT_ASKED.includes(k)) ? { t: 'approval', kinds } : { t: 'deny' }
   const have = stored[origin] ?? {}
   if (kinds.some((k) => have[k] === 'block')) return { t: 'deny' }
   const ask = kinds.filter((k) => have[k] !== 'allow')
+  if (ask.some((k) => (dismissals[dismissKey(origin, k)] ?? 0) >= MAX_DISMISSALS)) return { t: 'deny' }
   return ask.length ? { t: 'prompt', kinds: ask } : { t: 'allow', kinds }
 }
 
-/** The synchronous permission CHECK (navigator.permissions.query, getUserMedia pre-checks): true only for a stored Allow on a secure origin, or the free ones. A Bot's check is always false (no remembered grants). */
-export function checkAllowed(who: 'owner' | 'bot', permission: string, d: PermDetails, stored: SitePermissions, fallbackUrl?: string): boolean {
+/** The synchronous permission CHECK (navigator.permissions.query, getUserMedia pre-checks): true only for a stored Allow for the top-level origin (a cross-origin frame never), or the free ones. A Bot's check is always false. */
+export function checkAllowed(who: 'owner' | 'bot', permission: string, d: PermDetails, stored: SitePermissions, topUrl?: string): boolean {
   if (who === 'bot') return false
   if (OWNER_FREE.has(permission)) return true
   const kinds = kindsOf(permission, d)
-  const origin = permOrigin(d.requestingUrl, d.securityOrigin, fallbackUrl)
+  const origin = topOrigin(topUrl, d)
   if (!kinds.length || !origin) return false
   const have = stored[origin] ?? {}
   // A media check with no type (enumerateDevices) reads true when either device is allowed; a typed one needs its own.

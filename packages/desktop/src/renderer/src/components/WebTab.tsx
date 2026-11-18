@@ -29,6 +29,11 @@ function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: ()
   }, [open, ref, close])
 }
 
+/** "http://" muted, the host bold (punycode as is), so a long or lookalike origin is read by its host. */
+function permOrigin(origin: string) {
+  try { const u = new URL(origin); return <><span className="web-perm-scheme">{u.protocol}//</span><strong>{u.host}</strong></> } catch { return origin }
+}
+
 /** The subset of Electron's <webview> element this tab uses. */
 interface Webview extends HTMLElement {
   reload(): void; stop(): void; goBack(): void; goForward(): void
@@ -89,6 +94,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const permRef = useRef<HTMLSpanElement>(null)
   const answerPerm = useCallback((allow: boolean | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}) }, [perm])
   const dismissPerm = useCallback(() => answerPerm(null), [answerPerm])
+  // Clickjacking guard (as Chrome): the buttons ignore input for the first half second, so a click aimed at the page cannot land on Allow.
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { setArmed(false); if (!perm) return; const t = setTimeout(() => setArmed(true), 500); return () => clearTimeout(t) }, [perm?.reqId]) // eslint-disable-line react-hooks/exhaustive-deps -- re-arm per request only
   useDismiss(!!perm, permRef, dismissPerm)
   useEffect(() => window.desktop.web?.onPermission((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPerm({ reqId: e.reqId, origin: e.origin, kinds: e.kinds }) }), [])
   useEffect(() => window.desktop.web?.onPermissionEnd((e) => setPerm((p) => (p?.reqId === e.reqId ? null : p))), [])

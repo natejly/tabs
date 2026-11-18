@@ -72,6 +72,9 @@ html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 .web-share-wrap { position: relative; flex: none; }
 .web-perm-wrap { position: relative; display: flex; flex: none; }
 .web-perm-pop { left: -8px; right: auto; top: calc(100% + 14px); width: 300px; }
+.web-perm-t { display: block; overflow-wrap: anywhere; }
+.web-perm-t strong { font-weight: 600; }
+.web-perm-scheme { color: var(--text-3); font-weight: 400; }
 .web-perm-act { display: flex; gap: 8px; }
 .web-share { height: 22px; padding: 0 8px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 11.5px; font-weight: 500; white-space: nowrap; cursor: pointer; } /* nested in the 32px address (radius 8, 1px border, 4px inset): inner radius 8 - 1 - 3 ~ 4, concentric with the parent */
 .web-share:hover { color: var(--text); }

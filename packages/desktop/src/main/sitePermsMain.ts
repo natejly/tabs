@@ -6,11 +6,12 @@ import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
 import type { IpcHandle } from './ipc'
 import { getSitePermissions, setSitePermissions } from './local-settings'
 import { serverToken, serverUrl } from './server'
-import { checkAllowed, decide, forgetSite, permOrigin, rememberAnswer, setSitePerm, type PermDetails } from './sitePerms'
+import { checkAllowed, decide, dismissKey, forgetSite, rememberAnswer, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
 
 const PROMPT_MS = 60_000 // no answer = deny this once
 const BOT_MS = 125_000 // the server cancels its card at 120 s
-interface Held { host: WebContents; wcId: number; end(allow: boolean, remember: boolean): void }
+interface Held { host: WebContents; wcId: number; end(allow: boolean, remember: boolean, dismissed?: boolean): void }
+const dismissals: Record<string, number> = {} // this session only
 const held = new Map<string, Held>()
 const tail = new WeakMap<WebContents, Promise<void>>() // one prompt at a time per page; the next one re-reads the stored answer
 
@@ -33,11 +34,12 @@ const botOf = (ses: Session): string | null => {
 }
 
 /** Resolves when the page left, was closed, or the timeout hit; `stop` runs once on any of them. */
-function whileOpen(wc: WebContents, ms: number, stop: () => void): () => void {
-  const t = setTimeout(stop, ms)
-  const nav = (d: { isMainFrame: boolean; isSameDocument: boolean }) => { if (d.isMainFrame && !d.isSameDocument) stop() }
-  wc.on('did-start-navigation', nav); wc.once('destroyed', stop)
-  return () => { clearTimeout(t); if (!wc.isDestroyed()) { wc.off('did-start-navigation', nav); wc.off('destroyed', stop) } }
+function whileOpen(wc: WebContents, ms: number, stop: (timedOut: boolean) => void): () => void {
+  const t = setTimeout(() => stop(true), ms)
+  const gone = () => stop(false)
+  const nav = (d: { isMainFrame: boolean; isSameDocument: boolean }) => { if (d.isMainFrame && !d.isSameDocument) gone() }
+  wc.on('did-start-navigation', nav); wc.once('destroyed', gone)
+  return () => { clearTimeout(t); if (!wc.isDestroyed()) { wc.off('did-start-navigation', nav); wc.off('destroyed', gone) } }
 }
 
 function askOwner(wc: WebContents, origin: string, kinds: SitePermKind[]): Promise<boolean> {
@@ -46,14 +48,15 @@ function askOwner(wc: WebContents, origin: string, kinds: SitePermKind[]): Promi
   return new Promise((resolve) => {
     const reqId = randomUUID()
     let done = false
-    const end = (allow: boolean, remember: boolean) => {
+    const end = (allow: boolean, remember: boolean, dismissed = false) => {
       if (done) return
       done = true; held.delete(reqId); off()
+      if (dismissed) for (const k of kinds) dismissals[dismissKey(origin, k)] = (dismissals[dismissKey(origin, k)] ?? 0) + 1
       if (remember) setSitePermissions(rememberAnswer(getSitePermissions(), origin, kinds, allow))
       if (!host.isDestroyed()) host.send('web:permission-end', { reqId })
       resolve(allow)
     }
-    const off = whileOpen(wc, PROMPT_MS, () => end(false, false))
+    const off = whileOpen(wc, PROMPT_MS, (timedOut) => end(false, false, timedOut)) // a timeout counts as a dismissal, leaving the page does not
     held.set(reqId, { host, wcId: wc.id, end })
     host.send('web:permission', { reqId, guestId: wc.id, origin, kinds })
   })
@@ -74,15 +77,15 @@ export const permissionRequest = (bot: boolean) => (wc: WebContents | null, perm
   const d = (details ?? {}) as PermDetails
   const agentId = bot ? botOf(wc.session) : null
   const run = async (): Promise<boolean> => {
-    const v = decide(bot ? 'bot' : 'owner', permission, d, getSitePermissions(), wc.getURL())
+    const v = decide(bot ? 'bot' : 'owner', permission, d, getSitePermissions(), wc.getURL(), dismissals)
     if (v.t === 'allow') return v.kinds ? osAllows(v.kinds) : true
     if (v.t === 'deny' || wc.isDestroyed()) return false
-    const origin = permOrigin(d.requestingUrl, d.securityOrigin, wc.getURL())
+    const origin = topOrigin(wc.getURL(), d)
     if (!origin) return false
     if (v.t === 'approval') return agentId ? (await askBot(wc, agentId, origin, v.kinds)) && osAllows(v.kinds) : false
     return (await askOwner(wc, origin, v.kinds)) && (await osAllows(v.kinds))
   }
-  const v0 = decide(bot ? 'bot' : 'owner', permission, d, getSitePermissions(), wc.getURL())
+  const v0 = decide(bot ? 'bot' : 'owner', permission, d, getSitePermissions(), wc.getURL(), dismissals)
   if (v0.t === 'deny') return cb(false)
   if (v0.t === 'allow' && !v0.kinds) return cb(true)
   const next = (tail.get(wc) ?? Promise.resolve()).then(run, run).then(cb, () => cb(false))
@@ -97,7 +100,7 @@ export function registerSitePermsIpc(handle: IpcHandle): void {
   // Answered only by the window that was asked, and only while the request is pending.
   ipcMain.handle('web:permission-answer', (e, reqId: unknown, allow: unknown) => {
     const h = typeof reqId === 'string' ? held.get(reqId) : undefined
-    if (h && e.sender === h.host) h.end(allow === true, typeof allow === 'boolean')
+    if (h && e.sender === h.host) h.end(allow === true, typeof allow === 'boolean', allow === null)
   })
   handle('web:sitePermissions:get', () => getSitePermissions())
   handle('web:sitePermissions:set', (origin, kind, value) => setSitePermissions(setSitePerm(getSitePermissions(), String(origin), String(kind), String(value))))
