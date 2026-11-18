@@ -7,6 +7,8 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
+import { prune } from './checkpoint.js'
+import { ownWorktree } from './ship.js'
 import { candidates } from './candidates.js'
 import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
@@ -180,9 +182,11 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     return c.json(await buildReport(sessions(ctx).list(), (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
   })
-  app.delete('/api/claude-code/sessions/:id', (c) => {
+  app.delete('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
+    const rp = repoOf(ctx, s.repoId)
+    if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
