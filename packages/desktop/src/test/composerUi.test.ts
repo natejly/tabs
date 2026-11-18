@@ -27,12 +27,11 @@ test('composer: trailing live-voice button when empty, Send when there is conten
   assert.match(src, /<Icon name="wave" \/>/)
 })
 
-test('composer: permissions are set in Settings; Plan remains its own toggle button', () => {
-  assert.doesNotMatch(src, /aria-label="Permissions"/)
-  assert.doesNotMatch(src, /mode-step/)
-  assert.doesNotMatch(src, /cycleStep/)
-  const plan = src.split('\n').find((l) => l.includes('mode-plan-btn"'))!
-  assert.match(plan, /<button type="button"[^>]*aria-pressed=\{plan\}[^>]*onClick=\{togglePlan\}>Plan<\/button>/)
+test('composer: one mode chip replaces the Plan button; the cycle key is not Shift+Tab', () => {
+  assert.doesNotMatch(src, /aria-label="Permissions"|mode-step|mode-plan-btn/)
+  assert.match(src, /<ComposerMode mode=\{mode\} plan=\{plan\}/)
+  assert.match(src, /isModeCycleKey\(e, mac\)/)
+  assert.doesNotMatch(readFileSync(new URL('../renderer/src/lib/composerMode.ts', import.meta.url), 'utf8'), /'Tab'/)
 })
 
 test('Bot editor: permission level offers the complete Settings scale', () => {

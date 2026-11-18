@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { cardInView, revealCard } from '../lib/talk/scroll'
+import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@boathouse/protocol'
+import { isModeCycleKey, modeOf, modePatch, nextMode, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
@@ -16,9 +18,10 @@ import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { Avatar, Banner, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
+import { askConfirm, Avatar, Banner, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ComposerModel } from './ComposerModel'
+import { ComposerMode } from './ComposerMode'
 import './composer-fidelity.css'
 import { modelOptions, useProviders } from './ModelSelect'
 
@@ -62,7 +65,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page } = useApp()
+  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page, settings } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
@@ -187,6 +190,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const plan = !isCrew && !!me?.planMode
   const sessionId = me?.currentSessionId ?? ''
   const setPlan = async (on: boolean) => { await api.updateAgent(agentId, { planMode: on }); await refreshAgents() }
+  const mode = modeOf(me, settings.autonomy)
+  const setMode = async (m: Mode) => {
+    if (m === mode) return
+    if (m === 'skip' && !await askConfirm({ title: 'Skip permissions?', body: SKIP_CONFIRM_COPY, confirmLabel: 'Skip permissions', danger: true })) return
+    if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return
+    await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
+  }
+  const cycleMode = () => { setMode(nextMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
   const togglePlan = () => { setPlan(!plan).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
@@ -453,6 +464,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             onKeyDown={(e) => {
               const dk = voiceOn && !isCrew ? dictateShortcut(e, mac, recording) : null
               if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
+              if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
               if (isPlanKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); togglePlan(); return }
               if (popup) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
@@ -493,9 +505,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </div>
       </form>
       {!isCrew && (
-        <div className={`composer-meta${plan ? ' mode-plan' : ''}`} role="group" aria-label="Model and plan">
+        <div className={`composer-meta${plan ? ' mode-plan' : ''}`} role="group" aria-label="Model and mode">
           <ComposerModel agentId={agentId} />
-          <button type="button" className="mode-label mode-plan-btn" aria-pressed={plan} title={`Plan first, then approve (${mac ? '⌘⇧P' : 'Ctrl+Shift+P'})`} onClick={togglePlan}>Plan</button>
+          <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
           {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
         </div>
       )}

@@ -23,7 +23,7 @@ test('input focus has no accent halo; global focus ring is neutral', () => {
 
 test('mode labels use theme tokens, no raw orange', () => {
   assert.doesNotMatch(css + wg, /#f08a24/i)
-  assert.match(css, /\.composer-meta\.mode-plan \.mode-plan-btn \{ color: var\(--warn\)/)
+  assert.match(readFileSync(new URL('../renderer/src/components/composer-fidelity.css', import.meta.url), 'utf8'), /\.mode-chip\.skip[^{]*\{ color: var\(--bad\)/)
   assert.doesNotMatch(css, /\.composer-meta\.mode-skip/)
 })
 
