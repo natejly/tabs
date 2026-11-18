@@ -68,7 +68,7 @@ export function ReactionBar({ entry, reactions, quote, saveTo }: { entry: Entry;
         <button type="button" className="reply-btn" aria-label="Reply" onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button>
         <button ref={moreBtn} type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
         {open === 'emoji' && (
-          <Popover anchor={emojiBtn} onClose={() => setOpen(null)} side="bottom" align="end" role="group" label="Reactions" className="reaction-emoji-pop">
+          <Popover anchor={emojiBtn} onClose={() => setOpen(null)} side="bottom" align="end" role="group" label="Reactions" className="reaction-emoji-picker">
             {REACTION_EMOJI.map((e) => (
               <button key={e} type="button" className="reaction-emoji" disabled={pending} aria-label={`React ${e}`} aria-pressed={!!reactions?.some((r) => r.emoji === e && r.by === 'owner')} onClick={() => react(e)}>{e}</button>
             ))}
