@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import type { CodeEvent, CodeSummary } from '@boathouse/protocol'
 import type { Hono } from 'hono'
@@ -8,7 +9,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { prune } from './checkpoint.js'
 import { candidates } from './candidates.js'
-import { diffFiles, git, worktrees } from './git.js'
+import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
@@ -17,14 +18,27 @@ import { resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
+/** An existing folder: absolute, symlinks resolved, never `/`, the home folder itself, or anything inside a `.git` folder. */
+export function safeDir(p: string): string | undefined {
+  if (!path.isAbsolute(p) || p.includes('\0')) return 'Use an absolute folder'
+  let r: string
+  try { r = fs.realpathSync(p); if (!fs.statSync(r).isDirectory()) return 'That is not a folder' } catch { return 'That folder does not exist' }
+  const home = (() => { try { return fs.realpathSync(os.homedir()) } catch { return os.homedir() } })()
+  if (r === path.parse(r).root || r === home) return 'Pick a folder inside your home folder, not the top of it'
+  if (r.split(path.sep).includes('.git')) return 'Not inside a .git folder'
+  return undefined
+}
+const absDir = z.string().max(1000) // safeDir is checked in the route, only for values this save changes (a folder that has since gone must not block other saves)
 const Repo = z.object({
-  id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string().refine(isRepo, 'Not a git work tree'),
-  base: z.string().min(1).max(200), mergeInto: z.string().refine(isRepo, 'Merge target is not a git work tree').optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(),
+  id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
+  base: z.string().min(1).max(200), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   ...SCALAR,
   interactive: z.boolean().optional(),
+  branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
+  worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(),
   permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
 })
 
@@ -54,11 +68,20 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/config', (c) => c.json(config(ctx)))
   app.put('/api/claude-code/config', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const p = Config.safeParse(await c.req.json().catch(() => null))
+    const p = await Config.safeParseAsync(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    const prev = new Map(config(ctx).repos.map((r) => [r.id, r]))
     for (const r of p.data.repos) {
-      if (r.mergeInto && (await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
+      const was = prev.get(r.id)
+      // A stale path someone else left must not block saving other settings: only paths this save changes are checked.
+      if (was?.path !== r.path && !isRepo(r.path)) throw new HttpError(400, `repos.${r.id}.path: Not a git work tree`)
+      if (r.worktreeDir && was?.worktreeDir !== r.worktreeDir) { const m = safeDir(r.worktreeDir); if (m) throw new HttpError(400, `repos.${r.id}.worktreeDir: ${m}`) }
+      if (r.mergeInto && was?.mergeInto !== r.mergeInto) {
+        if (!isRepo(r.mergeInto)) throw new HttpError(400, `repos.${r.id}.mergeInto: Merge target is not a git work tree`)
+        if ((await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
+      }
     }
+    if (p.data.worktreeFolder && p.data.worktreeFolder !== config(ctx).worktreeFolder) { const m = safeDir(p.data.worktreeFolder); if (m) throw new HttpError(400, `worktreeFolder: ${m}`) }
     saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
     return c.json(config(ctx))
   })

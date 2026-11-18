@@ -7,12 +7,6 @@
 .bt-icon:disabled { cursor: default; opacity: .45; }
 .bt-icon.on { background: var(--surface-2); color: var(--text); }
 .bt-icon .flip { display: flex; transform: rotate(180deg); }
-.bt-addr { flex: 1; min-width: 0; height: 28px; border-radius: var(--radius-sm); background: var(--surface); display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); font-size: var(--t-13); color: var(--text-3); box-sizing: border-box; margin: 0; }
-.bt-addr input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
-.bt-addr-text { flex: 1; min-width: 0; }
-.bt-addr-text strong { color: var(--text); font-weight: 500; }
-.bt-lock { display: inline-flex; color: var(--text-3); flex: none; }
-.bt-lock.ok { color: var(--ok); }
 .bt-ctl { flex: none; display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-1) 0 var(--s-2); border-radius: var(--radius-sm); background: var(--bot-tint); font-size: var(--t-13); }
 .bt-ctl.you { background: var(--surface); padding-left: var(--s-3); }
 .bt-ctl-t { font-weight: 600; white-space: nowrap; }
