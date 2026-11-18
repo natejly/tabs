@@ -160,7 +160,7 @@ const OLD_KEY = 'boathouse.workbench'
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 /** Kinds of the old tab strip that have no home on the Stage. */
-const GONE = new Set(['new', 'thread', 'main'])
+const GONE = new Set(['new', 'thread', 'main', 'newtab']) // a New tab is never restored: blank tabs coming back would be clutter
 
 function readItems(list: unknown): StageItem[] {
   const seen = new Set<string>()

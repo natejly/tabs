@@ -31,7 +31,7 @@ test('owner tab: right-click menus per target, Open link in new tab, Inspect and
   await page.locator('.cs-chat').waitFor()
   await page.keyboard.press(`${MOD}+i`)
   await page.keyboard.press(`${MOD}+t`)
-  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+  { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await gotoUrl(page, `${B}/?k=owner`)
   await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getType() === 'webview' && w.getURL().includes('k=owner')))).toBe(true)
   const tabs = () => page.locator('.bs-tab').count()

@@ -6,9 +6,10 @@ import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on } from '../lib/bus'
+import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { clampRatio, cycleLayout, itemOf, shownIds, stageDispatch, useStage, type StageItem } from '../lib/stage'
-import { pickActive, rememberActive, stepTab, visibleFor } from '../lib/browserTabs'
+import { isPage, pickActive, rememberActive, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
@@ -61,6 +62,9 @@ export function ChatStage() {
   const strip = st.shown && st.full && !narrow
   const [drawer, setDrawer] = useState(false)
   useChatLinks()
+  const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
+  const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
+  useEffect(() => on('new-tab', () => { if (ownerRef.current) openNewTab(ownerRef.current.id) }), [])
   const [half, setHalf] = useState(0.5) // the share of the Stage the left of two items takes
   const D = useRef({ strip, drawer }); D.current = { strip, drawer }
   useEffect(() => { if (!strip) setDrawer(false) }, [strip])
@@ -105,6 +109,11 @@ export function ChatStage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = S.current
+      // ⌘L on a file or other non-page tab acts like ⌘T (on a web page the page's own handler takes it; on the New tab, openNewTab just focuses its field).
+      if (e.key.toLowerCase() === 'l' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && !e.defaultPrevented && s.shown && !(e.target as HTMLElement | null)?.closest?.('.cs-chat, .top-rail, [role="dialog"], [role="menu"]')) { // not from the chat (⌘L focuses its composer)
+        const cur = s.items.find((i) => i.id === s.current)
+        if (cur && !isPage(cur)) { e.preventDefault(); e.stopImmediatePropagation(); emit('new-tab'); return }
+      }
       if (e.key.toLowerCase() === 'j' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && D.current.strip) { // browse mode: ⌘J brings the chat over the page and back (⌘. is Stop in every mode)
         e.preventDefault(); e.stopImmediatePropagation(); setDrawer((d) => !d)
         return
@@ -119,6 +128,7 @@ export function ChatStage() {
       if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette, .page-chip-pop') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown) return
+        if ((e.target as HTMLElement | null)?.closest?.('.ntp')) return // the New tab's field: Esc clears it, then closes the tab (its own rule)
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, .page-chip-pop')) return // an open popover owns Escape even when focus has left it
         e.preventDefault(); withMotion(() => stageDispatch({ t: 'unsplit' }))
         return
