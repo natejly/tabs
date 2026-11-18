@@ -12,6 +12,8 @@ export interface CodeEngine {
   id: CodeEngineId
   /** The first message of a new session carries this instead of Claude Code's approval-card hint. */
   hint: string
+  /** For an engine that runs a command the owner configured: which one will run, for the Bot-start card (`name` and the command line). undefined = use the engine's label. */
+  describe?(ctx: Ctx, model?: string): { name: string; runs: string } | undefined
   /** Turns only run when the owner started them (an agent's own sign-in may be a subscription). Checked again for every later message to the session. */
   attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
