@@ -24,4 +24,4 @@ So Boathouse never claims to gate Cursor. Settings shows an "Agent decides what 
 
 ## Not done / unverified
 
-Packaged app (`scripts/package.mjs` needs the worker as an entry and `@cursor/sdk` plus its platform package staged; owner-only, not touched), real SDK event shapes beyond the types (tool names and args are mapped defensively), real sandbox/Stop behaviour, images, sub-agents, steering mid-run (messages queue for the next turn), USD budget (tokens only). Tests use `fakesdk.mjs`; no real SDK run.
+Packaged app run (staging is in `scripts/package.mjs` via `scripts/cursor-stage.mjs`: worker to `Resources/server/cursor-worker.mjs`, `@cursor/sdk` and `@cursor/sdk-darwin-arm64` into `Resources/server/node_modules`, its Mach-O files signed; `pnpm package` was not run, and the packaged worker needs a real Node 22.13+ on the Mac because the RunAsNode fuse is off), real SDK event shapes beyond the types (tool names and args are mapped defensively), real sandbox/Stop behaviour, images, sub-agents, steering mid-run (messages queue for the next turn), USD budget (tokens only). Tests use `fakesdk.mjs`; no real SDK run.
