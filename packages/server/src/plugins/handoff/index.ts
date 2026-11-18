@@ -4,7 +4,7 @@ import type { Target, TurnState } from '../../tools/types.js'
 import { redactSecrets } from '../../redact.js'
 import { uid } from '../../util.js'
 import type { PluginManifest, WidgetEntry } from '../types.js'
-import { buildHandoff, failedOnly, lines, STATUS_CHIP, type HandoffData, type HandoffFile, type HandoffStatus } from './build.js'
+import { buildHandoff, lines, STATUS_CHIP, type HandoffData, type HandoffFile, type HandoffStatus } from './build.js'
 
 const TYPE = 'handoff.summary'
 const STATUSES: HandoffStatus[] = ['done', 'partial', 'needs', 'unverified']
@@ -17,12 +17,12 @@ const parse = (v: unknown): HandoffData => {
     if (!f || typeof f.id !== 'string' || typeof f.name !== 'string' || typeof f.size !== 'number' || typeof f.kind !== 'string' || typeof f.version !== 'number') throw new Error('Invalid file')
     return { id: f.id.slice(0, 100), name: f.name.slice(0, 400), size: f.size, kind: f.kind.slice(0, 20), version: f.version }
   })
-  return { status: d.status as HandoffStatus, files, done: strs(d.done), notDone: strs(d.notDone), needs: strs(d.needs), ...(typeof d.resume === 'string' && d.resume ? { resume: d.resume.slice(0, 120) } : {}), ...(d.resuming ? { resuming: true as const } : {}) }
+  return { status: d.status as HandoffStatus, files, needs: strs(d.needs), ...(typeof d.resume === 'string' && d.resume ? { resume: d.resume.slice(0, 120) } : {}), ...(d.resuming ? { resuming: true as const } : {}) }
 }
 
 const fallback = (d: HandoffData): string => [STATUS_CHIP[d.status], ...lines(d), ...(d.files.length ? [`Files: ${d.files.map((f) => f.name).join(', ')}`] : [])].join('\n').slice(0, 590)
-/** Needs-you and partial cards stay live (a button or a note to act on); the rest are history. */
-const stateOf = (d: HandoffData): WidgetState => (d.status === 'needs' || d.status === 'partial' ? 'active' : 'done')
+/** Needs-you cards stay live (a button or a note to act on); file cards are history. */
+const stateOf = (d: HandoffData): WidgetState => (d.status === 'needs' ? 'active' : 'done')
 
 /** This turn's entries, oldest first. */
 const since = (ctx: Ctx, t: Target, at: number) => ctx.tx.page(t.tAgentId, undefined, 200, t.tSessionId).filter((e) => e.createdAt >= at).sort((a, b) => a.createdAt - b.createdAt)
@@ -96,33 +96,26 @@ const handoff: PluginManifest = {
     const cards = ctx.tx.page(t.tAgentId, undefined, 200, t.tSessionId).filter((e): e is WidgetEntry => e.body.kind === 'widget' && e.body.type === TYPE).sort((a, b) => a.createdAt - b.createdAt)
     const last = cards.at(-1)
     const prev = last && (last.body.data as HandoffData).resuming ? last : undefined
-    if (!files.length && !prev && outcome !== 'partial' && outcome !== 'blocked') return // done and unverified turns only get a card for their files
-    const failed = outcomeReasons?.filter((r) => r.startsWith('failed:')).flatMap((r) => {
-      const name = r.slice(7)
-      const call = [...entries].reverse().find((e) => e.body.kind === 'tool_call' && e.body.name === name && e.body.status === 'error')
-      const out = call?.body.kind === 'tool_call' ? call.body.output : undefined
-      return [{ name, input: call?.body.kind === 'tool_call' ? call.body.input : undefined, ...(out ? { reason: out.trim().split('\n')[0] } : {}) }]
-    }) ?? []
+    if (!files.length && !prev && outcome !== 'blocked') return // only files to open or something that needs the owner earns a card
     const asks = entries.flatMap((e) => (e.body.kind === 'approval' && (e.body.status === 'expired' || e.body.status === 'denied') ? [{ status: e.body.status as string, title: e.body.presentation?.title || e.body.title, by: e.body.decidedBy }] : []))
-    const data = buildHandoff({ outcome, reasons: outcomeReasons ?? [], files, todos: planOf(ctx, turn), failed, asks })
-    if (!files.length && !prev && failedOnly(data, failed.length)) return
+    const data = buildHandoff({ outcome, reasons: outcomeReasons ?? [], files, asks })
     let entryId: string
     if (prev) {
       const old = prev.body.data as HandoffData
-      const merged: HandoffData = { ...data, files: [...new Map([...old.files, ...data.files].map((f) => [f.id, f])).values()], done: [...new Set([...old.done, ...data.done])] }
+      const merged: HandoffData = { ...data, files: [...new Map([...old.files, ...data.files].map((f) => [f.id, f])).values()] }
       entryId = prev.entryId
-      ctx.tx.update(entryId, { data: merged, fallback: fallback(merged), state: stateOf(merged), ...(merged.status === 'done' ? { note: 'Finished after you approved it' } : {}) } as never)
+      ctx.tx.update(entryId, { data: merged, fallback: fallback(merged), state: stateOf(merged), ...(merged.status === 'done' && outcome !== 'partial' ? { note: 'Finished after you approved it' } : {}) } as never)
     } else {
       for (const c of cards) if (c.body.state === 'active') { ctx.tx.update(c.entryId, { state: 'done', note: 'Continued below' } as never); ctx.inbox.retract(`handoff:${c.entryId}`) }
       entryId = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'handoff', type: TYPE, data, fallback: fallback(data), state: stateOf(data) }, t.author).entryId
     }
     // Only a run nobody is watching, and only when the owner has something to do or read.
     const id = `handoff:${entryId}`
-    if (turn.source !== 'user' && (data.status === 'needs' || data.status === 'partial')) {
+    if (turn.source !== 'user' && data.status === 'needs') {
       ctx.inbox.publish({
-        id, pluginId: 'handoff', agentId: t.agent.id, kind: data.status === 'needs' ? 'question' : 'result',
-        title: `${t.agent.name} ${data.status === 'needs' ? 'needs you' : 'stopped partway'}`, summary: lines(data).filter((l) => !l.startsWith('Done:'))[0] ?? STATUS_CHIP[data.status],
-        actionable: data.status === 'needs', href: `chat/${t.tAgentId}?entry=${entryId}`,
+        id, pluginId: 'handoff', agentId: t.agent.id, kind: 'question',
+        title: `${t.agent.name} needs you`, summary: lines(data)[0] ?? STATUS_CHIP[data.status],
+        actionable: true, href: `chat/${t.tAgentId}?entry=${entryId}`,
       })
     } else ctx.inbox.retract(id)
   },

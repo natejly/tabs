@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { buildHandoff, failedOnly, joinMax } from './build.js'
+import { buildHandoff } from './build.js'
 import type { HandoffData } from './build.js'
 
 const widgets = (es: Entry[]) => es.filter((e) => e.body.kind === 'widget' && e.body.type === 'handoff.summary')
@@ -26,20 +26,8 @@ const rig = (script: ConstructorParameters<typeof FakeClaude>[0], o: { ask?: boo
   return { ctx, main, box, cleanup, say, entries, claude }
 }
 
-test('buildHandoff: lines in plain words, caps at 3 with +N, never a raw tool id', () => {
-  const d = buildHandoff({
-    outcome: 'partial', reasons: ['failed:web_fetch', 'todos'], files: [],
-    todos: [...[1, 2, 3, 4].map((n) => ({ id: `s${n}`, content: `step ${n}`, status: 'completed' as const })), { id: 's5', content: 'ship it', status: 'pending' as const }],
-    failed: [{ name: 'web_fetch', input: { url: 'https://example.com/a?token=x' } }], asks: [],
-  })
-  assert.equal(joinMax(d.done), 'step 1; step 2; step 3 +1')
-  assert.deepEqual(d.notDone, ['ship it', 'Fetched https://example.com/a (failed)'])
-  assert.equal(JSON.stringify(d).includes('web_fetch'), false)
-  assert.equal(d.status, 'partial')
-})
-
 test('buildHandoff: an expired approval is a Needs you item that can be resumed; a denied one cannot', () => {
-  const base = { outcome: 'blocked' as const, reasons: ['denied:box_shell'], files: [], todos: [], failed: [] }
+  const base = { outcome: 'blocked' as const, reasons: ['denied:box_shell'], files: [] }
   const exp = buildHandoff({ ...base, asks: [{ status: 'expired', title: 'Run a command on Bot' }] })
   assert.deepEqual([exp.status, exp.needs, exp.resume], ['needs', ['Run a command on Bot (the approval expired)'], 'Run a command on Bot'])
   const den = buildHandoff({ ...base, asks: [{ status: 'denied', title: 'Run a command on Bot' }] })
@@ -56,16 +44,16 @@ test('plain chat and a clean read-only turn post no card', async () => {
   } finally { r.cleanup() }
 })
 
-test('open todos: exactly one Partly done card, the reply text is untouched', async () => {
+test('open todos: no card; the reply text is untouched and the outcome is still partial', async () => {
   const todos = [{ id: 's1', content: 'write intro', status: 'completed' }, { id: 's2', content: 'write outro', status: 'pending' }]
   const r = rig([[toolUse('p1', 'todo_write', { todos })], [text('Wrote the intro.')], [text('The outro is still open.')]])
+  const events: Record<string, unknown>[] = []
+  r.ctx.trace.event = (d) => void events.push(d)
   try {
     await r.say('m1', 'write it')
-    const ws = widgets(r.entries())
-    assert.equal(ws.length, 1)
-    assert.deepEqual([data(ws[0]!).status, data(ws[0]!).done, data(ws[0]!).notDone], ['partial', ['write intro'], ['write outro']])
+    assert.equal(widgets(r.entries()).length, 0)
     assert.equal(r.entries().some((e) => e.body.kind === 'assistant_text' && /outro is still open/.test(JSON.stringify(e.body))), true)
-    assert.equal(r.ctx.inbox.list().some((i) => i.pluginId === 'handoff'), false) // attended: the chat card is enough
+    assert.equal(events.find((e) => e.type === 'turn_end')?.outcome, 'partial')
   } finally { r.cleanup() }
 })
 
@@ -85,9 +73,9 @@ test('a run whose only step failed posts no card (the reply and the failed step 
   } finally { w.cleanup() }
 })
 
-test('buildHandoff: unverified with files is just the files, no status', () => {
-  const d = buildHandoff({ outcome: 'unverified', reasons: ['unverified_write'], files: [{ id: 'f', name: 'a.md', size: 1, kind: 'md', version: 1 }], todos: [], failed: [], asks: [] })
-  assert.deepEqual([d.status, d.done, d.notDone, d.needs], ['done', [], [], []])
+test('buildHandoff: files only, no status lines', () => {
+  const d = buildHandoff({ outcome: 'unverified', reasons: ['unverified_write'], files: [{ id: 'f', name: 'a.md', size: 1, kind: 'md', version: 1 }], asks: [] })
+  assert.deepEqual([d.status, d.needs], ['done', []])
 })
 
 test('an unattended blocked turn: the card says Needs you and no second notice is posted', async () => {
@@ -134,11 +122,11 @@ test('an expired approval: Needs you with a resume button; Approve and resume as
 })
 
 test('a new card closes the older live one instead of stacking live cards', async () => {
-  const todos = (s: string) => [{ id: 's1', content: 'a step', status: s }]
-  const r = rig([[toolUse('p1', 'todo_write', { todos: todos('pending') })], [text('Wrote one step.')], [text('Wrote one step.')], [toolUse('p2', 'todo_write', { todos: todos('pending') })], [text('Wrote another.')], [text('Wrote another.')]])
+  const r = rig([[toolUse('b1', 'box_shell', { command: 'echo 1' })], [text('Could not run it.')], [toolUse('b2', 'box_shell', { command: 'echo 2' })], [text('Could not run that either.')]])
   try {
-    await r.say('m1', 'go')
-    await r.say('m2', 'go on')
+    r.ctx.agents.update(r.main.id, { approvalModes: { box_shell: 'blocked' } })
+    await r.say('m1', 'go', 'task')
+    await r.say('m2', 'go on', 'task')
     const ws = widgets(r.entries())
     assert.equal(ws.length, 2)
     assert.deepEqual(ws.map((e) => (e.body as { state: string }).state), ['done', 'active'])
@@ -158,14 +146,4 @@ test('the outcome reaches the trace turn_end event and the turnDone hook; plain 
     assert.deepEqual(events.filter((e) => e.type === 'turn_end').map((e) => [e.outcome, e.outcomeReasons]), [['unverified', ['unverified_write']], [undefined, undefined]])
     assert.deepEqual(seen.map((s) => [s.outcome, s.text]), [['unverified', 'Saved.'], [undefined, 'Hi.']])
   } finally { cleanup() }
-})
-
-test('buildHandoff: a failed step with nothing else wrong is failed-only (no card); other open work keeps the card', () => {
-  const d = buildHandoff({ outcome: 'partial', reasons: ['failed:box_write_file'], files: [], todos: [], failed: [{ name: 'box_write_file', input: { path: 'ux.txt', content: 'x' }, reason: 'EACCES: permission denied' }], asks: [] })
-  assert.match(d.notDone[0]!, /ux\.txt \(failed: EACCES: permission denied\)/)
-  assert.equal(failedOnly(d, 1), true)
-  const e = buildHandoff({ outcome: 'partial', reasons: ['failed:box_write_file', 'todos'], files: [], todos: [{ id: 'a', content: 'ship it', status: 'pending' } as never], failed: [{ name: 'box_write_file', input: { path: 'ux.txt' } }], asks: [] })
-  assert.equal(failedOnly(e, 1), false)
-  const n = buildHandoff({ outcome: 'blocked', reasons: ['failed:x', 'question'], files: [], todos: [], failed: [{ name: 'x', input: {} }], asks: [] })
-  assert.equal(failedOnly(n, 1), false) // a run that needs the owner still gets its card
 })
