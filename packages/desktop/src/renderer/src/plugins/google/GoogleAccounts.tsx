@@ -5,7 +5,7 @@ import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { ACCESS, ACCOUNT_COLORS, botsUsing, colorName, colorVar, DEFAULT_HOLD, defaultChoices, googleClientError, HOLD_OPTIONS, levelLabel, toggleAllowed } from './accountsLib'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Avatar, Field, Spinner, Button } from '../../ui'
+import { Avatar, Field, Spinner, Button, Checkbox } from '../../ui'
 import { AccountChip, useGoogleAccounts } from './accounts'
 import { signIn } from '../../components/apps/signIn'
 
@@ -34,7 +34,7 @@ function CalendarList({ accountId }: { accountId: string }) {
         <div className="stack">
           <span className="hint desc">Bots read the checked calendars. Unchecked ones are ignored.</span>
           {cals.map((c) => (
-            <label key={c.id} className="check"><input type="checkbox" checked={c.included} onChange={(e) => toggle(c, e.target.checked)} /> <span className="acc-dot" style={{ background: c.color ?? 'var(--text-3)' }} aria-hidden="true" /> {c.name}</label>
+            <Checkbox key={c.id} checked={c.included} onChange={(v) => toggle(c, v)} label={<><span className="acc-dot" style={{ background: c.color ?? 'var(--text-3)' }} aria-hidden="true" />{c.name}</>} />
           ))}
         </div>
       )}
@@ -99,7 +99,7 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconn
           </Field>
         ))}
         <Field label="Bots that may use it">
-          {() => <div className="stack" role="group" aria-label={`Bots that may use ${a.email}`}>{bots.map((b) => <label key={b.id} className="check"><input type="checkbox" checked={botIds.includes(b.id)} onChange={(e) => onBots(e.target.checked ? [...botIds, b.id] : botIds.filter((x) => x !== b.id))} /> {b.name}</label>)}</div>}
+          {() => <div className="stack" role="group" aria-label={`Bots that may use ${a.email}`}>{bots.map((b) => <Checkbox key={b.id} checked={botIds.includes(b.id)} onChange={(v) => onBots(v ? [...botIds, b.id] : botIds.filter((x) => x !== b.id))} label={<>{b.name}</>} />)}</div>}
         </Field>
       </div>
       <p className="hint desc gacct-fields">Read+draft cannot send; Google's grant still allows sending, Boathouse blocks it. Lowering a level stops Boathouse using it at once, but Google keeps the broader grant until you remove the account or sign in again.</p>
@@ -159,10 +159,10 @@ function BotRow({ agent, accounts, prefs, onSave }: { agent: { id: string; name:
       <Avatar agent={agent as never} size="sm" />
       <strong style={{ minWidth: 100 }}>{agent.name}</strong>
       <div className="gbot-body" role="group" aria-label={`${agent.name} Google accounts`}>
-        <label className="check"><input type="checkbox" checked={prefs.allowed === null} onChange={(e) => set(e.target.checked ? null : ids, prefs.default)} /> All accounts</label>
+        <Checkbox checked={prefs.allowed === null} onChange={(v) => set(v ? null : ids, prefs.default)} label="All accounts" />
         <span className="hint desc">{prefs.allowed === null ? 'Every account, including ones you add later.' : prefs.allowed.length === 0 ? 'No accounts: this Bot cannot use Google.' : 'Only the checked accounts.'}</span>
         {prefs.allowed !== null && accounts.map((a) => (
-          <label key={a.id} className="check"><input type="checkbox" checked={prefs.allowed!.includes(a.id)} onChange={(e) => set(toggleAllowed(ids, prefs.allowed, a.id, e.target.checked), prefs.default)} /> <AccountChip account={a} /></label>
+          <Checkbox key={a.id} checked={prefs.allowed!.includes(a.id)} onChange={(v) => set(toggleAllowed(ids, prefs.allowed, a.id, v), prefs.default)} label={<><AccountChip account={a} /></>} />
         ))}
         <Field label="Default account">
           {(id) => (

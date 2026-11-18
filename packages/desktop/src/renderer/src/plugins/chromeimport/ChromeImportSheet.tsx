@@ -1,7 +1,7 @@
 import type { OwnerCounts, OwnerProfile, OwnerWant } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { Icon } from '../../components/icons'
-import { Banner, Modal, Button } from '../../ui'
+import { Banner, Modal, Button, Checkbox } from '../../ui'
 import { doneLine, KEYCHAIN_NOTE, profileOption, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
 import './chromeimport.css'
 
@@ -49,7 +49,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             </label>
             <div className="cis-wants">
               {WANTS.map((w) => (
-                <label key={w.key} className="cis-want check"><input type="checkbox" checked={want[w.key]} onChange={(e) => setWant({ ...want, [w.key]: e.target.checked })} /><span><strong>{w.title}</strong><span className="cis-s">{w.sub}</span></span></label>
+                <Checkbox key={w.key} className="cis-want" checked={want[w.key]} onChange={(v) => setWant({ ...want, [w.key]: v })} label={<><span><strong>{w.title}</strong><span className="cis-s">{w.sub}</span></span></>} />
               ))}
             </div>
             <p className="cis-note">{STAYS_LOCAL}</p>

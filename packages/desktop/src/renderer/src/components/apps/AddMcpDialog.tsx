@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, errText, type McpFolder, type McpLocalReview } from '../../api'
 import { mcpUrlError } from '../../lib/apps'
 import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
-import { Banner, Field, Modal, Segmented, Button } from '../../ui'
+import { Banner, Field, Modal, Segmented, Button, Checkbox } from '../../ui'
 
 interface Review { tools: { name: string; description: string }[]; hash: string }
 type Kind = 'url' | 'local'
@@ -123,7 +123,7 @@ export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id
           <section aria-label="Where it runs">
             <strong>Where it runs</strong>
             <p className="hint">On this Mac, {unsandboxed ? 'with no sandbox.' : 'inside a sandbox: no access to your other files, passwords or apps.'}</p>
-            <label className="row gap"><input type="checkbox" checked={unsandboxed} disabled={locked} onChange={(e) => setUnsandboxed(e.target.checked)} /> Run without sandbox on this Mac</label>
+            <Checkbox disabled={locked} className="row gap" checked={unsandboxed} onChange={(v) => setUnsandboxed(v)} label="Run without sandbox on this Mac" />
             {unsandboxed && <Banner kind="warn">This program will run on your Mac with your user's access.</Banner>}
           </section>
           {command.trim() && <p className="hint">It will run: <span className="mono pre-wrap">{[command.trim(), ...args].join(' ')}</span></p>}

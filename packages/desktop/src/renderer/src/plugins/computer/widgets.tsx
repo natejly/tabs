@@ -6,6 +6,7 @@ import { displayName, fmtSize } from '../../lib/uploads'
 import { emit, requestPane } from '../../lib/bus'
 import { grantScreen, requestTakeover } from './screen'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { Checkbox } from '../../ui'
 
 const HANDOFF: Record<string, string> = { login: 'Sign-in', '2fa': 'Verification code', captcha: 'Captcha', payment: 'Payment', help: 'Help' }
 
@@ -18,10 +19,7 @@ function NewFiles({ data, state, act }: WidgetProps) {
     <Card label="New files">
       <Row><Icon name="terminal" size={14} /><span className="wg-meta-line">{files.length} new file{files.length === 1 ? '' : 's'} in {String(data?.bot ?? 'the')}’s computer: {names}</span></Row>
       {picking && files.map((f, i) => (
-        <label key={f.path} className="wg-task">
-          <input type="checkbox" checked={sel.has(i)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })} />
-          <span className="truncate grow">{displayName(f.name, 60)}</span><Meta>{fmtSize(f.size)}</Meta>
-        </label>
+        <Checkbox key={f.path} className="wg-task" checked={sel.has(i)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })} label={<><span className="truncate grow">{displayName(f.name, 60)}</span><Meta>{fmtSize(f.size)}</Meta></>} />
       ))}
       {state === 'active' && (
         <Actions>
