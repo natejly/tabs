@@ -54,7 +54,7 @@ function noPrNote(d: Pick<CodeCardData, 'reviewOn' | 'branch'>): string {
   return d.reviewOn === 'branch' ? `Pushed to ${b}. No pull request was opened.` : `No remote: work is on branch ${b} only.`
 }
 
-export type ActionId = 'stop' | 'approve' | 'deny' | 'answer' | 'open_pr' | 'open_diff' | 'resume'
+export type ActionId = 'open' | 'stop' | 'approve' | 'deny' | 'answer' | 'open_pr' | 'open_diff' | 'resume'
 export type MenuId = 'diff' | 'log' | 'refresh' | 'discard'
 export interface CardModel {
   phase: CodePhase
@@ -107,10 +107,11 @@ export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel
   const b = { ...base, ...edits }
   switch (phase) {
     case 'running':
-      return { ...b, ...(d.step ? { step: d.step } : {}), clock: true, steer: d.live, actions: [{ id: 'stop', label: 'Stop' }], menu: [LOG] }
+      return { ...b, ...(d.step ? { step: d.step } : {}), clock: true, steer: d.live, actions: [{ id: 'open', label: 'Open' }, { id: 'stop', label: 'Stop' }], menu: [LOG] }
     case 'needs_you': {
       const w = d.waiting
       const act: CardModel['actions'] = w?.kind === 'approval' && w.approvalId ? [{ id: 'approve', label: 'Approve', primary: true }, { id: 'deny', label: 'Deny' }] : [{ id: 'answer', label: 'Answer', primary: true }]
+      act.push({ id: 'open', label: 'Open' })
       return { ...b, ...(w ? { wait: { title: lines(w.title, 1) ?? 'It is waiting for you', ...(lines(w.detail) ? { detail: lines(w.detail) } : {}) } } : {}), actions: act, menu: [LOG] }
     }
     case 'ready': {
