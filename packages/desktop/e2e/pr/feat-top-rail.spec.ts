@@ -261,7 +261,8 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   // the layout button does the same as the key
   await rail.getByRole('button', { name: /^Layout/ }).click()
   await expectLayout(page, 'full')
-  await rail.getByRole('button', { name: /^Layout/ }).click()
+  await expect(rail.getByRole('button', { name: /^Layout/ })).toHaveCount(0) // Full has ⤢ and ×, no layout toggle
+  await rail.locator('.tr-close').click()
   await expectLayout(page, 'hidden')
 })
 

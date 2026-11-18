@@ -90,7 +90,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
           {layout !== 'hidden' && (
             <Button variant="ghost" icon={st.full ? 'collapse' : 'expand'} className={`tr-full${st.full ? ' on' : ''}`} data-testid="fullscreen" aria-label={st.full ? 'Exit full screen' : 'Full screen'} aria-pressed={st.full} tip={`${st.full ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} onClick={() => stageDispatch({ t: 'full' })} />
           )}
-          <Button variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} onClick={() => cycleLayout(narrow)} />
+          {(lay !== 'full' || narrow) && <Button variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} onClick={() => cycleLayout(narrow)} />} {/* a popped-out Full has ⤢ to leave and × to close: no layout toggle (a narrow window has no split, so there it stays the chat/Stage switch) */}
           {layout !== 'hidden' && <Button variant="ghost" icon="x" className="tr-close" aria-label="Close panel" tip="Close panel" shortcut={`${MOD}I`} onClick={toggleStage} />} {/* the top-right ×: same as ⌘I */}
         </div>
       </div>
