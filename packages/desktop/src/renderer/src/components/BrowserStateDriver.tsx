@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useApp } from '../context'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
-import { busy, clearDone, clearUnread, ended, forgetTab, markChanged, markFinished } from '../lib/browserStates'
+import { browserStatesNow, busy, clearDone, clearUnread, ended, forgetTab, markChanged, markFinished, staleTabs } from '../lib/browserStates'
 import { itemId, useStage } from '../lib/stage'
 
 /** Watches the Bots' runs and pages and feeds the tab states (Done, Unread). `front`: the tab the owner is looking at, or null. Renders nothing. */
@@ -39,6 +39,7 @@ export function BrowserStateDriver({ front }: { front: string | null }) {
   useEffect(() => { // a closed tab leaves nothing behind
     const open = new Set(st.items.map((i) => i.id))
     for (const k of Object.keys(seen.current)) if (!open.has(itemId('botweb', k))) { forgetTab(itemId('botweb', k)); delete seen.current[k] }
+    for (const id of staleTabs(browserStatesNow(), open)) forgetTab(id) // a mark on a tab that never reported a page is not in `seen`
   }, [st.items])
   const holders = [...new Set(st.items.filter((i) => i.kind === 'botweb').map((i) => i.botId))]
   return <>{holders.map((b) => <FeedHold key={b} id={b} />)}</>
