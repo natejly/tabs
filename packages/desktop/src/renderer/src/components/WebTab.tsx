@@ -12,7 +12,7 @@ import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
 import { replaceItem, stageDispatch } from '../lib/stage'
-import { Avatar, Tip } from '../ui'
+import { Avatar, Button, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { setWebBar, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
@@ -55,6 +55,17 @@ const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
  * The address opens the Open box (⌘L); "Hand to <Bot>" moves the page to the Bot's own browser; "@ this page" in the composer sends it as data.
  * ponytail: driving this same session together with the Bot (CDP into the webview, one shared login) is a later phase; today the Bot gets its own browser.
  */
+/** Plain words for the usual load failures; the raw net:: code is not something the owner can act on. */
+const FAIL_WORDS: [RegExp, string][] = [
+  [/UNSAFE_PORT|UNSAFE_REDIRECT/, 'The browser blocks this address for safety.'],
+  [/NAME_NOT_RESOLVED|DNS/, 'That address was not found. Check the spelling or your connection.'],
+  [/INTERNET_DISCONNECTED|NETWORK_CHANGED/, 'You are offline.'],
+  [/CONNECTION_REFUSED|CONNECTION_FAILED|ADDRESS_UNREACHABLE/, 'The site did not answer.'],
+  [/TIMED_OUT/, 'The site took too long to answer.'],
+  [/CERT|SSL/, 'The site has a certificate problem, so it was not opened.'],
+]
+const failReason = (d: string): string => FAIL_WORDS.find(([re]) => re.test(d))?.[1] ?? 'The page failed to load.'
+
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const { agents, toast, settings, select } = useApp()
   const wv = useRef<Webview | null>(null)
@@ -136,6 +147,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (!ready.current) { pending.current = u; return }
     wv.current?.loadURL(u).catch(() => {}) // a refused or failed load shows through did-fail-load
   }, [])
+  const focusedRef = useRef(focused)
+  focusedRef.current = focused
   const sync = useCallback(() => {
     const el = wv.current
     if (!el || !ready.current) return
@@ -152,10 +165,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const on: [string, (e: Event) => void][] = [
       ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
       ['did-start-loading', () => setLoading(true)],
-      ['did-stop-loading', () => { setLoading(false); sync() }],
+      // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
+      ['did-stop-loading', () => { setLoading(false); sync(); if (focusedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', sync], ['did-navigate-in-page', sync],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
-      ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean }; if (f.isMainFrame && f.errorCode !== -3) setFail(f.errorDescription || 'The page failed to load.') }],
+      ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean }; if (f.isMainFrame && f.errorCode !== -3) setFail(failReason(f.errorDescription)) }],
       ['found-in-page', (e) => { const r = (e as Event & { result: { activeMatchOrdinal: number; matches: number } }).result; setFinding((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)) }],
     ]
     for (const [n, h] of on) el.addEventListener(n, h)
@@ -278,7 +292,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
-        {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span></div>}
+        {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>
       {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
     </div>
