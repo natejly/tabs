@@ -1,4 +1,6 @@
-# Cursor as a coding engine
+# Cursor as a coding engine (Preview)
+
+**Preview.** Everything here is built against the SDK's types and code and a scripted fake; no live Cursor session has confirmed the hook order, the hook payloads or the sandbox yet. The settings card says "Preview" until one does.
 
 Plugin `plugins/cursor-engine/`, engine id `cursor` (plugin id `cursor-engine`: agents migrate strips a plugin called `cursor`). Same shape as `docs/codex-engine.md`: runner, cards, Computer tab and boot recovery are shared.
 
@@ -24,9 +26,17 @@ Ungated paths, listed plainly: any mutating tool call that does not pass `preToo
 
 So, because it is false: every session starts with a card (`mcp__cursor__start_session`, never auto-allowed, every mode) saying Boathouse cannot prove every path is gated; a session with `rec.tainted` is refused at boot; the settings and the engine selects show the "Agent decides what to ask" chip.
 
-### Backups (detect and stop)
+### Hardening of the gate itself
 
-- **Canary:** a `tool_call` for a shell command or edit that the hook never reported (matched by tool id, then by command or path) kills the worker group at once: it means the hooks did not load.
+- **Startup files:** the SDK runs each hook as `$SHELL -lc '<cmd> <<CURSOR_HOOK_EOF ...'` with the worker's env, so a shell startup file in HOME could answer for the hook. The worker env sets `SHELL=/bin/zsh` and `ZDOTDIR=/var/empty` (zsh reads none of HOME's), drops `BASH_ENV`/`ENV`; HOME's startup files are created empty and read-only.
+- **Tamper check:** a fingerprint of the hook config, the startup files, `~/.claude/settings*.json` and `~/.cursor/mcp.json` in the private HOME is taken at boot and re-checked before every send, before every allow, on every tool event and every 300 ms. Any change kills the worker.
+- **Policy:** `rec.privateHome` goes into the policy input, so `~` and `$HOME` resolve to the private HOME and a command or edit that names it is owner data (a floor even under Skip). The secrets-folder list (`.cursor/`, `.codex/`) belongs to #1059.
+- **Server proof:** the hook and the engine prove they hold the token with HMACs over fresh nonces (the token is never sent), and the hook checks the socket's type, owner and inode against what the engine made. A look-alike server cannot make a hook allow.
+- **Start card under Skip:** `mcp__cursor__start_session` carries `_sensitive: 'takeover'`, a Skip floor, so it is asked even for a Bot on Skip permissions.
+
+## Backups (detect and stop)
+
+- **Canary:** a `tool_call` for a shell command or edit with no ALLOWED hook ask (matched by the hook's `tool_use_id`; each ask covers one event; a denied or forged ask counts for nothing) kills the worker group. The SDK may announce a tool just before its hook runs, so it waits up to 2 s for the ask first; an ask the owner refused clears the wait.
 - **Tripwire:** every `tool_call` event (running and completed, with whatever args it has) runs the full Claude Code danger check (`dangerHit`: force push, hard reset, delete outside the folder) and an edit-outside-the-folder check. A trip kills the worker's process group immediately (no polite cancel) and the session ends with "may already have run": the event arrives once a tool is under way.
 
 ## Install and sign-in

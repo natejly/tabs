@@ -16,7 +16,7 @@ import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gat
 import { triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
-export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
+export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
 type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean }
@@ -30,17 +30,18 @@ const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ 
 const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
-export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>): boolean => {
+export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string): boolean => {
   const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
-  return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot))
+  // A session with a private HOME (Cursor): that folder holds its hook config and startup files, so naming it, `~` or $HOME is owner data too.
+  return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))
 }
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
 const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
 
-const expand = (p: string): string => { const m = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/.exec(p); return m ? path.join(os.homedir(), p.slice(m[0].length)) : p }
+const expand = (p: string, home?: string): string => { const m = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/.exec(p); return m ? path.join(home ?? os.homedir(), p.slice(m[0].length)) : p }
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
 function pathRule(i: PolicyInput, p: string, write: boolean): R {
-  const q = expand(p)
+  const q = expand(p, i.home)
   if (q === '/dev/null') return A('discarded output')
   if (/[$`]/.test(q)) return Q('path uses a shell variable or substitution')
   if (SECRET.test(q)) return Q(`touches secrets or credentials (${path.basename(q)})`)
@@ -189,7 +190,7 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   const name = path.basename(a[0]!), args = a.slice(1)
   const rm = name === 'rm' ? args.filter((x) => !x.startsWith('-')) : []
   if (name === 'rm') {
-    if (rm.some((x) => { const e = expand(x); return /^\/\*?$/.test(e) || e.replace(/\/?\*?$/, '') === os.homedir() })) return { r: 'deny', why: 'would wipe the filesystem or home folder' }
+    if (rm.some((x) => { const e = expand(x, i.home); return /^\/\*?$/.test(e) || e.replace(/\/?\*?$/, '') === (i.home ?? os.homedir()) })) return { r: 'deny', why: 'would wipe the filesystem or home folder' }
     if (!rm.length || rm.some((x) => /[*?[]/.test(x) && !/^[\w./-]*\*[\w.*-]*$/.test(x))) return Q('rm with an unclear target')
     const bad = rm.map((x) => pathRule(i, x, true)).find((x) => x.r !== 'allow')
     if (bad) return bad
@@ -401,7 +402,7 @@ export const dropHookSecret = (id: string): void => void secrets.delete(id)
 
 export const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
 
-export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch })
+export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(rec.privateHome ? { home: rec.privateHome } : {}) })
 const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
 
 /**

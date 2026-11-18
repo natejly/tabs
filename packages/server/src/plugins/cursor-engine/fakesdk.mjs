@@ -18,7 +18,7 @@ const agents = () => { try { return JSON.parse(fs.readFileSync(store, 'utf8')) }
 const named = (name, message, extra = {}) => Object.assign(new Error(message), { name, ...extra })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/** Cursor's hook runner, as far as the engine relies on it: hooks come from $HOME/.cursor/hooks.json when the "user" setting source is on; each matching command gets the request on stdin; exit 2, a deny, or (failClosed) any failure blocks the tool. FAKE_CURSOR_NOHOOKS=1 runs tools ungated (a build whose hooks did not load). */
+/** Cursor's hook runner, as far as the engine relies on it: hooks come from $HOME/.cursor/hooks.json when the "user" setting source is on; each matching command gets the request on stdin; exit 2, a deny, or (failClosed) any failure blocks the tool. FAKE_CURSOR_ORDER=event-first announces a tool before its hooks run. FAKE_CURSOR_NOHOOKS=1 runs tools ungated (a build whose hooks did not load). */
 async function runHooks(options, events, payload) {
   const sources = options?.local?.settingSources ?? []
   if (process.env.FAKE_CURSOR_NOHOOKS || !sources.includes('user')) return { ok: true }
@@ -27,11 +27,10 @@ async function runHooks(options, events, payload) {
   for (const event of events) {
     for (const h of cfg.hooks?.[event] ?? []) {
       const r = await new Promise((resolve) => {
-        const c = spawn('/bin/sh', ['-c', h.command], { env: process.env, stdio: ['pipe', 'pipe', 'ignore'] })
+        // As the real SDK does: `$SHELL -lc '<command> <<CURSOR_HOOK_EOF ...'`, with the worker's env (so a login shell's startup files run first).
+        const c = spawn(process.env.SHELL || '/bin/sh', ['-lc', `${h.command} <<'CURSOR_HOOK_EOF'\n${JSON.stringify({ ...payload, hook_event_name: event })}\nCURSOR_HOOK_EOF`], { env: process.env, stdio: ['ignore', 'pipe', 'ignore'] })
         let out = ''
         c.stdout.on('data', (b) => (out += b))
-        c.stdin.on('error', () => undefined)
-        c.stdin.end(JSON.stringify({ ...payload, hook_event_name: event }))
         c.on('error', () => resolve({ code: 1, out: '' }))
         c.on('close', (code) => resolve({ code, out }))
       })
@@ -102,6 +101,8 @@ class Run {
     if (sh) {
       const command = sh[1].trim()
       const id = `c-${this.id}`
+      const early = process.env.FAKE_CURSOR_ORDER === 'event-first' // the SDK may announce a tool before it runs the hooks
+      if (early) yield { ...base, type: 'tool_call', call_id: id, name: 'shell', status: 'running', args: { command } }
       const stop = await blocked(id, 'shell', { command }, { command })
       if (stop) { for (const e of stop) yield e; return done('finished', { result: 'blocked' }) }
       if (this.cancelled) return done('cancelled')
@@ -112,7 +113,7 @@ class Run {
       let out = ''
       child.stdout.on('data', (b) => (out += b)); child.stderr.on('data', (b) => (out += b))
       const exited = new Promise((res) => child.once('exit', (c) => res(c)))
-      yield { ...base, type: 'tool_call', call_id: id, name: 'shell', status: 'running', args: { command } }
+      if (!early) yield { ...base, type: 'tool_call', call_id: id, name: 'shell', status: 'running', args: { command } }
       const code = await exited
       if (this.cancelled) return done('cancelled')
       yield { ...base, type: 'tool_call', call_id: id, name: 'shell', status: code === 0 ? 'completed' : 'error', args: { command }, result: { status: code === 0 ? 'success' : 'error', value: { exitCode: code ?? 1, stdout: out, stderr: '' } } }
@@ -122,11 +123,12 @@ class Run {
       const [, file, content] = pa ?? wo
       const target = pa ? path.resolve(this.cwd, file) : file
       const id = `w-${this.id}`
+      if (process.env.FAKE_CURSOR_ORDER === 'event-first') yield { ...base, type: 'tool_call', call_id: id, name: 'write', status: 'running', args: { path: file, fileText: content } }
       const stop = await blocked(id, 'write', { path: file, fileText: content }, { path: file, fileText: content })
       if (stop) { for (const e of stop) yield e; return done('finished', { result: 'blocked' }) }
       if (this.cancelled) return done('cancelled')
       fs.writeFileSync(target, content); log({ wrote: target })
-      yield { ...base, type: 'tool_call', call_id: id, name: 'write', status: 'running', args: { path: file, fileText: content } }
+      if (process.env.FAKE_CURSOR_ORDER !== 'event-first') yield { ...base, type: 'tool_call', call_id: id, name: 'write', status: 'running', args: { path: file, fileText: content } }
       yield { ...base, type: 'tool_call', call_id: id, name: 'write', status: 'completed', args: { path: file, fileText: content }, result: { status: 'success', value: { path: file } } }
       yield say(`Wrote ${file}.`); return done('finished', { result: `Wrote ${file}.` })
     }
