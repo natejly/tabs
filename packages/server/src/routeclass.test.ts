@@ -19,6 +19,9 @@ import { goodFolder } from './fixtures/pkg/zip.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
+  'PUT /api/acp/agents': 'owner',
+  'POST /api/claude-code/sessions/:id/redo-turn': 'owner',
+  'POST /api/claude-code/sessions/:id/undo-turn': 'owner',
   'POST /api/agents/:id/box/cleanup': 'owner',
   'PATCH /api/agents/:id/box/prefs': 'owner',
   'POST /api/agents/:id/box/reset': 'owner',
@@ -637,4 +640,17 @@ test('grant card: Always from a device approves this call only (no standing allo
       assert.equal(m.ctx.agents.get(a.id)!.allowTools?.includes('box_shell') ?? false, expectGrant, tok === 'dev-token' ? 'device' : 'owner')
     }
   } finally { m.cleanup() }
+})
+
+test('reply feedback: the memory a phone vote stores is source device, the owner vote stays owner', async () => {
+  await withServer(async ({ ctx, dev, own }) => {
+    const main = ctx.agents.ensureMain()
+    const reply = (text: string) => ctx.tx.add(main.id, main.currentSessionId, { kind: 'assistant_text', text, streaming: false }, main.id).entryId
+    const e1 = reply('Here is a long answer about taxes.'), e2 = reply('Here is another answer about travel.')
+    assert.equal((await dev('POST', `/api/entries/${e1}/feedback`, { vote: 'down', note: 'too long' })).status, 200)
+    assert.equal((await own('POST', `/api/entries/${e2}/feedback`, { vote: 'down', note: 'too vague' })).status, 200)
+    const mem = (await ctx.slots.get('memory', { agent: main }).list({ agentId: main.id, scope: 'bot' })) as { text: string; source?: string }[]
+    assert.equal(mem.find((m) => m.text.includes('too long'))?.source, 'device')
+    assert.equal(mem.find((m) => m.text.includes('too vague'))?.source, 'owner')
+  })
 })
