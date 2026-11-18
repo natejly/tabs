@@ -33,7 +33,7 @@ test('lowModel follows the Bot provider; an explicit reviewer pick wins', () => 
     assert.equal(ctx.settings.lowModel({ ...a, model: 'openai:gpt-6.1-sol' }), 'openai:gpt-6.1-terra')
     assert.equal(ctx.settings.lowModel({ ...a, model: 'claude-cli:claude-opus-5-5' }), 'claude-cli:claude-sonnet-5-5')
     assert.equal(ctx.settings.modelFor({ ...a, model: '' }), DEFAULT_MODEL) // '' = default
-    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' })
+    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }, 'owner')
     assert.equal(ctx.settings.lowModel(a), 'openai:gpt-6-luna')
   } finally { if (env.k) process.env.OPENAI_API_KEY = env.k; cleanup() }
 })
@@ -48,7 +48,7 @@ test('untouched default model follows the only connected provider; explicit pick
     if (!ctx.settings.keyed!('anthropic')) {
       assert.equal(ctx.settings.modelFor(a), 'openai:gpt-6.1-terra')
       assert.equal(ctx.settings.lowModel(a), 'openai:gpt-6.1-terra')
-      ctx.settings.put({ model: 'anthropic:claude-sonnet-5-5' }) // the old untouched default also follows
+      ctx.settings.put({ model: 'anthropic:claude-sonnet-5-5' }, 'owner') // the old untouched default also follows
       assert.equal(ctx.settings.modelFor(a), 'openai:gpt-6.1-terra')
       assert.equal(ctx.settings.modelFor({ ...a, model: 'anthropic:claude-opus-5' }), 'anthropic:claude-opus-5')
     }

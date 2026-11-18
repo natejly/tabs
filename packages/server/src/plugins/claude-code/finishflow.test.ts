@@ -7,15 +7,16 @@ import { test } from 'node:test'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { Gate, init, installFake, newRec, say, setup } from './fakesdk.js'
+import { done, Gate, init, installFake, newRec, say, setup } from './fakesdk.js'
 import { fakeGh, fixture, type FakeGh, type Fix } from './gitfix.js'
 import { mem } from './memory.js'
-import { pollPrs } from './finish.js'
+import { cleanupWorktree, pollPrs } from './finish.js'
+import { ownWorktree } from './ship.js'
 import { buildReport } from './report.js'
 import plugin from './index.js'
 import { create, env as runnerEnv, liveRec, recoverAll, save, tick, watch } from './runner.js'
 import { sessionRoutes } from './routes.sessions.js'
-import { env as clock, sessions, type Rec } from './store.js'
+import { config, env as clock, saveConfig, sessions, type Rec } from './store.js'
 import { env as watchEnv } from './watch.js'
 
 const URL7 = 'https://github.com/o/r/pull/7'
@@ -87,6 +88,95 @@ h('PR merged upstream: the poll marks done, removes a clean pushed worktree and 
   await pollPrs(x.ctx)
   assert.equal(JSON.stringify(x.get(r.id)), snap, 'done records are not polled or touched again')
   for (const c of x.gh.calls()) assert.match(c, /^pr view \S+ --json /) // read-only gh, nothing else
+})
+
+h('autoCleanup off: a merged PR still marks done but the worktree and branch stay', async (x) => {
+  saveConfig(x.ctx, { ...config(x.ctx), autoCleanup: false })
+  const r = x.task('t-keep', { commit: true, push: true })
+  x.merged(r)
+  await pollPrs(x.ctx)
+  assert.equal(x.get(r.id).phase, 'done')
+  assert.ok(exists(r))
+  assert.match(branches(x), /t-keep/)
+  assert.equal(x.get(r.id).result?.worktreeGone, undefined)
+})
+
+const folderTask = (x: X, name: string, own: boolean): { rec: Rec; wt: string; out: string } => {
+  const out = fs.mkdtempSync(path.join(x.fix.dir, 'out-'))
+  const wt = path.join(out, 'Repo-abc', name.split('/').pop()!)
+  x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', name, wt, 'origin/main')
+  fs.writeFileSync(path.join(wt, 'pf.txt'), 'x\n'); x.fix.g(wt, 'add', '.'); x.fix.g(wt, 'commit', '-q', '-m', 'pf'); x.fix.g(wt, 'push', '-q', '-u', 'origin', name)
+  const rec = newRec(x.agentId, wt, { id: `s-${name.replace(/\W/g, '')}`, state: 'idle', branch: name, title: 'pf', ...(own ? { madeWt: wt } : {}), ship: { mode: 'pr', base: 'origin/main', authorised: true }, result: { at: 1, branch: name, base: 'origin/main', pushed: true } })
+  save(x.ctx, rec, true)
+  return { rec, wt, out }
+}
+
+h('autoCleanup on: a prefixed branch in a custom folder is removed after merge, even after the location setting changed back', async (x) => {
+  const { rec, wt, out } = folderTask(x, 'bh/pf', true)
+  saveConfig(x.ctx, { ...config(x.ctx), worktreeLocation: 'folder', worktreeFolder: out })
+  saveConfig(x.ctx, { ...config(x.ctx), worktreeLocation: 'repo' }) // changed since the session was made
+  x.merged(rec)
+  await pollPrs(x.ctx)
+  assert.equal(fs.existsSync(wt), false)
+  assert.doesNotMatch(branches(x), /bh\/pf/)
+  assert.equal(x.get(rec.id).result?.worktreeGone, true)
+})
+
+h('a worktree Boathouse did not record is not treated as its own outside the default layout', async (x) => {
+  const { rec, wt } = folderTask(x, 'bh/foreign', false)
+  x.merged(rec)
+  await pollPrs(x.ctx)
+  assert.ok(fs.existsSync(wt))
+  assert.match(String(x.get(rec.id).result?.worktreeKept), /not a task worktree/)
+})
+
+h('deleting the Bot prunes its folder-mode worktree and branch', async (x) => {
+  const { rec, wt } = folderTask(x, 'bh/botdel', true)
+  await plugin.onAgentDelete!(x.ctx, x.agentId)
+  assert.equal(fs.existsSync(wt), false)
+  assert.doesNotMatch(branches(x), /bh\/botdel/)
+  assert.equal(sessions(x.ctx).get(rec.id), undefined)
+})
+
+h('saving config is not blocked by a stale repo path, but a newly typed bad path or hostile folder is refused', async (x) => {
+  const put = (c: unknown) => x.app().request('/api/claude-code/config', { method: 'PUT', body: JSON.stringify(c), headers: { 'content-type': 'application/json' } })
+  const stale = path.join(x.fix.dir, 'gone')
+  fs.mkdirSync(path.join(stale, '.git'), { recursive: true })
+  saveConfig(x.ctx, { ...config(x.ctx), repos: [...config(x.ctx).repos, { id: 'old', label: 'Old', path: stale, base: 'origin/main' }] })
+  fs.rmSync(stale, { recursive: true })
+  const cur = config(x.ctx)
+  assert.equal((await put({ ...cur, autoCleanup: false })).status, 200)
+  assert.equal(config(x.ctx).autoCleanup, false)
+  assert.equal((await put({ ...cur, repos: [...cur.repos, { id: 'new', label: 'New', path: path.join(x.fix.dir, 'nope'), base: 'origin/main' }] })).status, 400)
+  assert.equal((await put({ ...cur, worktreeLocation: 'folder', worktreeFolder: '/' })).status, 400)
+  assert.equal((await put({ ...cur, worktreeLocation: 'folder', worktreeFolder: path.join(x.fix.repo, '.git') })).status, 400)
+})
+
+h('a sibling started on another session\'s worktree does not own it: cleanup and Bot-delete leave the first intact', async (x) => {
+  installFake([[init(), say('a'), done()], [init('sdk-2'), say('b'), done()]])
+  const s1 = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'one', title: 'One' }) as Rec
+  await waitFor(() => !liveRec(x.ctx, s1.id) || x.get(s1.id).state === 'idle')
+  const s2 = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'two', title: 'Two', worktree: s1.cwd }) as Rec
+  assert.equal(x.get(s1.id).madeWt, s1.cwd)
+  assert.equal(x.get(s2.id).madeWt, '')
+  assert.equal(x.get(s2.id).cwd, s1.cwd)
+  assert.equal(ownWorktree(x.get(s2.id)), false)
+  await waitFor(() => !liveRec(x.ctx, s2.id) || x.get(s2.id).state === 'idle')
+  await cleanupWorktree(x.ctx, s2.id)
+  assert.ok(exists(s1), 'S1 worktree survives cleanup of S2')
+  assert.match(String(x.get(s2.id).result?.worktreeKept), /not a task worktree/)
+  const rec2 = x.get(s2.id); sessions(x.ctx).put({ ...rec2, agentId: 'other-bot' })
+  await plugin.onAgentDelete!(x.ctx, 'other-bot')
+  assert.ok(exists(s1), 'S1 worktree survives Bot-delete of S2')
+})
+
+h('cleanup refuses while another live session shares the folder', async (x) => {
+  const { rec, wt } = folderTask(x, 'bh/shared', true)
+  save(x.ctx, newRec(x.agentId, wt, { id: 's-peer', state: 'idle', branch: 'bh/shared', madeWt: '' }), true)
+  x.merged(rec)
+  await pollPrs(x.ctx)
+  assert.ok(fs.existsSync(wt))
+  assert.match(String(x.get(rec.id).result?.worktreeKept), /another session/)
 })
 
 h('PR merged but the worktree is dirty: kept with the reason, still done', async (x) => {
@@ -325,7 +415,7 @@ h('legacy report: advice per session, read-only (no file, ref or worktree change
 h('wake-gap guard: a tick gap far beyond the interval resets live activity clocks instead of failing a healthy session', async (x) => {
   const gate = new Gate()
   installFake([[init(), say('working'), { wait: gate.promise }]])
-  x.ctx.settings.put({ plugins: { 'claude-code': { stallMin: 1 } } })
+  x.ctx.settings.put({ plugins: { 'claude-code': { stallMin: 1 } } }, 'owner')
   const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'go', title: 'Sleeper' }) as Rec
   await waitFor(() => liveRec(x.ctx, s.id)?.state === 'running')
   tick(x.ctx) // establishes the tick clock

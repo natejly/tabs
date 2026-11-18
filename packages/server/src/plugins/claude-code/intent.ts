@@ -1,6 +1,7 @@
 import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { sessions, type Rec } from './store.js'
+import { visibleTo } from './control.js'
+import type { Rec } from './store.js'
 
 /** The owner's words for how a session should run, mapped to values the engines know. Nothing here throws: a word we do not know falls back to the default with one line saying so. */
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -8,6 +9,10 @@ export interface Intent { engine?: CodeEngineId; model?: string; effort?: Effort
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9. ]+/g, ' ').replace(/\s+/g, ' ').trim()
 const has = (w: string, re: RegExp): boolean => re.test(w)
+
+/** Words for the other agents (plugins/acp-engine presets). The word is kept as the session's agent name; the plugin matches it to what the owner configured. "codex" and "opencode" alone stay the native engines. */
+const ACP_WORDS: [RegExp, string][] = [[/\bgemini\b/, 'gemini'], [/\bkiro\b/, 'kiro'], [/\bgrok\b/, 'grok'], [/\bopen ?code acp\b/, 'opencode'], [/\bother agents?\b|^acp$/, 'acp']]
+const acpWord = (w: string): string | undefined => ACP_WORDS.find(([re]) => re.test(w))?.[1]
 
 const mapEngine = (w: string): CodeEngineId | undefined =>
   has(w, /\bcodex\b|\bopenai\b|\bchatgpt\b|\bgpt\b/) ? 'codex'
@@ -49,9 +54,11 @@ function mapModel(w: string | undefined, engine: CodeEngineId, notes: string[]):
 export function readIntent(i: { engine?: string; model?: string; effort?: string }, fallback: CodeEngineId): Intent {
   const notes: string[] = []
   let engine: CodeEngineId | undefined
+  let agent: string | undefined
   const e = i.engine ? norm(i.engine) : ''
   if (e && !/^(default|any|whatever|auto)$/.test(e)) {
-    engine = mapEngine(e)
+    const a = acpWord(e)
+    if (a) { engine = 'acp'; agent = a } else engine = mapEngine(e)
     if (!engine) notes.push(`I did not know the engine "${e.slice(0, 40)}" (${CODE_ENGINES.map((x) => CODE_ENGINE_LABELS[x]).join(', ')}), so it uses the default.`)
   }
   const on = engine ?? fallback
@@ -64,13 +71,15 @@ export function readIntent(i: { engine?: string; model?: string; effort?: string
       else notes.push(`${CODE_ENGINE_LABELS[on]} has no effort setting, so "${i.effort.trim().slice(0, 40)}" is ignored.`)
     }
   }
-  const model = mapModel(i.model, on, notes)
+  // An other-agent session records the agent's name in `model` (it picks its own model); a Claude or provider model word has no meaning there.
+  if (on === 'acp' && i.model?.trim()) notes.push(`Other agents pick their own model, so "${i.model.trim().slice(0, 40)}" is ignored.`)
+  const model = on === 'acp' ? (agent && agent !== 'acp' ? agent : undefined) : mapModel(i.model, on, notes)
   return { ...(engine ? { engine } : {}), ...(effort ? { effort } : {}), ...(model ? { model } : {}), notes }
 }
 
 /** A follow-up names its session in words: an id, or any part of its title, repo, branch or engine. With no words it is the one live session, else (none live) the latest one. */
 export function pickSession(ctx: Ctx, agentId: string, words: string | undefined, o: { live?: boolean } = {}): { s: Rec } | { ask: string } {
-  const all = sessions(ctx).list(agentId).filter((s) => !s.discardedAt).sort((a, b) => b.createdAt - a.createdAt)
+  const all = visibleTo(ctx, agentId).filter((s) => !s.discardedAt).sort((a, b) => b.createdAt - a.createdAt)
   const w = words?.trim()
   const one = (xs: Rec[]): { s: Rec } | undefined => (xs.length === 1 ? { s: xs[0]! } : undefined)
   const list = (xs: Rec[]): string => xs.slice(0, 6).map((s) => `${s.id} "${s.title}" (${s.repoId}, ${engineLabel(s)}, ${s.state})`).join('; ')

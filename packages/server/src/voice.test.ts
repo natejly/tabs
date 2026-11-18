@@ -147,7 +147,7 @@ test('partial: a model-access 404 does not flip the fallback; the legacy model o
   assert.equal(model(calls.at(-1)!), 'gpt-transcribe') // still not sticky
   const t = mk()
   try {
-    t.ctx.settings.put({ capabilities: { transcriber: 'openai' } }) // the default is local now; pin the engine this test mutates
+    t.ctx.settings.put({ capabilities: { transcriber: 'openai' } }, 'owner') // the default is local now; pin the engine this test mutates
     const slot = t.ctx.slots.get('transcriber')
     const seen: unknown[] = []
     const orig = slot.partial
@@ -278,14 +278,14 @@ test('Voice is listed as a plugin; off: routes 404, tools gone, local engine not
     const main = t.ctx.agents.list().find((a) => a.isMain)!
     assert.ok(t.ctx.plugins.activeFor(main).some((m) => m.id === 'voice'))
     assert.ok(t.ctx.slots.providers('transcriber').some((p) => p.p.id === 'local'))
-    t.ctx.settings.put({ disabledPlugins: ['voice'] })
+    t.ctx.settings.put({ disabledPlugins: ['voice'] }, 'owner')
     assert.equal((await t.tr()).status, 404)
     assert.equal((await t.app.request('/api/voice', { headers: t.auth })).status, 404)
     assert.equal(calls.length, 0)
     assert.ok(!t.ctx.plugins.activeFor(main).some((m) => m.id === 'voice'))
     assert.equal(t.ctx.slots.providers('transcriber').length, 0)
     assert.equal(t.ctx.settings.get().disabledPlugins.includes('voice'), true)
-    t.ctx.settings.put({ disabledPlugins: [] })
+    t.ctx.settings.put({ disabledPlugins: [] }, 'owner')
     assert.equal((await t.tr()).status, 200)
   } finally { t.cleanup() }
 })
@@ -300,7 +300,7 @@ test('call start warms the TTS connection only with a key and only while voice i
     calls = []
     assert.equal((await live(false)).status, 200)
     assert.equal(calls.length, 0)
-    t.ctx.settings.put({ disabledPlugins: ['voice'] })
+    t.ctx.settings.put({ disabledPlugins: ['voice'] }, 'owner')
     assert.equal((await live(true)).status, 404)
     assert.equal(calls.length, 0)
   } finally { t.cleanup() }

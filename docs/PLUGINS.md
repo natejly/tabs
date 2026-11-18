@@ -93,7 +93,7 @@ Every plugin hook and tool receives a proxy of `Ctx`, not the real one (`plugins
 
 | Access | Throws when |
 |---|---|
-| `ctx.settings.put(patch)` | `patch` has a key in `SETTINGS_SAFETY`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox` |
+| `ctx.settings.put(patch, 'owner')` (the second argument is required; HTTP routes pass the caller's kind) | `patch` has a key in `SETTINGS_SAFETY`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox` |
 | `ctx.agents.update(id, patch)` | `patch` has `skipPermissions`, `allowTools`, `approvalModes` or `agentBox` |
 | `ctx.approvals` | any access (kernel-only; only `core` gets it) |
 | `ctx.gate` | the manifest lacks `gate`. `ask` (the approvals gate, which accepts `skip`), `settle` (allow-once or deny only), `isPending`, `chatRuleHit`, `ttlMs`, `runOwnerTool`. Built-ins only, pinned in the contract test |
