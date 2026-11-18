@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deleteBotsItCreates, expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
@@ -14,11 +14,10 @@ const api = async (env: Env, method: string, path: string, body?: unknown) => {
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
   return r.json() as Promise<any>
 }
-const PARTIAL = { match: 'ix partial', tool: 'todo_write', input: { todos: [{ id: 's1', content: 'write the intro', status: 'completed' }, { id: 's2', content: 'write the outro', status: 'pending' }] } }
 let before = ''
 test.beforeEach(({ env }) => {
   before = readFileSync(env.fakeScript, 'utf8')
-  writeFileSync(env.fakeScript, JSON.stringify({ 'ix-partial': PARTIAL, ...JSON.parse(before) }, null, 2))
+  writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before) }, null, 2))
 })
 test.afterEach(async ({ env }) => {
   writeFileSync(env.fakeScript, before)
@@ -49,38 +48,12 @@ const replied = (env: Env, id: string, text: string) => expect.poll(async () => 
   const i = es.map((e) => e.body.kind === 'user_message' && e.body.text === text).lastIndexOf(true)
   return i >= 0 && es.slice(i).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming) && !es.slice(i).some((e) => e.body.streaming)
 }, { timeout: 30_000 }).toBe(true)
-const cases = (env: Env) => { const d = join(env.root, 'data', 'insight', 'cases'); return existsSync(d) ? readdirSync(d) : [] }
 // Chat hits that contain the words rank above Actions, so pick the row by its label instead of pressing Enter.
 const palette = async (page: Page, q: string, label: string) => { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(q); await page.getByRole('option', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first().click() } // anchored: the "Ask <Bot>: <query>" row also contains the label and wins the click while the actions are still loading
 
-test('mark a reply wrong from the card and with /wrong, add a note, undo; the case file follows', async ({ page, env, theme, size }) => {
+test('mark a reply wrong with /wrong and undo it with a second /wrong', async ({ page, env }) => {
   const bot = await freshBot(env, 'IX mark')
   await open(page, bot.name)
-  await say(page, 'ix partial')
-  const card = page.locator('.wg-card[aria-label="Handoff"]')
-  await expect(card).toHaveCount(1, { timeout: 30_000 })
-  const wrong = card.getByRole('button', { name: 'This was wrong' })
-  await shot(page, card, 'action-unmarked', { theme, size })
-  await wrong.click()
-  await expect(card.getByRole('button', { name: 'Marked wrong. Undo' })).toBeVisible()
-  const note = card.getByRole('textbox', { name: 'What was wrong' })
-  await note.fill('the outro is missing')
-  await shot(page, card, 'action-note', { theme, size })
-  await note.press('Enter')
-  await expect(note).toHaveCount(0)
-  const forBot = () => api(env, 'GET', `/api/insight/marks/for?agentId=${bot.id}`)
-  await expect.poll(async () => (await forBot()).mark?.note).toBe('the outro is missing') // the card updates before the save round trip lands
-  const state = await forBot()
-  expect(cases(env)).toContain(`${state.mark.id}.json`)
-  await card.getByRole('button', { name: 'Marked wrong. Undo' }).click()
-  await expect(card.getByRole('button', { name: 'This was wrong' })).toBeVisible()
-  expect(cases(env)).not.toContain(`${state.mark.id}.json`)
-  expect((await api(env, 'GET', `/api/insight/marks/for?agentId=${bot.id}`)).mark).toBeUndefined()
-
-  // Esc skips the note; /wrong marks the last reply and a second /wrong undoes it
-  await wrong.click(); await card.getByRole('textbox', { name: 'What was wrong' }).press('Escape')
-  await expect(card.getByRole('textbox', { name: 'What was wrong' })).toHaveCount(0)
-  await card.getByRole('button', { name: 'Marked wrong. Undo' }).click()
   await say(page, 'ix plain hello')
   await expect(page.locator('.assistant .md').last()).toBeVisible()
   await replied(env, bot.id, 'ix plain hello')

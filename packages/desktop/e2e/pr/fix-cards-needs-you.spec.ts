@@ -20,7 +20,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   const card = page.locator('.approval:not(.resolved)')
   await expect(card).toBeVisible({ timeout: 30_000 })
 
-  // pending card: 720 wide, radius 12, 3px amber bar, title + one summary line, neutral Approve, no key hints at rest
+  // pending card: 960 wide, radius 12, 3px amber bar, title + one summary line, neutral Approve, no key hints at rest
   await area.evaluate((t) => (t as HTMLElement).blur())
   const m = await card.evaluate((c) => {
     const s = getComputedStyle(c), bar = getComputedStyle(c, '::before'), ap = c.querySelector('.ui-btn.primary') as HTMLElement, a = getComputedStyle(ap)
@@ -35,7 +35,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   expect(await pv.evaluate((e) => getComputedStyle(e).fontFamily)).toMatch(/mono|Menlo|Consolas/i)
   await expect(card.locator('.approval-one')).toContainText('ux.txt')
   expect(await card.evaluate((c) => document.activeElement === c), 'a card that just appeared is not auto-focused').toBe(false)
-  expect(m.w).toBe(720); expect(m.r).toBe('12px'); expect(m.bar[0]).toBe('3px')
+  expect(m.w).toBe(960); expect(m.r).toBe('12px'); expect(m.bar[0]).toBe('3px')
   expect(m.bar[1]).not.toBe('rgba(0, 0, 0, 0)')
   expect(m.apH).toBe(32); expect(m.kbd).toBe('none')
   expect(m.eyebrow).toBe(false); expect(m.tech).toBe(0); expect(m.details).toBeLessThanOrEqual(1)
@@ -46,13 +46,11 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   await card.focus()
   await expect(card.locator('.approval-actions .kbd').first()).toBeVisible() // hints appear with focus
 
-  // approve: the write fails (no box in the test server): the card says what failed, not "Done." next to "Partly done"
+  // approve: the write fails (no box in the test server): the run ends without a "Didn't finish" card
   await card.getByRole('button', { name: /^Approve/ }).click()
-  const handoff = page.locator('.wg-card, [data-testid="widget-card"]').filter({ hasText: /failed/i }).first()
-  await expect(handoff).toBeVisible({ timeout: 30_000 })
-  await expect(handoff).toContainText("Didn't finish")
-  await expect(handoff).not.toContainText('Partly done')
-  await expect(handoff).toContainText(/ux\.txt.*failed:/)
+  await expect(page.locator('.approval:not(.resolved)')).toHaveCount(0, { timeout: 30_000 })
+  await page.waitForTimeout(2000) // a card, if any, lands at turn end
+  await expect(page.locator('.wg-card[aria-label="Handoff"]')).toHaveCount(0)
   await shoot(page, e, 'failed', theme)
 
   // deny a second write: one resolved line with Undo, no card

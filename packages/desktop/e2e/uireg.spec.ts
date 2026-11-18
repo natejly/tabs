@@ -99,8 +99,9 @@ test('details: no memories or add buttons; todo list and subagents stay', async 
   await page.locator('.rail').waitFor()
   await openBot(page, 'Detail Bot')
   const pane = await openStagePanel(page, 'Details')
-  // Subagents are a panel tab only while one is running (2252ac42); a finished one is not listed in Details.
+  // Subagents are cards in Details (finished ones too, newest few), never a panel tab.
   expect(await panelNames(page)).not.toContain('Subagents')
+  await expect(pane.getByTestId('subagent-card')).toContainText('Short note')
   await expect(pane.getByRole('list', { name: 'Plan' })).toContainText('Write the regression')
   await expect.soft(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect.soft(pane.getByRole('button', { name: /^Add\b(?! routine$)/ })).toHaveCount(0) // the always-on Routines section keeps its Add routine (#216)

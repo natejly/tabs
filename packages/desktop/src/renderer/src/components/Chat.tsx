@@ -26,7 +26,7 @@ import { Avatar, Banner, ChatIdentity, CrewAvatar, SkeletonList, Tip, Button } f
 import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
-import { latestPlan } from '../lib/steerPlan'
+import { announcedByDock, dockShowsPlan, latestPlan } from '../lib/steerPlan'
 import { botStyleOf } from '../lib/botColor'
 import { rowMood } from '../plugins/avatar/mood'
 
@@ -263,7 +263,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const cut = useMemo(() => afterFreshDivider(entries), [entries])
   const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
   const shownEntries = earlierHidden ? cut.entries : entries
-  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(shownEntries.filter((e) => visibleEntry(e, devMode)))), [shownEntries, devMode])
+  const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(shownEntries.filter((e) => visibleEntry(e, devMode) && !announcedByDock(e, dock)))), [shownEntries, devMode, dock])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const [pending, setPending] = useState(false)
   const inFlight = pending || (crew ? !!floor?.running : working) || entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')

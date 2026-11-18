@@ -136,10 +136,25 @@ const lastSentence = (text: string): string => {
   return parts[parts.length - 1] ?? t
 }
 
+/** The reply asks, offers, or says it is waiting on the owner. */
+const waitsOnOwner = (t: string): boolean => /\?["')\]]*$/.test(t) || WAITING.test(lastSentence(t)) || OWNER_COND.test(lastSentence(t)) || BLOCKED_ON_YOU.test(t)
+
+/** Recovery nudges per run, by persistence. */
+export const RECOVER_NUDGES: Record<Persistence, number> = { low: 1, normal: 2, high: 3 }
+// Only the owner can fix these: a sign-in, a code, a captcha.
+const OWNER_ONLY = /\b(?:sign(?:ed)?[ -]?in|log(?:ged)?[ -]?in|password|captcha|2fa|verification code|passcode)\b/i
+
+/** A final reply that ends the turn while the last tool call errored: not a question, not waiting on the owner, not a sign-in wall. */
+export const endsOnRecoverable = (text: string): boolean => !waitsOnOwner(text.trim()) && !OWNER_ONLY.test(text)
+
+/** Appended as a user note when a turn ends on a tool error the Bot could still work around. */
+export const recoverNudge = (tool: string, reason: string): string =>
+  `<system-note>Your last step failed (${tool}: ${reason.replace(/\s+/g, ' ').trim().slice(0, 160).replace(/\.+$/, '')}) and the task is not done. Read the error and try the obvious fix or another route. If only the owner can unblock it, say exactly what you need.</system-note>`
+
 /** The reply announces an action the model would do now but made no tool call. Not a question, not waiting on the owner, not a later commitment. */
 export function promisesAction(text: string): boolean {
   const t = text.trim()
-  if (!t || /\?["')\]]*$/.test(t) || WAITING.test(lastSentence(t)) || OWNER_COND.test(lastSentence(t)) || BLOCKED_ON_YOU.test(t) || LATER.test(lastSentence(t))) return false
+  if (!t || waitsOnOwner(t) || LATER.test(lastSentence(t))) return false
   return ANNOUNCE.test(lastSentence(t)) || t.endsWith(':')
 }
 
@@ -435,6 +450,7 @@ export function scheduleCheckin(ctx: Ctx, agentId: string, taskId: string, title
     name: `Check: ${title}`.slice(0, 80),
     prompt: `Background job "${title}" (task ${taskId}). Tell the owner only if the state changed, you need a decision, or you are blocked. One or two sentences: done, waiting on X, or failed because Y. If nothing changed, reply NO_REPLY.`,
     trigger: { kind: 'once', at: Date.now() + CHECKIN_MS },
+    internal: true,
   })
   kvSet(ctx.db, `checkin:${taskId}`, r.id)
   return r.id

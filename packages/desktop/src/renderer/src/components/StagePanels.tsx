@@ -1,7 +1,7 @@
 import { LIBRARY_ACCEPT, type Agent, type BoxResponse, type Crew, type BoxState, type Canvas, type PlanItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { useApp } from '../context'
+import { notifyError, useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
 import { Avatar, Button, EmptyState, Skeleton, Spinner, useNow } from '../ui'
 import { Icon } from './icons'
@@ -15,7 +15,7 @@ import { FileMenu } from './FileMenu'
 import { FileThumb } from './FileThumb'
 import type { PanelItem } from '../lib/panel'
 import { ContextPanel } from './ContextPanel'
-import { RoutineList, SubagentList, TaskList } from './Lists'
+import { RoutineList, SubagentCards, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
 import { useRecorder } from '../plugins/meetings/hooks'
 import { on } from '../lib/bus'
@@ -65,7 +65,6 @@ export function StagePanel({ tab }: { tab: StageItem }) {
     body = name === 'Details' ? <Details agent={agent} plan={info.plan} thread={info.thread} onTab={onTab} />
       : name === 'Library' ? <Library agent={agent} onView={onView} fo={fo} />
       : name === 'Meetings' ? <Meetings agent={agent} />
-      : name === 'Subagents' ? <Subagents agent={agent} />
       : name === 'Computer' ? <ComputerTab agent={agent} />
       : name === 'Context' ? <ContextPanel agent={agent} onTab={onTab} />
       : null
@@ -121,10 +120,11 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
   const showPlan = !!plan?.some((p) => p.status !== 'cancelled')
   const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && t.kind !== 'cli')
   const showTasks = devMode && jobs.length > 0
-  // Meetings and Subagents are not segments: they show up here while there is something to open.
+  // Meetings is not a segment: it shows up here while there is something to open.
   const rec = useRecorder()
   const meetings = rec.meeting && rec.meeting.agentId === agent.id && rec.phase !== 'idle' ? 1 : 0
-  const subagents = work.filter((t) => t.kind === 'subagent' && t.status === 'running').length
+  const hasSubagents = visibleTasks(work).some((t) => t.kind === 'subagent' && !(thread?.sessionId && t.sessionId && t.sessionId !== thread.sessionId))
+  const now = useNow(1000, work.some((t) => t.kind === 'subagent' && t.status === 'running'))
   return (
     <>
       {thread && <ThreadSection agent={agent} {...thread} />}
@@ -134,6 +134,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
           <PlanCard todos={plan} dev={devMode} />
         </section>
       )}
+      <SubagentCards tasks={work} now={now} sessionId={thread?.sessionId} onOpen={(t) => openItem({ kind: 'subagent', ref: t.id, botId: agent.id, title: t.title }, modClick ? { beside: true } : {})} onStop={(t) => { api.cancelTask(t.id).catch(notifyError) }} />
       <BackgroundWorkers agentId={agent.id} variant="pane" onOpen={() => onTab?.('Computer')} />
       {showTasks && (
         <section className="pane-section">
@@ -142,13 +143,12 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
         </section>
       )}
       <RoutineList routines={mine} pane />
-      {(meetings > 0 || subagents > 0) && (
+      {meetings > 0 && (
         <section className="pane-section" aria-label="More">
           {meetings > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">Meetings · {meetings}</span><Icon name="chevron" size={14} /></Button>}
-          {subagents > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Subagents')}><span className="grow">Subagents · {subagents}</span><Icon name="chevron" size={14} /></Button>}
         </section>
       )}
-      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings + subagents === 0 && <EmptyState title="Nothing running" desc="Plans, background work and routines for this Bot show up here." />}
+      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && <EmptyState title="Nothing running" desc="Plans, background work and routines for this Bot show up here." />}
     </>
   )
 }
@@ -165,14 +165,6 @@ function Meetings({ agent }: { agent: Agent }) {
       <Button size="sm" onClick={() => openItem(itemFor({ type: 'meeting', id: m.id, title: m.title }, agent.id), modClick ? { beside: true } : {})}>Open</Button>
     </section>
   )
-}
-
-function Subagents({ agent }: { agent: Agent }) {
-  const { tasks } = useApp()
-  const now = useNow(1000)
-  const running = tasks.filter((t) => t.agentId === agent.id && t.kind === 'subagent' && t.status === 'running')
-  // A subagent opens as a tab of its own after the divider (⌘-click: beside), like every other list item.
-  return <SubagentList tasks={running} now={now} onOpen={(t) => openItem({ kind: 'subagent', ref: t.id, botId: agent.id, title: t.title }, modClick ? { beside: true } : {})} />
 }
 
 function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem): void; fo: FolderState }) {

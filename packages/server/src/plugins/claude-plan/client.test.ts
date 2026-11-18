@@ -6,7 +6,7 @@ import os from 'node:os'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { Msg, ReviewRequest } from '../../claude.js'
-import { ConfigError } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel, describeApiError } from '../../claude.js'
 import { resolveKey } from '../../providers/keys.js'
 import { createRouter } from '../../providers/router.js'
 import { ProviderError, StreamStall } from '../../providers/wire.js'
@@ -373,8 +373,9 @@ test('10. only attended sources run; everything else and a disabled backend are 
   const r = rig({ turns: [[T('hi')]] })
   try {
     for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', undefined, 'prewarm'] as const) {
-      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), (e) => e instanceof ConfigError && /attended/.test((e as Error).message), String(source))
+      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), (e) => e instanceof NeedsUnattendedModel && describeApiError(e).code === 'needs_unattended_model', String(source))
     }
+    await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {}, source: 'routine' }), (e) => e instanceof NeedsUnattendedModel && describeApiError(e).code === 'needs_unattended_model')
     r.state.enabled = false
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ConfigError)
     await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {} }), (e) => e instanceof ConfigError)
@@ -391,7 +392,7 @@ test('10. runsUnattended agrees with the gate: false wherever stream refuses, tr
   try {
     for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', 'prewarm', '']) {
       assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
-      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), /attended/, source)
+      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), NeedsUnattendedModel, source)
     }
     for (const source of ['user', 'task', 'triage']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), true, source)
     r.state.enabled = false

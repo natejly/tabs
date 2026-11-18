@@ -45,6 +45,20 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 export const DEFAULT_MODEL = 'anthropic:claude-opus-5-5'
 /** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
+/** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */
+export const NEEDS_UNATTENDED_MODEL = 'needs_unattended_model'
+/** Models that only run chats the owner is watching (Claude plan, OpenCode): never offered for background work. */
+export const attendedOnlyModel = (id: string): boolean => /^(claude-cli|opencode):/.test(id)
+/** GET /api/providers/background-model: the API-key models that can do background work, the cheapest suitable one, and the stored Background model. */
+export interface BackgroundModelInfo {
+  options: { id: string; label: string }[]
+  /** Preselected: the cheapest of the providers' low tiers (else the cheapest listed). Absent with no options. */
+  suggested?: string
+  /** The stored Background model (the REVIEWER_MODEL default = Automatic). */
+  stored: string
+  /** The stored choice is a plan/OpenCode model, so background work cannot use it. */
+  blocked: boolean
+}
 /** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 /** First-run steps, in order. Server persists the current one; the desktop draws them. */
@@ -82,14 +96,18 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** In-app `claude auth login`: needsCode only while the CLI is waiting for a pasted code. */
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
-/** The coding engines a session can run on. Claude Code is the default; OpenCode is the plugin in plugins/opencode. */
-export const CODE_ENGINES = ['claude-code', 'opencode'] as const
+/** The coding engines a session can run on. Claude Code is the default; OpenCode and Codex are the plugins in plugins/opencode and plugins/codex. */
+export const CODE_ENGINES = ['claude-code', 'opencode', 'codex'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex' }
 /** What a session's engine is called in copy; a record from before OpenCode has no engine. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 /** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
 export interface OpenCodeStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** "Always allow" answers saved inside OpenCode: they skip its ask rules, so Boathouse refuses to run next to them until the owner clears them. */ saved?: number; /** The global default engine for new sessions. */ defaultEngine: CodeEngineId; enabled: boolean; /** "Use OpenCode models for Bots": a Bot's own chat turns may run on `opencode:` models. Off by default. */ botModels: boolean; /** The models OpenCode can run right now (empty unless `ready`). Ids are `opencode:<provider>/<model>`. */ models: { id: string; label: string }[] }
+/** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
+export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
+/** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Boathouse never sees the token. */
+export interface CodexLogin { phase: 'idle' | 'waiting' | 'done' | 'failed'; url?: string; code?: string; error?: string }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
@@ -686,7 +704,7 @@ export type RoutineTrigger =
   | { kind: 'once'; at: number } // epoch ms, in the future at creation
   | { kind: 'webhook' } // the secret lives server-side
   | { kind: 'plugin'; pluginId: string; event: string; key?: string } // key narrows (e.g. a Gmail label)
-export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string }
+export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string; /** Set when the error has a fix the UI can offer (see NEEDS_UNATTENDED_MODEL). */ code?: string }
 export interface Routine {
   id: string
   /** Set by Stop all on the routines it paused, so Resume can offer exactly those back (E29); cleared by any owner pause/resume. */
@@ -1146,7 +1164,7 @@ export type EntryBody =
       /** Portable card the owning plugin's `cards[type]` built from data + state; kept current by the server, never shown to the model. */
       card?: CardModel
     }
-  | { kind: 'error'; message: string; code?: string }
+  | { kind: 'error'; message: string; code?: string; /** A routine whose retry is "Run now" (code needs_unattended_model). */ routineId?: string }
   /** One centered chat line for something the agent just did. Never an assistant message. */
   | { kind: 'event_line'; text: string; /** Opens Settings or the side panel. Absent when nothing is left to open. */ open?: { kind: 'routine' | 'todo' | 'memory' | 'subagent' | 'code'; id?: string }; /** Collapsed sub-items shown when the user expands via chevron. */ items?: string[] }
   /** `fresh`: Start fresh marker. The Bot's model context begins after it; the history above stays visible. */
@@ -1379,7 +1397,10 @@ export interface InboxItem {
   actionHash?: string
   /** Publishing a different revision marks the row unread and moves it up; absent = upsert keeps read/position. */
   revision?: string
+  /** A fix the client draws inline under the text (the background-model picker). `routineId` is the run its Try again repeats. */
+  fix?: InboxFix
 }
+export interface InboxFix { code: typeof NEEDS_UNATTENDED_MODEL; routineId?: string }
 export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number }
 
 // ---- SSE channels (1.3) ----
