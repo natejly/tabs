@@ -187,3 +187,10 @@ Non-goals (with reason): scratch no-project threads (Bots do quick file work dir
 2. ACP engine: attended chats only and Dev mode first (the spike's recommendation), or a visible "Other agents" setting at once?
 3. Raise the default parallel cap from 3? It trades machine memory for speed.
 4. Should the tab's Commit / Push / PR buttons skip the card when the owner presses them (the press is the approval), or always show it?
+
+### Owner decisions (2026-11-18)
+
+1. The owner taking over a Bot's session needs no card. A Bot taking a session from the owner shows one takeover card.
+2. ACP ships as a visible "Other agents" setting at once, attended chats only. The approval chip shows "agent decides" for engines with `enforcesAsk` false, and the leak detector is on.
+3. The default parallel cap is 4.
+4. The owner pressing Commit, Push or Open PR in the tab is the approval, so no card. Merge stays with the owner.
