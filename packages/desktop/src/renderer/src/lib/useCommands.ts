@@ -25,7 +25,7 @@ const keys = (id: string) => { const l = shortcutLabel(id); return l ? `${MOD}${
  * `textQ` is what follows the `>` (some commands read it). Data (setup state, apps, plugin actions) loads each time `open` turns true.
  */
 export function useCommands(open: boolean, textQ: string): { commands: OCommand[]; run(c: OCommand): void } {
-  const { agents, crews, routines, selected, navigate, select, setEditor, openBeside, openInLibrary, devMode, refreshAgents, halted, stopAll, resume, toast } = useApp()
+  const { agents, crews, routines, selected, navigate, select, setEditor, openBeside, openInLibrary, devMode, refreshAgents, halted, stopAll, resume, toast, settings, patchSettings } = useApp()
   const [resumeSetup, setResumeSetup] = useState(false)
   const [pluginRows, setPluginRows] = useState<AppRow[]>([])
   const [plug, setPlug] = useState<PaletteAction[]>([])
@@ -57,6 +57,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
     add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}\\` })
     add('toggle-panel', 'Show or hide the panel', 'toggle-panel', { keywords: 'stage tabs side close open', shortcut: `${MOD}I` })
+    add('panel-side', 'Switch panel side', 'panel-side', { keywords: 'stage left right move swap layout' })
     add('full-screen', 'Full screen panel', 'full-screen', { keywords: 'fullscreen expand stage tabs layout' })
     add('shortcuts', 'Keyboard shortcuts', 'shortcuts', { shortcut: '?' })
     for (const t of BOT_TEMPLATES) add(`tpl-${t.id}`, `Template: ${t.label}`, `template:${t.id}`, { create: true, keywords: 'template new bot' })
@@ -99,6 +100,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd === 'resume-all') void resume().catch(notifyError)
     else if (cmd === 'browser') { if (anyBot) { openItem({ kind: 'browser', ref: anyBot.id, botId: anyBot.id, title: 'Browser' }); select(anyBot.id) } }
     else if (cmd === 'toggle-panel') toggleStage()
+    else if (cmd === 'panel-side') void patchSettings({ stageSide: settings.stageSide === 'left' ? 'right' : 'left' }).catch(notifyError) // same setter as Settings > Panel side; unset means right
     else if (cmd === 'full-screen') stageDispatch({ t: 'full' }) // on shows the panel too; again goes back to split
     else if (cmd === 'shortcuts') emit('cheatsheet')
     else if (cmd === 'toggle-rail') toggleRail(true)

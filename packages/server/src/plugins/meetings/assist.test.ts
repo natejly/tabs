@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { REVIEWER_MODEL, type Meeting, type MeetingAssistEvent, type RetrievalHit } from '@boathouse/protocol'
+import { type Meeting, type MeetingAssistEvent, type RetrievalHit } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import { setRetrieval } from '../retrieval/filesearch.js'
 import type { Transcriber } from '../../slots.js'
@@ -9,6 +9,7 @@ import { FakeEmbedder } from '../retrieval/fake.js'
 import { noLlamaHint } from '../retrieval/llama.js'
 import { setQcheckEmbedder } from './qcheck.js'
 import { meetings, segments } from './store.js'
+const BACKGROUND_DEFAULT = 'anthropic:claude-sonnet-5-5' // Anthropic's low tier since 3c9fd040 (was Haiku)
 import { setTranscriber } from './slots.js'
 
 class FakeTranscriber implements Transcriber {
@@ -42,7 +43,7 @@ test('assist streams sources, deltas and done; prompt carries notes, documents, 
   const ev = await s.events(r)
   assert.deepEqual(ev[0], { sources: [{ title: 'Pricing.md', fileId: 'f1' }] })
   assert.deepEqual(ev.filter((e) => 't' in e).map((e) => (e as { t: string }).t), ['- one', 'Follow-ups:'])
-  assert.deepEqual(ev.at(-1), { done: true, model: REVIEWER_MODEL })
+  assert.deepEqual(ev.at(-1), { done: true, model: BACKGROUND_DEFAULT })
   const u = userText(s.claude)
   assert.match(u, /my shorthand notes/)
   assert.match(u, /Pricing\.md: Pro plan is 20 dollars/)
@@ -70,7 +71,7 @@ test('the answer model is the Background model: provider low tier by default, th
   const m = await s.start()
   setRetrieval(s.ctx, { search: async () => [] })
   await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'say' }))
-  assert.equal(s.claude.calls[0]!.model, REVIEWER_MODEL)
+  assert.equal(s.claude.calls[0]!.model, BACKGROUND_DEFAULT)
   s.ctx.settings.put({ reviewerModel: 'openai:gpt-5-mini' })
   const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'say' }))
   assert.equal(s.claude.calls[1]!.model, 'openai:gpt-5-mini')
@@ -120,7 +121,7 @@ test('a second request aborts the first, which ends without done or error', asyn
   release()
   const [ea, eb] = await Promise.all([s.events(await a), s.events(await b)])
   assert.ok(ea.every((e) => !('done' in e) && !('error' in e)))
-  assert.deepEqual(eb.at(-1), { done: true, model: REVIEWER_MODEL })
+  assert.deepEqual(eb.at(-1), { done: true, model: BACKGROUND_DEFAULT })
   s.cleanup()
 })
 
@@ -161,7 +162,7 @@ test('a real question passes the local check', async () => {
   const s = veto(counting())
   const m = await s.start()
   const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: REAL_Q, segId: 's1' }))
-  assert.deepEqual(ev.at(-1), { done: true, model: REVIEWER_MODEL })
+  assert.deepEqual(ev.at(-1), { done: true, model: BACKGROUND_DEFAULT })
   assert.ok(ev.every((e) => !('veto' in e)))
   s.cleanup()
 })
@@ -170,7 +171,7 @@ test('a failing check means no veto', async () => {
   const s = veto(counting(true))
   const m = await s.start()
   const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q, segId: 's1' }))
-  assert.deepEqual(ev.at(-1), { done: true, model: REVIEWER_MODEL })
+  assert.deepEqual(ev.at(-1), { done: true, model: BACKGROUND_DEFAULT })
   s.cleanup()
 })
 
@@ -193,9 +194,9 @@ test('an owner-typed question (no segId) and questionCheck off run no check', as
   const e = counting()
   const s = veto(e, [[text('a')], [text('b')]])
   const m = await s.start()
-  assert.deepEqual((await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q }))).at(-1), { done: true, model: REVIEWER_MODEL })
+  assert.deepEqual((await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q }))).at(-1), { done: true, model: BACKGROUND_DEFAULT })
   await s.req('/prefs', 'PUT', { questionCheck: 'off' })
-  assert.deepEqual((await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q, segId: 's1' }))).at(-1), { done: true, model: REVIEWER_MODEL })
+  assert.deepEqual((await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'question', q: NOT_Q, segId: 's1' }))).at(-1), { done: true, model: BACKGROUND_DEFAULT })
   assert.equal(e.n, 0)
   s.cleanup()
 })

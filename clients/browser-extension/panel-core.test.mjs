@@ -116,12 +116,13 @@ test('resolveTheme: system follows the OS, unknown ids fall back, swatches use t
   assert.equal(resolveTheme({ theme: 'system' }, true).id, 'dark');
   assert.equal(resolveTheme({}, false).id, 'light');
   assert.equal(resolveTheme({ theme: 'nope', accent: 'nope' }, true).id, 'dark');
-  assert.equal(resolveTheme({ theme: 'nord' }, false).id, 'nord');
-  const cream = resolveTheme({ theme: 'cream', accent: 'blue' }, true);
-  assert.equal(cream.accent, ACCENTS.blue.l);
-  assert.equal(resolveTheme({ theme: 'nord', accent: 'blue' }, false).accent, ACCENTS.blue.d);
-  assert.equal(resolveTheme({ theme: 'nord' }, false).accent, THEMES.find((t) => t.id === 'nord').t.accent);
-  assert.equal(resolveTheme({ theme: 'nord', accent: 'red' }, false).vars['--warn'], THEMES.find((t) => t.id === 'nord').t.warn);
+  // the server migrates stored themes to dark/light (migrateTheme), so a removed id never reaches the panel; if one did, it falls back like any unknown id
+  assert.equal(resolveTheme({ theme: 'nord' }, false).id, 'light');
+  assert.equal(resolveTheme({ theme: 'dark' }, false).id, 'dark');
+  assert.equal(resolveTheme({ theme: 'light', accent: 'blue' }, true).accent, ACCENTS.blue.l);
+  assert.equal(resolveTheme({ theme: 'dark', accent: 'blue' }, false).accent, ACCENTS.blue.d);
+  assert.equal(resolveTheme({ theme: 'dark' }, false).accent, THEMES.find((t) => t.id === 'dark').t.accent);
+  assert.equal(resolveTheme({ theme: 'dark', accent: 'red' }, false).vars['--warn'], THEMES.find((t) => t.id === 'dark').t.warn);
   assert.equal(resolveTheme({ accent: '__proto__' }, true).accent, THEMES[0].t.accent);
   assert.equal(accentFgOn('#ffffff', false), '#0b0d18');
   assert.equal(accentFgOn('#000000', true), '#ffffff');
