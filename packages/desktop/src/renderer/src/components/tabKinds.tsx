@@ -11,6 +11,7 @@ import { askConfirm } from '../ui'
 import { Chat } from './Chat'
 import { SubagentTab } from './SubagentTab'
 import { NewTabTab } from './NewTabTab'
+import { CodeTab } from './CodeTab'
 import { FileReview } from '../plugins/docs/FileReview'
 import { StagePanel } from './StagePanels'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
@@ -81,6 +82,7 @@ function FileTab(p: TabViewProps) {
   const v = <FileReview fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} />
   return <div className="wb-item">{expanded ? <FullView onEscape={() => setExpanded(false)}>{v}</FullView> : v}</div> // Expand fills the window (the review editor alone ignored `expanded`; unsaved text comes back from its drafts)
 }
+registerTabKind({ kind: 'code', icon: 'terminal', title: (t) => t.title || 'Coding session', component: CodeTab })
 registerTabKind({ kind: 'subagent', icon: 'sparkle', title: (t) => t.title || 'Subagent', component: SubagentTab })
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'newtab', icon: 'plus', title: () => 'New tab', component: NewTabTab })

@@ -93,7 +93,9 @@ test('itemFor maps viewer items; viewingItem reads what is on show for a Bot', (
   assert.equal(itemFor({ type: 'canvas', id: 'c', title: 'C' }, 'a').kind, 'canvas')
   assert.equal(itemFor({ type: 'doc', id: 'd', title: 'D' }, 'a').kind, 'canvas')
   assert.equal(itemFor({ type: 'attachment', id: 'x', title: 'X' }, 'a').kind, 'file')
-  for (const type of ['meeting', 'code', 'ui', 'preview'] as const) assert.equal(itemFor({ type, id: 'x', title: 'x' }, 'a').kind, 'viewer')
+  for (const type of ['meeting', 'ui', 'preview'] as const) assert.equal(itemFor({ type, id: 'x', title: 'x' }, 'a').kind, 'viewer')
+  assert.equal(itemFor({ type: 'code', id: 's1', title: 'x' }, 'a').kind, 'code') // a coding session is a tab of its own
+  assert.equal(itemFor({ type: 'code', id: 'diff:s1', title: 'x' }, 'a').kind, 'viewer')
   const s = run([open(itemFor({ type: 'file', id: 'f', title: 'F', version: 3 }, 'a'))])
   assert.equal(viewingItem(s, 'a')?.id, 'f')
   assert.equal(viewingItem(s, 'b'), null)
