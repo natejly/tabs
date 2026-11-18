@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { denyNonOwner } from '../../auth.js'
 import { actorOf } from '../../scheduler.js'
 import { routineIntent } from '../../gateapi.js'
 import { routineTools } from '../../tools/routines.js'
@@ -57,6 +58,7 @@ const routines: PluginManifest = {
     app.patch('/api/routines/:id', async (c) => {
       // Unknown keys (feed, agentId, trigger...) are dropped by zod: a client cannot set or clear `feed`.
       const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional() }).parse(await c.req.json())
+      if (Object.entries(b).some(([k, v]) => k !== 'paused' && v !== undefined)) { const no = denyNonOwner(c); if (no) return no } // a phone pauses and resumes; the prompt, schedule and name are the owner's
       const r = mine(c.req.param('id'))
       if (b.cron !== undefined && r.trigger.kind !== 'cron') throw new HttpError(400, 'Only a scheduled routine has a cron')
       if (b.prompt !== undefined && r.reminder) throw new HttpError(400, 'A reminder has a message, not a prompt')
@@ -75,8 +77,9 @@ const routines: PluginManifest = {
       return c.json(pub(ctx, ctx.scheduler.create(b.agentId, { ...b, prompt: b.reminder ? 'Reminder' : b.prompt! }, actorOf(c)) as Stored), 201)
     })
     // The secret URL path (owner auth). The desktop prefixes its own server address.
-    app.get('/api/routines/:id/webhook', (c) => c.json({ path: webhookPath(ctx, hook(c.req.param('id'))) }))
+    app.get('/api/routines/:id/webhook', (c) => denyNonOwner(c) ?? c.json({ path: webhookPath(ctx, hook(c.req.param('id'))) }))
     app.post('/api/routines/:id/webhook/regenerate', (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const r = hook(c.req.param('id'))
       ctx.scheduler.put({ ...r, ...newSecret(ctx) })
       ctx.audit.log('webhook_regenerated', r.agentId, { routineId: r.id })

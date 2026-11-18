@@ -90,7 +90,7 @@ t('a Bash card offers Always allow for this session; Always allows the call, rem
   const p = x.use('Bash', { command: 'ls' })
   const id = await pending(x)
   assert.equal((x.approvals()[0]!.body as { remember?: string }).remember, 'Always allow for this session')
-  x.ctx.approvals.resolve(id, 'always')
+  x.ctx.approvals.resolve(id, 'always', undefined, undefined, undefined, 'owner')
   assert.deepEqual(await p, { behavior: 'allow', updatedInput: { command: 'ls' } })
   assert.deepEqual(x.rec.allow, ['Bash:ls'])
   assert.notEqual(x.ctx.settings.modeFor(x.ctx.agents.get(x.agentId)!, 'host_shell'), 'always-allow')

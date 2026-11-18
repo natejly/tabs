@@ -14,7 +14,7 @@ import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../plugins/meetings/lib/text'
 import { tokenizeMentions } from '../lib/mentions'
 import { Icon } from './icons'
-import { LinkIcon } from './LinkIcon'
+import { LinkIcon, noteVisit } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
 import { Button } from '../ui'
@@ -154,6 +154,7 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
       const cl = href && parseConnectLink(href)
       if (cl) return emit('navigate', `connect:${cl}`)
       if (!href) return
+      noteVisit(href)
       // A link in chat opens as a tab on the Stage (⌘-click: beside); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
       const d = { href, beside: e.metaKey || e.ctrlKey, handled: false }
       emit('open-link', d)

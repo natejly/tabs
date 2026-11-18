@@ -67,6 +67,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/apps', (c) => c.json(appRows(ctx)))
 
   app.put('/api/apps/:id/agents/:agentId', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const { enabled } = z.object({ enabled: z.boolean() }).parse(await c.req.json())
     const m = plugin(c.req.param('id'))
     const a = ctx.agents.get(c.req.param('agentId'))
@@ -101,6 +102,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/:id/connect', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const m = plugin(c.req.param('id'))
     if (!m.connect) throw new HttpError(400, 'This app has nothing to connect')
     const body = z.record(z.unknown()).parse(await c.req.json().catch(() => ({})))

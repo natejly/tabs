@@ -125,7 +125,7 @@ t('Always allow for this session: the card offers it, the second call is allowed
   const p = x.ask('Bash', { command: 'pnpm test' })
   await waitFor(() => !!x.rec.waiting)
   assert.equal(x.rec.waiting!.kind, 'approval')
-  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'always')
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'always', undefined, undefined, undefined, 'owner')
   assert.equal((await p).behavior, 'allow')
   assert.deepEqual(x.rec.allow, ['Bash:pnpm test'])
   assert.deepEqual((await x.ask('Bash', { command: 'pnpm test --silent' })).behavior, 'allow') // same program + subcommand
@@ -667,12 +667,17 @@ t('F1: not halted, haltSessions is never implied: a waiting card stays waiting',
   assert.equal((await p).behavior, 'allow')
 })
 
-t('a paired device keeps Always allow for this session (by "device" adds rec.allow)', async (x) => {
+t('a paired phone\'s Always on a session card approves this call only: nothing is saved to the session allow list, and the next call asks', async (x) => {
   const p = x.ask('Bash', { command: 'pnpm test' })
   await waitFor(() => !!x.rec.waiting)
   x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'always', undefined, undefined, undefined, 'device')
   assert.equal((await p).behavior, 'allow')
-  assert.deepEqual(x.rec.allow, ['Bash:pnpm test'])
+  assert.equal(x.rec.allow, undefined)
+  assert.equal(sessions(x.ctx).get(x.rec.id)!.allow, undefined)
+  const again = x.ask('Bash', { command: 'pnpm test' }) // asks again
+  await waitFor(() => !!x.rec.waiting)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await again).behavior, 'deny')
 })
 
 // ---- ship authorisation: what the owner's start approval pre-allows, and nothing else ----

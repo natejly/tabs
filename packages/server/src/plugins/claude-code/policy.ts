@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Hono } from 'hono'
@@ -7,7 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { apiReadOnly, isDestructive, parse } from '../../destructive.js'
 import { sub2 } from './forge/cli.js'
 import { errMsg } from '../../util.js'
-import { dangerous, inside } from './perms.js'
+import { dangerous, inside, real } from './perms.js'
 import { ask } from './prompts.js'
 import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
@@ -16,7 +17,7 @@ import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gat
 import { triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
-export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
+export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
 type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean }
@@ -28,6 +29,25 @@ const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
 
 const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
+/** Folders under the home folder that hold credentials, keys or tokens: the folder, anything under it, and the owner's server data folder. */
+const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone',
+  // the coding agents' own sign-in and config folders: tokens, auth.json, .credentials.json, session transcripts
+  '.cursor', '.codex', '.claude', '.claude.json', '.config/opencode', '.local/share/opencode', '.gemini', '.t3']
+/** Parts of ~/.claude that are shared content, not sign-in: a session may read the skills, commands, agents and plugins it was given. */
+const OPEN_UNDER_CLAUDE = ['skills', 'commands', 'agents', 'plugins'].map((d) => path.join(os.homedir(), '.claude', d))
+const secretRoots = (i: PolicyInput): string[] => [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ...(i.dataRoot ? [i.dataRoot] : [])].flatMap((d) => [d, real(d)])
+const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
+/** The secret folder this path is, or is under, by its plain or its real (symlink-resolved) spelling. A path inside the task's own worktree is the worktree's, even when the data folder happens to contain it. */
+function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefined {
+  const own = real(path.resolve(i.cwd))
+  const open = OPEN_UNDER_CLAUDE.flatMap((d) => [d, real(d)]).some((d) => under(rl, d) || under(abs, d))
+  const hit = under(rl, own) || open ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d))
+  return hit ? path.basename(hit) : undefined
+}
+/** Is this path a folder above a secret one (the home folder, `/`, ~/.config)? A recursive search or archive of it would walk into the secrets. */
+/** Under the folder that holds the users' homes (/Users) but not under this user's own: someone else's files. */
+const otherHome = (abs: string, rl: string): boolean => { const base = path.dirname(os.homedir()); return base !== path.sep && [abs, rl].some((p) => p.startsWith(base + path.sep) && !under(p, os.homedir()) && !p.startsWith(path.join(base, 'Shared') + path.sep) && p !== path.join(base, 'Shared')) }
+const secretBelow = (i: PolicyInput, abs: string, rl: string): boolean => secretRoots(i).some((d) => d !== abs && d !== rl && (d.startsWith(abs + path.sep) || d.startsWith(rl + path.sep) || abs === path.sep))
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
 export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>): boolean => {
@@ -37,18 +57,155 @@ export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>): bool
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
 const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
 
-const expand = (p: string): string => { const m = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/.exec(p); return m ? path.join(os.homedir(), p.slice(m[0].length)) : p }
+/** `~`, `$HOME` and `~me` are this user's home; any other `~name` is left as it is and asks (another user's home). */
+const expand = (p: string): string => { const m = /^(~|\$HOME|\$\{HOME\}|~([\w.-]+))(?=\/|$)/.exec(p); return m && (!m[2] || m[2] === os.userInfo().username) ? path.join(os.homedir(), p.slice(m[0].length)) : p }
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
-function pathRule(i: PolicyInput, p: string, write: boolean): R {
+function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const q = expand(p)
   if (q === '/dev/null') return A('discarded output')
   if (/[$`]/.test(q)) return Q('path uses a shell variable or substitution')
-  if (SECRET.test(q)) return Q(`touches secrets or credentials (${path.basename(q)})`)
-  if (inside(i.cwd, q)) return A('inside the worktree')
-  if (!write && i.repoRoot && inside(i.repoRoot, q)) return A('inside the repo')
+  if (/^~[^/]/.test(q)) return Q(`another user's home folder (${q.slice(0, 40)})`)
+  const abs = path.resolve(i.from ?? i.cwd, q), rl = real(abs)
+  if (otherHome(abs, rl)) return Q("another user's home folder") // `..` and symlinks resolved: a link into ~/.ssh is ~/.ssh
+  if (SECRET.test(q) || SECRET.test(abs) || SECRET.test(rl)) return Q(`touches secrets or credentials (${path.basename(q)})`)
+  const dir = secretDirOf(i, abs, rl)
+  if (dir) return Q(`touches a folder of secrets or credentials (${dir})`)
+  if (deep && secretBelow(i, abs, rl)) return Q('searches a folder that contains secrets or credentials')
+  if (inside(i.cwd, abs)) return A('inside the worktree')
+  if (!write && i.repoRoot && inside(i.repoRoot, abs)) return A('inside the repo')
   return write ? Q(`writes outside the worktree (${q.slice(0, 80)})`) : G(`reads outside the worktree (${q.slice(0, 80)})`)
 }
-const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w)
+const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w) || w.includes('/') || w.startsWith('.') // a relative `.ssh` or `config/gh` is judged by where it resolves
+/** The folder a glob starts in: its fixed prefix (`/home/x/.ssh/**` -> `/home/x/.ssh`, `~/.ss*` -> `~`). */
+const globBase = (g: string): string => { const k = g.search(/[*?[{]/); if (k < 0) return g; const pre = g.slice(0, k); return pre.endsWith('/') ? pre.replace(/\/+$/, '') || '/' : path.dirname(pre) }
+/** Commands that walk a whole tree below their operand. */
+const isDeep = (name: string, args: string[]): boolean => ['find', 'fd', 'rg', 'tree', 'du'].includes(name) || (['grep', 'egrep', 'fgrep'].includes(name) && args.some((x) => /^-[a-zA-Z]*[rR]/.test(x) || /^--(recursive|dereference-recursive)$/.test(x))) || (name === 'ls' && args.some((x) => /^-[a-zA-Z]*R/.test(x) || x === '--recursive')) || (['grep', 'egrep', 'fgrep'].includes(name) && (args.some((x, k) => (x === '-d' || x === '--directories') && args[k + 1] === 'recurse') || args.some((x) => /^(-d|--directories=)recurse$/.test(x))))
+const ARCHIVERS = new Set(['tar', 'zip', 'ditto', '7z', '7za', 'cpio', 'gzip', 'bzip2', 'xz', 'zstd', 'pax'])
+/** Programs that read the files named as their operands: each operand goes through the path rule (secret folders, symlinks, globs), whatever else the program's own rule says. */
+const FILE_READERS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'sort', 'uniq', 'cut', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'test', '[', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'base64', 'strings', 'open', 'awk', 'gawk', 'nawk', 'mawk', 'pbcopy', 'rsync', 'cp', 'mv', 'ln', 'cd', 'pushd', ...ARCHIVERS])
+const PATTERN_FLAGS = new Set(['-e', '-f', '--regexp', '--file'])
+const GREP_VALUE_FLAGS = new Set(['-e', '-f', '-A', '-B', '-C', '-m', '-g', '-t', '-T', '-d', '-D', '-j', '-M', '--include', '--exclude', '--exclude-dir', '--include-dir', '--max-count', '--regexp', '--file', '--glob', '--type', '--type-not', '--context', '--after-context', '--before-context', '--max-depth', '--color', '--colour', '--label', '--threads', '--max-columns'])
+/** Short-flag letters that take a value (`-A 3`, `-m5`, `-g glob`): the value is not a file. */
+const SHORT_VALUE = new Set(['A', 'B', 'C', 'm', 'g', 't', 'T', 'j', 'M', 'd', 'D'])
+/** The words of a read command that name files: not flags, not their values, not a search pattern or a sed/awk/jq script (`grep -rn "~/.ssh" src` searches src for that text). A short-flag cluster with `e` or `f` (`-he.`, `-nep`, `-rf FILE`) supplies the pattern or script file itself; an `f` value is a file. */
+function readOperands(name: string, args: string[]): string[] {
+  const out: string[] = []
+  const grep = ['grep', 'egrep', 'fgrep', 'rg'].includes(name)
+  const scripted = ['sed', 'awk', 'gawk', 'nawk', 'mawk', 'jq'].includes(name)
+  let havePattern = args.some((x) => PATTERN_FLAGS.has(x) || /^--(regexp|file)=/.test(x) || (grep && x === '--files'))
+  for (let k = 0; k < args.length; k++) {
+    const x = args[k]!
+    if (name === 'find' && x.startsWith('-') && !['-H', '-L', '-P'].includes(x)) break // the paths come first
+    if (x.startsWith('--')) {
+      const eq = x.indexOf('=')
+      if (eq > 0 && !/^--(include|exclude|glob|regexp|type|color|colour)/.test(x) && /^(\/|~|\.\.?\/)/.test(x.slice(eq + 1))) out.push(x.slice(eq + 1)) // --file=/x, --path=~/x
+      if (eq < 0 && (grep || scripted) && GREP_VALUE_FLAGS.has(x)) { if (x === '--file') out.push(args[k + 1] ?? ''); k++ }
+      continue
+    }
+    if (x.startsWith('-') && x !== '-') {
+      if (!(grep || scripted)) continue
+      for (let c = 1; c < x.length; c++) { // a cluster is read left to right: the first letter that takes a value ends it
+        const ch = x[c]!, rest = x.slice(c + 1)
+        if (ch === 'e' && !(name === 'jq')) { havePattern = true; if (!rest) k++; break }
+        if (ch === 'f') { havePattern = true; if (rest) out.push(rest); else { out.push(args[k + 1] ?? ''); k++ } break }
+        if (SHORT_VALUE.has(ch)) { if (!rest) k++; break }
+      }
+      continue
+    }
+    if ((grep || scripted) && !havePattern) { havePattern = true; continue } // the first word is the pattern or script
+    out.push(x)
+  }
+  if (name === 'find' && !out.length) out.push('.')
+  return out.filter(Boolean)
+}
+/** Does this command follow symlinks while it walks or copies (grep -R, rg -L, find -L, tar -h, cp -L...)? */
+const follows = (name: string, args: string[]): boolean => {
+  const cluster = (c: string): boolean => args.some((x) => /^-[a-zA-Z]+$/.test(x) && x.includes(c))
+  return (name === 'grep' && (cluster('R') || args.includes('--dereference-recursive'))) || (name === 'rg' && (cluster('L') || args.includes('--follow'))) || (name === 'find' && args[0] === '-L')
+    || (name === 'tar' && (cluster('h') || args.includes('--dereference'))) || (['cp', 'du', 'ls', 'rsync'].includes(name) && (cluster('L') || args.includes('--dereference') || args.includes('--copy-links')))
+}
+/** Is there a symlink under `dir` (a few levels, not node_modules or .git) that leaves the worktree? Globs and following walks would read through it. */
+function linkLeaves(dir: string, own: string, depth: number, budget = { n: 4000 }): boolean {
+  let ents: fs.Dirent[]
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch { return false }
+  for (const e of ents) {
+    if (budget.n-- <= 0) return false // ponytail: a huge tree is only sampled; a link deeper than this budget is not found
+    if (e.name === 'node_modules' || e.name === '.git') continue
+    const p = path.join(dir, e.name)
+    if (e.isSymbolicLink()) { if (!under(real(p), own)) return true } else if (e.isDirectory() && depth > 1 && linkLeaves(p, own, depth - 1, budget)) return true
+  }
+  return false
+}
+/** A shell glob segment (`*`, `?`, `[a-c]`, `{ssh,aws}`) as a regex. */
+function segRe(seg: string): RegExp {
+  const esc = (c: string): string => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+  let re = ''
+  for (let k = 0; k < seg.length; k++) {
+    const c = seg[k]!
+    if (c === '*') re += '[^/]*'
+    else if (c === '?') re += '[^/]'
+    else if (c === '[') { const j = seg.indexOf(']', k + 2); if (j < 0) re += '\\['; else { re += `[${seg.slice(k + 1, j).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`; k = j } }
+    else if (c === '{') { const j = seg.indexOf('}', k); if (j < 0) re += '\\{'; else { re += `(?:${seg.slice(k + 1, j).split(',').map((x) => [...x].map(esc).join('')).join('|')})`; k = j } }
+    else re += esc(c)
+  }
+  return new RegExp(`^${re}$`)
+}
+/** Does a glob segment match this name (a leading dot needs a leading dot or a brace, as in the shell)? */
+const segMatches = (seg: string, name: string): boolean => (!name.startsWith('.') || seg.startsWith('.') || seg.startsWith('{')) && segRe(seg).test(name)
+/** Could this glob (judged from `base`, with the segments `rest`) reach a secret folder? Only when each segment can match the secret path's; a shorter glob reaches it only for a tree walk. */
+function globReaches(i: PolicyInput, baseAbs: string, rest: string[], deep: boolean): boolean {
+  const bases = [baseAbs, real(baseAbs)]
+  return secretRoots(i).some((d) => bases.some((b) => {
+    const rel = path.relative(b, d)
+    if (!rel || rel.startsWith('..')) return false
+    const r = rel.split(path.sep)
+    for (let j = 0; j < Math.min(r.length, rest.length); j++) if (!segMatches(rest[j]!, r[j]!)) return false
+    return rest.length >= r.length || deep
+  }))
+}
+/** Walk the glob's segments through the real folder: does a match (or what it links to) leave the worktree through a symlink? */
+function globLeak(dir: string, rest: string[], own: string, budget = { n: 4000 }): boolean {
+  const [seg, ...more] = rest
+  if (seg === undefined) return false
+  let ents: fs.Dirent[]
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch { return false }
+  for (const e of ents) {
+    if (budget.n-- <= 0) return false // ponytail: a huge folder is only sampled
+    if (!segMatches(seg, e.name)) continue
+    const p = path.join(dir, e.name)
+    if (e.isSymbolicLink()) { const r = real(p); if (!under(r, own) || (more.length && globLeak(r, more, own, budget))) return true } else if (e.isDirectory() && more.length && globLeak(p, more, own, budget)) return true
+  }
+  return false
+}
+/** One operand through the path rule. A glob is judged by where it can reach: a secret folder its segments could match, or a symlink out of the worktree among its matches; `deep` for a tree walk; `follow` for a walk that enters links. */
+function opRule(i: PolicyInput, x: string, write: boolean, deep: boolean, follow = false): R {
+  const e = expand(x) // ${HOME} before the brace of a glob is looked for
+  const glob = /[*?[{]/.test(e)
+  if (!glob) {
+    const r = pathRule(i, e, write, deep)
+    if (r.r === 'ask' || !follow) return r
+    const own = real(path.resolve(i.cwd)), dir = real(path.resolve(i.from ?? i.cwd, e)) // a following walk enters links already in the worktree
+    return under(dir, own) && linkLeaves(dir, own, 3) ? Q('a symlink in the worktree leads out of it') : r
+  }
+  const base = globBase(e) || '.'
+  const r = pathRule(i, base, write, false)
+  if (r.r === 'ask') return r
+  const from = i.from ?? i.cwd, baseAbs = path.resolve(from, base), rest = path.relative(baseAbs, path.resolve(from, e)).split(path.sep).filter(Boolean)
+  if (globReaches(i, baseAbs, rest, deep)) return Q('a pattern that can match a folder of secrets or credentials')
+  const own = real(path.resolve(i.cwd)), dir = real(baseAbs)
+  return under(dir, own) && globLeak(dir, rest, own) ? Q('a symlink in the worktree leads out of it') : r
+}
+/** Rules for every file operand of a command that reads or copies files. */
+function operandRules(i: PolicyInput, name: string, args: string[]): R[] {
+  const deep = isDeep(name, args) || ['cd', 'pushd', 'rsync', 'cp', 'mv', 'ln'].includes(name) || ARCHIVERS.has(name)
+  const fol = follows(name, args), ops = readOperands(name, args)
+  if (!ops.length && (isDeep(name, args) || fol)) ops.push('.') // a walk with no folder named walks the current one
+  return ops.map((x) => opRule(i, x, false, deep, fol))
+}
+const SECRET_TEXT = /\.(ssh|aws|gnupg|kube|docker|azure|password-store|boathouse|grokbot-clone)\b|\.config\/(gh|glab-cli|tea)\b|Library\/Keychains|\.netrc\b|server\.json|(^|[\/\s'"=])(credentials(\.json)?|id_(rsa|ed25519|ecdsa)|\.npmrc|\.pgpass)\b/i
+const INTERPRETERS = /^(python[\d.]*|node|deno|bun|ruby|perl|php|osascript|lua|Rscript)$/
+const CODE_FLAGS = new Set(['-c', '-e', '-E', '-p', '-pe', '-ne', '--eval', '--print', '-r'])
+
 
 const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr'])
 /** READ_CMDS members that still write a file, run a program or set system state with these flags/operands. */
@@ -195,6 +352,15 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
     if (bad) return bad
     return rm.some((x) => inside(i.cwd, x) && path.resolve(i.cwd, x) === path.resolve(i.cwd) || /(^|\/)\.git\/?$/.test(x)) ? Q('deletes the worktree root or .git') : A('deletes files inside the worktree')
   }
+  if (FILE_READERS.has(name)) { const bad = operandRules(i, name, args).find((r) => r.r === 'ask'); if (bad) return bad } // a secret folder, a link into one, a glob that could match one, a tree walk above one: whatever the program's own rule says
+  if ((INTERPRETERS.test(name) || SHELLS.has(name)) && !args.some((x) => CODE_FLAGS.has(x) || /^-[a-zA-Z]*[ce]$/.test(x) || /^--eval/.test(x))) { // the script is a file the interpreter reads, and so are its arguments
+    const bad = args.filter((x) => !x.startsWith('-')).map((x) => opRule(i, x, false, false)).find((r) => r.r === 'ask')
+    if (bad) return bad
+  }
+  if (INTERPRETERS.test(name) && args.some((x) => CODE_FLAGS.has(x) || /^-[a-zA-Z]*[ce]$/.test(x) || /^--eval/.test(x))) { // inline code can open any path: a text match for a secret folder or the data folder asks
+    const text = args.join(' ')
+    if (SECRET_TEXT.test(text) || (i.dataRoot && text.includes(i.dataRoot))) return Q(`${name} code that names a secret folder, a credentials file or the data folder`)
+  }
   if (isDestructive(a.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' '))) return Q('destructive command')
   if (SHELLS.has(name)) {
     const k = args.findIndex((x) => /^-[a-zA-Z]*c$/.test(x))
@@ -211,7 +377,7 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
     const outs = args.flatMap((x, n) => { const m = /^--(?:output|output-document|directory-prefix|output-dir)=(.*)$/.exec(x); return m ? [m[1]!] : /^(--(output|output-document|directory-prefix|output-dir)|-[a-zA-Z]*[oOP])$/.test(x) ? [args[n + 1] ?? ''] : [] }).filter((t) => t && t !== '-')
     return worst(outs.map((t) => pathRule(i, t, true)).concat(QO(`${name} uses the network`)))
   }
-  if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? QO('rsync to a remote') : G('rsync')
+  if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? QO('rsync to a remote') : G('rsync') // its local operands were path-checked above
   if (name === 'kubectl') { const { sub } = subOf(args); return ['get', 'describe', 'logs', 'top', 'config', 'version', 'explain', 'diff'].includes(sub ?? '') ? A('read-only kubectl') : Q('kubectl changes the cluster') }
   if (name === 'terraform' || name === 'tofu') { const { sub } = subOf(args); return ['plan', 'validate', 'fmt', 'init', 'show', 'output', 'version'].includes(sub ?? '') ? A(`${name} ${sub}`) : Q(`${name} ${sub ?? ''} changes infrastructure`) }
   if (name === 'docker' || name === 'podman') { const { sub } = subOf(args); return ['ps', 'images', 'logs', 'build', 'inspect', 'version', 'info', 'compose', 'stats', 'top'].includes(sub ?? '') ? A(`${name} ${sub}`) : Q(`${name} ${sub ?? ''}`.trim()) }
@@ -249,10 +415,12 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (name === 'find' && args.some((x) => ['-exec', '-execdir'].includes(x))) return G('find -exec')
   if (name === 'env' || name === 'printenv') return G('prints the environment, which can hold secrets')
   if (READ_CMDS.has(name) && readWrites(name, args)) return G(`${name} can write or run commands`)
-  if (READ_CMDS.has(name)) return worst(args.filter(looksPath).map((x) => pathRule(i, x, false)).concat(A(`read-only ${name}`)))
+  if (READ_CMDS.has(name)) return worst((FILE_READERS.has(name) ? operandRules(i, name, args) : args.filter(looksPath).map((x) => pathRule(i, x, false))).concat(A(`read-only ${name}`)))
+  if (ARCHIVERS.has(name)) return worst(operandRules(i, name, args).concat(G(`${name} reads and writes files`))) // an archive of ~/.ssh is a read of it
+  if (name === 'pushd') return worst(operandRules(i, name, args).concat(A('pushd')))
   if (WRITE_CMDS.has(name)) {
     const ops = args.filter((x) => !x.startsWith('-')).slice(name === 'chmod' || name === 'chown' || name === 'chgrp' ? 1 : 0)
-    return worst(ops.map((x) => pathRule(i, x, true)).concat(A(`${name} inside the worktree`)))
+    return worst(ops.map((x) => opRule(i, x, true, false)).concat(A(`${name} inside the worktree`)))
   }
   return G(`${name} is not a known command`)
 }
@@ -261,25 +429,42 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
 const flatten = (cmd: string): string => cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '')
 
 /** Redirect targets are file writes: split them off, check them, and return the argv without them. */
+/** The file an input redirect reads (`< f`, `0< f`, `<f`, `<<< f`), or undefined when this word is not one. `next` = the word after it. */
+const inputTarget = (w: string, next: string | undefined): { target: string; usesNext: boolean } | undefined => {
+  if (/^\d*<{1,3}$/.test(w)) return { target: next ?? '', usesNext: true }
+  const m = /^\d*<{1,3}([^<].*)$/.exec(w)
+  return m && !/^\d*<\(/.test(w) ? { target: m[1]!, usesNext: false } : undefined
+}
+/** Where a command's cd goes, when that can be known without running anything. */
+const cdTarget = (from: string | undefined, d: string | undefined): string | undefined => (from && d && d !== '-' && !/[$`*?[{]/.test(d) && !/^~[^/]/.test(d) ? path.resolve(from, expand(d)) : undefined)
 function commandRules(i: PolicyInput, cmd: string): R[] {
   const out: R[] = []
   const flat = flatten(cmd)
   if (TOKEN.test(flat)) out.push(Q('contains a token or secret'))
   let away = false // a cd left the worktree: later relative paths no longer resolve against cwd
+  let dir: string | undefined = i.cwd // where relative paths resolve now; undefined = a cd we cannot follow
   for (const argv of parse(flat)) {
     const clean: string[] = []
+    const ii: PolicyInput = dir === i.cwd ? i : { ...i, from: dir ?? i.cwd }
     for (let k = 0; k < argv.length; k++) {
+      const inp = inputTarget(argv[k]!, argv[k + 1])
+      if (inp) { if (inp.usesNext) k++; if (inp.target) out.push(dir === undefined ? Q('input redirect after a cd it cannot resolve') : pathRule(ii, inp.target, false)); continue } // an input redirect reads the file: the same path rule as cat
       const m = /^\d*(>>?\|?|&>>?)(.*)$/.exec(argv[k]!)
-      if (!m) { if (/^\d*<$/.test(argv[k]!)) k++; else if (!/^\d*<[^<]/.test(argv[k]!)) clean.push(argv[k]!); continue }
+      if (!m) { clean.push(argv[k]!); continue }
       const t = m[2] || argv[++k] || ''
-      if (!t.startsWith('&')) out.push(away && t !== '/dev/null' ? Q('redirect after a cd outside the worktree') : pathRule(i, t, true))
+      if (!t.startsWith('&')) out.push(away && t !== '/dev/null' ? Q('redirect after a cd outside the worktree') : pathRule(ii, t, true))
     }
     if (clean.length) {
       const n = path.basename(clean[0]!)
       const wasAway = away, ro = READ_CMDS.has(n) || (n === 'git' && ['status', 'diff', 'log', 'show'].includes(subOf(clean.slice(1)).sub ?? '')) // read-only after a cd away: gray (the model judges), anything else asks
-      if (n === 'cd' || n === 'pushd' || n === 'popd') { const d = clean.slice(1).filter((x) => !x.startsWith('-'))[0]; if (n === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true }
-      else if (away && !ro) out.push(Q('runs after a cd outside the worktree'))
-      const v = argvRule(i, clean)
+      if (n === 'cd' || n === 'pushd' || n === 'popd') {
+        const d = clean.slice(1).filter((x) => !x.startsWith('-'))[0]
+        const nd: string | undefined = n === 'popd' ? undefined : cdTarget(dir, d)
+        if (n === 'popd' || !d || d === '-' || pathRule(ii, d, false, true).r !== 'allow' || !nd || !inside(i.cwd, nd)) away = true
+        dir = nd
+      } else if (away && !ro) out.push(Q('runs after a cd outside the worktree'))
+      else if (dir === undefined && FILE_READERS.has(n)) out.push(Q('reads after a cd it cannot resolve'))
+      const v = argvRule(ii, clean)
       out.push(wasAway && ro && v.r === 'allow' ? G('reads outside the worktree') : v)
     }
   }
@@ -302,27 +487,33 @@ export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
   const cmd = s(i.toolInput.command)
   if (TOKEN.test(cmd) || /`|\$\(|[<>]\(/.test(cmd)) return undefined
   let res: 'read' | 'local' = 'read', away = false
+  let dir: string | undefined = i.cwd
   for (const argv of parse(flatten(cmd))) {
+    if (away || dir === undefined) return undefined // after a cd out of the worktree (or one we cannot follow) nothing is judged without a person or the model
+    const ii: PolicyInput = dir === i.cwd ? i : { ...i, from: dir }
     const clean: string[] = []
     for (let k = 0; k < argv.length; k++) {
+      const inp = inputTarget(argv[k]!, argv[k + 1])
+      if (inp) { if (inp.usesNext) k++; if (inp.target && pathRule(ii, inp.target, false).r === 'ask') return undefined; continue }
       const m = /^\d*(>>?\|?|&>>?)(.*)$/.exec(argv[k]!)
-      if (!m) { if (/^\d*<$/.test(argv[k]!)) k++; else if (!/^\d*<[^<]/.test(argv[k]!)) clean.push(argv[k]!); continue }
+      if (!m) { clean.push(argv[k]!); continue }
       const t = m[2] || argv[++k] || ''
       if (t.startsWith('&') || t === '/dev/null') continue
-      if (away || pathRule(i, t, true).r !== 'allow') return undefined
+      if (pathRule(ii, t, true).r !== 'allow') return undefined
       res = 'local'
     }
     if (!clean.length) continue
     const name = path.basename(clean[0]!), args = clean.slice(1), ops = args.filter((x) => !x.startsWith('-'))
-    if (name === 'cd' || name === 'pushd' || name === 'popd') { const d = ops[0]; if (name === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true; continue }
-    if (['mkdir', 'touch', 'cp'].includes(name)) { if (away || !ops.length || ops.some((x) => pathRule(i, x, true).r !== 'allow')) return undefined; res = 'local'; continue }
+    if (name === 'cd' || name === 'pushd' || name === 'popd') { const d = ops[0], nd: string | undefined = name === 'popd' ? undefined : cdTarget(dir, d); if (!nd || pathRule(ii, d!, false, true).r !== 'allow' || !inside(i.cwd, nd)) away = true; dir = nd; continue }
+    if (['mkdir', 'touch', 'cp'].includes(name)) { if (!ops.length || ops.some((x) => opRule(ii, x, true, false).r !== 'allow')) return undefined; res = 'local'; continue }
     if (clean[0]!.includes('/') || /^[A-Za-z_]\w*=/.test(clean[0]!)) return undefined // a path-run program or an env prefix (PATH=. git status) is never judged by its name
-    if (name === 'git') { if (!GIT_READ.has(subOf(args).sub ?? '') || gitRule(i, args).r !== 'allow') return undefined }
+    if (name === 'git') { if (!GIT_READ.has(subOf(args).sub ?? '') || gitRule(ii, args).r !== 'allow') return undefined }
     else if (name === 'sips') { if (args.some((x) => x.startsWith('-') && !SIPS_OK.has(x))) return undefined }
     else if (!READ_CMDS.has(name) || readWrites(name, args)) return undefined
     else if (name === 'sed' && args.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--in-place' || /(^|[;}\s])(e|w)\s|\/[gpIi]*[ew]\b/.test(x))) return undefined
     else if (name === 'find' && args.some((x) => /^-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$/.test(x))) return undefined
-    if (args.some((x) => looksPath(x) && pathRule(i, x, false).r === 'ask')) return undefined
+    if (FILE_READERS.has(name)) { if (operandRules(ii, name, args).some((r) => r.r === 'ask')) return undefined } // the same operand rules as classify, tree walks and globs included; a search pattern is not a path
+    else if (args.some((x) => looksPath(x) && pathRule(ii, x, false).r === 'ask')) return undefined
   }
   return res
 }
@@ -344,7 +535,12 @@ export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
 export function classify(i: PolicyInput): R {
   const p = s(i.toolInput.file_path) || s(i.toolInput.notebook_path) || s(i.toolInput.path)
   switch (i.toolName) {
-    case 'Read': case 'Glob': case 'Grep': case 'LS': return p ? pathRule(i, p, false) : A('read-only search in the worktree')
+    case 'Read': case 'Glob': case 'Grep': case 'LS': {
+      // a Glob pattern or Grep glob can itself name a folder (`~/.ssh/**`): its fixed prefix is judged like a path
+      const extraP = i.toolName === 'Glob' ? s(i.toolInput.pattern) : i.toolName === 'Grep' ? s(i.toolInput.glob) : ''
+      const ps = [p, extraP ? globBase(expand(extraP)) || '.' : ''].filter(Boolean) // a relative pattern can run through a symlink in the worktree too
+      return ps.length ? worst(ps.map((x) => pathRule(i, x, false, i.toolName === 'Glob' || i.toolName === 'Grep'))) : A('read-only search in the worktree')
+    }
     case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit': return p ? pathRule(i, p, true) : Q('edit without a path')
     case 'WebFetch': case 'WebSearch': return A('read-only web lookup')
     case 'TodoWrite': case 'Task': case 'Agent': case 'ExitPlanMode': case 'BashOutput': case 'KillShell': case 'KillBash': case 'SlashCommand': case 'Skill': return A(`${i.toolName} stays inside the session`)
@@ -401,7 +597,7 @@ export const dropHookSecret = (id: string): void => void secrets.delete(id)
 
 export const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
 
-export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch })
+export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}) })
 const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
 
 /**

@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Agent, Entry, Mission, MissionStep, MissionView } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
-import { FakeBox, makeCtx, waitFor } from '../../testutil.js'
+import { FakeBox, makeCtx, waitFor, mintTestDevice } from '../../testutil.js'
 import type { ToolDef } from '../../tools/types.js'
-import { mintLocalDevice } from '../devices/index.js'
 import { createCrew } from '../crew/store.js'
 import { Cast, type Step } from '../crew/testcast.js'
 import type { PluginManifest } from '../types.js'
@@ -351,7 +350,7 @@ test('one active mission per crew (409), a new one after stop; wrong lead or cre
 
 test('routes are owner-only: a paired device token gets 403 on every one, and nothing is created', run(async (s) => {
   const app = createApp(s.ctx, 'tok')
-  const dev = mintLocalDevice(s.ctx, 'dev1', 'Phone', 'ios')!
+  const dev = mintTestDevice(s.ctx, 'dev1', 'Phone', 'ios')
   const D = { authorization: `Bearer ${dev.deviceToken}`, 'content-type': 'application/json' }
   const O = { authorization: 'Bearer tok', 'content-type': 'application/json' }
   s.cast.say(s.lead.id, plan([planStep('X', 'Ann')]))

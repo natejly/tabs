@@ -302,9 +302,9 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   }
   if (g.ok && viaSkip) return { behavior: 'allow', updatedInput: g.input ?? input }
   if (g.ok) {
-    if (g.always) (rec.allow = [...new Set([...(rec.allow ?? []), ...keys])], save(ctx, rec))
-    if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}${g.always ? ' (always for this session)' : ''}`)
-    audit(ctx, rec, toolName, 'allow', 'owner', g.always ? 'always for this session' : 'approved', m ? model(m) : {})
+    if (g.always && g.ownerAlways) (rec.allow = [...new Set([...(rec.allow ?? []), ...keys])], save(ctx, rec))
+    if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}${g.always && g.ownerAlways ? ' (always for this session)' : ''}`)
+    audit(ctx, rec, toolName, 'allow', 'owner', g.always && g.ownerAlways ? 'always for this session' : 'approved', m ? model(m) : {})
     return { behavior: 'allow', updatedInput: g.input ?? input }
   }
   note(ctx, rec, `Denied: ${toolName}${g.steered ? ' (owner replied in chat)' : ''}`)
