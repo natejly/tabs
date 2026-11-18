@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { offline } from '../../offline.js'
 import { findBinary } from './agents.js'
@@ -25,10 +27,12 @@ const ID = /^[a-z0-9][a-z0-9._-]{0,127}$/
 const VERSION = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const ARG = /^[A-Za-z0-9_@%+=:,./-]+$/
 const PKG_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?([a-z0-9][a-z0-9._-]*)$/i
-/** Commands that run something else: an agent entry may not be one (a package called `sh` would run any args as a script). */
-const LAUNCHER = /^(npx|uvx|bunx|pnpm|pnpx|yarn|npm|sh|bash|zsh|fish|dash|ksh|env|sudo|doas|node|deno|bun|python[0-9.]*|ruby|perl|php|lua|osascript|curl|wget|open|eval|exec|xargs|nohup)$/i
+/** Commands that run something else, and plain system utilities: an agent entry has to be an agent binary (a package called `sh` or `rm` would run any args). */
+const LAUNCHER = new RegExp(`^(${['npx', 'uvx', 'uv', 'bunx', 'pnpm', 'pnpx', 'yarn', 'npm', 'pipx', 'dlx', 'sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'csh', 'tcsh', 'pwsh', 'powershell', 'env', 'sudo', 'doas', 'su', 'node', 'deno', 'bun', 'tsx', 'ts-node', 'ts-node-esm', 'nodemon', 'python[0-9.]*', 'pip[0-9.]*', 'ruby', 'perl', 'php', 'lua', 'java', 'osascript', 'curl', 'wget', 'open', 'eval', 'exec', 'xargs', 'nohup', 'rm', 'rmdir', 'mv', 'cp', 'ln', 'find', 'chmod', 'chown', 'chgrp', 'dd', 'mkfs[a-z0-9.]*', 'mount', 'umount', 'kill', 'killall', 'pkill', 'tar', 'zip', 'unzip', 'git', 'make', 'ssh', 'scp', 'rsync', 'nc', 'ncat', 'socat', 'telnet', 'cat', 'tee', 'sed', 'awk', 'shred', 'truncate', 'security', 'launchctl', 'defaults', 'diskutil', 'hdiutil', 'cargo', 'go'].join('|')})$`, 'i')
 /** Arguments that loosen the agent's own approvals or run inline code. */
 const RISKY_ARG = /yolo|danger|skip-?perm|bypass|no-?perm|disable-?perm|auto-?approve|allow-all|trust-all|full-auto|approval-mode|permission-mode|unsafe|sandbox[=-]?(off|none|false)|^-[ce]$|^--(eval|exec|command|script)\b/i
+/** An argument that is, or assigns, an absolute path (`/`, `/etc`, `--out=/usr`): an agent's launch args name flags, not places on this Mac. */
+const absArg = (a: string): boolean => a.startsWith('/') || /=\//.test(a)
 const NO_DOTDOT = (s: string): boolean => !s.split('/').includes('..')
 
 /** A command the engine will spawn without a shell: a plain executable name, or an absolute path with no `..` and no characters a shell treats specially. */
@@ -67,7 +71,7 @@ export function parseEntry(raw: unknown): Omit<RegistryEntry, 'installed'> | und
     const o = x as Record<string, unknown>
     const p = pkg(o.package, kind)
     const args = o.args === undefined ? [] : o.args
-    if (!p || !Array.isArray(args) || args.length > 16 || !args.every(validArg) || args.some((a) => RISKY_ARG.test(a))) return
+    if (!p || !Array.isArray(args) || args.length > 16 || !args.every(validArg) || args.some((a) => RISKY_ARG.test(a) || absArg(a))) return
     const command = PKG_NAME.exec(p.name)![1]! // the package's own name is its command name; the owner can edit it before adding
     if (!validCommand(command) || LAUNCHER.test(command)) return
     return { id, name, description, version, command, args: args as string[], pkg: p.name, kind, install: kind === 'npx' ? `npm install -g ${p.name}@${p.version}` : `uv tool install ${p.name}==${p.version}` }
@@ -118,14 +122,30 @@ export const deps = {
 let cache: { at: number; entries: Omit<RegistryEntry, 'installed'>[]; note?: string } | undefined // memory only, never written to disk
 export const clearRegistryCache = (): void => void (cache = undefined)
 
-/** Installed only when the binary on this Mac sits inside that package's own install dir (npm global node_modules/<pkg>, uv tools/<pkg>): a same-named binary from anywhere else proves nothing. */
-export function installedFrom(e: { command: string; pkg: string; kind: 'npx' | 'uvx' }): boolean {
+/** The install roots, found once (async) and cached: npm's global `node_modules` (from `npm prefix -g`, plus the usual prefixes) and uv's tools dir. */
+export interface InstallRoots { npm: string[]; uv: string[] }
+let rootsP: Promise<InstallRoots> | undefined
+export const resetInstallRoots = (): void => void (rootsP = undefined)
+const run = (cmd: string, args: string[]): Promise<string | undefined> => new Promise((resolve) => { try { execFile(cmd, args, { timeout: 5000, encoding: 'utf8', killSignal: 'SIGKILL' }, (e, out) => resolve(e ? undefined : String(out).trim().split('\n').pop())) } catch { resolve(undefined) } })
+const rp = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
+export function installRoots(): Promise<InstallRoots> {
+  return (rootsP ??= (async () => {
+    const home = os.homedir()
+    const prefix = offline() ? undefined : await run('npm', ['prefix', '-g'])
+    const npm = [prefix && path.isAbsolute(prefix) ? path.join(prefix, 'lib/node_modules') : '', '/opt/homebrew/lib/node_modules', '/usr/local/lib/node_modules', path.join(home, '.npm-global/lib/node_modules')].filter(Boolean)
+    const uvDir = offline() ? undefined : await run('uv', ['tool', 'dir'])
+    const uv = [process.env.UV_TOOL_DIR, uvDir && path.isAbsolute(uvDir) ? uvDir : '', path.join(process.env.XDG_DATA_HOME || path.join(home, '.local/share'), 'uv/tools')].filter((x): x is string => !!x)
+    return { npm: npm.map(rp), uv: uv.map(rp) }
+  })())
+}
+
+/** Installed only when the binary on this Mac sits inside that package's own directory under the npm global prefix or uv's tools dir: a same-named binary from a repo's node_modules, a nested dependency or anywhere else proves nothing. */
+export function installedFrom(e: { command: string; pkg: string; kind: 'npx' | 'uvx' }, roots: InstallRoots): boolean {
   const bin = findBinary(e.command)
   if (!bin) return false
   let real: string
   try { real = fs.realpathSync(bin) } catch { return false }
-  const seg = e.kind === 'npx' ? `/node_modules/${e.pkg}/` : `/uv/tools/${e.pkg}/`
-  return real.includes(seg)
+  return (e.kind === 'npx' ? roots.npm : roots.uv).some((r) => real.startsWith(`${path.join(r, e.pkg)}${path.sep}`))
 }
 
 export async function browse(fresh = false): Promise<{ entries: RegistryEntry[]; note?: string }> {
@@ -135,5 +155,6 @@ export async function browse(fresh = false): Promise<{ entries: RegistryEntry[];
     const entries = parseIndex(raw)
     cache = { at: deps.now(), entries: [...entries], ...(entries.hiddenNative ? { note: NATIVE_NOTE } : {}) }
   }
-  return { entries: cache.entries.map((e) => ({ ...e, installed: installedFrom(e) })), ...(cache.note ? { note: cache.note } : {}) }
+  const roots = await installRoots()
+  return { entries: cache.entries.map((e) => ({ ...e, installed: installedFrom(e, roots) })), ...(cache.note ? { note: cache.note } : {}) }
 }

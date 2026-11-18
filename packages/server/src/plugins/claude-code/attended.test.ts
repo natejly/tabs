@@ -29,5 +29,6 @@ for (const source of ['routine', 'heartbeat', 'agent']) {
 
 test('attended-only: the owner (source user) is not refused by the guard', async () => {
   const { assertAttended } = await import('./attended.js')
-  assert.doesNotThrow(() => assertAttended('user', newRec('a', '/tmp', { engine: 'opencode' })))
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [claudeCode])
+  try { await assert.doesNotReject(assertAttended(ctx, 'user', newRec('a', '/tmp', { engine: 'opencode' }))) } finally { cleanup() }
 })
