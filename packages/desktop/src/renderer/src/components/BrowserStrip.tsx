@@ -14,7 +14,7 @@ import { emit } from '../lib/bus'
 import { withMotion } from '../lib/motion'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { isHanded, webUrlOf } from '../lib/webTab'
-import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { Avatar, Button, MenuTrigger, PopoverTrigger, type MenuEntry } from '../ui'
 import { useWebBar } from '../lib/webBar'
 import { tabSite } from '../../../shared/siteName'
 import { Favicon } from './Favicon'
@@ -87,6 +87,7 @@ function Tab({ item, on, peer, onDropTab, onClose, onMenu }: { item: StageItem; 
 export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The new-tab control: it sits in the scroller right after the last chip, sticky at the edge once they overflow. */ end?: ReactNode }) {
   const { tabs, active } = useStripTabs(bots)
   const close = useCloseItem()
+  const close_ = close
   const list = useRef<HTMLDivElement>(null)
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
@@ -107,6 +108,9 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} />
   return (
     <div className="bs" data-testid="browser-strip">
+      <PopoverTrigger label="Search tabs" side="bottom" align="start" content={(close) => <TabFind tabs={tabs} active={active} onClose={close} closeTab={close_} />}>
+        {(p) => <Button {...p} variant="ghost" size="sm" icon="chevron" className="bs-search" aria-label="Search tabs" tip="Search tabs" />}
+      </PopoverTrigger>
       <div className="bs-scroll" ref={list} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
       {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs" onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
         {tabs.map((t, i) => pair && pair.includes(t.id) && t.id !== first ? null : <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}{pair && t.id === first
@@ -154,5 +158,26 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
       </div>
     </LayerPortal>
+  )
+}
+
+/** The ⌄ list: this Stage's tabs, filtered as you type. Enter jumps to the first match; × closes a tab and keeps the list open. */
+function TabFind({ tabs, active, onClose, closeTab }: { tabs: StageItem[]; active: string | null; onClose(): void; closeTab(id: string): void }) {
+  const [q, setQ] = useState('')
+  const hit = tabs.filter((t) => { const s = `${tabTitle(t)} ${t.kind === 'web' ? webUrlOf(t.ref) : ''}`.toLowerCase(); return s.includes(q.trim().toLowerCase()) })
+  const go = (id: string) => { onClose(); stageDispatch({ t: 'focus', id }) }
+  return (
+    <div className="bs-find" data-testid="tab-find">
+      <input className="bs-find-q" type="search" role="searchbox" aria-label="Search tabs" placeholder="Search tabs" autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && hit[0]) { e.preventDefault(); go(hit[0].id) } /* else Enter lands on the trigger the popover returns focus to, and reopens it */ }} />
+      <div className="bs-find-list">
+        {hit.map((t) => (
+          <div key={t.id} className="bs-find-row" data-on={t.id === active || undefined}>
+            <Button variant="ghost" size="sm" icon={tabIcon(t)} onClick={() => go(t.id)}>{tabTitle(t)}</Button>
+            <Button variant="ghost" size="sm" icon="x" aria-label={`Close tab ${tabTitle(t)}`} onClick={() => closeTab(t.id)} />
+          </div>
+        ))}
+        {hit.length === 0 && <div className="bs-find-none">No open tab matches.</div>}
+      </div>
+    </div>
   )
 }
