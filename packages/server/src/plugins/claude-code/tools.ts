@@ -1,3 +1,4 @@
+import os from 'node:os'
 import path from 'node:path'
 import type { CodeEvent } from '@boathouse/protocol'
 import { z } from 'zod'
@@ -91,8 +92,10 @@ export const codeTools: ToolDef[] = [
       if ('ask' in r) return `Not started: ${r.ask}`
       if ('unapproved' in r) {
         const { path: p, label } = r.unapproved
-        const question = `Let ${c.t.agent.name} work in ${p.replace(process.env.HOME ?? '\0', '~')}?`
-        const posted = c.widget('claude-code.allow_repo', { brief, path: p, label, question }, question)
+        const home = os.homedir()
+        const shown = p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
+        const question = `Let ${c.t.agent.name} work in ${label}?`
+        const posted = c.widget('claude-code.allow_repo', { brief, path: p, shown, label, question }, `${question} ${shown}`)
         if (!posted) return `Not started: ${label} is not an approved repo and no card could be shown. Ask the owner to add it in the Claude Code app.`
         return `Waiting for the owner: an Allow card for ${label} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.`
       }
