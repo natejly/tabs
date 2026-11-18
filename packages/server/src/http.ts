@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
+import { DEFAULT_CREW_SETTINGS, AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -33,7 +33,9 @@ const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
 /** E22: fields a paired device reads but never writes (autonomy, grants, skills, which engine/computer/plugins a Bot runs with). */
 const AGENT_OWNER_FIELDS = ['skills', 'skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'plugins', 'codeRunsOn', 'codingEngine']
-const touchesOwnerFields = (raw: unknown) => !!raw && typeof raw === 'object' && AGENT_OWNER_FIELDS.some((k) => k in raw)
+/** proactivity.heartbeat.decisionsGate is owner-only, compared to the stored value because iOS sends the whole `proactivity`. */
+const gateOf = (p: unknown): unknown => ((p as { heartbeat?: { decisionsGate?: unknown } } | undefined)?.heartbeat)?.decisionsGate
+const touchesOwnerFields = (raw: unknown, cur?: Agent) => !!raw && typeof raw === 'object' && (AGENT_OWNER_FIELDS.some((k) => k in raw) || (gateOf((raw as Record<string, unknown>).proactivity) !== undefined && !!gateOf((raw as Record<string, unknown>).proactivity) !== !!gateOf(cur?.proactivity)))
 /** A device may tighten spend limits, never loosen them. A cap of 0 means none, so it counts as infinite; a missing key in a per-provider/feature record is no cap. */
 const eff = (v: unknown): number => (typeof v === 'number' && v > 0 ? v : Infinity)
 const CONCIERGE = ['off', 'suggest', 'auto']
@@ -49,8 +51,8 @@ function loosensSpend(raw: Record<string, unknown>, before: Record<string, unkno
   }
   const rc = raw.crew as Record<string, unknown> | undefined, bc = (before.crew ?? {}) as Record<string, unknown>
   if (rc && typeof rc === 'object') {
-    for (const k of ['costCapUsd', 'botHourlyUsd', 'botGlobalHourlyUsd']) if (rc[k] !== undefined && typeof rc[k] === 'number' && typeof bc[k] === 'number' && (rc[k] as number) > (bc[k] as number)) return true
-    if (rc.concierge !== undefined && CONCIERGE.indexOf(rc.concierge as string) > CONCIERGE.indexOf(bc.concierge as string)) return true
+    for (const k of ['costCapUsd', 'botHourlyUsd', 'botGlobalHourlyUsd'] as const) if (typeof rc[k] === 'number' && (rc[k] as number) > (typeof bc[k] === 'number' ? (bc[k] as number) : DEFAULT_CREW_SETTINGS[k])) return true // a missing stored value is the default
+    if (rc.concierge !== undefined && CONCIERGE.indexOf(rc.concierge as string) > CONCIERGE.indexOf((bc.concierge as string | undefined) ?? DEFAULT_CREW_SETTINGS.concierge)) return true
   }
   return false
 }
@@ -226,9 +228,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.patch('/api/agents/:id', async (c) => {
     const raw = await c.req.json()
-    if (touchesOwnerFields(raw)) { const no = denyNonOwner(c); if (no) return no }
+    if (touchesOwnerFields(raw, ctx.agents.get(c.req.param('id')))) { const no = denyNonOwner(c); if (no) return no }
     const patch = agentPatch.partial().parse(raw)
     const cur = ctx.agents.get(c.req.param('id'))
+    if (pc(c).get('principal').kind !== 'owner' && patch.proactivity && gateOf(cur?.proactivity)) patch.proactivity.heartbeat.decisionsGate = true // iOS echoes `proactivity` without the field; keep the owner's gate
     checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
     const out = ctx.agents.update(c.req.param('id'), patch)
     // Who flipped Skip/Auto/grants: a paired phone and the Mac look the same in the state, so record the principal (P10).
@@ -403,8 +406,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
-      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'agentBox'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
-      if (top || loosensSpend(r, b) || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
+      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'agentBox', 'modelOverrides', 'reviewerModel', 'fallbackModel'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      const rl = r.loop as Record<string, unknown> | undefined, bl = (b.loop ?? {}) as Record<string, unknown>
+      const loop = !!rl && typeof rl === 'object' && ['profile', 'globalInstructions', 'maxRounds', 'subagentMaxConcurrent', 'subagentMaxRounds'].some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
+      if (top || loop || loosensSpend(r, b) || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device')
     const changes: Record<string, { from: unknown; to: unknown }> = {}

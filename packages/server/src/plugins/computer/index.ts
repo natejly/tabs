@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import { denyNonOwner } from '../../auth.js'
+import { denyNonOwner, isLoopback } from '../../auth.js'
 import { z } from 'zod'
 import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -124,8 +124,9 @@ const computer: PluginManifest = {
     app.post('/api/uc/credential', async (c) => {
       const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
       const who = c.get('principal' as never) as Principal
-      if (who.kind !== 'owner' && b.machineId !== who.deviceId) return c.json({ error: 'A device can only mint its own credential' }, 403)
-      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
+      if (who.kind !== 'owner' && (who.platform === 'ios' || b.machineId !== who.deviceId)) return c.json({ error: 'A device can only mint its own credential, and a phone has no use for one' }, 403)
+      // Home status is a property of the stored credential: only the owner minting on the Mac itself (direct loopback) makes one, never the connection a daemon later says hello from.
+      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label, who.kind === 'owner' && isLoopback(c)) } satisfies CredentialResponse)
     })
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
