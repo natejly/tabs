@@ -1,11 +1,10 @@
 import path from 'node:path'
 import type { CodeEvent } from '@boathouse/protocol'
 import { z } from 'zod'
-import { eventLine, quoted } from '../../eventline.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { HttpError } from '../../util.js'
 import { guardQuickFile } from './quickfile.js'
-import { addRepo, matchRepo, pickChoices } from './repos.js'
+import { matchRepo, resolveRepo } from './repos.js'
 import { git } from './git.js'
 import { ghProblem } from './gh.js'
 import { measuredLine, prLine } from './facts.js'
@@ -56,9 +55,9 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_start',
     ...GATED,
-    description: "Real multi-file coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. Start a Claude Code session on the owner's Mac in a repo: a configured one by id or label, or any git repo by absolute path. The brief must be self-contained: the worker sees nothing else from this chat. It runs in its own new git worktree and task branch by default, and the server adds the pull-request instructions itself. Sessions run in the background; the owner is told the result, with measured facts, directly. The owner approves risky steps on the approval card. If repo is missing or not a known id/label (and not an absolute git repo path), the owner gets a 'Choose repo' card to pick the folder and the session starts when they do.",
+    description: "Real multi-file coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. Start a coding session on the owner's Mac. Name the repo yourself: pass its name (an approved repo, or a recent project folder) or an absolute path, taken from what the owner said. Leave repo out to continue in the repo this Bot used last. If the name is unclear or the folder is new, the tool says so: ask the owner in plain words. A new folder gets one Allow card in the chat and starts when the owner taps Allow. The brief must be self-contained: the worker sees nothing else from this chat. It runs in its own new git worktree and task branch by default, and the server adds the pull-request instructions itself. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on the approval card.",
     properties: {
-      repo: S('Repo id or label (optional; omit to let the owner choose the folder)'),
+      repo: S('Repo name or id, or an absolute folder path (optional: omit for the repo used last)'),
       prompt: S('The brief for the session'),
       title: S('Short title (default: first line of the brief)'),
       worktree: S("'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
@@ -71,7 +70,8 @@ export const codeTools: ToolDef[] = [
     async prepare(i, c) {
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
-      const repo = matchRepo(c.ctx, opt(q.repo))
+      const r0 = await resolveRepo(c.ctx, c.t.agent.id, opt(q.repo))
+      const repo = 'repo' in r0 ? r0.repo : undefined
       const w = opt(q.worktree)
       if (!repo || opt(q.resume) || (w && w !== 'new')) return 'shipPreview' in g ? q : g
       const branch = opt(q.branch) ?? defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60))
@@ -79,7 +79,7 @@ export const codeTools: ToolDef[] = [
       return { ...q, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
     },
     write: true,
-    summary: (i, x) => `Start Claude Code in ${String(i.repo ?? 'a repo the owner picks')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`,
+    summary: (i, x) => `Start Claude Code in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`,
     detail: (i) => { const { shipPreview: _p, ...rest } = i; return `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() },
     approved(i) { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) },
     async run(i, c) {
@@ -87,20 +87,19 @@ export const codeTools: ToolDef[] = [
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const prompt = str(i.prompt, 'prompt')
       const brief = { prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume }
-      const asked0 = opt(i.repo)
-      // Any absolute git repo path is allowed (the approval card already gated this call); addRepo validates it and registers it so the session has a repo record.
-      const repo = matchRepo(c.ctx, asked0) ?? (asked0 && path.isAbsolute(asked0) ? (await addRepo(c.ctx, asked0)).repo : undefined)
-      if (!repo) {
-        const asked = opt(i.repo)
-        const choices = await pickChoices(c.ctx)
-        const posted = c.widget('claude-code.pick_repo', { brief, ...(asked ? { asked } : {}), choices }, `Choose the repo folder for "${(brief.title ?? prompt).slice(0, 80)}": ${choices.map((x) => x.label).join(' / ') || 'Choose folder'}`)
-        if (!posted) return 'Not started: no repo is configured for this request and no card could be shown. Ask the owner to open the Claude Code app and add a repo folder.'
-        return "Waiting for the owner to choose which repo folder to use: a 'Choose repo' card is in the chat. The session starts as soon as they pick one. Do not retry or ask again."
+      const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
+      if ('ask' in r) return `Not started: ${r.ask}`
+      if ('unapproved' in r) {
+        const { path: p, label } = r.unapproved
+        const question = `Let ${c.t.agent.name} work in ${p.replace(process.env.HOME ?? '\0', '~')}?`
+        const posted = c.widget('claude-code.allow_repo', { brief, path: p, label, question }, question)
+        if (!posted) return `Not started: ${label} is not an approved repo and no card could be shown. Ask the owner to add it in the Claude Code app.`
+        return `Waiting for the owner: an Allow card for ${label} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.`
       }
+      const repo = r.repo
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-      eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(s.title)}`, { kind: 'code', id: s.id })
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use claude_code_status only when the owner asks.`
     },
   },
