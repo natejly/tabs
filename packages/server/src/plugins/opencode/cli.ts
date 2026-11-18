@@ -60,9 +60,28 @@ export interface Server { url: string; password: string; pid: number; proc: Chil
 const live = new Set<Server>()
 process.on('exit', () => { for (const s of live) killGroup(s.pid) })
 
-/** SIGKILL the process group (the server and the shell commands it started), else the pid. */
+/** Process groups of every descendant of `pid`, read before anything dies (orphans are reparented to 1 and lost to the walk). Sync: also runs from `process.on('exit')`. */
+function descendantGroups(pid: number): number[] {
+  let rows: number[][]
+  try { rows = execFileSync('ps', ['-axo', 'pid=,ppid=,pgid='], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }).trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number)) } catch { return [] }
+  const kids = new Set([pid]), groups = new Set<number>()
+  for (let grew = true; grew;) {
+    grew = false
+    for (const [p, pp, g] of rows) if (!kids.has(p!) && kids.has(pp!)) { kids.add(p!); groups.add(g!); grew = true }
+  }
+  groups.delete(pid)
+  return [...groups].filter((g) => g > 1)
+}
+
+/**
+ * SIGKILL the server's process group, then the group of every process it started: OpenCode runs each shell command in a process group of its own,
+ * so the server's group alone leaves an approved command running after Stop.
+ */
+// ponytail: a command that setsid()s and is reparented before this walk escapes; a cgroup/launchd job would catch it.
 export function killGroup(pid: number): void {
+  const groups = descendantGroups(pid)
   try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ } }
+  for (const g of groups) try { process.kill(-g, 'SIGKILL') } catch { /* already gone */ }
 }
 
 /** `opencode serve` on a free loopback port with a one-off password. The password is ours, never printed or stored: it lives in this process and the child's env. */
