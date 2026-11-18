@@ -7,6 +7,7 @@ import { BlockList, isIP } from 'node:net'
 import path from 'node:path'
 import { domainToASCII } from 'node:url'
 import type { Hono } from 'hono'
+import { denyNonOwner } from '../../auth.js'
 import { visitedStore } from './visited.js'
 
 export const HTML_MAX = 64 * 1024
@@ -211,6 +212,7 @@ export function mountFavicon(app: Hono, dir: string, net: FaviconNet, ddg: boole
   const visits = visitedStore(dir)
   // The owner opened this site (a link click or a page in their browser): from now on its icon may be fetched. The renderer reports it.
   app.post('/api/favicon/visit', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // a paired phone must not re-enable fetches
     let host: string | null = null
     try { const u = new URL(String(((await c.req.json()) as { url?: unknown }).url ?? '')); host = u.protocol === 'https:' || u.protocol === 'http:' ? normalizeDomain(u.hostname) : null } catch { /* bad body or url */ }
     if (!host) return c.body(null, 400)

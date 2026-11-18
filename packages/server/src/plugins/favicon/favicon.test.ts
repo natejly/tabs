@@ -252,7 +252,9 @@ test('a known domain still resolves; a cached icon is served for an otherwise un
 test('route: unknown is a no-store 204 with no network; a reported visit makes it fetchable; bad visits are refused', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fav-'))
   const w = world(icon, pub)
-  const app = new Hono()
+  const app = new Hono<{ Variables: { principal: unknown } }>()
+  let kind = 'owner'
+  app.use('*', async (c, next) => { c.set('principal', { kind }); await next() })
   mountFavicon(app, dir, w.net, false, (d) => d === 'trusted.example')
   const miss = await app.request('http://localhost/api/favicon?domain=example.com')
   assert.equal(miss.status, 204)
@@ -261,6 +263,10 @@ test('route: unknown is a no-store 204 with no network; a reported visit makes i
   const post = (url: unknown) => app.request('http://localhost/api/favicon/visit', { method: 'POST', body: JSON.stringify({ url }), headers: { 'content-type': 'application/json' } })
   for (const bad of ['', 'javascript:alert(1)', 'file:///etc/passwd', 'not a url', 5]) assert.equal((await post(bad)).status, 400, String(bad))
   assert.equal((await app.request('http://localhost/api/favicon?domain=example.com')).status, 204)
+  kind = 'device'
+  assert.equal((await post('https://example.com/page')).status, 403)
+  assert.equal((await app.request('http://localhost/api/favicon?domain=example.com')).status, 204)
+  kind = 'owner'
   assert.equal((await post('https://example.com/page')).status, 204)
   const hit = await app.request('http://localhost/api/favicon?domain=example.com')
   assert.equal(hit.status, 200)
