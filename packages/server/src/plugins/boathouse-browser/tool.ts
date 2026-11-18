@@ -179,7 +179,7 @@ export const browserTool: ToolDef = {
   noDeadline: true, // handoff waits for the owner
   surface: (i) => (READ_ONLY.has(i.action as string) ? undefined : 'browser'),
   prepare: (input, c) => prepareBrowser(c, input),
-  destructive: (i) => !!i._sensitive || (i._allowed === false && i._granted !== true),
+  destructive: (i) => !READ_ONLY.has(i.action as string) && (!!i._sensitive || (i._allowed === false && i._granted !== true)), // a read on an untrusted site is not a destructive act
   taskGrant: (i) => i._granted === true,
   skipApproval: (i) => i._allowed === true && !i._sensitive,
   auditRedact: ['text'],
