@@ -14,7 +14,7 @@ test('⌘T opens a browser page; links with target=_blank open beside; Ask and H
   try {
     await page.locator('.rail').waitFor()
     await page.keyboard.press('ControlOrMeta+t')
-    await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+    { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
     await gotoUrl(page, url) // a blank page opens the Open box on its own
     await expect(page.locator('.bs-tab', { hasText: 'Fixture' }).first()).toBeVisible()
     await expect(page.locator('.web-addr-show strong')).toHaveText('127.0.0.1:' + new URL(url).port) // site in bold; the full address shows when the pill is focused
@@ -51,7 +51,7 @@ test('page gets clicks and keys; a later address Enter still navigates', async (
   try {
     await page.locator('.rail').waitFor()
     await page.keyboard.press('ControlOrMeta+t')
-    await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+    { const f = page.getByPlaceholder(/^Search, type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
     await gotoUrl(page, base + '/')
     await expect(page.locator('.bs-tab', { hasText: 'Form' }).first()).toBeVisible()
     const box = (await page.locator('.web-view').boundingBox())!

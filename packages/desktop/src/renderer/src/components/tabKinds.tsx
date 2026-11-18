@@ -10,6 +10,7 @@ import { feedSend, feedStateOf } from '../lib/browserFeed'
 import { askConfirm } from '../ui'
 import { Chat } from './Chat'
 import { SubagentTab } from './SubagentTab'
+import { NewTabTab } from './NewTabTab'
 import { FileReview } from '../plugins/docs/FileReview'
 import { StagePanel } from './StagePanels'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
@@ -82,6 +83,7 @@ function FileTab(p: TabViewProps) {
 }
 registerTabKind({ kind: 'subagent', icon: 'sparkle', title: (t) => t.title || 'Subagent', component: SubagentTab })
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
+registerTabKind({ kind: 'newtab', icon: 'plus', title: () => 'New tab', component: NewTabTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => forgetWeb(t.ref) })
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
