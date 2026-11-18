@@ -4,7 +4,7 @@ import { api, errText } from '../../api'
 import { on } from '../../lib/bus'
 import { clock, nearestSegment } from './lib/text'
 import { Markdown } from '../../components/Markdown'
-import { Button } from '../../ui'
+import { Button, Tip } from '../../ui'
 
 export function More({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -74,7 +74,7 @@ export function Transcript({ meetingId, segments, speakers, onRenamed }: { meeti
       return <input className="mt-rename" aria-label="Speaker name" autoFocus defaultValue={names.get(s.speaker) ?? ''} onBlur={(e) => { if (e.target.dataset.done) return; e.target.dataset.done = '1'; void rename(s.speaker!, e.target.value) }} // once: Enter blurs, and removal can blur again
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.dataset.done = '1'; setEditing(null) } }} />
     }
-    return <button className="mt-speaker" title="Rename" onClick={() => setEditing(s.speaker!)}>{names.get(s.speaker) ?? 'Them'}</button>
+    return <Tip label="Rename"><button className="mt-speaker" onClick={() => setEditing(s.speaker!)}>{names.get(s.speaker) ?? 'Them'}</button></Tip>
   }
   return (
     <div className="mt-transcript" aria-label="Transcript">

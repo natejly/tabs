@@ -97,7 +97,7 @@ export function ActionButton({ label, onClick, confirm, disabled, primary, title
     timer.current = setTimeout(() => setArmed({}), CONFIRM_MS)
   }
   return (
-    <Button type="button" disabled={disabled} title={title} onClick={press} size="sm" variant={primary ? 'primary' : undefined} className={armed.armedAt !== undefined ? 'armed' : undefined}>
+    <Button type="button" disabled={disabled} tip={title} onClick={press} size="sm" variant={primary ? 'primary' : undefined} className={armed.armedAt !== undefined ? 'armed' : undefined}>
       {armed.armedAt !== undefined ? `${label}?` : label}
     </Button>
   )

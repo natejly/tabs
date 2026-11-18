@@ -100,7 +100,7 @@ function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
   if (tool.undo?.done || state === 'done') return <span className="hint">Undone</span>
   if (!undoOpen(tool)) return null
   return (
-    <Button type="button" loading={state === 'busy'} title={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label} onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }} size="sm">{state === 'failed' ? 'Retry undo' : 'Undo'}</Button>
+    <Button type="button" loading={state === 'busy'} tip={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label} onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }} size="sm">{state === 'failed' ? 'Retry undo' : 'Undo'}</Button>
   )
 }
 

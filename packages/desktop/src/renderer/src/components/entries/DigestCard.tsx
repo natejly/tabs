@@ -1,4 +1,5 @@
 import type { EntryBody } from '@boathouse/protocol'
+import { Tip } from '../../ui'
 
 type Digest = Extract<EntryBody, { kind: 'digest' }>
 
@@ -20,12 +21,11 @@ export function DigestCard({ digest }: { digest: Digest }) {
       <ul>
         {items.map((it, i) => (
           <li key={it.entryId || i}>
-            <button
+            <Tip label="Jump to message"><button
               type="button" className="digest-preview" disabled={!it.entryId}
-              onClick={() => jump(it.entryId)} title="Jump to message"
-            >
+              onClick={() => jump(it.entryId)}>
               {it.preview}
-            </button>
+            </button></Tip>
           </li>
         ))}
       </ul>

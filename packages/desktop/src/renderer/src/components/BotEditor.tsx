@@ -14,7 +14,7 @@ import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Crewmate } from './crewmate/Crewmate'
 import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
-import { askConfirm, Field, Modal, Spinner, Switch, Button } from '../ui'
+import { askConfirm, Field, Modal, Spinner, Switch, Button, Tip } from '../ui'
 import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
@@ -364,7 +364,7 @@ export function BotEditor() {
         <form id="bot-describe" className="stack gap-3" onSubmit={(e) => void describe(e)}>
           <div className="row wrap gap-3">
             {BOT_TEMPLATES.map((t) => (
-              <button key={t.id} type="button" className="chip" disabled={busy} title={t.description} onClick={() => useTemplate(t)}>{t.label}</button>
+              <Tip key={t.id} label={t.description}><button type="button" className="chip" disabled={busy} onClick={() => useTemplate(t)}>{t.label}</button></Tip>
             ))}
           </div>
           <Field label="What is this Bot for?">
@@ -434,16 +434,16 @@ export function BotEditor() {
                       <div className="ed-label">Shape</div>
                       <div className="crew-row ed-shapes" role="radiogroup" aria-label="Avatar shape">
                         {MATE_SHAPES.map((sh, i) => (
-                          <button key={sh} type="button" role="radio" aria-checked={crew.shape === sh} aria-label={MATE_SHAPE_LABELS[sh]} title={MATE_SHAPE_LABELS[sh]} className={crew.shape === sh ? 'crew-opt on' : 'crew-opt'} onClick={() => setCrew({ shape: sh })}>
+                          <Tip key={sh} label={MATE_SHAPE_LABELS[sh]}><button type="button" role="radio" aria-checked={crew.shape === sh} aria-label={MATE_SHAPE_LABELS[sh]} className={crew.shape === sh ? 'crew-opt on' : 'crew-opt'} onClick={() => setCrew({ shape: sh })}>
                             <Crewmate shape={sh} color={crew.color} size={40} seed={i + 3} track={false} label="" />
-                          </button>
+                          </button></Tip>
                         ))}
                       </div>
                     </div>
                     <div className="ed-group">
                       <div className="ed-label">Color</div>
                       <div className="crew-row ed-colors" role="radiogroup" aria-label="Avatar color">
-                        {MATE_COLOR_IDS.map((c) => <button key={c} type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} title={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} />)}
+                        {MATE_COLOR_IDS.map((c) => <Tip key={c} label={c[0].toUpperCase() + c.slice(1)}><button type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} /></Tip>)}
                       </div>
                     </div>
                     <div className="av-actions ed-photo">
@@ -460,9 +460,9 @@ export function BotEditor() {
                 <div className="ed-label" id="crew-moods-h">Preview a mood</div>
                 <div className="crew-row crew-moods" role="group" aria-labelledby="crew-moods-h">
                   {MOOD_IDS.map((m) => (
-                    <button key={m} type="button" aria-pressed={previewMood === m} aria-label={MOOD_LABEL[m]} title={MOOD_CALL[m]} className={previewMood === m ? 'crew-mood on' : 'crew-mood'} onClick={() => setPreviewMood(m)}>
+                    <Tip key={m} label={MOOD_CALL[m]}><button type="button" aria-pressed={previewMood === m} aria-label={MOOD_LABEL[m]} className={previewMood === m ? 'crew-mood on' : 'crew-mood'} onClick={() => setPreviewMood(m)}>
                       <span aria-hidden="true">{MOOD_LABEL[m]}</span>
-                    </button>
+                    </button></Tip>
                   ))}
                 </div>
               </div>
@@ -495,7 +495,7 @@ export function BotEditor() {
                 <fieldset>
                   <legend>Accent color</legend>
                   <div className="ob-swatches" role="radiogroup" aria-label="Color">
-                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <button key={n} type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} title={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} />)}
+                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <Tip key={n} label={n}><button type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} /></Tip>)}
                   </div>
                 </fieldset>
                 <Field setting="models.per-bot" label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
