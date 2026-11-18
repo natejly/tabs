@@ -5,13 +5,11 @@ export interface WebBar {
   url: string
   title: string
   loading: boolean
-  canBack: boolean
-  canFwd: boolean
   /** Saved Chrome logins that match this page, and sign-in shares for this site, for the ⋯ menu. */
   saved: { id: string; label: string; host: string }[]
   shared: { id: string; label: string }[]
   act: {
-    back(): void; forward(): void; reload(): void; stop(): void; openAddr(): void; find(): void
+    reload(): void; stop(): void; find(): void
     copyLink(): void; openInChrome(): void; inspect(): void; importLogins(): void
     fill(id: string): void; stopSharing(id: string): void
   }

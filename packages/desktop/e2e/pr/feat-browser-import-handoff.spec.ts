@@ -45,7 +45,7 @@ test('hand-off sheet: task prefilled, Bot select, login checkbox on, Hand off po
     await page.keyboard.press('Meta+t')
     await gotoUrl(page, url)
     await expect(page.locator('.bs-tab', { hasText: 'Lisbon' })).toBeVisible()
-    await page.getByRole('button', { name: /^Hand this page to / }).click()
+    await page.locator('.wtb .wtb-agent').click(); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to .*\?$/ })
     await expect(sheet.getByLabel(/^What should .* do\?$/)).toHaveValue('Finish this for me')
     await expect(sheet.getByLabel('Hand to')).toBeVisible()
