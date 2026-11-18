@@ -109,3 +109,7 @@ export function presentTense(text: string): string {
   for (const [re, to] of NOW) if (re.test(text)) return text.replace(re, to)
   return text
 }
+
+/** Whether the owner holds this page: its own relay id is in the held list, or a hold with no tab names the tab the Bot last acted on. False while the feed is down (a stale state would leave the Held bar up with a Give back that sends nothing). */
+export const isHeldTab = (st: { held?: boolean; heldTabs?: readonly string[]; tabId?: string } | undefined, relayTab: string | undefined, live: boolean): boolean =>
+  live && !!st && (relayTab ? !!st.heldTabs?.includes(relayTab) || (!!st.held && st.tabId === relayTab) : !!st.held)
