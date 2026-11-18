@@ -11,6 +11,7 @@ import { groupTabs, isBotPage, lit, moveTab, orderSnapshot, setOrder, sortByOrde
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { emit } from '../lib/bus'
+import { withMotion } from '../lib/motion'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { isHanded, webUrlOf } from '../lib/webTab'
 import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
@@ -32,12 +33,12 @@ export function useStripTabs(bots: ReadonlySet<string>): { tabs: StageItem[]; ac
   }, [st.items, st.current, bots, ord])
 }
 
-const BS_MIME = 'application/x-boathouse-tab'
+export const BS_MIME = 'application/x-boathouse-tab'
 /** The icon of a panel tab. */
 export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
-function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: boolean; onDropTab(from: string, before: string): void; onClose(): void; onMenu(el: HTMLElement): void }) {
+function Tab({ item, on, peer, onDropTab, onClose, onMenu }: { item: StageItem; on: boolean; /** The other half of a split that is on show. */ peer?: boolean; onDropTab(from: string, before: string): void; onClose(): void; onMenu(el: HTMLElement): void }) {
   const { agents } = useApp()
   const bot = item.kind === 'botweb' || item.kind === 'browser' ? agents.find((a) => a.id === item.botId) : undefined
   const { state } = useBrowserFeed(item.botId, !!bot)
@@ -55,7 +56,7 @@ function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: bo
   const bar = useWebBar(on && item.kind === 'web' ? item.id : null)
   const site = url ? tabSite(url) : ''
   return (
-    <div className={`bs-tab bot-scope${on ? ' on' : ''}${bar ? ' field' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined}
+    <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}${bar ? ' field' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }}
       draggable onDragStart={(e) => { e.dataTransfer.setData(BS_MIME, item.id); e.dataTransfer.setData(PAGE_MIME, item.id); if (item.kind === 'web') e.dataTransfer.setData(HAND_MIME, item.id); e.dataTransfer.effectAllowed = 'copyMove' }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
@@ -100,11 +101,17 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     return () => ro.disconnect()
   }, [tabs.length])
   const ids = tabs.map((t) => t.id)
+  const st = useStage()
+  const pair = st.split && st.split.every((id) => ids.includes(id)) ? st.split : null // a split is one joined group of two chips, drawn where the first of them sits
+  const first = pair ? ids.find((id) => pair.includes(id)) : undefined
+  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} />
   return (
     <div className="bs" data-testid="browser-strip">
       <div className="bs-scroll" ref={list} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
       {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs" onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
-        {tabs.map((t, i) => <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}<Tab item={t} on={t.id === active} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} /></Fragment>)}
+        {tabs.map((t, i) => pair && pair.includes(t.id) && t.id !== first ? null : <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}{pair && t.id === first
+          ? <div className="bs-group" role="group" aria-label="Split tabs" data-testid="split-group" data-on={pair.includes(st.current ?? '') || undefined}>{pair.map((id) => chip(tabs.find((x) => x.id === id)!))}</div>
+          : chip(t)}</Fragment>)}
       </div>}
       {end}
       </div>
@@ -124,17 +131,27 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
     document.addEventListener('pointerdown', down); document.addEventListener('keydown', key, true); window.addEventListener('blur', onClose)
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
   }, [onClose])
+  const st = useStage()
   if (!tab) return null
+  const cur = st.current, prev = st.mru.find((x) => x !== cur && st.items.some((i) => i.id === x))
+  const go = (a: () => void) => () => { onClose(); withMotion(a) }
+  const splitItems: { label: string; run(): void }[] = st.split?.includes(tab.id)
+    ? [{ label: 'Unsplit', run: go(() => stageDispatch({ t: 'unsplit' })) }, { label: 'Swap sides', run: go(() => stageDispatch({ t: 'swap' })) }]
+    : tab.id !== cur && cur ? [{ label: 'Split with current tab', run: go(() => stageDispatch({ t: 'split', id: tab.id, with: cur, side: 'right' })) }]
+    : tab.id === cur && prev ? [{ label: 'Split with previous tab', run: go(() => stageDispatch({ t: 'split', id: prev, with: tab.id, side: 'left', focus: tab.id })) }] : []
+  const entry = (m: { label: string; run(): void }) => <button key={m.label} type="button" role="menuitem" className="bs-menu-item" onClick={m.run}>{m.label}</button>
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
   return (
     <LayerPortal anchor={anchor} align="left">
       <div ref={ref} className="bs-menu" role="menu" aria-label="Tab menu">
+        {splitItems.map(entry)}
+        {splitItems.length > 0 && <div className="bs-menu-sep" role="separator" />}
         {tab.kind === 'web' && <>
           <div className="bs-menu-head">Hand to</div>
           {bots.map((b) => <button key={b.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => hand(b.id)}><Avatar agent={b} size={20} /><span className="truncate">{b.name}</span></button>)}
           <div className="bs-menu-sep" role="separator" />
         </>}
-        <button type="button" role="menuitem" className="bs-menu-item" onClick={() => { onClose(); onCloseTab() }}>Close tab</button>
+        {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
       </div>
     </LayerPortal>
   )
