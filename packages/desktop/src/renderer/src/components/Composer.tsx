@@ -98,15 +98,23 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       if (!f) return
       const card = [...chat.querySelectorAll<HTMLElement>('.approval:not(.resolved)')].at(-1)
       const was = !!card && cardInView(card)
+      // Anything docked above the form (the plan dock) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there.
+      const tr = chat.querySelector<HTMLElement>('.transcript'), dock = w.querySelector<HTMLElement>('[data-chat-dock]')
+      const dh = dock ? Math.round(f.getBoundingClientRect().top - dock.getBoundingClientRect().top + parseFloat(getComputedStyle(dock).marginTop || '0')) : 0
+      const pinned = !!tr && tr.scrollHeight - tr.scrollTop - tr.clientHeight < 48
+      const changed = chat.style.getPropertyValue('--dock-h') !== `${Math.max(0, dh)}px`
+      chat.style.setProperty('--dock-h', `${Math.max(0, dh)}px`)
       chat.style.setProperty('--composer-h', `${Math.max(0, Math.round(chat.getBoundingClientRect().bottom - f.getBoundingClientRect().top))}px`)
+      if (tr && pinned && changed) tr.scrollTop = tr.scrollHeight
       if (card && was) revealCard(card) // a taller draft grows the composer over a card that was in view: keep Approve clear of it
     }
     const ro = new ResizeObserver(() => requestAnimationFrame(set))
     ro.observe(chat)
     if (form) ro.observe(form)
     const meta = w.querySelector('.composer-meta'); if (meta) ro.observe(meta)
+    const mo = new MutationObserver(() => { const d = w.querySelector('[data-chat-dock]'); if (d) ro.observe(d); requestAnimationFrame(set) }); mo.observe(w, { childList: true }) // the dock mounts and unmounts with the plan
     set()
-    return () => { ro.disconnect(); chat.style.removeProperty('--composer-h') }
+    return () => { ro.disconnect(); mo.disconnect(); chat.style.removeProperty('--composer-h'); chat.style.removeProperty('--dock-h') }
   }, [isCrew])
   const [idx, setIdx] = useState(0)
   const [closed, setClosed] = useState(false)

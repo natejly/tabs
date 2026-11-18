@@ -93,7 +93,7 @@ test('resolved cards collapse to one muted line; denied reads as declined', () =
   const h = html(f)
   assert.ok(h.includes('✓ Approved: Fetch jobs.ashbyhq.com') && h.includes('aria-expanded="false"'))
   assert.ok(!h.includes('Approved by you') && !h.includes('approval-head'))
-  assert.ok(html({ ...f, status: 'denied' }).includes('✕ Denied fetch jobs.ashbyhq.com'))
+  assert.ok(html({ ...f, status: 'denied' }).includes('✕ Denied: fetch jobs.ashbyhq.com'))
 })
 
 test('approved line states the decision, not a past-tense outcome', async () => {
@@ -207,4 +207,14 @@ test('repeatsTitle: a summary the title already says is dropped, a different one
   assert.equal(repeatsTitle('Use your location on http://127.0.0.1:1', 'Bot 05 wants to use your location on http://127.0.0.1:1'), true)
   assert.equal(repeatsTitle('Write qx.txt', "Write a file on Bot 07's computer?"), false)
   assert.equal(repeatsTitle('', 'Anything'), false)
+})
+
+test('denied line reads plainly: decoded, no duplicated host', async () => {
+  const { resolvedLine, plainTarget } = await import('../renderer/src/components/entries/ApprovalCardView')
+  const a = mk(undefined, { summary: 'Open canvas.yale.edu%20on%20canvas.yale.edu', status: 'denied' })
+  assert.equal(resolvedLine(a, 'denied', 'Wren'), '✕ Denied: open canvas.yale.edu')
+  assert.equal(resolvedLine(mk(undefined, { summary: 'Open canvas.yale.edu on canvas.yale.edu', status: 'denied' }), 'denied', 'Wren'), '✕ Denied: open canvas.yale.edu')
+  assert.equal(plainTarget('100%'), '100%') // a bad escape never throws
+  assert.equal(plainTarget('a%zz%20b'), 'a%zz b')
+  assert.equal(plainTarget('x.com on y.com'), 'x.com on y.com')
 })
