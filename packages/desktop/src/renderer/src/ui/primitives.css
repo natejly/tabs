@@ -150,11 +150,3 @@ label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); cursor: not-allowed
 /* Bare Dialog: the caller's class draws the panel (command palette) */
 .ui-dialog-bare { max-width: 100%; outline: none; }
 .ui-scrim.palette-backdrop { align-items: start; padding-top: 14vh; }
-
-/* Toast: 40 tall, radius 12, bottom-left, newest on top, 8 apart */
-.ui-toasts { position: fixed; left: var(--s-4); bottom: var(--s-4); z-index: 150; display: flex; flex-direction: column; gap: var(--s-2); pointer-events: none; }
-.ui-toasts > div { display: flex; flex-direction: column; gap: var(--s-2); }
-.ui-toast { display: flex; align-items: center; gap: var(--s-3); box-sizing: border-box; width: max-content; max-width: min(480px, calc(100vw - 32px)); height: 40px; padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4); border-radius: var(--radius-md); background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); color: var(--text); font-size: var(--t-13); line-height: 20px; font-weight: 500; pointer-events: auto; animation: fade var(--dur-1) var(--ease); }
-.ui-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-toast-dot { width: 8px; height: 8px; flex: none; border-radius: var(--radius-full); background: var(--ok); }
-.ui-toast.error .ui-toast-dot { background: var(--bad); }

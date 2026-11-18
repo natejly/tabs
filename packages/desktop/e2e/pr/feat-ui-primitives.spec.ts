@@ -299,25 +299,6 @@ test('select and combobox: listbox semantics, keys, filtering, Unknown (value)',
   await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-select.png` })
 })
 
-test('toast: polite status, assertive alert, action runs and closes, capped at three', async ({ page }) => {
-  const region = page.getByRole('region', { name: 'Notifications' })
-  await page.getByTestId('p-toast').click()
-  const status = region.getByRole('status')
-  await expect(status).toContainText('Chat archived')
-  const t = status.locator('.ui-toast').first()
-  expect(await css(t, ['height', 'borderRadius'])).toEqual({ height: '40px', borderRadius: '12px' })
-  await page.getByTestId('p-toast-err').click()
-  await expect(region.getByRole('alert')).toContainText('Could not send')
-  await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-toast.png` })
-  await region.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByTestId('p-last')).toHaveText('Undo')
-  await expect(status).not.toContainText('Chat archived')
-  await region.getByRole('button', { name: 'Retry' }).click()
-  await expect(region.getByRole('alert')).not.toContainText('Could not send')
-  for (let i = 0; i < 5; i++) await page.getByTestId('p-toast').click()
-  await expect(region.locator('.ui-toast')).toHaveCount(3)
-})
-
 test('full gallery screenshot', async ({ page }) => {
   await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-gallery.png` })
 })

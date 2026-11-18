@@ -487,7 +487,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .toast-region { position: fixed; right: var(--s-4); bottom: var(--s-4); display: flex; flex-direction: column; gap: var(--s-2); z-index: 60; }
 .toast { background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); padding: var(--s-2) var(--s-4); font-size: var(--fs-1); animation: rise var(--dur-2) var(--ease); }
 .toast { display: flex; align-items: center; }
-.toast-undo { margin: calc(var(--s-1) * -1) calc(var(--s-2) * -1) calc(var(--s-1) * -1) var(--s-3); font-weight: 600; }
+/* sileo toasts (lib/toast.tsx). Its blob is a goo-filtered SVG, so the surface is the fill, not a background; its text colours assume a white/black blob (Toaster's `theme` prop is unused: its data-theme attribute would re-scope our tokens). */
+[data-sileo-viewport] { z-index: 150; }
+[data-sileo-viewport] :is([data-sileo-pill], [data-sileo-body]) { fill: var(--surface-2); }
+[data-sileo-viewport] [data-sileo-svg] { filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.28)); }
+[data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); } /* sentence case survives; tone stays on the badge */
+[data-sileo-viewport] [data-sileo-description] { color: var(--text-2); }
 
 /* ---------- identity ---------- */
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-idle); display: inline-block; flex: none; }
