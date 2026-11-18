@@ -4,24 +4,28 @@ import path from 'node:path'
 
 /**
  * A local OpenAI-compatible chat server for tests: OpenCode is pointed at it as a custom provider, so no test ever reaches a real model provider.
- * The last user message steers it: `SHELL: <cmd>`, `WRITE: <path>|<text>`, `READ: <path>`, `FETCH: <url>` each make one tool call; `CALLS: <tool name regex>|<json args>;...` calls any listed tools (MCP ones included) in one step; `FAILNOW` answers 401.
+ * The last user message steers it: `SHELL: <cmd>`, `WRITE: <path>|<text>`, `READ: <path>`, `FETCH: <url>` each make one tool call; `CALLS: <tool name regex>|<json args>;...` calls any listed tools (MCP ones included) in one step; `SLOW:` holds the answer for 30 s (a long turn to stop); a prompt asking for a JSON schema gets `{"ok":true}` in a code fence; `FAILNOW` answers 401.
  * After a tool result it says what the tool returned; anything else gets a greeting.
  */
-export interface FakeOpenAI { url: string; port: number; /** Every chat request body, in order. */ requests: { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[]; close(): Promise<void> }
+export interface FakeOpenAI { url: string; port: number; /** Every chat request body, in order (OpenCode's own title-generator calls are counted in `titles`, not listed). */ titles: number; requests: { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[]; close(): Promise<void> }
 
 const text = (m: { content?: unknown } | undefined): string => (typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? (m!.content as { text?: string }[]).map((p) => p.text ?? '').join('') : '')
 
 export function startFakeOpenAI(port = 0): Promise<FakeOpenAI> {
   const requests: FakeOpenAI['requests'] = []
+  let titles = 0
   let n = 0
   const server = http.createServer((req, res) => {
     let b = ''
     req.on('data', (c) => (b += c))
     req.on('end', () => {
+      const slow = !req.url?.endsWith('/models') && /SLOW:/.test(b) && !/title generator/i.test(b)
+      const run = (): void => {
+      if (res.destroyed) return
       if (req.url?.endsWith('/models')) { res.setHeader('content-type', 'application/json'); return void res.end(JSON.stringify({ object: 'list', data: [{ id: 'fake-1', object: 'model' }] })) }
       const j = JSON.parse(b || '{}') as FakeOpenAI['requests'][number]
       const title = /title generator/i.test(text(j.messages[0]))
-      if (!title) requests.push(j)
+      if (!title) requests.push(j); else titles++
       const last = j.messages[j.messages.length - 1]
       const u = text(last)
       if (!title && /FAILNOW/.test(JSON.stringify(j.messages))) { res.writeHead(401, { 'content-type': 'application/json' }); return void res.end(JSON.stringify({ error: { message: 'fake provider refused', type: 'invalid_request_error' } })) }
@@ -50,15 +54,18 @@ export function startFakeOpenAI(port = 0): Promise<FakeOpenAI> {
         return true
       }
       if (title) { send({ role: 'assistant', content: 'Fake title' }); send({}, 'stop') }
+      else if (/JSON schema/.test(u)) { send({ role: 'assistant', content: '```json\n{"ok": true}\n```' }); send({}, 'stop') }
       else if (last?.role === 'tool') { send({ role: 'assistant', content: `tool said: ${u.slice(0, 300)}` }); send({}, 'stop') }
       else if (!(many() || tool(/SHELL:(.*)/, /^shell$/, (m) => ({ command: m[1]!.trim(), description: 'fake' })) || tool(/WRITE:([^|]*)\|(.*)/, /^write$/, (m) => ({ path: m[1]!.trim(), content: m[2] })) || tool(/READ:(.*)/, /^read$/, (m) => ({ path: m[1]!.trim() })) || tool(/FETCH:(.*)/, /^webfetch$/, (m) => ({ url: m[1]!.trim() })))) { send({ role: 'assistant', content: 'Hello from the fake provider.' }); send({}, 'stop') }
       res.write(`data: ${JSON.stringify({ id: 'u', object: 'chat.completion.chunk', created: 1, model: 'fake-1', choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`)
       res.end('data: [DONE]\n\n')
+      }
+      if (slow) { const t = setTimeout(run, 30_000); t.unref(); res.on('close', () => clearTimeout(t)) } else run()
     })
   })
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
     const p = (server.address() as { port: number }).port
-    resolve({ url: `http://127.0.0.1:${p}/v1`, port: p, requests, close: () => new Promise((r) => (server.closeAllConnections?.(), server.close(() => r()))) })
+    resolve({ url: `http://127.0.0.1:${p}/v1`, port: p, requests, get titles() { return titles }, close: () => new Promise((r) => (server.closeAllConnections?.(), server.close(() => r()))) })
   }))
 }
 

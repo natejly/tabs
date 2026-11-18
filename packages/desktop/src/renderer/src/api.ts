@@ -539,6 +539,7 @@ export const api = {
   claudeSigninCode: (code: string) => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/code', { code }),
   claudeSigninCancel: () => req<ClaudePlanSignin>('DELETE', '/api/claude-plan/signin'),
   opencodeStatus: (fresh = false) => req<OpenCodeStatus>('GET', `/api/opencode/status${fresh ? '?fresh=1' : ''}`),
+  setOpenCodeBotModels: (enabled: boolean) => req<OpenCodeStatus>('PUT', '/api/opencode/bot-models', { enabled }),
   setCodingEngine: (engine: CodeEngineId) => req<OpenCodeStatus>('PUT', '/api/opencode/default-engine', { engine }),
   clearOpenCodeApprovals: () => req<{ cleared: number; status: OpenCodeStatus }>('POST', '/api/opencode/clear-saved-approvals'),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
