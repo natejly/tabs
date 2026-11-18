@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -91,4 +91,10 @@ test('bot partitions: `persist:bot-<id>` is a web partition and keeps its own se
   guardWebAttach({}, evil)
   assert.equal(evil.partition, WEB_PARTITION)
   assert.equal(guardWebAttach({}, { src: 'file:///etc/hosts', partition: 'persist:bot-abc' }), false)
+})
+
+test('page scrollbar CSS hides bars but never disables scrolling', () => {
+  assert.match(NO_SCROLLBAR_CSS, /::-webkit-scrollbar[^}]*display: none/)
+  assert.match(NO_SCROLLBAR_CSS, /scrollbar-width: none/)
+  assert.doesNotMatch(NO_SCROLLBAR_CSS, /overflow/)
 })
