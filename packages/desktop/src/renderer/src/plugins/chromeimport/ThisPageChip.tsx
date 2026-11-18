@@ -32,7 +32,7 @@ export function ThisPageChip({ agentId }: { agentId?: string }) {
   if (!agentId || !page || front?.kind !== 'web') return null
   return (
     <div className="tpc">
-      <button type="button" className="tpc-chip" onClick={() => { emit('dictate-insert', { agentId, text: '@this page ' }) /* the composer inserts it at the cursor */ }}><Icon name="globe" size={12} />@ this page</button>
+      <button type="button" className="tpc-chip" title={`This is your own page, shown in every chat. Send "@this page …" to hand it to ${agents.find((a) => a.id === agentId)?.name ?? 'this Bot'}.`} onClick={() => { emit('dictate-insert', { agentId, text: '@this page ' }) /* the composer inserts it at the cursor */ }}><Icon name="globe" size={12} />@ this page</button>
     </div>
   )
 }
