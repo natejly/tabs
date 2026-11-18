@@ -20,6 +20,7 @@ import { Icon } from './icons'
 import { useStripTabs } from './BrowserStrip'
 import { TopRail } from './TopRail'
 import { FloatingChat } from './FloatingChat'
+import { useChatLinks } from './useChatLinks'
 import { BrowserStateDriver } from './BrowserStateDriver'
 import { useStageScope } from './useStageScope'
 import { TileClose } from './TileClose'
@@ -59,6 +60,7 @@ export function ChatStage() {
   // Focus page (browse mode): the Stage fills the window, the chat is a 48px strip, and a drawer slides it back over the page. (At 900px the Stage already has the whole window.)
   const strip = st.shown && st.full && !narrow
   const [drawer, setDrawer] = useState(false)
+  useChatLinks()
   const [half, setHalf] = useState(0.5) // the share of the Stage the left of two items takes
   const D = useRef({ strip, drawer }); D.current = { strip, drawer }
   useEffect(() => { if (!strip) setDrawer(false) }, [strip])

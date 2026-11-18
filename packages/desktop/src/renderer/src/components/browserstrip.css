@@ -36,3 +36,5 @@
 .bs-menu-item { height: 36px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 500; display: flex; align-items: center; gap: var(--s-3); text-align: left; cursor: pointer; }
 .bs-menu-item:hover, .bs-menu-item:focus-visible { background: var(--glass-fill-hover); }
 .bs-menu-sep { height: 1px; margin: var(--s-1) 0; background: var(--border); }
+
+.bs-sep { flex: none; align-self: center; width: 1px; height: 16px; margin: 0 var(--s-1); background: var(--border-strong, var(--border)); }
