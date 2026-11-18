@@ -16,6 +16,7 @@ import { cursorStatus } from './status.js'
 registerEngine({
   id: 'cursor',
   // Shell and edits are gated through a preToolUse hook (hooks.ts), but the SDK's types and code cannot prove every mutating path goes through one, so this stays false: every session starts with a card, tainted sessions are refused, and a canary and tripwire kill a run that gets past the hook. See docs/cursor-engine.md.
+  attendedOnly: true, // the owner's own Cursor sign-in: only the owner's turns send it work (boot checks the starter, claude-code/attended.ts checks every later message)
   enforcesAsk: false,
   hint: HINT,
   admit(ctx) {
