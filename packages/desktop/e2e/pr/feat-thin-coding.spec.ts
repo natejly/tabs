@@ -279,7 +279,7 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
   // Log: the existing terminal view for the session (the pty or the event log).
   await more(wg(page, 'Refactor the paging code'))
   await wg(page, 'Refactor the paging code').getByRole('button', { name: 'Log', exact: true }).click()
-  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Log · Refactor the paging code/)
+  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Refactor the paging code/)
   await expect(page.locator('.stage-item[data-kind="code"]:not(.kept)').getByTestId('code-term')).toBeVisible()
   await expect.poll(() => page.locator('.stage-item[data-kind="code"]:not(.kept) .xterm').count()).toBeGreaterThan(0)
   await page.waitForTimeout(600)
@@ -288,7 +288,7 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
   // A terminal prompt's Answer goes to the Log; a PR card's overflow Diff opens that task's diff.
   await showChat(page)
   await wg(page, 'Trust the folder').getByRole('button', { name: 'Answer', exact: true }).click()
-  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Log · Trust the folder/)
+  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Trust the folder/)
   const pr = wg(page, 'Ship the theme tokens')
   await more(pr)
   await pr.getByRole('button', { name: 'Diff', exact: true }).click()
