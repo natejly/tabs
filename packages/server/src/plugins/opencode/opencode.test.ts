@@ -11,7 +11,7 @@ import { mem } from '../claude-code/memory.js'
 import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
 import { config, saveConfig, sessions, events, type Rec } from '../claude-code/store.js'
 import { ocApi } from './api.js'
-import { startServer, TEST_BIN, TEST_HOME } from './cli.js'
+import { killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
 import { startFakeOpenAI, writeFakeConfig, type FakeOpenAI } from './fakeopenai.js'
 import './index.js' // registers the engine
 import { mapModel, pickListed } from './models.js'
@@ -250,4 +250,17 @@ t('steering a live session starts a new turn; stop then resume continues the sam
   assert.equal(x.get(id).sdkSessionId, ses)
   assert.equal(x.get(id).error, undefined)
   assert.ok(fake.requests.some((r) => JSON.stringify(r.messages).includes('say hello again') && JSON.stringify(r.messages).includes('READ: .git/HEAD'))) // the same conversation
+})
+
+test('killGroup: a command the server started in its own process group dies with the server', async () => {
+  // OpenCode runs each shell command in a process group of its own; this stands in for it: a detached parent that starts a detached child.
+  const { spawn } = await import('node:child_process')
+  const parent = spawn(process.execPath, ['-e', "const c = require('child_process').spawn('sleep', ['311'], { detached: true, stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  const child = await new Promise<number>((r) => parent.stdout!.once('data', (b: Buffer) => r(Number(String(b).trim()))))
+  const alive = (p: number): boolean => { try { process.kill(p, 0); return true } catch { return false } }
+  try {
+    assert.ok(alive(child))
+    killGroup(parent.pid!)
+    await waitFor(() => !alive(parent.pid!) && !alive(child))
+  } finally { for (const p of [child, parent.pid!]) try { process.kill(p, 'SIGKILL') } catch { /* gone */ } }
 })
