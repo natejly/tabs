@@ -4,7 +4,7 @@ import type { Target, TurnState } from '../../tools/types.js'
 import { redactSecrets } from '../../redact.js'
 import { uid } from '../../util.js'
 import type { PluginManifest, WidgetEntry } from '../types.js'
-import { buildHandoff, chipOf, lines, STATUS_CHIP, type HandoffData, type HandoffFile, type HandoffStatus } from './build.js'
+import { buildHandoff, failedOnly, lines, STATUS_CHIP, type HandoffData, type HandoffFile, type HandoffStatus } from './build.js'
 
 const TYPE = 'handoff.summary'
 const STATUSES: HandoffStatus[] = ['done', 'partial', 'needs', 'unverified']
@@ -17,10 +17,10 @@ const parse = (v: unknown): HandoffData => {
     if (!f || typeof f.id !== 'string' || typeof f.name !== 'string' || typeof f.size !== 'number' || typeof f.kind !== 'string' || typeof f.version !== 'number') throw new Error('Invalid file')
     return { id: f.id.slice(0, 100), name: f.name.slice(0, 400), size: f.size, kind: f.kind.slice(0, 20), version: f.version }
   })
-  return { status: d.status as HandoffStatus, files, done: strs(d.done), notDone: strs(d.notDone), needs: strs(d.needs), ...(typeof d.resume === 'string' && d.resume ? { resume: d.resume.slice(0, 120) } : {}), ...(d.failedOnly ? { failedOnly: true as const } : {}), ...(d.resuming ? { resuming: true as const } : {}) }
+  return { status: d.status as HandoffStatus, files, done: strs(d.done), notDone: strs(d.notDone), needs: strs(d.needs), ...(typeof d.resume === 'string' && d.resume ? { resume: d.resume.slice(0, 120) } : {}), ...(d.resuming ? { resuming: true as const } : {}) }
 }
 
-const fallback = (d: HandoffData): string => [chipOf(d), ...lines(d), ...(d.files.length ? [`Files: ${d.files.map((f) => f.name).join(', ')}`] : [])].join('\n').slice(0, 590)
+const fallback = (d: HandoffData): string => [STATUS_CHIP[d.status], ...lines(d), ...(d.files.length ? [`Files: ${d.files.map((f) => f.name).join(', ')}`] : [])].join('\n').slice(0, 590)
 /** Needs-you and partial cards stay live (a button or a note to act on); the rest are history. */
 const stateOf = (d: HandoffData): WidgetState => (d.status === 'needs' || d.status === 'partial' ? 'active' : 'done')
 
@@ -79,7 +79,7 @@ const handoff: PluginManifest = {
       model: (data) => {
         const d = parse(data)
         return {
-          title: chipOf(d), lines: lines(d),
+          title: STATUS_CHIP[d.status], lines: lines(d),
           rows: d.files.map((f) => ({ id: f.id, title: f.name })),
           actions: d.resume ? [{ label: 'Approve and resume', action: 'resume', primary: true }] : [],
         }
@@ -105,6 +105,7 @@ const handoff: PluginManifest = {
     }) ?? []
     const asks = entries.flatMap((e) => (e.body.kind === 'approval' && (e.body.status === 'expired' || e.body.status === 'denied') ? [{ status: e.body.status as string, title: e.body.presentation?.title || e.body.title, by: e.body.decidedBy }] : []))
     const data = buildHandoff({ outcome, reasons: outcomeReasons ?? [], files, todos: planOf(ctx, turn), failed, asks })
+    if (!files.length && !prev && failedOnly(data, failed.length)) return
     let entryId: string
     if (prev) {
       const old = prev.body.data as HandoffData
@@ -120,7 +121,7 @@ const handoff: PluginManifest = {
     if (turn.source !== 'user' && (data.status === 'needs' || data.status === 'partial')) {
       ctx.inbox.publish({
         id, pluginId: 'handoff', agentId: t.agent.id, kind: data.status === 'needs' ? 'question' : 'result',
-        title: `${t.agent.name} ${data.status === 'needs' ? 'needs you' : 'stopped partway'}`, summary: lines(data).filter((l) => !l.startsWith('Done:'))[0] ?? chipOf(data),
+        title: `${t.agent.name} ${data.status === 'needs' ? 'needs you' : 'stopped partway'}`, summary: lines(data).filter((l) => !l.startsWith('Done:'))[0] ?? STATUS_CHIP[data.status],
         actionable: data.status === 'needs', href: `chat/${t.tAgentId}?entry=${entryId}`,
       })
     } else ctx.inbox.retract(id)

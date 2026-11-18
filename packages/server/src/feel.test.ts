@@ -343,3 +343,11 @@ test('errorNudge: the edit tools\' bad-input errors get the fix-the-input nudge'
     assert.match(errorNudge('box_edit_file', why, 0, 'high', ['another route']), /Fix the input and call box_edit_file again/)
   }
 })
+
+test('recover: sign-in walls, questions and owner waits are not recoverable; plain failure reports are', async () => {
+  const { endsOnRecoverable, recoverNudge } = await import('./feel.js')
+  assert.equal(endsOnRecoverable('The browser is not open.'), true)
+  assert.equal(endsOnRecoverable('I need you to sign in to Google first.'), false)
+  assert.equal(endsOnRecoverable('It failed. Want me to try another way?'), false)
+  assert.match(recoverNudge('computer', 'The browser is not open. Use navigate first.'), /computer: The browser is not open\. Use navigate first\)/)
+})
