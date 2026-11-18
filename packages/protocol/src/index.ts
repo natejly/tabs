@@ -80,6 +80,14 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** In-app `claude auth login`: needsCode only while the CLI is waiting for a pasted code. */
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
+/** The coding engines a session can run on. Claude Code is the default; OpenCode is the plugin in plugins/opencode. */
+export const CODE_ENGINES = ['claude-code', 'opencode'] as const
+export type CodeEngineId = (typeof CODE_ENGINES)[number]
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode' }
+/** What a session's engine is called in copy; a record from before OpenCode has no engine. */
+export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
+/** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
+export interface OpenCodeStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** "Always allow" answers saved inside OpenCode: they skip its ask rules, so Boathouse refuses to run next to them until the owner clears them. */ saved?: number; /** The global default engine for new sessions. */ defaultEngine: CodeEngineId; enabled: boolean }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
@@ -473,6 +481,8 @@ export interface Agent {
   browserFallbackModel?: string
   /** Where Code mode (the `execute` tool) runs this Bot's scripts: 'mac' = a sandboxed Deno on the owner's Mac (default, needs no Bot computer), 'box' = inside the Bot's computer (needs the Bot computers plugin). Missing = 'mac'. */
   codeRunsOn?: CodeRunsOn
+  /** Which coding engine this Bot's coding sessions run on. Missing = the global default (Settings > Models). */
+  codingEngine?: CodeEngineId
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
   skipPermissions?: boolean
   /** This chat's permission step as an Autonomy level (`chatStepPatch`); overrides the global level for this chat only. Cleared by a new chat. */
@@ -540,7 +550,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
   Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
-> & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
+> & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | '' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
 export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
@@ -2363,7 +2373,9 @@ export interface CodeSession {
   source: Initiator
   /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
   origin?: 'user' | 'agent'
-  /** From the SDK init message; what resume uses. */
+  /** The engine that runs it. Missing = 'claude-code' (every record from before OpenCode). */
+  engine?: CodeEngineId
+  /** From the SDK init message (OpenCode: its session id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
   /** A subprocess is attached (false after stop, idle close, crash or restart). */

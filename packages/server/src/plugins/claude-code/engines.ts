@@ -1,0 +1,41 @@
+import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { CodeEngineId } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { HttpError } from '../../util.js'
+import type { Rec } from './store.js'
+
+/**
+ * A coding engine other than Claude Code. It speaks the SDK's shape (an async stream of SDKMessage plus interrupt/close) so the runner, the cards, the approval
+ * gate and the Computer tab need no second code path. Registered by its own plugin (plugins/opencode); the runner only knows this interface.
+ */
+export interface CodeEngine {
+  id: CodeEngineId
+  /** The first message of a new session carries this instead of Claude Code's approval-card hint. */
+  hint: string
+  /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */
+  admit(ctx: Ctx): void
+  /** `options.canUseTool` is the approval gate and must be asked before any tool runs. */
+  query(ctx: Ctx, rec: Rec, o: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query
+  /** Is this pid one of the engine's own processes? Guards pid reuse when boot recovery reaps what a crashed server left behind. */
+  isProcess(pid: number): boolean
+}
+
+const engines = new Map<string, CodeEngine>()
+export const registerEngine = (e: CodeEngine): void => void engines.set(e.id, e)
+/** The engine a record runs on; undefined for Claude Code (the built-in path). */
+export const engineFor = (s: { engine?: CodeEngineId }): CodeEngine | undefined => (s.engine && s.engine !== 'claude-code' ? engines.get(s.engine) : undefined)
+
+type DefaultReader = (ctx: Ctx) => CodeEngineId | undefined
+let defaultReader: DefaultReader = () => undefined
+/** The plugin that owns the global default (Settings > Models) says what it is. */
+export const setDefaultEngineReader = (f: DefaultReader): void => void (defaultReader = f)
+
+/** The Bot's own choice, else the global default, else Claude Code. Throws when the chosen engine is not available: a session never silently runs on another engine. */
+export function pickEngine(ctx: Ctx, agentId: string): CodeEngineId {
+  const id = ctx.agents.get(agentId)?.codingEngine ?? defaultReader(ctx) ?? 'claude-code'
+  if (id === 'claude-code') return id
+  const e = engines.get(id)
+  if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in Settings > Models.`)
+  e.admit(ctx)
+  return id
+}
