@@ -72,8 +72,8 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
 
   const pidFile = join(repo, 'long.pid')
   writeFileSync(env.fakeScript, JSON.stringify({
-    ok: { match: 'cx-run-approve', tool: 'claude_code_start', input: { repo, prompt: 'SHELL: echo codex-approved > approved.txt && echo streamed-to-terminal', title: 'Codex approve', worktree: 'none' } },
-    long: { match: 'cx-run-long', tool: 'claude_code_start', input: { repo, prompt: `SHELL: echo $$ > ${pidFile}; sleep 300`, title: 'Codex long', worktree: 'none' } },
+    ok: { match: 'cx-run-approve', tool: 'code', input: { action: 'start', repo, prompt: 'SHELL: echo codex-approved > approved.txt && echo streamed-to-terminal', title: 'Codex approve', worktree: 'none' } },
+    long: { match: 'cx-run-long', tool: 'code', input: { action: 'start', repo, prompt: `SHELL: echo $$ > ${pidFile}; sleep 300`, title: 'Codex long', worktree: 'none' } },
   }))
   await page.locator(`.rail-bot[data-id="${bot}"]`).click()
   const sessions = async (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
