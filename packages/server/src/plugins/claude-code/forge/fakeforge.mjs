@@ -9,6 +9,7 @@ const d = process.env.FAKE_FORGE_DIR
 const name = path.basename(process.argv[1])
 const a = process.argv.slice(2)
 fs.appendFileSync(path.join(d, 'calls.log'), `${JSON.stringify([name, ...a])}\n`)
+fs.appendFileSync(path.join(d, 'cwds.log'), `${process.cwd()}\n`)
 const has = (f) => fs.existsSync(path.join(d, f))
 const read = (f) => fs.readFileSync(path.join(d, f), 'utf8')
 const out = (s) => { process.stdout.write(s); process.exit(0) }

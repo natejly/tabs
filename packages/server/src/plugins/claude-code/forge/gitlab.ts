@@ -1,9 +1,9 @@
-import { cliFor, createLine, errText, firstLine, host, isMissing, ref, REF, sub2 } from './cli.js'
+import { apiRule, cliFor, createLine, errText, firstLine, host, isMissing, ref, REF, sub2 } from './cli.js'
 import type { Forge, PrLookup, PrView, RuleResult } from './types.js'
 
 /** The only glab invocations the server can make. `mr create` is never one of them: the worker runs that, and merge is never run from here. */
 export const glab = cliFor('glab', [
-  ['--version'], ['auth', 'status', '--hostname', host],
+  ['--version'], ['auth', 'status'], ['auth', 'status', '--hostname', host],
   ['mr', 'view', ref, '--output', 'json'],
 ], { NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false' })
 
@@ -33,7 +33,7 @@ export const gitlab: Forge = {
   async problem(remote) {
     try { await glab(['--version']) } catch (e) { return isMissing(e) ? 'glab is not installed. Install it with: brew install glab' : 'glab could not be run' }
     const h = remote?.host
-    try { await glab(h ? ['auth', 'status', '--hostname', h] : ['--version']) } catch { return `glab is not signed in${h ? ` to ${h}` : ''}. Sign in with: glab auth login${h ? ` --hostname ${h}` : ''}` }
+    try { await glab(h ? ['auth', 'status', '--hostname', h] : ['auth', 'status']) } catch { return `glab is not signed in${h ? ` to ${h}` : ''}. Sign in with: glab auth login${h ? ` --hostname ${h}` : ''}` }
   },
   async view(ref0, cwd, remote): Promise<PrLookup> {
     const r = glabRef(ref0, remote)
@@ -56,14 +56,16 @@ export const gitlab: Forge = {
   rule: glabRule,
 }
 
-/** Same classes as ghRule: reads allow, merge and account/release/settings commands ask (outward), the rest is gray. Creating is gray (not allow): it runs unasked only through the owner's start approval. */
+/** Same classes as ghRule, stricter where the CLI has more admin surface. Reads allow; merge, approve, account, secrets, runners, releases and any `repo` change ask (outward); creating is gray (it runs unasked only through the owner's start approval). */
 function glabRule(a: string[]): RuleResult | undefined {
   const [grp, act] = sub2(a)
   if (!grp) return { r: 'gray', why: 'glab with a leading flag' }
-  if (grp === 'api') return a.some((x, n) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[n + 1] ?? '') || /^(-f|-F|--field|--raw-field|--input)$/.test(x)) ? { r: 'ask', why: 'glab api write', out: true } : { r: 'allow', why: 'glab api GET' }
+  const ask = (why: string): RuleResult => ({ r: 'ask', why, out: true })
+  if (grp === 'api') return apiRule('glab', a.slice(1))
   if (grp === 'mr' && ['view', 'list', 'diff'].includes(act ?? '')) return { r: 'allow', why: `glab mr ${act}` }
   if (grp === 'ci' && ['status', 'view', 'list', 'get'].includes(act ?? '')) return { r: 'allow', why: `glab ci ${act}` }
-  if (['issue', 'repo'].includes(grp) && ['view', 'list'].includes(act ?? '')) return { r: 'allow', why: `glab ${grp} ${act}` }
-  if (['auth', 'release', 'variable', 'token', 'ssh-key', 'gpg-key', 'config', 'alias', 'deploy-key', 'cluster'].includes(grp) || (grp === 'mr' && ['merge', 'approve', 'revoke'].includes(act ?? ''))) return { r: 'ask', why: `glab ${grp} ${act ?? ''} is outward-facing`.trim(), out: true }
+  if (grp === 'issue' && ['view', 'list'].includes(act ?? '')) return { r: 'allow', why: `glab issue ${act}` }
+  if (grp === 'repo') return ['view', 'list'].includes(act ?? '') ? { r: 'allow', why: `glab repo ${act}` } : ask(`glab repo ${act ?? ''} changes the repository`.trim())
+  if (['auth', 'release', 'variable', 'token', 'ssh-key', 'gpg-key', 'config', 'alias', 'deploy-key', 'cluster', 'securefile', 'runner', 'runner-controller', 'stack', 'incident', 'user', 'duo', 'mcp'].includes(grp) || (grp === 'mr' && ['merge', 'accept', 'approve', 'revoke'].includes(act ?? ''))) return ask(`glab ${grp} ${act ?? ''} is outward-facing`.trim())
   return { r: 'gray', why: `glab ${grp} ${act ?? ''}`.trim() }
 }

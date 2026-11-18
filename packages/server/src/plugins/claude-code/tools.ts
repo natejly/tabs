@@ -1,6 +1,6 @@
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeEngineId, CodeEvent } from '@boathouse/protocol'
+import type { CodeEngineId, CodeEvent, CodeForge } from '@boathouse/protocol'
 import { z } from 'zod'
 import { CODE_ENGINE_LABELS } from '@boathouse/protocol'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
@@ -12,7 +12,7 @@ import { engineFor, pickEngine } from './engines.js'
 import { pickSession, readIntent } from './intent.js'
 import { contractFor } from './ship.js'
 import { git } from './git.js'
-import { forgeProblem } from './forge/index.js'
+import { forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
 import { measuredLine, prLine } from './facts.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
 import { config, events, sessions, type Rec } from './store.js'
@@ -47,11 +47,11 @@ const row = (s: Rec): string => {
   const brief = s.lastBrief ? `brief: "${s.lastBrief.replace(/\s+/g, ' ').slice(0, 120)}"` : ''
   return `${s.id} · ${s.title} · ${s.state} · ${cost(s)}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
 }
-type Preview = { mode?: string; base?: string; why?: string }
+type Preview = { mode?: string; base?: string; why?: string; forge?: CodeForge }
 /** What approving the start card authorises, in plain words (empty when the repo is not known yet). */
 const shipSentence = (i: Record<string, unknown>): string => {
   const p = i.shipPreview as Preview | undefined
-  return !p ? '' : p.mode === 'pr' ? ` It may push its own task branch (${String(i.branch)}) and open a pull request into ${p.base}. Nothing else is pushed.` : ` It works on its own task branch (${String(i.branch)}) and pushes nothing: ${p.why}.`
+  return !p ? '' : p.mode === 'pr' ? ` It may push its own task branch (${String(i.branch)}) and open ${p.forge && p.forge !== 'github' ? `a ${forgeOf(p.forge).noun} on ${forgeOf(p.forge).label} (${forgeOf(p.forge).cli})` : 'a pull request'} into ${p.base}. Nothing else is pushed.` : ` It works on its own task branch (${String(i.branch)}) and pushes nothing: ${p.why}.`
 }
 /** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
 const startApproved = new Set<string>()
@@ -127,8 +127,9 @@ export const codeTools: ToolDef[] = [
       const w = opt(q.worktree)
       if (!repo || opt(q.resume) || (w && w !== 'new')) return mapped
       const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60), config(c.ctx).branchPrefix)
-      const why = await git(repo.path, ['remote', 'get-url', 'origin']).then((url) => forgeProblem(url, repo.forge), () => 'There is no origin remote')
-      return { ...mapped, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
+      const url = await git(repo.path, ['remote', 'get-url', 'origin']).catch(() => undefined)
+      const why = url === undefined ? 'There is no origin remote' : await forgeProblem(url, repo.forge)
+      return { ...mapped, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}`, ...(forgeKindFor(url, repo.forge) !== 'github' ? { forge: forgeKindFor(url, repo.forge) } : {}) } }
     },
     summary: (i, x) => {
       const act = actionOf(i)

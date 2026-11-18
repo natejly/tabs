@@ -25,7 +25,7 @@ export async function ghProblem(): Promise<string | undefined> {
   try { await gh(['auth', 'status']) } catch { return 'gh is not signed in' }
 }
 
-export interface PrView { url: string; number: number; state: 'open' | 'merged' | 'closed'; draft: boolean; head?: string; checks: 'pending' | 'passed' | 'failed' | 'none' }
+export interface PrView { url: string; number: number; state: 'open' | 'merged' | 'closed'; draft: boolean; head?: string; checks: 'pending' | 'passed' | 'failed' | 'none' | 'unknown' }
 const BAD = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])
 const GOOD = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED'])
 /** statusCheckRollup items are CheckRuns (status/conclusion) or commit statuses (state). */

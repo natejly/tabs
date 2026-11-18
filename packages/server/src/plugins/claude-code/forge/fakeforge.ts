@@ -10,6 +10,8 @@ export interface FakeForge {
   dir: string
   /** Every spawned program with its argv, e.g. ['glab', 'mr', 'view', '7', '--output', 'json']. */
   calls(): string[][]
+  /** The folder each call ran in, in order. */
+  cwds(): string[]
   signedOut(): void
   noExtension(): void
   offline(): void
@@ -32,6 +34,7 @@ export function fakeForge(): FakeForge {
   return {
     dir,
     calls: () => { try { return fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as string[]) } catch { return [] } },
+    cwds: () => { try { return fs.readFileSync(path.join(dir, 'cwds.log'), 'utf8').split('\n').filter(Boolean).map((c) => fs.realpathSync(c)) } catch { return [] } },
     signedOut: () => put('signedout', ''), noExtension: () => put('noext', ''), offline: () => put('offline', ''),
     pr: (ref, j) => put(`pr-${key(ref)}.json`, j), azList: (b, j) => put(`list-${key(b)}.json`, j), teaList: (j) => put('tealist.json', j), teaLogins: (j) => put('logins.json', j),
     install(mode = 'all') {
