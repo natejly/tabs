@@ -79,7 +79,7 @@ test('upgrade: a plan that grew two cards keeps both; the next update lands on t
     const cards = () => [...c.tx.page('main', undefined, 200, 's-old-main')].filter((e) => e.body.kind === 'plan')
     assert.equal(cards().length, 2)
     c.agents.update('main', { currentSessionId: 's-old-main' } as never)
-    c.settings.put({ autonomyOverride: true, assistant: { decide: false } })
+    c.settings.put({ autonomyOverride: true, assistant: { decide: false } }, 'owner')
     await c.loop.sendPrompt({ agentId: 'main', messageId: 'u1', text: 'carry on', initiator: 'user' })
     await c.loop.idle('main')
     const after = cards().map((e) => e.body.kind === 'plan' ? e.body.todos.map((t) => t.status) : [])

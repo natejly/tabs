@@ -30,7 +30,7 @@ const sign = (rec: Rec, k: crypto.KeyPairKeyObjectResult = ed, keyId = idOf(spki
   const files = fromFolder(rec, true)
   return { ...rec, [SIGNATURE]: JSON.stringify(signFiles(files, pem(k.privateKey), keyId)) }
 }
-const mk = () => { const m = makeCtx(new FakeClaude([])); m.ctx.settings.put({ allowUnsignedPlugins: DEFAULT_SETTINGS.allowUnsignedPlugins }); return { ...m, id: 'pkg:acme-research' } } // makeCtx opts in for the older suites; here the product default applies
+const mk = () => { const m = makeCtx(new FakeClaude([])); m.ctx.settings.put({ allowUnsignedPlugins: DEFAULT_SETTINGS.allowUnsignedPlugins }, 'owner'); return { ...m, id: 'pkg:acme-research' } } // makeCtx opts in for the older suites; here the product default applies
 const origin = { kind: 'local' as const, value: 'test' }
 const refused = (fn: () => unknown, re: RegExp, status = 400) => assert.throws(fn, (e) => e instanceof HttpError && e.status === status && re.test(e.message))
 const stagedDirs = (t: ReturnType<typeof mk>) => { const d = path.join(t.root, 'packages', '.staging'); return fs.existsSync(d) ? fs.readdirSync(d) : [] }
@@ -82,7 +82,7 @@ test('signed package stages, installs and is ready with the unsigned switch off 
 
 test('a file changed after signing is refused even with the switch on; nothing is staged', () => {
   const t = mk()
-  t.ctx.settings.put({ allowUnsignedPlugins: true })
+  t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const rec = sign(goodFolder())
   rec['guide.md'] = (rec['guide.md'] ?? '') + ' tampered'
   refused(() => stage(t.ctx, { files: fromFolder(rec, true), origin }), /signature check failed: the files do not match the signature/)
@@ -91,7 +91,7 @@ test('a file changed after signing is refused even with the switch on; nothing i
 
 test('a zip altered after signing is refused and nothing is staged', () => {
   const t = mk()
-  t.ctx.settings.put({ allowUnsignedPlugins: true })
+  t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const rec = sign(goodFolder())
   const zip = makeZip(Object.entries(rec).map(([name, data]) => ({ name, data, store: true })))
   const at = zip.indexOf(Buffer.from('Acme'))
@@ -103,7 +103,7 @@ test('a zip altered after signing is refused and nothing is staged', () => {
 
 test('wrong key, unknown key id and algorithm mismatch are refused', () => {
   const t = mk()
-  t.ctx.settings.put({ allowUnsignedPlugins: true })
+  t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const go = (rec: Rec, re: RegExp) => refused(() => stage(t.ctx, { files: fromFolder(rec, true), origin }), re)
   go(sign(goodFolder(), other, EDK.id), /signature is not valid/) // another key claiming a trusted id
   go(sign(goodFolder(), other), /key Boathouse does not trust/)
@@ -118,14 +118,14 @@ test('wrong key, unknown key id and algorithm mismatch are refused', () => {
 test('unsigned: refused with the switch off, installs with it on, and turning it off again disables it', async () => {
   const t = mk()
   refused(() => stage(t.ctx, { files: fromFolder(goodFolder(), true), origin }), /not signed by Boathouse.*Allow unsigned plugins/)
-  t.ctx.settings.put({ allowUnsignedPlugins: true })
+  t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const row = await doInstall(t, goodFolder())
   assert.equal(row.signature, undefined)
   setOff(t.ctx, t.id, false)
   assert.equal(status(t).state, 'ready')
   const skill = t.ctx.skills.list()[0]!
   assert.equal(t.ctx.plugins.skillOk(skill), true)
-  t.ctx.settings.put({ allowUnsignedPlugins: false })
+  t.ctx.settings.put({ allowUnsignedPlugins: false }, 'owner')
   const st = status(t)
   assert.equal(st.state, 'error')
   assert.match(st.state === 'error' ? st.error : '', /Unsigned plugin\. Turn on "Allow unsigned plugins"/)
@@ -134,9 +134,9 @@ test('unsigned: refused with the switch off, installs with it on, and turning it
 
 test('install re-checks the policy: a staged package is refused after the switch goes off or its signature is touched', async () => {
   const t = mk()
-  t.ctx.settings.put({ allowUnsignedPlugins: true })
+  t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const s = stage(t.ctx, { files: fromFolder(goodFolder(), true), origin })
-  t.ctx.settings.put({ allowUnsignedPlugins: false })
+  t.ctx.settings.put({ allowUnsignedPlugins: false }, 'owner')
   await assert.rejects(() => install(t.ctx, s.token!, s.preview.sha256), /not signed by Boathouse/)
   const signed = stage(t.ctx, { files: fromFolder(sign(goodFolder()), true), origin })
   const dir = fs.readdirSync(path.join(t.root, 'packages', '.staging')).map((n) => path.join(t.root, 'packages', '.staging', n)).find((d) => fs.existsSync(path.join(d, SIGNATURE)))!
@@ -166,7 +166,7 @@ test('an installed signed package whose key stops being trusted shows a signatur
 
 test('Claude Code plugin: mapped, unsupported parts listed, installs and the skill exists', async () => {
   const t = mk()
-  t.ctx.settings.put({ allowUnsignedPlugins: true })
+  t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const s = stage(t.ctx, { files: unzip(claudeZip(), true), origin })
   const p = s.preview
   assert.equal(p.format, 'claude-code')

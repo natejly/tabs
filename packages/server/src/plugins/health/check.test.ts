@@ -102,7 +102,7 @@ const quiet = () => {
   delete process.env.CLAUDE_KEY
   const m = makeCtx(Object.assign(new FakeClaude([]), { runsUnattended: (model: string, src: string) => !(/haiku/.test(model) && src !== 'user') }))
   addMac(m.ctx)
-  m.ctx.settings.put({ reviewerModel: 'anthropic:claude-haiku-4-0' }) // the Background model refuses too, so a refusing Bot has nowhere to fall back to
+  m.ctx.settings.put({ reviewerModel: 'anthropic:claude-haiku-4-0' }, 'owner') // the Background model refuses too, so a refusing Bot has nowhere to fall back to
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: (main.plugins ?? []).filter((p) => p !== 'google') })
   const pass = (b: { claude: boolean } = bins) => publishHealth(m.ctx, collectHealth(m.ctx, b))

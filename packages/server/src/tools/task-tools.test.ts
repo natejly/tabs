@@ -229,7 +229,7 @@ import { guardTiming } from '../claude.js'
 function fgTask(claude: FakeClaude, settings?: Record<string, unknown>) {
   const { ctx, cleanup } = makeCtx(claude)
   const agent = ctx.agents.ensureMain()
-  if (settings) ctx.settings.put(settings as never)
+  if (settings) ctx.settings.put(settings as never, 'owner')
   const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal } as unknown as ToolCtx
   const run = () => taskTools.find((t) => t.name === 'task')!.run({ description: 'dig', prompt: 'do it', background: false }, c)
   return { ctx, agent, run, cleanup }
@@ -345,7 +345,7 @@ test('foreground task and ask_bot are exempt from the loop tool deadline; spawn_
 import { routeJob } from '../routing.js'
 
 const withModels = (ctx: ReturnType<typeof makeCtx>['ctx']) =>
-  ctx.settings.put({ customProviders: [{ id: 'stub-lab', name: 'Stub', baseUrl: 'http://127.0.0.1:9/v1', keyRef: 'custom:stub-lab', models: ['alpha', 'beta'] }] })
+  ctx.settings.put({ customProviders: [{ id: 'stub-lab', name: 'Stub', baseUrl: 'http://127.0.0.1:9/v1', keyRef: 'custom:stub-lab', models: ['alpha', 'beta'] }] }, 'owner')
 
 function modelRig() {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))

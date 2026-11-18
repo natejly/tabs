@@ -50,11 +50,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 
 /* ---------- row grammar: settings and lists ---------- */
 .settings-page > .sec > :not(.sec-title) { position: relative; border-bottom-width: 0; border-radius: 0; }
-.settings-page > .sec > .sec-title + * { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.settings-page > .sec > :is(.sec-title, .sec-head) + * { border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .settings-page > .sec > :last-child { border-bottom-width: 1px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
-.settings-page > .sec > .sec-title + :last-child { border-radius: var(--radius-md); }
-.settings-page > .sec > :not(.sec-title):not(.sec-title + *)::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--border); } /* hairline full-bleed inside the card */
-:root:not([data-theme='light']) .settings-page > .sec > :not(.sec-title):not(.sec-title + *)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.settings-page > .sec > :is(.sec-title, .sec-head) + :last-child { border-radius: var(--radius-md); }
+.settings-page > .sec > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--border); } /* hairline full-bleed inside the card */
+:root:not([data-theme='light']) .settings-page > .sec > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
 
 .list > li, .list-item { min-height: 56px; padding: calc(var(--s-3) + 2px) var(--s-4); position: relative; }
 .list > li + li, .list-item + .list-item { border-top: 0; }

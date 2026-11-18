@@ -59,7 +59,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.put('/api/pkgs/catalog', async (c) => {
     const { repo } = z.object({ repo: z.string().max(300) }).parse(await c.req.json())
     if (repo.trim()) parseRepo(repo)
-    ctx.settings.put({ pluginCatalog: repo.trim() })
+    ctx.settings.put({ pluginCatalog: repo.trim() }, 'owner')
     ctx.audit.log('pkg_catalog_set', undefined, { repo: repo.trim() })
     return c.json({ repo: repo.trim() })
   })
