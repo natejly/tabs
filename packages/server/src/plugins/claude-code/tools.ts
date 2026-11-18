@@ -67,6 +67,9 @@ const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo,
 
 /** The takeover class. `_takeover` is what `destructive` reads; `_sensitive: 'send'` is how a per-call Skip floor reaches the gate (kernel skipFloor honours only send and payment), so Skip permissions still raise the card. ponytail: a 'takeover' floor in feel.ts would be cleaner (core). */
 const TAKEOVER = { _takeover: true, _sensitive: 'send' } as const
+/** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
+const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
+const decidesSentence = (who: string): string => `${who} decides what it asks before running commands or editing; Boathouse can't stop them beforehand.`
 const ACTIONS = ['start', 'message', 'finish', 'stop', ...CODE_CONTROL_ACTIONS] as const
 type Action = (typeof ACTIONS)[number]
 const actionOf = (i: Record<string, unknown>): Action => {
@@ -131,7 +134,7 @@ export const codeTools: ToolDef[] = [
     parentOnly: true,
     outboundWhenTainted: true, // ponytail: gated only once tainted (an always-outbound call would card every owner start)
     taintGate: (i) => i.action !== 'stop' && i.action !== 'take' && i.action !== 'give', // stopping and moving control carry nothing out
-    destructive: (i) => i._takeover === true, // taking a session the owner drives: always one card, never waived by Skip, Act on its own or a tainted turn (same class as take_owner_tab)
+    destructive: (i) => i._takeover === true || i._agentDecides === true, // a start on an engine that does not enforce asking is the same class: one card in every mode.   taking a session the owner drives: always one card, never waived by Skip, Act on its own or a tainted turn (same class as take_owner_tab)
     surface: (i) => (i.action === 'stop' || i.action === 'give' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
     description: "Coding sessions on the owner's Mac, run and steered by language. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay), take and give (control: the owner may take any session over in its tab, and while they drive it message, finish and stop from you are refused; you give a session to the owner, and take it back only when they ask, which needs their one approval). repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
     properties: {
@@ -150,7 +153,7 @@ export const codeTools: ToolDef[] = [
     // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR. Anything unclear is refused here, before a card.
     async prepare(i, c) {
       const act = actionOf(i)
-      const { _sensitive: _never, _takeover: _no, _holder: _nh, ...clean } = i // the model never supplies the takeover class
+      const { _sensitive: _never, _takeover: _no, _holder: _nh, _agentDecides: _ad, ...clean } = i // the model never supplies the takeover class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
         notDriving(c, s)
@@ -179,11 +182,12 @@ export const codeTools: ToolDef[] = [
       const mapped = { ...rest, engine: eng, ...(it.model ? { model: it.model } : {}), ...(it.effort ? { effort: it.effort } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}) }
       const repo = 'repo' in r0 ? r0.repo : undefined
       const w = opt(q.worktree)
+      const mark = engineFor({ engine: eng })?.enforcesAsk === false ? AGENT_DECIDES : {}
       if (repo) noClash(c, startCwd(repo.path, w, opt(q.resume)), opt(q.resume)) // the same default create() uses
-      if (!repo || opt(q.resume) || (w && w !== 'new')) return mapped
+      if (!repo || opt(q.resume) || (w && w !== 'new')) return { ...mapped, ...mark }
       const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60), config(c.ctx).branchPrefix)
       const why = await git(repo.path, ['remote', 'get-url', 'origin']).then(() => ghProblem(), () => 'There is no origin remote')
-      return { ...mapped, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
+      return { ...mapped, ...mark, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
     },
     summary: (i, x) => {
       const act = actionOf(i)
@@ -193,7 +197,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}`
       if (act === 'finish') return `Finish coding session ${String(i.about ?? i.session)}: commit, push its task branch and open the pull request when allowed`
       const label = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
-      return `Start ${label} in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
+      return `Start ${label} in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(typeof i.model === 'string' && i.model ? i.model : label)}` : ''}${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
     },
     detail: (i) => { const { shipPreview: _p, action, ...rest } = i; return action === 'start' ? `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() : String(i.prompt ?? '') },
     approved(i) { if (i.action === 'start') { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },
@@ -229,6 +233,8 @@ export const codeTools: ToolDef[] = [
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const prompt = str(i.prompt, 'prompt')
       const engine = opt(i.engine) as CodeEngineId | undefined // already mapped by prepare; a direct call (owner click, test) is read the same way
+      const eff = engine ?? pickEngine(c.ctx, c.t.agent.id)
+      if (engineFor({ engine: eff })?.enforcesAsk === false && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[eff])} Starting it needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, never a flag prepare set
       const brief = { prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), effort: opt(i.effort) as Rec['effort'], engine, resume }
       const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
       if ('ask' in r) return `Not started: ${r.ask}`
