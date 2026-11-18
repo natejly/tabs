@@ -58,7 +58,7 @@ test('removed settings are not rows, but search says where they went', () => {
   assert.ok(searchRemoved('backup model').length > 0)
   assert.deepEqual(searchRemoved('zzzzqq'), [])
   assert.ok(REMOVED_SETTINGS.length >= 10)
-  // 145 rows survive: 185 before, minus 20 removed and 21 merged
-  assert.equal(SETTINGS_REGISTRY.length, 145)
-  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 60)
+  // 145 rows survived the cuts (185 before, minus 20 removed and 21 merged); the OpenCode engine, model-page and per-provider rows since then make 150
+  assert.equal(SETTINGS_REGISTRY.length, 150)
+  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 63) // was 60: Main and Background model rows, per-provider defaults, the OpenCode engine
 })

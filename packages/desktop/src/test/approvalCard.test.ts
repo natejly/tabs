@@ -14,17 +14,18 @@ const html = (a: A, dev = false, extra: Record<string, unknown> = {}) => renderT
 const P: Presentation = { title: 'Archive 2 emails', summary: 'Moves them out of the inbox.', items: [{ icon: 'mail', primary: 'Hello there', secondary: 'a@b.example', meta: 'Oct 3' }, { icon: 'weird', primary: 'Second' }] }
 
 test('renders title, summary, items with secondary and meta, and the actions', () => {
-  const h = html(mk(P, { grant: true, toolName: 'gmail_archive' }))
+  const h = html(mk(P, { grant: true, toolName: 'gmail_archive' }), false, { detailsOpen: true })
   for (const t of ['Archive 2 emails', 'Moves them out', 'Hello there', 'a@b.example', 'Oct 3', 'Second', 'Approve', 'Not now', 'Always allow']) assert.ok(h.includes(t), t)
   assert.ok(!h.includes('Server title'))
 })
 
 test('raw JSON is hidden outside Dev mode and collapsed inside it', () => {
-  assert.ok(!html(mk(P)).includes('raw'))
-  const t = html(mk(P), true)
-  assert.ok(t.includes('<summary>Details</summary>') && t.includes('&quot;raw&quot;'), 'one Details disclosure holds the raw JSON')
+  assert.ok(!html(mk(P), false, { detailsOpen: true }).includes('raw'))
+  const t = html(mk(P), true, { detailsOpen: true })
+  assert.ok(t.includes('approval-details-toggle') && t.includes('&quot;raw&quot;'), 'one Details disclosure holds the raw JSON')
+  assert.equal((t.match(/approval-details-toggle/g) ?? []).length, 1, 'one disclosure')
   assert.ok(!t.includes('Technical details'), 'no second disclosure')
-  assert.ok(!/<details[^>]* open/.test(t))
+  assert.ok(html(mk(P), true).includes('aria-expanded="false"') && !html(mk(P), true).includes('&quot;raw&quot;'), 'closed until opened (the body is lazy)')
 })
 
 test('markup in a subject renders as literal text', () => {
@@ -34,7 +35,7 @@ test('markup in a subject renders as literal text', () => {
 })
 
 test('warning shows; Details field sits in a closed disclosure; Command and Change are blocks', () => {
-  const h = html(mk({ title: 'T', warning: 'Came from the web', fields: [{ label: 'Command', value: 'ls\nrm x' }, { label: 'Change', value: '+new\n-old' }, { label: 'Details', value: 'deep info' }] }))
+  const h = html(mk({ title: 'T', warning: 'Came from the web', fields: [{ label: 'Command', value: 'ls\nrm x' }, { label: 'Change', value: '+new\n-old' }, { label: 'Details', value: 'deep info' }] }), false, { detailsOpen: true })
   assert.ok(h.includes('pres-warning') && h.includes('Came from the web'))
   assert.ok(/<details class="pres-details"><summary>Details<\/summary>.*deep info/.test(h))
   assert.ok(h.includes('pres-line add') && h.includes('pres-line del'))
@@ -43,15 +44,15 @@ test('warning shows; Details field sits in a closed disclosure; Command and Chan
 
 test('long lists and values offer show more', () => {
   const items = Array.from({ length: 8 }, (_, i) => ({ icon: 'file', primary: `f${i}` }))
-  const h = html(mk({ title: 'T', items, fields: [{ label: 'Command', value: Array.from({ length: 12 }, (_, i) => `l${i}`).join('\n') }] }))
+  const h = html(mk({ title: 'T', items, fields: [{ label: 'Command', value: Array.from({ length: 12 }, (_, i) => `l${i}`).join('\n') }] }), false, { detailsOpen: true })
   assert.ok(h.includes('f4') && !h.includes('f5') && h.includes('Show all 8'))
   assert.ok(h.includes('Show 4 more lines'), 'the Details block still clamps at 8 lines')
   assert.ok(/approval-preview-text[^"]*clamp/.test(h) && h.includes('Show all</button>'), 'the inline preview clamps at 4 lines with Show all')
 })
 
 test('no presentation falls back to the old card', () => {
-  const h = html(mk(undefined, { detail: 'cmd: ls' }))
-  assert.ok(h.includes('Server title') && h.includes('cmd: ls') && h.includes('<summary>Details</summary>') && h.includes('Old summary'))
+  const h = html(mk(undefined, { detail: 'cmd: ls' }), false, { detailsOpen: true })
+  assert.ok(h.includes('Server title') && h.includes('cmd: ls') && h.includes('approval-details-toggle') && h.includes('Old summary'))
   assert.ok(html(mk(undefined, { detail: '' })).includes('Old summary'))
 })
 
@@ -66,7 +67,7 @@ test('audit helpers: one-liner and shape check', () => {
 test('a Bot item shows that Bot (avatar, name, role); an unknown Bot id falls back to the icon', () => {
   const bot = { id: 'b1', name: 'Budget', color: '#34b36b', kind: 'bot' } as never
   const p: Presentation = { title: 'Ask Budget?', items: [{ icon: 'bot', primary: 'Budget', secondary: 'Spending tracker', bot: 'b1' }, { icon: 'bot', primary: 'Ghost', bot: 'nope' }] }
-  const h = html(mk(p), false, { agents: [bot] })
+  const h = html(mk(p), false, { agents: [bot], detailsOpen: true })
   assert.ok(h.includes('Budget') && h.includes('Spending tracker') && h.includes('Ghost'))
   assert.equal((h.match(/class="pres-icon"><svg(?! class="crewmate)/g) ?? []).length, 1, 'only the unknown Bot gets the icon')
 })
@@ -117,7 +118,7 @@ test('a resolved calendar card keeps its time on the one muted line', () => {
 test('intent shows above the raw command and leads the auto-review line', async () => {
   const { resolvedLine } = await import('../renderer/src/components/entries/ApprovalCardView')
   const a = mk(undefined, { surface: 'host_shell', detail: 'ls -la', intent: 'List files to find the settings code' })
-  const h = html(a)
+  const h = html(a, false, { detailsOpen: true })
   assert.ok(h.indexOf('List files to find') > -1 && h.indexOf('List files to find') < h.indexOf('ls -la'))
   assert.equal(resolvedLine({ ...a, status: 'auto_approved', reason: 'read-only' }, 'auto_approved', 'Wren'), 'Auto-approved: List files to find the settings code — read-only')
   assert.ok(!html(mk(undefined, { detail: 'ls' })).includes('approval-intent'))
@@ -196,7 +197,7 @@ test('summary line carries the recipients or the path once', () => {
 })
 
 test('a pending write shows its content inline and keeps the full table in Details', () => {
-  const h = html(mk({ title: 'T', fields: [{ label: 'Path', value: 'ux.txt' }, { label: 'Content', value: 'hello world' }] }))
+  const h = html(mk({ title: 'T', fields: [{ label: 'Path', value: 'ux.txt' }, { label: 'Content', value: 'hello world' }] }), false, { detailsOpen: true })
   assert.ok(h.includes('approval-preview-text') && h.includes('hello world'))
-  assert.ok(h.includes('<summary>Details</summary>') && h.includes('pres-field'))
+  assert.ok(h.includes('approval-details-toggle') && h.includes('pres-field'))
 })
