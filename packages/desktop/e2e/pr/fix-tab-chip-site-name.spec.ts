@@ -63,7 +63,7 @@ test('the active tab is favicon and site name (no path, no reload); the × has i
   const tabs = await rail.locator('.bs-tab').all()
   const [t0, t1] = [(await tabs[0]!.boundingBox())!, (await tabs[1]!.boundingBox())!]
   expect(Math.round(t1.x - (t0.x + t0.width))).toBe(6) // between chips
-  const last = (await tabs.at(-1)!.boundingBox())!, plus = (await rail.locator('.bs-new').boundingBox())!
-  expect(Math.round(plus.x - (last.x + last.width))).toBe(8) // between the last chip and the +
+  const last = (await tabs.at(-1)!.boundingBox())!, plus = (await rail.locator('.stage-open').boundingBox())!
+  expect(Math.round(plus.x - (last.x + last.width))).toBe(8) // between the last chip and Open
   await shot('newtab-chip-hover')
 })

@@ -58,8 +58,8 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   // a chat or file is never a tab
   await expect(page.locator('.bs-tab[data-kind="file"], .bs-tab[data-kind="canvas"]')).toHaveCount(0)
 
-  // + opens the Open box into a new page
-  await page.getByRole('button', { name: 'New tab' }).click()
+  // Open (after the last tab) opens the Open box into a new page
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
   { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page)
   await expect(tabs(page)).toHaveCount(4)
@@ -270,7 +270,7 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   await expect(page.locator('.bt-toolbar')).toBeVisible()
   await expect(page.locator('.stage-item[data-bot="' + A.id + '"][data-kind="botweb"]:not(.kept)')).toBeVisible()
 
-  // Switch to B: A's page leaves the strip and the Stage; the empty Browser state shows; A's page stays reachable under "Bots are using".
+  // Switch to B: A's page leaves the strip and the Stage; the empty Browser state shows; A's page comes back with A (below).
   await rail(B.id).click()
   if (vp.width > 1000) await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible() // at 900 the Stage has the whole window
   await expect(stage).toHaveAttribute('data-stage', 'on') // the Stage stays open
@@ -312,7 +312,7 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   await expect(stage).toHaveAttribute('data-stage', 'off')
 })
 
-test('focus stays in the Open box and the hand-off sheet; the switcher never runs under Open', async ({ page }) => {
+test('focus stays in the Open box and the hand-off sheet; Open never runs under the controls', async ({ page }) => {
   test.setTimeout(120_000)
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
@@ -322,13 +322,13 @@ test('focus stays in the Open box and the hand-off sheet; the switcher never run
   await expect(box.getByRole('combobox')).toBeFocused()
   for (let i = 0; i < 4; i++) await page.keyboard.press(i % 2 ? 'Shift+Tab' : 'Tab')
   await expect(box.getByRole('combobox')).toBeFocused()
-  // a file with a long name makes the switcher wide: it gives way, Open keeps its place
+  // a file with a long name makes a wide tab: the strip gives way, Open keeps its place
   await box.getByRole('combobox').fill('extra-2')
   await box.getByRole('option').filter({ hasText: 'extra-2.md' }).click()
-  const plus = page.locator('.top-rail .bs-new'), layout = page.locator('.top-rail .tr-layout')
-  await expect(plus).toBeVisible()
-  const a = (await plus.boundingBox())!, b = (await layout.boundingBox())!
-  expect(a.x + a.width).toBeLessThanOrEqual(b.x + 0.5) // + keeps its place left of the controls
+  const layoutBtn = page.locator('.top-rail .tr-layout'), open = page.locator('.top-rail .stage-open')
+  const a = (await layoutBtn.boundingBox())!, b = (await open.boundingBox())!
+  expect(b.x + b.width).toBeLessThanOrEqual(a.x + 0.5) // Open sits after the last tab and never runs under the controls on the right
+  expect(b.width).toBeGreaterThanOrEqual(32)
   // the hand-off sheet: Tab and Shift+Tab wrap inside it
   await newPage(page)
   await gotoUrl(page, `http://127.0.0.1:${port}/`)

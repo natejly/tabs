@@ -5,6 +5,7 @@ import { replaceItem, type StageItem } from '../lib/stage'
 import { forgetWeb, handedSiteOf, isHanded, markHanded, newWebTab } from '../lib/webTab'
 import { takeBack as takeBackLogin } from '../lib/handOff'
 import { api } from '../api'
+import { previewLabel } from '../../../shared/previewUrl'
 import { botWebEntry, botWebHeld } from '../lib/botWeb'
 import { feedSend, feedStateOf } from '../lib/browserFeed'
 import { askConfirm } from '../ui'
@@ -46,7 +47,7 @@ function ItemView({ tab, close, setDirty }: TabViewProps) {
   const [expanded, setExpanded] = useState(false)
   useDirtyEvent(tab.item?.type === 'file' ? tab.item.id : undefined, setDirty)
   if (!tab.item) return null
-  return <div className="wb-item"><ExpandableViewer item={tab.item} expanded={expanded} onExpand={setExpanded} onClose={close} /></div>
+  return <div className="wb-item"><ExpandableViewer inTab item={tab.item} expanded={expanded} onExpand={setExpanded} onClose={close} /></div>
 }
 
 function Preview(p: TabViewProps) {
@@ -80,7 +81,7 @@ function FileTab(p: TabViewProps) {
   if (!item || item.type !== 'file') return <ItemView {...p} />
   // ItemView listens for files itself; this branch needs its own listener
 
-  const v = <FileReview fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} />
+  const v = <FileReview inTab fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} />
   return <div className="wb-item">{expanded ? <FullView onEscape={() => setExpanded(false)}>{v}</FullView> : v}</div> // Expand fills the window (the review editor alone ignored `expanded`; unsaved text comes back from its drafts)
 }
 registerTabKind({ kind: 'code', icon: 'terminal', title: (t) => t.title || 'Coding session', component: CodeTab })
@@ -88,7 +89,7 @@ registerTabKind({ kind: 'computer', icon: 'computer', title: (t) => t.title || '
 registerTabKind({ kind: 'subagent', icon: 'sparkle', title: (t) => t.title || 'Subagent', component: SubagentTab })
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'newtab', icon: 'plus', title: () => 'New tab', component: NewTabTab })
-registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
+registerTabKind({ kind: 'preview', icon: (t) => (t.item?.kind === 'file' ? 'file' : 'globe'), title: (t) => t.title || (t.item?.kind === 'file' ? 'Preview' : previewLabel(t.ref)), component: Preview })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => forgetWeb(t.ref) })
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
 async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {
