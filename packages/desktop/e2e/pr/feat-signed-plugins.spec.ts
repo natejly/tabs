@@ -36,7 +36,7 @@ test('review dialog for a Claude Code plugin shows Unsigned, Claude Code and wha
     '.claude-plugin/plugin.json': JSON.stringify({ name: 'hello-cc', version: '1.0.0', description: 'Says hello' }),
     'skills/hello/SKILL.md': '---\nname: hello\ndescription: Say hello\n---\nSay hello.',
     '.mcp.json': JSON.stringify({ mcpServers: { remote: { type: 'http', url: 'https://mcp.example.com/mcp' }, local: { command: 'node', args: ['x.js'] } } }),
-    'hooks/hooks.json': '{"hooks":{}}',
+    'hooks/hooks.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] } }), // an empty hooks file lists nothing since #905; a shell hook is listed, never run
   }
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.keyboard.press(`${MOD}+Shift+t`)
@@ -52,6 +52,7 @@ test('review dialog for a Claude Code plugin shows Unsigned, Claude Code and wha
   await expect(dlg.getByText('Claude Code plugin')).toBeVisible()
   const nl = dlg.getByRole('region', { name: 'Not loaded' })
   await expect(nl).toContainText('hooks/hooks.json')
+  await expect(nl).toContainText('runs a shell command')
   await expect(nl).toContainText('runs a local program')
   await page.screenshot({ path: `${SHOTS}/review-cc.png` })
   await page.keyboard.press('Escape')

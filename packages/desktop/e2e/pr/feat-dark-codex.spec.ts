@@ -45,7 +45,7 @@ test('only Light and Dark are offered, and picking one applies it', async ({ pag
   await openSettingsPage(page, 'Appearance')
   const group = page.getByRole('radiogroup', { name: 'Theme' })
   await expect(group.getByRole('radio')).toHaveCount(2)
-  await expect(group.getByRole('radio')).toHaveText(['Dark', 'Light'])
+  await expect(group.getByRole('radio')).toHaveText(['Light', 'Dark'])
   await expect(group.getByRole('radio', { name: 'Auto' })).toHaveCount(0)
   const other = theme === 'dark' ? 'light' : 'dark'
   try {

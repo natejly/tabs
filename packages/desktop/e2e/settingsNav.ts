@@ -9,7 +9,7 @@ export const PAGE_LABELS: Record<SettingsPage, string> = {
 /** Page ids removed from lib/nav.ts ALIASES (nothing in the app sends them now); specs still say them. Ids that moved onto the Bot are in BOT_IDS. */
 const LEGACY_IDS: Record<string, SettingsPage> = {
   autonomy: 'safety', approvals: 'safety', 'approvals&privacy': 'safety', approvalsprivacy: 'safety', privacyapprovals: 'safety', apps: 'connections', plugins: 'connections', devices: 'connections', providers: 'models', modelsaccounts: 'models',
-  system: 'advanced/server', server: 'advanced/server', computer: 'advanced/engines', computers: 'advanced/engines', enginesplugins: 'advanced/engines',
+  system: 'advanced/server', server: 'advanced/server', computer: 'advanced/engines', computers: 'advanced/engines', enginesplugins: 'advanced/engines', 'engines&plugins': 'advanced/engines',
   context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
   appearance: 'general', notifications: 'connections', 'advanced/voice': 'advanced/engines', loop: 'advanced/server', rawhealth: 'advanced/server', looplog: 'advanced/server', logs: 'advanced/server',
 }
@@ -60,9 +60,9 @@ export async function enableDevMode(page: Page): Promise<void> {
   if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
 }
 
-/** Open one Bot's editor (its rail menu, Edit) on a tab: where per-Bot memory, routines and spending live now. */
+/** Open one Bot's editor (its rail menu, Bot settings) on a tab: where per-Bot memory, routines and spending live now. */
 export async function openBotEditor(page: Page, botId: string, tab: 'General' | 'Proactivity' | 'Memory' | 'Routines' | 'Spending' = 'General'): Promise<void> {
   await page.locator(`.rail-bot[data-id="${botId}"]`).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   await page.getByRole('tab', { name: tab, exact: true }).click()
 }
