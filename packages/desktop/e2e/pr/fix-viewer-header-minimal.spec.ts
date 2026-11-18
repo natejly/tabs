@@ -136,7 +136,7 @@ async function newPage(page: Page) {
 test('Open follows the last tab in split, full, hidden and narrow; no separate +; panel icon when hidden', async ({ page, env, boot, theme, size }) => {
   const tag = `${size.width > 1000 ? 'large' : 'small'}-${theme}`
   const rail = page.locator('.top-rail')
-  const open = rail.getByRole('button', { name: 'Open', exact: true })
+  const open = rail.getByRole('button', { name: 'New tab', exact: true })
   await boot()
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   await newPage(page); await newPage(page)
@@ -144,7 +144,6 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
   const check = async (name: string) => {
     await page.waitForTimeout(500)
     await expect(rail.locator('.bs-new')).toHaveCount(0)
-    await expect(rail.getByRole('button', { name: 'New tab', exact: true })).toHaveCount(0)
     await expect(open).toHaveCount(1)
     await expect(open).toHaveAttribute('data-shortcut', 'thread')
     const o = (await open.boundingBox())!
