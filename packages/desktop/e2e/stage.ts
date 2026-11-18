@@ -42,7 +42,7 @@ export async function showChat(page: Page): Promise<void> {
 export async function gotoUrl(page: Page, url: string): Promise<void> {
   const box = page.getByRole('dialog', { name: 'Open' })
   await box.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {}) // a blank page opens the box a beat after it mounts
-  if (!(await box.isVisible().catch(() => false))) await page.locator('.web-addr-show').last().click()
+  if (!(await box.isVisible().catch(() => false))) await page.locator('.bs-field .bs-addr').last().click()
   const field = box.getByRole('combobox')
   await field.fill(url)
   await field.press('Delete') // drop the inline completion history offers (an earlier page of the same site)
