@@ -254,8 +254,8 @@ export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boole
 /** A picked choice replaces the blank item `id` in place. */
 export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({ t: 'replace', id, item })
 
-/** The panels a Bot has beside its pages. Details, Computer (the live screen, then the coding and terminal sessions) and Library are pinned in the top rail (icon tabs, never closed); Context (from the context ring), Meetings and Subagents open as ordinary tabs. All stay with their Bot. */
-export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Subagents', 'Computer', 'Context'] as const
+/** The panels a Bot has beside its pages. Details, Computer (the live screen, then the coding and terminal sessions) and Library are pinned in the top rail (icon tabs, never closed); Context (from the context ring), Meetings opens as an ordinary tab. All stay with their Bot. */
+export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Computer', 'Context'] as const
 export const PINNED_PANELS = ['Details', 'Computer', 'Library'] as const
 export type PanelName = (typeof PANEL_NAMES)[number]
 
