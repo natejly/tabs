@@ -86,11 +86,11 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
           <ul className="list compact">
             {members.map((a) => (
               <li key={a.id} className="item-col">
-                <button data-nav-item="" className="pane-row" onClick={() => select(a.id)}>
+                <Button data-nav-item="" variant="ghost" className="pane-row" onClick={() => select(a.id)}>
                   <Avatar agent={a} size="sm" />
                   <span className="grow truncate item-title">{a.name}</span>
                   <span className="hint truncate">{roleLine(a.instructions)}</span>
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -144,8 +144,8 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
       <RoutineList routines={mine} pane />
       {(meetings > 0 || subagents > 0) && (
         <section className="pane-section" aria-label="More">
-          {meetings > 0 && <button type="button" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">Meetings · {meetings}</span><Icon name="chevron" size={14} /></button>}
-          {subagents > 0 && <button type="button" className="pane-row" onClick={() => onTab?.('Subagents')}><span className="grow">Subagents · {subagents}</span><Icon name="chevron" size={14} /></button>}
+          {meetings > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">Meetings · {meetings}</span><Icon name="chevron" size={14} /></Button>}
+          {subagents > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Subagents')}><span className="grow">Subagents · {subagents}</span><Icon name="chevron" size={14} /></Button>}
         </section>
       )}
       {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings + subagents === 0 && <EmptyState title="Nothing running" desc="Plans, background work and routines for this Bot show up here." />}
@@ -162,7 +162,7 @@ function Meetings({ agent }: { agent: Agent }) {
     <section className="pane-section">
       <h3 className="pane-title">{m.title}</h3>
       <p className="hint">{state}</p>
-      <button className="btn sm" onClick={() => openItem(itemFor({ type: 'meeting', id: m.id, title: m.title }, agent.id), modClick ? { beside: true } : {})}>Open</button>
+      <Button size="sm" onClick={() => openItem(itemFor({ type: 'meeting', id: m.id, title: m.title }, agent.id), modClick ? { beside: true } : {})}>Open</Button>
     </section>
   )
 }
@@ -185,7 +185,7 @@ function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem):
         <section className="pane-section">
           <div className="row gap">
             <h3 className="pane-title grow">Instructions</h3>
-            <button className="btn sm" onClick={() => setEditor({ agent })}>Edit</button>
+            <Button size="sm" onClick={() => setEditor({ agent })}>Edit</Button>
           </div>
           {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
         </section>
@@ -193,7 +193,7 @@ function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem):
       <section className={`pane-section${drop.over ? ' drop-over' : ''}`} {...drop.handlers}>
         <div className="row gap">
           <h3 className="pane-title grow">Files</h3>
-          <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>
+          <Button size="sm" onClick={() => pick.current?.click()}>Upload</Button>
           <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label={`Choose files to add to ${agent.name}'s library`} onChange={(e) => { if (e.target.files?.length) enqueueUploads(agent.id, Array.from(e.target.files)); e.target.value = '' }} />
         </div>
         {drop.over && <p className="row gap hint pane-drop-hint"><Avatar agent={agent} size={20} />Drop to add to {agent.name}'s library</p>}
@@ -224,12 +224,12 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
         {rows.map((r) => (
           <li key={`${r.type}:${r.id}`} className="item-col pane-tile">
             <FileMenu f={{ type: 'canvas', id: r.id, name: r.title, version: r.version, agentId: agent.id, pinned: r.pinned }} onChanged={load}>
-              <button data-nav-item="" className="pane-row" onClick={() => onView(r)}>
+              <Button data-nav-item="" variant="ghost" className="pane-row" onClick={() => onView(r)}>
                 <FileThumb title={r.title} type="canvas" id={r.id} version={r.version} />
                 <span className="grow truncate item-title" title={r.title}>{r.title}</span>
                 {r.pinned && <span className="pin-badge" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
                 <span className="hint">{formatRelative(r.updatedAt, now)}</span>
-              </button>
+              </Button>
             </FileMenu>
           </li>
         ))}
@@ -262,7 +262,7 @@ function ComputerTab({ agent }: { agent: Agent }) {
         <section className="cs-screen" aria-label="Live screen">
           <div className="cs-screen-bar">
             <span className="grow">Screen</span>
-            <button type="button" className="btn ghost icon" aria-expanded={shown} aria-label={shown ? 'Collapse the screen' : 'Expand the screen'} onClick={() => setShown((v) => !v)}><span className="cs-collapse"><Icon name="chevron" size={16} /></span></button>
+            <Button variant="ghost" className="icon" aria-expanded={shown} aria-label={shown ? 'Collapse the screen' : 'Expand the screen'} onClick={() => setShown((v) => !v)}><span className="cs-collapse"><Icon name="chevron" size={16} /></span></Button>
           </div>
           {shown && <Computer agent={agent} />}
         </section>
@@ -316,9 +316,9 @@ function Computer({ agent }: { agent: Agent }) {
           </div>
         )}
         <div className="row gap">
-          <button className="btn sm" disabled={stopping || box?.state !== 'running'} aria-busy={stopping} onClick={stop}>Stop</button>
-          <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable' || (armed && snap !== 'ok')} aria-busy={resetting} onClick={reset}>{armed ? 'Confirm reset' : 'Reset'}</button>
-          {armed && <button className="btn sm" onClick={() => setArmed(false)}>Keep</button>}
+          <Button size="sm" disabled={stopping || box?.state !== 'running'} loading={stopping} onClick={stop}>Stop</Button>
+          <Button size="sm" variant="danger" disabled={resetting || box?.state === 'unavailable' || (armed && snap !== 'ok')} loading={resetting} onClick={reset}>{armed ? 'Confirm reset' : 'Reset'}</Button>
+          {armed && <Button size="sm" onClick={() => setArmed(false)}>Keep</Button>}
         </div>
         {armed && <div className="hint">{snap === 'loading' ? <><Spinner label="Checking" /> Checking for a snapshot…</> : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
