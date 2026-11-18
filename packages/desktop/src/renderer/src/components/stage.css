@@ -163,14 +163,27 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 /* A page's icon dragged over a Bot in the rail. */
 .rail [data-hand-over] { outline: 2px solid var(--text-2); outline-offset: 2px; }
 
-/* Full view: the Stage fills the window and the chat is the rail's first tab; it slides over the page as a drawer. */
-.cs-chat.strip { flex: none; width: 0; overflow: visible; z-index: 30; }
-.cs-chat.strip .cs-chat-in { position: absolute; top: 0; bottom: 0; left: 0; width: min(640px, calc(100vw - 160px)); overflow: hidden; background: var(--bg); box-shadow: var(--shadow-2); border-right: 1px solid var(--border-strong); transform: translateX(-102%); visibility: hidden; transition: transform var(--dur-2) var(--ease), visibility 0s linear var(--dur-2); }
-.cs-chat.strip.drawer .cs-chat-in { transform: none; visibility: visible; transition: transform var(--dur-2) var(--ease); }
+/* Full view: the Stage fills the window. The chat is a pill at the bottom-centre (FullPill) that opens the real chat as a floating window, centred over the Stage. cs-chat is static so the window positions against .cs-body (the Stage's width). */
+.cs-chat.strip { flex: none; width: 0; overflow: visible; position: static; }
+.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; left: 50%; bottom: var(--s-4); width: min(720px, max(60%, 480px), calc(100% - 2 * var(--s-3))); height: min(65%, calc(100% - 2 * var(--s-4))); overflow: hidden; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 50% 100%; transform: translate(-50%, 12px) scale(.92); opacity: 0; visibility: hidden; transition: transform var(--dur-window) var(--ease), opacity var(--dur-window) var(--ease), visibility 0s linear var(--dur-window); }
+.cs-chat.strip.drawer .cs-chat-in { transform: translate(-50%, 0) scale(1); opacity: 1; visibility: visible; transition: transform var(--dur-spring) var(--spring), opacity var(--dur-hover) var(--ease); }
 .cs-chat-in { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
-.cs-scrim { position: absolute; inset: 0; z-index: 25; background: rgba(0, 0, 0, .18); }
+.fp-collapse { position: absolute; z-index: 6; top: var(--s-2); right: var(--s-2); width: 28px; height: 28px; transform: none; }
+.fp-collapse svg { transform: rotate(90deg); }
 .chat-stage[data-full] .stage { flex: 1; border-left: 0; }
-@media (prefers-reduced-motion: reduce) { .cs-chat.strip .cs-chat-in, .cs-chat.strip.drawer .cs-chat-in { transition: none; } }
+
+/* The collapsed pill: a solid surface, no glass or glow. Same slot the window opens from. */
+.fp { position: absolute; z-index: 16; left: 50%; bottom: var(--s-4); transform: translateX(-50%); max-width: min(360px, calc(100% - 2 * var(--s-3))); display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-4) 6px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text); box-shadow: var(--shadow-2); font: inherit; text-align: left; cursor: pointer; -webkit-app-region: no-drag; transform-origin: 50% 100%; transition: opacity var(--dur-window) var(--ease), scale var(--dur-spring) var(--spring); }
+.fp:hover { background: var(--surface-hover); }
+.fp:active { scale: .97; }
+.fp.open { opacity: 0; scale: .9; pointer-events: none; }
+.fp-face { position: relative; flex: none; display: inline-flex; }
+.fp-count { position: absolute; right: -4px; top: -4px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; border: 2px solid var(--surface); background: var(--bot, var(--accent)); color: var(--bot-contrast, #fff); font-size: 11px; font-weight: 600; line-height: 14px; text-align: center; }
+.fp-text { min-width: 0; display: flex; flex-direction: column; line-height: 16px; }
+.fp-name { font-size: var(--fs-1); font-weight: 600; }
+.fp-line { font-size: 12px; color: var(--text-2); }
+.fp-line.shimmer { color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) { .cs-chat.strip .cs-chat-in, .cs-chat.strip.drawer .cs-chat-in, .fp { transition: none; } }
 
 /* Needs you: a compact toast at the Stage's bottom-left. */
 .stage-toast { position: absolute; z-index: 15; left: var(--s-3); bottom: var(--s-3); max-width: calc(100% - 24px); display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border: 1px solid var(--border-strong); border-left: 3px solid #f4c64e; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-2); font-size: var(--fs-1); }
@@ -209,22 +222,11 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .ntp-ent { flex: none; font: inherit; font-size: 13px; color: var(--text-3); background: none; border: 0; padding: 0; }
 .ntp-none { text-align: center; color: var(--text-3); font-size: var(--t-13); }
 
-/* Full screen: a composer floating at the bottom on the chat's side, with the latest reply above it. */
-.fc { position: absolute; z-index: 16; bottom: var(--s-3); left: var(--s-3); width: min(440px, calc(100% - 2 * var(--s-3))); display: flex; flex-direction: column; gap: var(--s-2); }
-.chat-stage[data-side='left'] .fc { left: auto; right: var(--s-3); }
-.fc-card, .fc-bar { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-2); }
-.fc-card { padding: var(--s-2) var(--s-3); display: flex; flex-direction: column; gap: var(--s-1); }
-.fc-text { font-size: 14px; line-height: 20px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.fc-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-1); }
-.fc-bar { display: flex; align-items: flex-end; gap: var(--s-2); padding: var(--s-2); }
-.fc-bar textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; padding: var(--s-2); max-height: 120px; }
-.fc-bar textarea:focus-visible { outline: none; }
-.fc-send { flex: none; width: 32px; height: 32px; padding: 0; }
 .chat-stage[data-full] .stage-toast { left: auto; right: var(--s-3); }
 .chat-stage[data-full][data-side='left'] .stage-toast { right: auto; left: var(--s-3); }
 
 .cs-status { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
-.chat-stage[data-full] .ntp { padding-bottom: 150px; } /* the floating composer sits over the bottom of a full-width New tab */
+.chat-stage[data-full] .ntp { padding-bottom: 96px; } /* the pill sits over the bottom of a full-width New tab */
 @media (prefers-reduced-motion: reduce) { .stage-divider::after, .stage-item-x { transition: none; } }
 
 /* Coding session tab (CodeTab.tsx): a one-line header over the terminal. */
