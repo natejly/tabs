@@ -179,6 +179,20 @@ test('askConfirm: focus lands on the safe action (Cancel when destructive, the c
   await expect(plain).toHaveCount(0)
 })
 
+test('bare dialog: no header, the caller class draws the panel, focus goes to the field, Escape closes and returns focus', async ({ page }) => {
+  const opener = page.getByTestId('p-dlg-bare')
+  await opener.focus(); await page.keyboard.press('Enter')
+  const dlg = page.getByRole('dialog', { name: 'Command palette' })
+  await expect(dlg).toBeVisible()
+  await expect(dlg.locator('.ui-dialog-head')).toHaveCount(0)
+  await expect(dlg.getByRole('textbox', { name: 'Search' })).toBeFocused()
+  expect(await page.locator('#root').evaluate((el) => el.hasAttribute('inert'))).toBe(true)
+  expect(await dlg.evaluate((e) => e.classList.contains('palette') && !e.classList.contains('ui-dialog'))).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(dlg).toHaveCount(0)
+  await expect(opener).toBeFocused()
+})
+
 test('segmented: radiogroup, one tab stop, arrows move and select, disabled skipped, 32/24 sizes, icons when narrow', async ({ page }) => {
   const g = page.getByRole('radiogroup', { name: 'View', exact: true })
   expect(await css(g, ['height', 'borderRadius', 'paddingTop'])).toEqual({ height: '32px', borderRadius: '8px', paddingTop: '4px' })
