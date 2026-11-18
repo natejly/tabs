@@ -19,7 +19,8 @@ import { Chat } from './Chat'
 import { BotWebHost } from './BotWebHost'
 import { BS_MIME, useStripTabs } from './BrowserStrip'
 import { TopRail } from './TopRail'
-import { FloatingChat } from './FloatingChat'
+import { FullPill } from './FullPill'
+import { Icon } from './icons'
 import { useChatLinks } from './useChatLinks'
 import { BrowserStateDriver } from './BrowserStateDriver'
 import { useStageScope } from './useStageScope'
@@ -73,6 +74,7 @@ export function ChatStage() {
   const [dragTab, setDragTab] = useState(false) // a tab chip is being dragged: the Stage shows where it would split
   const D = useRef({ strip, drawer }); D.current = { strip, drawer }
   useEffect(() => { if (!strip) setDrawer(false) }, [strip])
+  useEffect(() => { if (strip && drawer) { const t = setTimeout(() => emit('focus-composer'), 60); return () => clearTimeout(t) } }, [strip, drawer]) // the floating chat opens ready to type
   const shownAt = useRef(0)
   useEffect(() => { if (st.shown) shownAt.current = Date.now() }, [st.shown, st.current])
   const { owner, bots } = useStageScope()
@@ -245,9 +247,11 @@ export function ChatStage() {
       <TopRail stageW={stageW} left={left} narrow={narrow} strip={strip} drawer={drawer} onChatTab={onChatTab} />
       <div className="cs-body">
         <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}`} hidden={chatHidden} aria-label="Chat">
-          <div className="cs-chat-in" {...(strip && !drawer ? { inert: '' } : {})}>{chat}</div>
+          <div className="cs-chat-in" {...(strip && !drawer ? { inert: '' } : {})}>
+            {chat}
+            {strip && <Button type="button" variant="ghost" size="sm" className="icon fp-collapse" aria-label="Collapse chat" title="Collapse chat (Esc)" onClick={() => setDrawer(false)}><Icon name="chevron" size={14} /></Button>}
+          </div>
         </section>
-        {strip && drawer && <div className="cs-scrim" onPointerDown={() => setDrawer(false)} aria-hidden="true" />}
         {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
         <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
           <div className="stage-body" ref={body} data-panes={ids.length} data-stacked={stacked && ids.length === 2 ? '' : undefined}>
@@ -257,7 +261,7 @@ export function ChatStage() {
               <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
             )}
           </div>
-          {strip && !drawer && <FloatingChat onOpen={() => setDrawer(true)} />}
+          {strip && <FullPill open={drawer} onOpen={() => setDrawer(true)} />}
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         <BotWebHost />

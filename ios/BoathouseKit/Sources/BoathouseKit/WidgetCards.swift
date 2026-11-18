@@ -175,6 +175,7 @@ public enum WidgetCards {
             let brief = d?["brief"]
             var m = WidgetCardModel(title: s(d?["question"]) ?? "Allow this folder?", chip: nil)
             m.lines = [s(brief?["title"]) ?? s(brief?["prompt"]).map { String($0.split(separator: "\n").first ?? "") }].compactMap { $0 }
+            if let sh = s(d?["shown"]) { m.lines.insert(sh, at: 0) }
             if let r = s(d?["result"]?["repo"]) { m.lines.append("Started in \(r)") }
             if active { m.actions = [.init(label: "Allow", action: "allow", input: [:]), .init(label: "Not now", action: "decline", input: [:])] }
             return m
