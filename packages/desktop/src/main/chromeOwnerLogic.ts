@@ -114,14 +114,32 @@ const siteOf = (host: string): string => registrableDomain(host.replace(/^www\./
 /** What the renderer is told about a saved login: where and which account. The password is not a field of this type. */
 export const loginInfo = (l: OwnerLogin): OwnerLoginInfo => ({ id: l.id, site: siteOf(hostOf(l.origin)), host: hostOf(l.origin), username: l.username })
 
-/** A login may be offered or filled on a page only when the page is https and its host is the login's host or shares its registrable domain (never a substring: evil-example.com is not example.com). */
-export function loginMatches(l: { origin: string }, pageUrl: string): boolean {
+const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/
+/** A page's host when a login may be offered or filled there: https, or plain http on this Mac itself (a secure context, and nothing crosses a network). No address with a user or password in it. */
+export function siteHost(pageUrl: string): string | null {
   let u: URL
-  try { u = new URL(pageUrl) } catch { return false }
-  if (u.protocol !== 'https:' || u.username || u.password) return false
-  const a = u.hostname.toLowerCase(), b = hostOf(l.origin)
-  return !!b && (a === b || (registrableDomain(a) === registrableDomain(b) && /\./.test(registrableDomain(a))))
+  try { u = new URL(pageUrl) } catch { return null }
+  if (u.username || u.password || !(u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.test(u.hostname)))) return null
+  return u.hostname.toLowerCase()
 }
+/** The same host, or one registrable domain (never a substring: evil-example.com is not example.com). */
+const hostsMatch = (a: string, b: string): boolean => !!b && (a === b || (registrableDomain(a) === registrableDomain(b) && /\./.test(registrableDomain(a))))
+
+/** A login may be offered or filled on a page only when the page passes siteHost and shares the login's host or registrable domain. */
+export function loginMatches(l: { origin: string }, pageUrl: string): boolean {
+  const a = siteHost(pageUrl)
+  return !!a && hostsMatch(a, hostOf(l.origin))
+}
+
+/** What "bring this site from Chrome" keeps of a read: the cookies and saved logins for the page's site, nothing else. */
+export function forSite<L extends { origin: string }>(pageUrl: string, cookies: ChromeCookie[], logins: L[]): { cookies: ChromeCookie[]; logins: L[] } {
+  const a = siteHost(pageUrl)
+  if (!a) return { cookies: [], logins: [] }
+  return { cookies: cookies.filter((c) => hostsMatch(a, c.host.replace(/^\./, '').toLowerCase())), logins: logins.filter((l) => loginMatches(l, pageUrl)) }
+}
+
+/** The page script that says whether a sign-in form (a visible password field) is showing. Runs in the isolated world and returns only true or false. ponytail: a username-only first step (no password field yet) is not detected. */
+export const LOGIN_FORM_SCRIPT = `(() => [...document.querySelectorAll('input[type=password]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }))()`
 
 /** The page script for one fill. Runs in an isolated world (its own copy of the DOM wrappers: the page's scripts cannot see its variables or patched setters). Returns only a status word. */
 export function fillScript(username: string, password: string): string {
