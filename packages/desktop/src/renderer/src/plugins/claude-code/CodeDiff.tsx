@@ -72,10 +72,10 @@ function UndoDialog({ id, kind, turn, onClose, onDone }: { id: string; kind: 'un
         <div className="cd-undo">
           {blocked ? <p>Nothing can be changed yet. These files are different from what this turn left, so undoing would lose your work:</p>
             : nothing ? <p>There is nothing to change: the files already match.</p>
-            : <p>{kind === 'undo' ? `Only the files turn ${turn} changed are touched. Your other changes stay.` : 'The files go back to how they were before the undo.'} A copy of everything is saved first, so this can be reversed with {kind === 'undo' ? 'Redo' : 'Undo'}. Commits are not undone.</p>}
+            : <p>{kind === 'undo' ? `Only the files turn ${turn} changed are touched; files it did not change are left alone.` : 'The files the undo restored go back to how the turn left them.'} A copy of the files this changes is saved first, so it can be reversed with {kind === 'undo' ? 'Redo' : 'Undo'}. Commits are not undone.</p>}
           <List title="Blocked" items={(plan.conflicts ?? []).map((c) => `${c.path} (${c.reason})`)} />
           <List title="Restored to before the turn" items={plan.restore} />
-          <List title="Deleted (the turn created them)" items={plan.remove} />
+          <List title="Deleted (created during the turn)" items={plan.remove} />
           <List title="Left alone" items={plan.skipped.map((c) => `${c.path} (${c.reason})`)} />
           {plan.notes.map((n) => <p key={n} className="hint">{n}</p>)}
         </div>
@@ -97,14 +97,15 @@ function TurnPane({ id, turn, setTurn }: { id: string; turn: number | null; setT
     <>
       {turns.length > 0 && sel !== null && (
         <div className="cd-bar">
-          <Pick label="Turn" value={String(sel)} options={turns.map((t) => ({ value: String(t.turn), label: `Turn ${t.turn} · ${when(t.at)}` }))} onChange={(v) => setTurn(Number(v))} />
-          {redo ? <Button size="sm" variant="secondary" icon="reply" onClick={() => setDlg('redo')}>Redo</Button>
+          <Pick label="Turn" value={String(sel)} options={turns.map((t) => ({ value: String(t.turn), label: `Turn ${t.turn} · ${when(t.at)}${redo && t.turn === latest ? ' · undone' : ''}` }))} onChange={(v) => setTurn(Number(v))} />
+          {redo ? <Button size="sm" variant="secondary" icon="redo" onClick={() => setDlg('redo')}>Redo</Button>
             : sel === latest && <Button size="sm" variant="secondary" icon="reply" onClick={() => setDlg('undo')}>Undo turn {sel}</Button>}
         </div>
       )}
       {cps.err ? <Banner kind="error" onRetry={() => void cps.reload()}>{cps.err}</Banner>
         : !cps.data ? <Skeleton lines={4} />
         : sel === null ? <p className="hint">No turns recorded yet. A turn is recorded each time the session finishes one.</p>
+        : redo && sel === latest ? <Banner kind="info">Turn {sel} is undone: its changes are not in the files now. Redo puts them back.</Banner>
         : <View k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
       {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : latest ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}
     </>

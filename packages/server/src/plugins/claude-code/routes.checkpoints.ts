@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { applyMove, canCheckpoint, diffTurn, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
+import { applyMove, canCheckpoint, diffTurn, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
 import { sharedWorktree } from './finish.js'
 import { commitsSince, diffCommit } from './git.js'
 import { addEvent, repoOf, sessions } from './store.js'
@@ -59,10 +59,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const s = own(c.req.param('id')!)
     const n = kind === 'undo' ? turnOf(((await c.req.json().catch(() => ({}))) as { turn?: unknown }).turn) : undefined
     const r = await read(() => applyMove(s.cwd, s.id, kind, n, opts(s.id)), kind === 'undo' ? 'Undo failed' : 'Redo failed')
-    const list = (a: string[]) => (a.length ? a.slice(0, 20).join(', ') + (a.length > 20 ? `, and ${a.length - 20} more` : '') : 'none')
-    const text = kind === 'undo'
-      ? `The owner undid turn ${n}. Restored to how they were before it: ${list(r.restore)}. Removed: ${list(r.remove)}. Re-read those files before editing; do not assume your last changes are there.`
-      : `The owner redid the turn they had undone. Restored: ${list(r.restore)}. Removed: ${list(r.remove)}.`
+    const text = noteFor(kind, n, r)
     addEvent(ctx, s.id, { kind: 'note', text }) // the log; the next turn's brief starts with it too
     setUndoNote(s.id, text)
     return c.json({ restore: r.restore, remove: r.remove, skipped: r.skipped, notes: r.notes })
