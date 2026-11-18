@@ -154,6 +154,12 @@ export function PopOutProvider({ subscribeCanvas, children }: { subscribeCanvas:
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
+/** Dev galleries (`#chat-states`): AppState from fixtures, no server. Unlisted members are no-op functions, so a component that calls one never throws. */
+export function StaticAppProvider({ value, children }: { value: Partial<Record<keyof AppState, unknown>>; children: ReactNode }) {
+  const v = useMemo(() => new Proxy(value, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : () => Promise.resolve()) }) as unknown as AppState, [value])
+  return <Ctx.Provider value={v}>{children}</Ctx.Provider>
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
