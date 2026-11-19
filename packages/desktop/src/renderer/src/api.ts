@@ -71,7 +71,7 @@ export async function rawFetch(path: string, init: RequestInit = {}): Promise<Re
   return fetch(conn.url + path, { ...init, headers })
 }
 
-async function rawOk(res: Response): Promise<Response> {
+export async function rawOk(res: Response): Promise<Response> {
   if (res.ok) return res
   const text = await res.text()
   let msg = text || res.statusText

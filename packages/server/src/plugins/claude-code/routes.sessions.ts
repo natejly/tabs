@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
+import { dropAll } from './attach.js'
 import { prune } from './checkpoint.js'
 import { ownWorktree } from './ship.js'
 import { scratchRootProblem } from './scratch.js'
@@ -19,7 +20,9 @@ import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
-import { dropJobFiles, ownerSend, resume, steer, stop } from './runner.js'
+import { ownerSendWith } from './routes.attach.js'
+import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
+import { dropJobFiles, resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
@@ -57,7 +60,7 @@ const Steer = z.object({
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
-const Send = z.object({ text: z.string().min(1).max(4000), steer: z.boolean().optional() })
+const Send = z.object({ text: z.string().max(4000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -134,18 +137,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true })
   })
   // Co-input (docs/coding-orchestration.md section 3): the owner sends any time; the starting Bot sends through `code message` meanwhile.
-  /** The home device, or a paired iPhone: the phone is the owner away from the Mac. Other device tokens (the side panel) stay out. */
-  const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => {
-    const p = c.get('principal') as { kind: string; deviceId?: string } | undefined
-    if (p?.kind === 'owner') return undefined
-    const row = p?.kind === 'device' && p.deviceId ? ctx.store<{ id: string; platform: string; revokedAt?: number }>('devices').get(p.deviceId) : undefined
-    return row?.platform === 'ios' && !row.revokedAt ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
-  }
+  const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => ownerOrPhoneFor(ctx, c)
   app.post('/api/claude-code/sessions/:id/send', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Send)
     const s = get(c.req.param('id'))
-    const r = await ownerSend(ctx, s.id, b.text, b.steer === true)
+    const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
   // Participants: the owner (or a paired phone) hands the session to a Bot, or takes one out. No card: it is the owner's own session.
@@ -207,6 +204,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
+    dropAll(ctx, s.id)
     dropJobFiles(ctx, s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     dropFromIndex(ctx, s.id)
