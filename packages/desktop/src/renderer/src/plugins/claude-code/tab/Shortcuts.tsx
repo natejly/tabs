@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Button, Popover } from '../../../ui'
+import { Button, Popover, Tip } from '../../../ui'
 import { CARD_KEYS, CODE_KEYS, type CodeKey } from './keys'
 
 /** The tab's "Keyboard shortcuts" popover. `have` lists the keys whose view or action exists in this build (Files appears once its view is registered). */
@@ -7,7 +7,7 @@ export function ShortcutsHelp({ open, setOpen, mac, have }: { open: boolean; set
   const btn = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <Button ref={btn} size="sm" variant="ghost" aria-label="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>Keys</Button>
+      <Tip label="Keyboard shortcuts"><Button ref={btn} size="sm" variant={open ? 'secondary' : 'ghost'} icon="key" aria-label="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} /></Tip>
       {open && (
         <Popover anchor={btn} onClose={() => setOpen(false)} side="bottom" align="end" role="dialog" label="Keyboard shortcuts" className="ct-keys">
           <h4 className="ct-keys-h">Keyboard shortcuts</h4>
