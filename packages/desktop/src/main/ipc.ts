@@ -14,7 +14,7 @@ import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
 import { state } from './state'
 import { writeFileAtomic } from './jsonFile'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -209,7 +209,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
-  handle('desktop:openInEditor', (file) => openInEditor(file, { exists: existsSync, openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f) }))
+  handle('desktop:openInEditor', (file) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f) }))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
