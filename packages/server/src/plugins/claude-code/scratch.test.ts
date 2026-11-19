@@ -464,8 +464,17 @@ t('policy: the owner\'s credential folders under home win over "inside the workt
     assert.equal(cls('Read', { file_path: path.join(h, '.codex', 'auth.json') }).r, 'ask')
     assert.equal(cls('Read', { file_path: '.ssh/id_rsa' }).r, 'ask')
     assert.equal(cls('Write', { file_path: path.join(h, '.codex', 'config.toml'), content: 'x' }).r, 'ask')
-    assert.equal(cls('Bash', { command: 'cat .codex/auth.json' }, path.join(h, '.codex')).r, 'ask') // and from inside it
+    assert.equal(cls('Bash', { command: 'cat auth.json' }, path.join(h, '.codex')).r, 'ask') // and a session whose folder IS the credential folder
     assert.notEqual(cls('Read', { file_path: path.join(h, 'notes.txt') }).r, 'ask') // the rest of home is the worktree
+    // a session whose own folder is INSIDE a credential folder (Codex, Cursor or T3 worktrees) works there without a card per file, but nothing else in that folder opens
+    for (const d of ['.codex', '.cursor']) {
+      const wt = path.join(h, d, 'worktrees', 'x'); fs.mkdirSync(path.join(wt, 'src'), { recursive: true }); fs.writeFileSync(path.join(wt, 'src', 'a.ts'), 'x'); fs.writeFileSync(path.join(h, d, 'auth.json'), '{}')
+      assert.equal(cls('Read', { file_path: 'src/a.ts' }, wt).r, 'allow', d)
+      assert.equal(cls('Write', { file_path: 'src/b.ts', content: 'x' }, wt).r, 'allow', d)
+      assert.equal(cls('Bash', { command: 'cat src/a.ts' }, wt).r, 'allow', d)
+      assert.equal(cls('Read', { file_path: path.join(h, d, 'auth.json') }, wt).r, 'ask', d) // the account folder around it is still closed
+      assert.equal(cls('Bash', { command: 'cat ../../auth.json' }, wt).r, 'ask', d)
+    }
   } finally { if (old === undefined) delete process.env.HOME; else process.env.HOME = old; fs.rmSync(home, { recursive: true, force: true }); void real }
 })
 
