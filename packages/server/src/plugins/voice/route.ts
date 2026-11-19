@@ -3,6 +3,7 @@ import type { Agent, SendPromptRequest } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { cachedModels } from '../../providers/keys.js'
 import { providerOf } from '../../providers/models.js'
+import { agentForTurn } from '../../turnhooks.js'
 
 // ponytail: keyword screen, not a classifier; anything unsure goes to the Bot's own model. Upgrade to a tiny router model if it misroutes.
 const NEEDS_TOOLS = /\b(calendar|email|e-mail|mail|inbox|schedule|meeting|search|google|find|look\s?up|check|remind|reminder|send|write|draft|read|open|file|folder|run|remember|recall|save|note|weather|news|price|stock|score|today|tomorrow|tonight|yesterday|this (week|morning|afternoon)|next (week|month)|what'?s on|what is on|how much|how many|download|install|create|make|delete|book|order|buy|call|text|message|summari[sz]e|translate|research|code|build|fix|debug|task|todo|list)\b/i
@@ -36,8 +37,9 @@ export function heardNote(heard: string): string {
 /** The voice plugin's `turnRoute`: a spoken turn on a free Bot may run on the small model; every user turn gets the spoken-prose rule when its reply will be spoken. */
 export function voiceTurnRoute(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; busy: boolean }): { turnModel?: string; preface?: string; note?: string } {
   const { agent, req } = t
-  const botModel = ctx.settings.modelFor(agent)
-  const fast = req.voice && agent.kind === 'bot' && !t.busy ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel, low: ctx.settings.lowModel(agent), known: cachedModels(ctx, providerOf(botModel)) }) : undefined
+  const view = agent.kind === 'bot' ? agentForTurn(ctx, agent, agent.currentSessionId) : agent // a spoken turn follows this chat's model pick: the fast model stays on the pick's provider
+  const botModel = ctx.settings.modelFor(view)
+  const fast = req.voice && agent.kind === 'bot' && !t.busy ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel, low: ctx.settings.lowModel(view), known: cachedModels(ctx, providerOf(botModel)) }) : undefined
   const preface = spokenPreface(!!req.voice, req.text)
   return { ...(fast?.fast ? { turnModel: fast.model } : {}), ...(preface ? { preface } : {}), ...(req.voice?.heard !== undefined ? { note: heardNote(req.voice.heard) } : {}) }
 }
