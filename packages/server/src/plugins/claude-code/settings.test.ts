@@ -94,3 +94,13 @@ test('manifest: safety keys excluded, halt and iOS bespoke, no cards', () => {
   assert.equal(plugin.client?.ios, 'bespoke')
   assert.equal(plugin.cards, undefined)
 })
+
+test('globalSetup: a paired device cannot turn it on; the owner can', () => {
+  const { ctx, cleanup } = setup()
+  try {
+    assert.throws(() => ctx.settings.put({ plugins: { 'claude-code': { globalSetup: true } } }, 'device'), /home device/)
+    assert.equal(ctx.settings.pluginSetting('claude-code', 'globalSetup'), false)
+    ctx.settings.put({ plugins: { 'claude-code': { globalSetup: true } } }, 'owner')
+    assert.equal(ctx.settings.pluginSetting('claude-code', 'globalSetup'), true)
+  } finally { cleanup() }
+})

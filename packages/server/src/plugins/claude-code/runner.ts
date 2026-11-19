@@ -439,7 +439,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
     if (s.state === 'waiting' && !pendingAsks.get(s)?.length) (delete s.waiting, setState(ctx, s, 'running')) // the aborted approval is no longer open
     delete s.error
     clearTimeout(l.steerEnd)
-    l.steerEnd = setTimeout(() => { l.steerEnd = undefined; if (!l.done) endResult(ctx, l, r.subtype === 'success' ? err : undefined, false) }, timing.steerGraceMs)
+    l.steerEnd = setTimeout(() => { l.steerEnd = undefined; if (!l.done) endResult(ctx, l, err, false) }, timing.steerGraceMs)
     l.steerEnd.unref?.()
     return
   }
@@ -447,6 +447,8 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
 }
 function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean): void {
   const s = l.rec
+  clearTimeout(l.steerEnd) // a result the owner's interrupt caused must not leave an older timer to close the session later
+  l.steerEnd = undefined
   if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
   else delete s.error
   delete s.waiting
@@ -920,6 +922,7 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   if (!l) throw new HttpError(409, 'The session is not running')
   if (l.pty) return void l.pty.write('\x1b') // Esc: the TUI's own interrupt
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
+  clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false // the owner's stop wins over a pending steer
   await l.query.interrupt().catch(() => {}) // the process may already be gone
   delete s.step
   denyWaiting(ctx, s)
