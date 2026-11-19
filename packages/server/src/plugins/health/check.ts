@@ -51,8 +51,8 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const provider = providerOf(model || 'anthropic:claude')
   if (!resolveKey(ctx, provider)) out.push({ id: 'model', title: `${provider} API key is missing`, summary: `Fix: add a ${provider} key in Settings. The current model is ${model || provider}.` })
   const macs = ctx.bridge.listMachines().filter((m) => (m.platform ?? 'darwin') === 'darwin')
-  if (!macs.length) out.push({ id: 'daemon', title: 'Mac daemon is not connected', summary: 'Fix: open the Boathouse app on this Mac.' })
-  else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Mac daemon is about to drop', summary: 'The Mac is paired but offline. Fix: open Boathouse on the Mac.' })
+  if (!macs.length) out.push({ id: 'daemon', title: 'Mac daemon is not connected', summary: 'Fix: open the Tabs app on this Mac.' })
+  else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Mac daemon is about to drop', summary: 'The Mac is paired but offline. Fix: open Tabs on the Mac.' })
   const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
   // First: the inbox summary is capped, and a full disk is the one that can crash the app.
   if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.` })

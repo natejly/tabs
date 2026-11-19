@@ -39,7 +39,7 @@ function SignIn({ engine, p, onDone }: { engine: ProfileEngine; p: EngineProfile
               <Button type="submit" size="sm" disabled={!code.trim()}>Continue</Button>
             </form>
           )}
-          <div className="row gap"><span className="hint grow">Waiting for you to finish. The CLI keeps the login itself; Boathouse never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
+          <div className="row gap"><span className="hint grow">Waiting for you to finish. The CLI keeps the login itself; Tabs never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
         </div>
       )}
       {login.phase === 'failed' && <p className="error-text" role="alert">{login.error}</p>}
@@ -122,7 +122,7 @@ export function ProfilesCard() {
   return (
     <div className="card stack gap-3" role="group" aria-label="Engine accounts" data-setting="models.engine-accounts">
       <strong>Engine accounts</strong>
-      <p className="hint">Keep a work and a personal login for the same coding engine. Pick the account when you start a session, or tell a Bot ("use my work Claude"). Boathouse never reads a login: each CLI keeps its own in its own folder. OpenCode and other agents have no accounts.</p>
+      <p className="hint">Keep a work and a personal login for the same coding engine. Pick the account when you start a session, or tell a Bot ("use my work Claude"). Tabs never reads a login: each CLI keeps its own in its own folder. OpenCode and other agents have no accounts.</p>
       {!all && !note && <Skeleton lines={2} />}
       {all && PROFILE_ENGINES.map((e) => <Group key={e} engine={e} list={all[e]} reload={reload} />)}
       {note && <div className="error-text" role="alert">{note}</div>}

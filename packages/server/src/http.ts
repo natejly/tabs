@@ -28,7 +28,7 @@ import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
-const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
+const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')

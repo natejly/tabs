@@ -18,7 +18,7 @@ export function BrowserView(_: { plugin: AppRow; onChanged(): void }) {
   const post = (id: string, path: string, body?: unknown) => { setErr(null); req('POST', `/api/boathouse-browser/${id}/${path}`, body).then(load).catch(setErr) }
   return (
     <>
-      <Sec title="Boathouse browser">
+      <Sec title="Tabs browser">
         <SchemaSettings id="boathouse-browser" save={patchSettings} />
       </Sec>
       <Sec title="Open now">

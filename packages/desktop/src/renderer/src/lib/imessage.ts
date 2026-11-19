@@ -29,7 +29,7 @@ const FIX: Record<PermKey, { button: string; where: string }> = {
 export function fixIt(row: PermRow, hostApp?: string): { steps: string; button: string; pane: ImsgPane } | null {
   if (row.state !== 'missing') return null
   const f = FIX[row.key]
-  const host = hostApp?.trim() || 'Boathouse'
+  const host = hostApp?.trim() || 'Tabs'
   return { steps: `In ${f.where}, add ${host} to the list, then press Check again. macOS may ask you to reopen the app.`, button: f.button, pane: row.key }
 }
 

@@ -44,7 +44,7 @@ export function DevicesPage() {
                   ? <Button onClick={() => { setRevoking(null); void act(async () => {
                     const r = await api.revokeDevice(d.id)
                     // The old notification topic is dead now; the phones still paired must subscribe to the new one.
-                    if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Boathouse app.')
+                    if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Tabs app.')
                   }) }} onBlur={() => setRevoking(null)} autoFocus variant="danger" size="sm">Really revoke?</Button>
                   : <Button onClick={() => setRevoking(d.id)} size="sm">Revoke</Button>)}
               </li>
@@ -135,12 +135,12 @@ export function PairWithHome() {
     setBusy(true); setMsg(null)
     try {
       const r = await window.desktop.pairWithHome!({ url: url.trim(), code: code.trim() })
-      setMsg(r.ok ? { kind: 'ok', text: `Paired. Restart Boathouse to switch to ${url.trim()}.` } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
+      setMsg(r.ok ? { kind: 'ok', text: `Paired. Restart Tabs to switch to ${url.trim()}.` } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
   }
   return (
-    <Sec title="Connect to another Boathouse" setting="devices.pair-home">
-      <p className="hint">Use a Boathouse that runs on another computer.</p>
+    <Sec title="Connect to another Tabs" setting="devices.pair-home">
+      <p className="hint">Use a Tabs that runs on another computer.</p>
       <Field label="Its address">{(id) => <input id={id} value={url} placeholder="https://home.tailnet.ts.net" onChange={(e) => setUrl(e.target.value)} />}</Field>
       <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={6} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
       <div className="row gap">

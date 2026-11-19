@@ -46,7 +46,7 @@ export function clientFor(ctx: Ctx): ChatGPTClient {
   let c = clients.get(dir)
   if (!c) {
     c = createChatGPT({
-      appName: 'Boathouse',
+      appName: 'Tabs',
       appId: 'boathouse',
       redirectPort: 0,
       storageDir: dir,

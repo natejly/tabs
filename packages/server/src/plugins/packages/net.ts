@@ -36,7 +36,7 @@ export async function download(url: string, o: { max: number; redirects?: number
     const host = cur.hostname.replace(/^\[|\]$/g, '')
     const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await deps.resolve(host).catch(() => [])
     if (!addrs.length) throw bad(`Could not find ${host}.`)
-    if (addrs.some((a) => isBlockedIp(a.address))) throw bad('That address is private or local, so Boathouse will not fetch it.')
+    if (addrs.some((a) => isBlockedIp(a.address))) throw bad('That address is private or local, so Tabs will not fetch it.')
     let res: Response
     try { res = await deps.fetch(cur.toString(), { redirect: 'manual', headers: { 'user-agent': 'Boathouse/1 (plugin install)' }, signal: AbortSignal.timeout(30_000) }) } catch (e) {
       throw bad(`The download failed: ${e instanceof Error ? e.message : String(e)}`)

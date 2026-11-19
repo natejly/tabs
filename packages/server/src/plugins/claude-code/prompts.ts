@@ -29,7 +29,7 @@ type By = 'owner' | 'bot' | 'rule' | 'session' | 'timeout' | 'restart'
 /** What the model said about one call, for the audit row and the owner's card. */
 interface ModelNote extends Judged { by: 'quick-check' | 'model' }
 const attempt = async <T>(f: () => Promise<T>): Promise<T | undefined> => { try { return await f() } catch { return undefined } } // a model failure = ask the owner
-const botName = (ctx: Ctx, rec: Rec): string => ctx.agents.get(rec.agentId)?.name ?? 'Boathouse'
+const botName = (ctx: Ctx, rec: Rec): string => ctx.agents.get(rec.agentId)?.name ?? 'Tabs'
 const model = (m: ModelNote): Record<string, unknown> => ({ model: { by: m.by, decision: m.decision, reason: m.reason.slice(0, 160), confidence: m.confidence } })
 
 const audit = (ctx: Ctx, rec: Rec, toolName: string, decision: 'allow' | 'deny', decidedBy: By, reason: string, extra: Record<string, unknown> = {}): void =>
@@ -111,7 +111,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
         questions: qs.map((q, i) => ({ id: `q${i + 1}`, header: q.header?.slice(0, 24) || undefined, question: String(q.question ?? '').slice(0, 300), multi: q.multiSelect === true, options: (q.options ?? []).map((o, k) => ({ id: `o${k + 1}`, label: String(o.label ?? '').slice(0, 80) })) })),
       }, 4),
     }
-  } catch { return { behavior: 'deny', message: 'Boathouse could not show those questions. Ask the owner in plain text instead.' } }
+  } catch { return { behavior: 'deny', message: 'Tabs could not show those questions. Ask the owner in plain text instead.' } }
   const fallback = `${data.title}: ${data.questions.map((q) => q.question).join(' / ')}`.slice(0, 600)
   // Only the owner answers a question: the Bot's model never does, whatever its autonomy.
   const e = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback, state: 'active' })
@@ -187,8 +187,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const t = targetFor(ctx, rec)
   if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
   if (ctx.settings.get().halted) { // F1: Stop all denies everything, questions included, and creates no card
-    note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
-    return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
+    note(ctx, rec, `Denied: ${toolName} (Tabs is stopped)`)
+    return (audit(ctx, rec, toolName, 'deny', 'rule', 'Tabs is stopped'), { behavior: 'deny', message: HALTED })
   }
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
   if (isBrowserCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the browser handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: browsermcp's handler runs the real gate on this call (only while this session's own host is up)
@@ -290,8 +290,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const editedPlan = plan ? takeEdit(pid) : undefined, rejectedWhy = plan ? takeReason(pid) : undefined // read once, whatever way the ask ended
   if (plan) dropPlan(pid)
   if (ctx.settings.get().halted) { // F1: Stop all hit while the card waited (denied by it, or an owner click raced it): never allow, say why
-    note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
-    return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
+    note(ctx, rec, `Denied: ${toolName} (Tabs is stopped)`)
+    return (audit(ctx, rec, toolName, 'deny', 'rule', 'Tabs is stopped'), { behavior: 'deny', message: HALTED })
   }
   if (!g.ok && !g.steered && signal.aborted) { // the CLI withdrew the request (the owner steered or interrupted the turn): nothing was denied
     note(ctx, rec, `Cancelled: ${toolName} (superseded before you answered)`)
@@ -358,13 +358,13 @@ export const questionsWidget: WidgetType = {
           else if (d.resume) {
             if (d.resume.toolName === 'ExitPlanMode') { // never an approval: deny, or ask for the plan again
               const again = rows[0]?.ids.includes('again') === true
-              await relay(ctx, rec, w.entryId, 'ExitPlanMode', 'deny', again ? 'Boathouse restarted while your plan waited for the owner. Propose the plan again with ExitPlanMode.' : `The owner denied the plan "${d.resume.title}". Stay in plan mode: revise it or ask what to change.`)
+              await relay(ctx, rec, w.entryId, 'ExitPlanMode', 'deny', again ? 'Tabs restarted while your plan waited for the owner. Propose the plan again with ExitPlanMode.' : `The owner denied the plan "${d.resume.title}". Stay in plan mode: revise it or ask what to change.`)
               return { state: 'done', note: again ? 'Asked to propose it again' : 'Denied' }
             }
             const ok = rows[0]?.ids.includes('approve') === true
             if (ok && d.resume.key) rec.once = [...new Set([...(rec.once ?? []), d.resume.key])].slice(-20), save(ctx, rec) // the retried identical call is allowed without a new prompt
-            await relay(ctx, rec, w.entryId, d.resume.toolName, ok ? 'allow' : 'deny', ok ? `The owner approved "${d.resume.title}" while Boathouse was restarting. Run it now and continue where you stopped.` : `The owner denied "${d.resume.title}". Continue without it, or ask again if it still matters.`)
-          } else await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner answered your questions while Boathouse was restarting:\n${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('\n')}\nContinue with these answers.`)
+            await relay(ctx, rec, w.entryId, d.resume.toolName, ok ? 'allow' : 'deny', ok ? `The owner approved "${d.resume.title}" while Tabs was restarting. Run it now and continue where you stopped.` : `The owner denied "${d.resume.title}". Continue without it, or ask again if it still matters.`)
+          } else await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner answered your questions while Tabs was restarting:\n${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('\n')}\nContinue with these answers.`)
         }
         return { state: 'done', note: text.join(' / ').replace(/\s+/g, ' ').slice(0, 200) }
       },
@@ -404,7 +404,7 @@ export function restoreWaiting(ctx: Ctx, rec: Rec): void {
   try {
     const plan = w.toolName === 'ExitPlanMode' // a plan is never approved from a resume card: it cannot show it whole, and it carries no once-key
     const data: QData = {
-      title: `Before Boathouse restarted, ${w.title.replace(/^Claude Code: /, '')} was waiting for you`.slice(0, 200), sessionId: rec.id,
+      title: `Before Tabs restarted, ${w.title.replace(/^Claude Code: /, '')} was waiting for you`.slice(0, 200), sessionId: rec.id,
       questions: [{ id: 'decision', question: plan ? 'A plan was waiting for you. It cannot be accepted from here. Deny it, or have the agent propose it again to read in full.' : resumeQuestion(w), options: plan ? [{ id: 'deny', label: 'Deny' }, { id: 'again', label: 'Ask it to propose the plan again' }] : [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
       resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, ''), ...(w.key && !plan ? { key: w.key } : {}) },
     }

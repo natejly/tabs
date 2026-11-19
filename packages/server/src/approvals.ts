@@ -497,7 +497,7 @@ export class Approvals {
       open.add(approvalId)
       if (!this.pushed.has(p.run)) {
         this.pushed.set(p.run, open)
-        void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: `boathouse://chat/${t.agent.id}`, id: `approvals:${p.run}` })).catch(() => {})
+        void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Tabs needs you', message: 'Tabs needs you', urgent: true, click: `boathouse://chat/${t.agent.id}`, id: `approvals:${p.run}` })).catch(() => {})
       }
     }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })

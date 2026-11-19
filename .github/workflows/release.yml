@@ -48,7 +48,7 @@ jobs:
       - run: pnpm package
       - name: Verify
         run: |
-          app=packages/desktop/release/mac-arm64/Boathouse.app
+          app=packages/desktop/release/mac-arm64/Tabs.app
           codesign --verify --deep --strict --verbose=2 "$app"
           spctl -a -vvv -t exec "$app"
           xcrun stapler validate "$app"
@@ -56,5 +56,5 @@ jobs:
         run: |
           flags="--draft"
           [ "${{ inputs.channel }}" = beta ] && flags="$flags --prerelease"
-          gh release create "v$version" $flags --target "$GITHUB_SHA" --title "Boathouse $version" --generate-notes || true # exists on re-run
+          gh release create "v$version" $flags --target "$GITHUB_SHA" --title "Tabs $version" --generate-notes || true # exists on re-run
           gh release upload "v$version" packages/desktop/release/*.dmg packages/desktop/release/*.zip packages/desktop/release/*.yml packages/desktop/release/*.blockmap --clobber

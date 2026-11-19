@@ -276,7 +276,7 @@ async function shot(c: ToolCtx, r: Omit<Read, 'op' | 'ref' | 'text' | 'keys'>): 
     return '\nScreenshot attached.'
   } catch (e) {
     const m = errMsg(e)
-    return /PERM_DENIED|Screen Recording/i.test(m) ? '\nScreenshot unavailable: Screen Recording is off for Boathouse Computer Use (System Settings > Privacy & Security > Screen Recording).' : `\nScreenshot unavailable: ${m}`
+    return /PERM_DENIED|Screen Recording/i.test(m) ? '\nScreenshot unavailable: Screen Recording is off for Tabs Computer Use (System Settings > Privacy & Security > Screen Recording).' : `\nScreenshot unavailable: ${m}`
   }
 }
 

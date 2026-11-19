@@ -151,7 +151,7 @@ export class Tasks {
     this.coll.put(task)
     this.ctx.hub.publish('task', task)
     const { tool, input, sources } = task.retry
-    const text = `[Boathouse] The owner tapped Retry on the failed job "${task.title}". Call ${tool} again with exactly this input and do nothing else:\n${JSON.stringify(input)}`
+    const text = `[Tabs] The owner tapped Retry on the failed job "${task.title}". Call ${tool} again with exactly this input and do nothing else:\n${JSON.stringify(input)}`
     void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why: `Owner tapped Retry on "${task.title}"`, hidden: true, plain: true, ...(sources?.length ? { inheritSources: sources } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `Retry of "${task.title}"`, e))
     return true
   }

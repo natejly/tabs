@@ -755,7 +755,7 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
   const agents = (await call('GET', '/api/agents')) as Array<{ id: string; kind: string; isMain?: boolean }>
   const bot = (agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot'))!
   const seed: Array<[string, string]> = [
-    ['README.md', '# Boathouse notes\nEverything for the spring trip lives in projects/.\n'],
+    ['README.md', '# Tabs notes\nEverything for the spring trip lives in projects/.\n'],
     ['notes/meeting-2026-10-20.md', '# Standup\n- Booked the cabin\n- The secret ingredient is saffron\n'],
     ['notes/ideas.md', 'Ideas\n- row at dawn\n- sauna after\n'],
     ['projects/trip/itinerary.md', '# Itinerary\nFriday: pack\nSaturday: hike\n'],

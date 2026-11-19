@@ -126,7 +126,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   handle('chromeOwner:runSite', async (g: unknown, profile: unknown) => {
     const wc = guest(g)
     const pageUrl = wc?.getURL() ?? ''
-    if (!wc || !siteHost(pageUrl)) return { ok: false, error: 'Boathouse cannot bring a sign-in for this page.' }
+    if (!wc || !siteHost(pageUrl)) return { ok: false, error: 'Tabs cannot bring a sign-in for this page.' }
     if (!sealOk) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
     try {
       // ponytail: the whole cookie and password tables are read and decrypted in main, then all but this site's are dropped unread; a SQL filter would read less.

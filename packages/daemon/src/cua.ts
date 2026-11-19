@@ -130,7 +130,7 @@ const WHY: Record<string, string> = {
   bad_argv: 'Boathouse Computer Use refused that command.',
   timeout: 'Boathouse Computer Use timed out.',
   spawn: 'Boathouse Computer Use could not start agent-desktop.',
-  unsigned: 'Boathouse Computer Use only runs from a signed Boathouse build (see docs/shipping.md).',
+  unsigned: 'Boathouse Computer Use only runs from a signed Tabs build (see docs/shipping.md).',
   tampered: 'Boathouse Computer Use refused a modified agent-desktop binary; it will be reinstalled.',
 }
 
@@ -158,14 +158,14 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
     return req
   }
 
-  /** Strict, deep, and (when Boathouse itself is signed) pinned to Boathouse's signer + the helper's bundle id. Never trusts a bundle that only claims a signature. */
+  /** Strict, deep, and (when Tabs itself is signed) pinned to Boathouse's signer + the helper's bundle id. Never trusts a bundle that only claims a signature. */
   async function verify(path: string, what: string): Promise<void> {
     const v = await d.exec('/usr/bin/codesign', ['--verify', '--strict', '--deep', path])
-    if (v.code !== 0) throw new Error(`The ${what} Boathouse Computer Use is not validly signed (${(v.stderr || v.stdout).trim().slice(0, 200)}). Reinstall Boathouse.`)
+    if (v.code !== 0) throw new Error(`The ${what} Boathouse Computer Use is not validly signed (${(v.stderr || v.stdout).trim().slice(0, 200)}). Reinstall Tabs.`)
     const t = await requirement()
     if (t) {
       const r = await d.exec('/usr/bin/codesign', ['--verify', '--strict', '--deep', `-R=${t}`, path])
-      if (r.code !== 0) throw new Error(`The ${what} Boathouse Computer Use is not signed by the same signer as Boathouse. Reinstall Boathouse.`)
+      if (r.code !== 0) throw new Error(`The ${what} Boathouse Computer Use is not signed by the same signer as Tabs. Reinstall Tabs.`)
     }
   }
 

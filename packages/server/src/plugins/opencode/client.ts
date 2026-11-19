@@ -139,7 +139,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
     clearTimeout(s.stallT)
     clearTimeout(s.ttl)
     s.sse.abort()
-    for (const done of [...s.parked.values()]) done(errResult('Boathouse stopped this call'))
+    for (const done of [...s.parked.values()]) done(errResult('Tabs stopped this call'))
     s.mcp?.close()
     try { fs.rmSync(s.dir, { recursive: true, force: true }) } catch { /* best effort */ }
     stopServer(s.server, s.api, s.sid)
@@ -184,7 +184,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
     for (let n = 0; !(e = find()) && n < 10; n++) await sleep(50)
     if (!e || !s.tools.some((t) => nameOf(t) === p.name)) {
       log.warn('opencode', 'refused an MCP tool call', { tool: p.name })
-      return errResult('Not a tool call Boathouse issued.')
+      return errResult('Not a tool call Tabs issued.')
     }
     const [id, em] = e
     em.consumed = true
@@ -217,7 +217,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
     const h = s.h
     arm(s)
     switch (ev.type) {
-      case 'permission.asked': void s.api.post(`/api/session/${s.sid}/permission/${d.id}/reply`, { decision: 'reject', message: 'Boathouse tools only.' }).catch(() => undefined); break // never allowed: the rules deny everything else, so this is a bug or a race
+      case 'permission.asked': void s.api.post(`/api/session/${s.sid}/permission/${d.id}/reply`, { decision: 'reject', message: 'Tabs tools only.' }).catch(() => undefined); break // never allowed: the rules deny everything else, so this is a bug or a race
       case 'session.step.started': s.step = { blocks: [], names: new Map(), returned: false }; break
       case 'session.text.started': h?.start('text'); break
       case 'session.text.delta': if (typeof d.delta === 'string') h?.delta('text', d.delta); break
@@ -286,7 +286,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
       server = await startServer(exe, cwd, { ...process.env, OPENCODE_CONFIG: cfg }, { onStderr: () => {} })
       const api = ocApi(server.url, server.password)
       const info = await api.get<{ version?: string }>('/api/info')
-      if (!/^2\./.test(info.version ?? '')) throw new ConfigError(`Boathouse needs OpenCode 2.x (this is ${info.version ?? 'unknown'}). Run \`opencode upgrade\`.`)
+      if (!/^2\./.test(info.version ?? '')) throw new ConfigError(`Tabs needs OpenCode 2.x (this is ${info.version ?? 'unknown'}). Run \`opencode upgrade\`.`)
       const providers = await connectedProviders(api, cwd)
       if (!providers.length) throw new ConfigError(SIGNED_OUT)
       return { server, api, dir, cwd, providers }
@@ -329,7 +329,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
         const m = (await booted.api.get<{ name: string; status?: { status?: string } }[]>('/api/mcp', booted.cwd).catch(() => [])) ?? []
         const st = m.find((x) => x.name === SERVER)?.status?.status
         if (st === 'connected') break
-        if (st === 'failed' || n > 100) throw new ProviderError('OpenCode', undefined, 'OpenCode could not connect to Boathouse tools')
+        if (st === 'failed' || n > 100) throw new ProviderError('OpenCode', undefined, 'OpenCode could not connect to Tabs tools')
         await sleep(150)
       }
       await sleep(MCP_SETTLE_MS)
@@ -435,7 +435,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
     if (mode === 'seed') {
       if (s) drop(s)
       room()
-      s = await create(key, rkey, model, stable, req.tools, `Boathouse chat ${req.sessionId ?? ''}`.trim())
+      s = await create(key, rkey, model, stable, req.tools, `Tabs chat ${req.sessionId ?? ''}`.trim())
       sessions.set(key, s)
     }
     const live = s!
@@ -527,7 +527,7 @@ export function createOpenCodeClient(deps: OpenCodeDeps): ClaudeClient & { stopA
       const r = await revServer()
       const prompt = `${req.system}\n\n${req.user}\n\nReply with ONLY one JSON object that matches this JSON schema. No prose, no code fences.\n${JSON.stringify(req.schema)}`
       // A session with empty history gives a stateless generation at a folder whose providers are loaded (the server-wide /experimental/generate has none); it is deleted right after.
-      const made = await r.api.post<{ id: string }>('/api/session', { title: 'Boathouse review', agent: AGENT, location: { directory: r.cwd }, model: ref, permissions: botRules(SERVER) })
+      const made = await r.api.post<{ id: string }>('/api/session', { title: 'Tabs review', agent: AGENT, location: { directory: r.cwd }, model: ref, permissions: botRules(SERVER) })
       try {
         const out = await Promise.race([
           r.api.post<{ text?: string }>(`/api/session/${made.id}/generate`, { prompt }),

@@ -19,7 +19,7 @@ const saveSeen = () => { try { fs.writeFileSync(file(), JSON.stringify([...seenS
 
 /** Every native notification goes through here: unsigned macOS builds get `failed` instead of a banner, and the ping must still reach the owner. */
 export function nativeNote(opts: NotificationConstructorOptions, info: Partial<NoteInfo> = {}, onFail?: () => void): Notification {
-  return guardNote(new Notification(opts), { flash: notchFlash, bounce: (k) => void app.dock?.bounce(k) }, { title: opts.title ?? 'Boathouse', body: opts.body ?? '', ...info }, onFail)
+  return guardNote(new Notification(opts), { flash: notchFlash, bounce: (k) => void app.dock?.bounce(k) }, { title: opts.title ?? 'Tabs', body: opts.body ?? '', ...info }, onFail)
 }
 
 const pending: (DeskNote & { key: string })[] = []

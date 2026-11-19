@@ -26,7 +26,7 @@ export interface ExecutorOpts {
   cua?: Cua // injectable for tests: the real one launches the helper app
   undoRoot?: string // before-images of overwritten files; default <data root>/undo
 }
-export const HALTED = 'Boathouse is stopped on this computer'
+export const HALTED = 'Tabs is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
 const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', restore: 'write-file', imsg: 'read-messages', desktop: 'act-desktop' } as const satisfies Record<string, LocalAction>

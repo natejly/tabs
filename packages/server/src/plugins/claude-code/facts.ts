@@ -95,7 +95,7 @@ async function verifyPr(r: CodeResult, cwd: string, i: FactsIn): Promise<void> {
     return
   }
   if (got.missing) r.prNote = claim ? `The worker says it opened ${claim} but no such pull request exists (checked with ${forgeOf(i.ship?.forge).cli} at ${at}).` : `Branch ${b} is pushed but no pull request was opened for it (checked with ${forgeOf(i.ship?.forge).cli} at ${at}).`
-  else r.prNote = `${claim ? `The worker says it opened ${claim}, but` : 'Boathouse'} could not check for a pull request (${got.why}).`
+  else r.prNote = `${claim ? `The worker says it opened ${claim}, but` : 'Tabs'} could not check for a pull request (${got.why}).`
 }
 
 const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`

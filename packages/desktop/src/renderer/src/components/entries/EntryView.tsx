@@ -389,6 +389,6 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     case 'plan':
       return <PlanRecord todos={b.todos} entry={entry} />
     default: // a kind from a newer server
-      return <div className="sysline" role="status">This item needs a newer version of Boathouse.</div>
+      return <div className="sysline" role="status">This item needs a newer version of Tabs.</div>
   }
 }

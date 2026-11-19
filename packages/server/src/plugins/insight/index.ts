@@ -172,7 +172,7 @@ const insight: PluginManifest = {
       const j = jobs.get(c.req.param('id'))
       if (!j) throw new HttpError(404, 'No such job')
       if (ctx.agents.get(j.botId)?.kind !== 'bot') throw new HttpError(404, 'The Bot for this job no longer exists')
-      if (ctx.settings.get().halted) throw new HttpError(409, 'Boathouse is stopped. Resume in Settings.')
+      if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
       const messageId = uid(), now = Date.now()
       runs.put({ id: messageId, jobId: j.id, turnId: messageId, botId: j.botId, startedAt: now }) // the turnDone hook finds it by message id
       try { await ctx.loop.sendPrompt({ agentId: j.botId, messageId, text: j.prompt, initiator: 'user', queue: true }) } catch (e) { runs.del(messageId); throw e }

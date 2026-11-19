@@ -97,7 +97,7 @@ test('a start: source user, no start card, a new worktree, the prompt is the own
   assert.equal(w.fakes[0]!.options.model, 'opus')
   assert.equal(modeLevel(s), 'careful')
   assert.deepEqual(s.bots, []) // owner-only: no Bot participant
-  assert.ok(s.madeWt && s.madeWt === s.cwd && s.cwd !== w.repo, 'its own worktree, made by Boathouse')
+  assert.ok(s.madeWt && s.madeWt === s.cwd && s.cwd !== w.repo, 'its own worktree, made by Tabs')
   assert.ok(s.branch)
   assert.equal(s.agentId, w.ctx.agents.ensureMain().id) // hosted by the main Bot, not a participant
   const ev = w.ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=?').all(id).map((x) => String((x as { data: string }).data))
@@ -136,7 +136,7 @@ test('engine readiness: a not-ready engine is not offered; an engine that decide
   stubEngine('cursor', false, async () => ({ ready: true, models: [] }))
   const dec = await w.post(w.as('owner'), body({ engine: 'cursor', mode: 'act', workspace: 'new' }))
   assert.equal(dec.status, 200)
-  assert.equal(modeLevel(sessions(w.ctx).get(((await dec.json()) as { id: string }).id)!), undefined) // the agent decides: a mode would promise what Boathouse cannot enforce
+  assert.equal(modeLevel(sessions(w.ctx).get(((await dec.json()) as { id: string }).id)!), undefined) // the agent decides: a mode would promise what Tabs cannot enforce
   assert.equal((await w.post(w.as('owner'), body({ engine: 'opencode', model: 'z/z' }))).status, 400)
 }))
 

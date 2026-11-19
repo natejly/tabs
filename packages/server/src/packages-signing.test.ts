@@ -106,7 +106,7 @@ test('wrong key, unknown key id and algorithm mismatch are refused', () => {
   t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const go = (rec: Rec, re: RegExp) => refused(() => stage(t.ctx, { files: fromFolder(rec, true), origin }), re)
   go(sign(goodFolder(), other, EDK.id), /signature is not valid/) // another key claiming a trusted id
-  go(sign(goodFolder(), other), /key Boathouse does not trust/)
+  go(sign(goodFolder(), other), /key Tabs does not trust/)
   const rec = sign(goodFolder())
   const sig = JSON.parse(rec[SIGNATURE]!)
   go({ ...rec, [SIGNATURE]: JSON.stringify({ ...sig, algorithm: 'RSA_PKCS1_SHA256' }) }, /wrong algorithm/)
@@ -117,7 +117,7 @@ test('wrong key, unknown key id and algorithm mismatch are refused', () => {
 
 test('unsigned: refused with the switch off, installs with it on, and turning it off again disables it', async () => {
   const t = mk()
-  refused(() => stage(t.ctx, { files: fromFolder(goodFolder(), true), origin }), /not signed by Boathouse.*Allow unsigned plugins/)
+  refused(() => stage(t.ctx, { files: fromFolder(goodFolder(), true), origin }), /not signed by Tabs.*Allow unsigned plugins/)
   t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const row = await doInstall(t, goodFolder())
   assert.equal(row.signature, undefined)
@@ -137,7 +137,7 @@ test('install re-checks the policy: a staged package is refused after the switch
   t.ctx.settings.put({ allowUnsignedPlugins: true }, 'owner')
   const s = stage(t.ctx, { files: fromFolder(goodFolder(), true), origin })
   t.ctx.settings.put({ allowUnsignedPlugins: false }, 'owner')
-  await assert.rejects(() => install(t.ctx, s.token!, s.preview.sha256), /not signed by Boathouse/)
+  await assert.rejects(() => install(t.ctx, s.token!, s.preview.sha256), /not signed by Tabs/)
   const signed = stage(t.ctx, { files: fromFolder(sign(goodFolder()), true), origin })
   const dir = fs.readdirSync(path.join(t.root, 'packages', '.staging')).map((n) => path.join(t.root, 'packages', '.staging', n)).find((d) => fs.existsSync(path.join(d, SIGNATURE)))!
   const f = path.join(dir, SIGNATURE)
@@ -161,7 +161,7 @@ test('an installed signed package whose key stops being trusted shows a signatur
   trust.keys = []
   const st = status(t)
   assert.equal(st.state, 'error')
-  assert.match(st.state === 'error' ? st.error : '', /Signature check failed: signed with a key Boathouse does not trust\. Remove and reinstall it\./)
+  assert.match(st.state === 'error' ? st.error : '', /Signature check failed: signed with a key Tabs does not trust\. Remove and reinstall it\./)
 })
 
 test('Claude Code plugin: mapped, unsupported parts listed, installs and the skill exists', async () => {
@@ -177,7 +177,7 @@ test('Claude Code plugin: mapped, unsupported parts listed, installs and the ski
   assert.deepEqual(p.hooks, [{ event: 'Stop', server: 'remote', tool: 'notify' }]) // kept: the mcp_tool hook on the loaded http server
   assert.ok(p.skipped.some((x) => x.path === 'hooks/hooks.json#Stop' && /"local".*MCP server is not loaded/.test(x.reason)))
   assert.ok(p.skipped.some((x) => x.path === 'hooks/hooks.json#PreToolUse' && /the PreToolUse event is not supported/.test(x.reason)))
-  assert.ok(p.skipped.some((x) => /runs a shell command; Boathouse does not run plugin shell hooks/.test(x.reason)))
+  assert.ok(p.skipped.some((x) => /runs a shell command; Tabs does not run plugin shell hooks/.test(x.reason)))
   for (const want of ['.mcp.json#local', 'scripts/run.sh']) assert.ok(paths.includes(want), `${want} in ${paths.join()}`)
   assert.ok(p.skipped.some((x) => /runs a local program/.test(x.reason)))
   await install(t.ctx, s.token!, p.sha256)
@@ -208,11 +208,11 @@ test('Claude Code plugin: variables, sse, bad names and escaping paths', () => {
   assert.throws(() => unzip(makeZip([{ name: 'a\\b.md', data: 'x' }]), true), /backslash/)
 })
 
-test('a Boathouse package still fails on hidden, executable and binary files (same messages)', () => {
+test('a Tabs package still fails on hidden, executable and binary files (same messages)', () => {
   const g = goodFolder()
   const bad = (v: ReturnType<typeof validate>) => (v.ok ? '' : v.problems.join('\n'))
   assert.match(bad(validate(fromFolder({ ...g, '.hidden/x.md': 'x' }, true))), /hidden or tooling/)
   assert.match(bad(validate(unzip(makeZip([...Object.entries(g).map(([name, data]) => ({ name, data })), { name: 'run.md', data: 'x', mode: 0o100755 }]), true))), /executable bit/)
-  const both = validate(fromFolder({ ...g, '.mcp.json': '{}' }, true)) // Claude Code files next to a Boathouse manifest are just not loaded
+  const both = validate(fromFolder({ ...g, '.mcp.json': '{}' }, true)) // Claude Code files next to a Tabs manifest are just not loaded
   assert.ok(both.ok && both.skipped.some((s) => s.path === '.mcp.json') && !both.files.has('.mcp.json'))
 })

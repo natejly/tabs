@@ -25,7 +25,7 @@ export function GetStarted() {
   }, [])
   useEffect(load, [load])
   useEffect(() => on('setup-closed', load), [load])
-  const done: Record<Step, boolean> = { welcome: false, model, browser: chrome, bot: agents.some((a) => a.kind === 'bot' && (!a.isMain || a.name !== 'Boathouse' || a.avatarBy === 'owner')) } // the setup step names the main Bot, so a new name or face counts as well as a second Bot
+  const done: Record<Step, boolean> = { welcome: false, model, browser: chrome, bot: agents.some((a) => a.kind === 'bot' && (!a.isMain || a.name !== 'Tabby' || a.avatarBy === 'owner')) } // the setup step names the main Bot, so a new name or face counts as well as a second Bot
   return (
     <Sec title="Get started" actions={<Button size="sm" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Run setup again</Button>}>
       {ROWS.map((r) => (

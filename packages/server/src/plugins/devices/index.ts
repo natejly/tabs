@@ -89,7 +89,7 @@ function watchPhone(ctx: Ctx): () => void {
     }
     if (done.size > 2000) done.clear() // ponytail: forgets old keys wholesale; a re-sent old entry could ping twice, which is harmless
     done.add(`${e.entryId}:${reason}`)
-    post(DEFAULT_SERVER, phoneTopic(ctx), { title: 'Boathouse', message: 'Check Boathouse', urgent: reason === 'approval', click: phoneClick(serveOrigin(ctx), e.agentId, e.entryId) })
+    post(DEFAULT_SERVER, phoneTopic(ctx), { title: 'Tabs', message: 'Check Tabs', urgent: reason === 'approval', click: phoneClick(serveOrigin(ctx), e.agentId, e.entryId) })
       .catch((err) => ctx.audit.log('phone_ping_failed', undefined, { error: err instanceof Error ? err.name : 'error' })) // never the topic
   })
 }
@@ -102,7 +102,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const agent = c.req.query('agent') ?? '', entry = c.req.query('entry')
     if (!ID.test(agent) || (entry !== undefined && !ID.test(entry))) return c.text('Bad link', 400)
     const url = `boathouse://chat/${agent}${entry ? `?entry=${entry}` : ''}`
-    return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${url}"><title>Boathouse</title><p style="font:20px system-ui;text-align:center;margin-top:30vh"><a href="${url}">Open Boathouse</a></p><p style="font:14px system-ui;text-align:center;opacity:.7">Nothing happened? Install Boathouse on this phone first.</p>`)
+    return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${url}"><title>Tabs</title><p style="font:20px system-ui;text-align:center;margin-top:30vh"><a href="${url}">Open Tabs</a></p><p style="font:14px system-ui;text-align:center;opacity:.7">Nothing happened? Install Tabs on this phone first.</p>`)
   })
   app.post('/pair/complete', async (c) => {
     const login = c.req.header('tailscale-user-login')

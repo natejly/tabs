@@ -11,14 +11,14 @@ export function pairGate(
   ts: { installed: boolean; connected: boolean; funnel: boolean; serveUrl?: string } | null,
   opts: { checking: boolean; local: boolean | null; canCheck: boolean; dev: boolean },
 ): PairGate {
-  if (opts.local === false) return { text: 'Pair a phone from the computer Boathouse runs on.' }
+  if (opts.local === false) return { text: 'Pair a phone from the computer Tabs runs on.' }
   if (opts.checking) return { text: 'Checking…' }
   if (!opts.canCheck || !ts) return { text: 'Pairing is not available here.' }
   if (!ts.installed) return { text: opts.dev ? 'Install Tailscale on this Mac first.' : 'This Mac is not ready to reach your phone yet.' }
   if (!ts.connected) return { text: opts.dev ? 'Open Tailscale and sign in.' : 'Sign in on this Mac, then try again.' }
-  if (ts.funnel) return { text: opts.dev ? 'Funnel is on. Boathouse only pairs over your tailnet. Run tailscale funnel off.' : 'Phone access is open to the public internet. Turn that off, then try again.' }
+  if (ts.funnel) return { text: opts.dev ? 'Funnel is on. Tabs only pairs over your tailnet. Run tailscale funnel off.' : 'Phone access is open to the public internet. Turn that off, then try again.' }
   if (!ts.serveUrl) return {
-    text: opts.dev ? 'Boathouse is not reachable on your tailnet yet.' : 'Your phone cannot reach this Mac yet.',
+    text: opts.dev ? 'Tabs is not reachable on your tailnet yet.' : 'Your phone cannot reach this Mac yet.',
     ...(opts.dev ? { command: 'tailscale serve --bg 4000' } : {}),
     action: 'serve',
   }

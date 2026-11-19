@@ -32,8 +32,8 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
     setRes({ counts: r.counts, skipped: r.skipped, want: { ...want } })
     setPhase('done'); onImported?.(r.counts)
   }
-  const title = phase === 'run' ? 'Importing from Chrome' : phase === 'done' ? 'Imported from Chrome' : inline ? 'Bring your browser' : 'Bring your Chrome into Boathouse'
-  const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (inline ? 'You are signed in where you were in Chrome.' : 'Boathouse is ready to use as your browser.') : inline ? 'Optional. Import from Chrome so you stay signed in. Boathouse is your browser too.' : 'Pick a profile and what to bring over.'
+  const title = phase === 'run' ? 'Importing from Chrome' : phase === 'done' ? 'Imported from Chrome' : inline ? 'Bring your browser' : 'Bring your Chrome into Tabs'
+  const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (inline ? 'You are signed in where you were in Chrome.' : 'Tabs is ready to use as your browser.') : inline ? 'Optional. Import from Chrome so you stay signed in. Tabs is your browser too.' : 'Pick a profile and what to bring over.'
   const now = Math.max(0, steps.findIndex((s) => s.key === at))
   const body = (
       <div className="cis">

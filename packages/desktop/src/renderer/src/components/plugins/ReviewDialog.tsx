@@ -70,7 +70,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
         </div>
       )}
       <div className="row gap wrap" aria-label="Signature">
-        <span className={`badge ${p.signature.state === 'signed' ? 'ok' : 'warn'}`}>{p.signature.state === 'signed' ? 'Signed by Boathouse' : p.signature.state === 'invalid' ? 'Bad signature' : 'Unsigned'}</span>
+        <span className={`badge ${p.signature.state === 'signed' ? 'ok' : 'warn'}`}>{p.signature.state === 'signed' ? 'Signed by Tabs' : p.signature.state === 'invalid' ? 'Bad signature' : 'Unsigned'}</span>
         {p.format === 'claude-code' && <span className="badge">Claude Code plugin</span>}
         {p.signature.reason && <span className="hint">{p.signature.reason}</span>}
       </div>

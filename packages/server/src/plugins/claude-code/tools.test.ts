@@ -150,7 +150,7 @@ t('status with an id, steer and stop through the tools', hold, async (x) => {
   assert.ok(!/Review guide|narrative/i.test(st.replace(/Review facts[^\n]*/, '')))
   assert.match(await x.call(x.agentId, 'code', { action: 'message', session: id, prompt: 'use vitest' }), /Sent/)
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
-  assert.equal(x.fakes[0]!.pushed[1]!.message.content, '[Bot Boathouse] use vitest') // a Bot's text carries its sender line
+  assert.equal(x.fakes[0]!.pushed[1]!.message.content, '[Bot Tabby] use vitest') // a Bot's text carries its sender line
   assert.match(await x.call(x.agentId, 'code', { action: 'stop', session: id }), /Stopped/)
   assert.equal(sessions(x.ctx).get(id)!.state, 'stopped')
 })
@@ -230,14 +230,14 @@ t('code message resumes an own stopped session, refuses when memory is low', hol
   mem.level = () => 20
   assert.match(await x.call(x.agentId, 'code', { action: 'message', session: id, prompt: 'go on' }), /Resumed/)
   await waitFor(() => x.fakes[1]!.pushed.length === 1)
-  assert.equal(x.fakes[1]!.pushed[0]!.message.content, '[Bot Boathouse] go on')
+  assert.equal(x.fakes[1]!.pushed[0]!.message.content, '[Bot Tabby] go on')
 })
 
 t('code message on the one running session needs no id: it is delivered to it', hold, async (x) => {
   const id = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', worktree: 'none' }))
   assert.match(await x.call(x.agentId, 'code', { action: 'message', prompt: 'copy it to downloads' }), /Sent to/)
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
-  assert.equal(x.fakes[0]!.pushed[1]!.message.content, '[Bot Boathouse] copy it to downloads')
+  assert.equal(x.fakes[0]!.pushed[1]!.message.content, '[Bot Tabby] copy it to downloads')
   assert.ok(sessions(x.ctx).get(id)!.live)
 })
 
@@ -262,7 +262,7 @@ t('code finish asks the session to ship with the server\'s own contract (branch 
   assert.match(out, /Nothing will be pushed: There is no origin remote/)
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
   const sent = String(x.fakes[0]!.pushed[1]!.message.content)
-  assert.match(sent, /^\[Bot Boathouse\] The owner says to ship it\. Work only on branch /)
+  assert.match(sent, /^\[Bot Tabby\] The owner says to ship it\. Work only on branch /)
   assert.match(sent, /Do not push/)
   const s = sessions(x.ctx).get(id)!
   s.result = { at: 1, pr: { url: 'https://example.test/pr/1', number: 1, state: 'open', draft: false, verifiedAt: 1 } } as never

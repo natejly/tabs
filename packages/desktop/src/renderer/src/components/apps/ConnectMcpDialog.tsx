@@ -26,7 +26,7 @@ export function ConnectMcpDialog({ row, onClose, onDone }: { row: AppRow; onClos
       {row.connectFirst?.auth === 'bearer' && (
         <Field label="Bearer token">{(id) => <input id={id} className="input" type="password" autoComplete="off" value={token} disabled={!!review} onChange={(e) => setToken(e.target.value)} />}</Field>
       )}
-      {!review && <p className="hint desc">Boathouse will connect to the server and list its tools. Nothing is approved until you say so.</p>}
+      {!review && <p className="hint desc">Tabs will connect to the server and list its tools. Nothing is approved until you say so.</p>}
       {review && (
         <section aria-label="Tools">
           <p className="hint">This server offers {review.tools.length} tool{review.tools.length === 1 ? '' : 's'}. They are third-party code: read them, then approve. They are pinned, and you review any later change.</p>
