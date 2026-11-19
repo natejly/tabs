@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampBox, defaultBox, parseBox, parsePinned, resizeBox, MIN_BOX } from '../renderer/src/lib/dockChat'
+import { clampBox, defaultBox, foldsOnLeave, parseBox, parsePinned, resizeBox, MIN_BOX } from '../renderer/src/lib/dockChat'
 
 const B = { w: 1000, h: 700 }
 const start = { w: 420, h: 500, b: 50 }
@@ -45,4 +45,9 @@ test('bottom edge keeps the top fixed', () => {
 test('corner moves two edges at once', () => {
   const r = resizeBox(start, { l: true, t: true }, -50, -50, B)
   assert.deepEqual([r.w, r.h], [470, 550])
+})
+test('only a hover-opened, unpinned chat folds when the pointer leaves', () => {
+  assert.equal(foldsOnLeave('hover', false), true)
+  assert.equal(foldsOnLeave('hover', true), false)
+  assert.equal(foldsOnLeave('click', false), false)
 })

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { gotoUrl } from '../stage'
 
-// Full layout: the chat is a pill at the bottom-centre of the Stage; it opens the real chat as a floating window. Local fixture page and the scripted model only.
+// Full layout: the chat is a tab on the Stage's right edge (the selected Bot); hover or click opens the real chat as a floating window beside it. Local fixture page and the scripted model only.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/split-headers-pill-outside'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: Server, base = ''
@@ -15,7 +15,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.close() })
 
-test('full layout: pill centred at the bottom, real chat in a floating window, Esc collapses, leaving full returns the chat', async ({ page, env, theme, size: vp }) => {
+test('full layout: right-edge tab, hover-open, real chat in a floating window, Esc collapses, leaving full returns the chat', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(180_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-${n}.png` })
@@ -37,7 +37,7 @@ test('full layout: pill centred at the bottom, real chat in a floating window, E
     expect(Math.abs(db.x + db.width - (stage.x + stage.width))).toBeLessThan(2) // flush with the right edge
     await shot('pill-idle')
 
-    // a working run: avatar, name and the shimmering line
+    // a working run: avatar and the shimmering status line in the tab
     const webview = page.locator('webview:visible').first()
     const wv0 = await webview.boundingBox()
     await page.evaluate(() => { (window as unknown as { __q: number }).__q = 1 })
@@ -46,11 +46,19 @@ test('full layout: pill centred at the bottom, real chat in a floating window, E
     await call('/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'fp hold please' })
     await expect(pill.locator('.crewmate')).toBeVisible()
     await expect(pill).toHaveAttribute('aria-label', /Thinking|Working|./, { timeout: 20_000 })
+    await expect(pill.locator('.fd-line')).toBeVisible()
     await shot('pill-working')
 
-    // click: the real chat, composer focused
-    await pill.click()
+    // hover: the real chat opens after a short rest on the tab, and folds again a moment after the pointer leaves
     const win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
+    await pill.hover()
+    await expect(win).toBeVisible()
+    await page.mouse.move(wv0!.x + 60, wv0!.y + 60)
+    await expect(page.locator('.cs-chat.strip.drawer')).toHaveCount(0)
+    await page.mouse.move(0, 0)
+
+    // click: the real chat stays (a click-opened chat does not fold on pointer leave), composer focused
+    await pill.click()
     await expect(win).toBeVisible()
     await expect(win.locator('.msg, .bubble').filter({ hasText: 'fp hold please' }).first()).toBeVisible()
     await expect(win.locator('.activity-line, .status-wrap').first()).toBeVisible({ timeout: 20_000 })
@@ -67,6 +75,8 @@ test('full layout: pill centred at the bottom, real chat in a floating window, E
     await expect(pill.getByTestId('full-pill-count')).toHaveText('1')
     await shot('pill-approval')
     await pill.click()
+    await page.mouse.move(wv0!.x + 60, wv0!.y + 60) // click-opened: stays
+    await expect(win).toBeVisible()
     await win.locator('.approval.pending').getByRole('button', { name: /^Not now/ }).click()
     await expect(win.locator('.approval.pending')).toHaveCount(0)
     await page.keyboard.press(`${MOD}+j`) // ⌘J toggles too
