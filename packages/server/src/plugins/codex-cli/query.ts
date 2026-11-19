@@ -241,8 +241,9 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       const tc = { ...THREAD_CONFIG, ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
       const base = { cwd, approvalPolicy: APPROVAL_POLICY, sandbox: SANDBOX, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
+      // An adopted session (forkOnResume) forks: its own history stays as it is.
       return options.resume
-        ? await rpc!.request<{ thread: { id: string } }>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }) // an adopted session forks: its own history stays as it is.catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
+        ? await rpc!.request<{ thread: { id: string } }>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
         : await rpc!.request<{ thread: { id: string } }>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
     }
     let t: { thread: { id: string } } | undefined
