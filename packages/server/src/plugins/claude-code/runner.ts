@@ -9,12 +9,13 @@ import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { engineLabel, scrubSecrets, stepPhrase, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { engineFor, pickEngine } from './engines.js'
+import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
@@ -286,8 +287,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
 }
 
 /** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id). Tokens only: no ctx.usage.record, because the billing source (login vs API key) is unknown here and a guessed price would feed the budget. */
-function transcriptTokens(file: unknown): Rec['tokens'] | undefined {
-  const root = path.resolve(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'))
+function transcriptTokens(file: unknown, root: string): Rec['tokens'] | undefined {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !file.endsWith('.jsonl') || !path.resolve(file).startsWith(root + path.sep)) return undefined // hook payload is not trusted to name any file
   const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   const ids = new Set<string>()
@@ -633,6 +633,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   let sdkEnv: Record<string, string | undefined>
   // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: a turn's end means the session is finished, so background agents/commands would be lost
   try { sdkEnv = eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id } : { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  // The session's engine account: built from the record only. A removed account fails the start (never another account).
+  try { const pe = profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   if (!eng) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let text = beginTurn(s, first)
@@ -729,7 +731,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
   } else if (ev === 'Stop') {
     s.turns++ // no SDK result on this path: a Stop is one turn
-    s.tokens = transcriptTokens(h.transcript_path) ?? s.tokens // transcript totals include earlier turns of a resumed session
+    s.tokens = transcriptTokens(h.transcript_path, claudeConfigRoot(ctx, s, os.homedir())) ?? s.tokens // transcript totals include earlier turns of a resumed session
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
       s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
       lastFull.set(s.id, h.last_assistant_message)
@@ -863,11 +865,13 @@ export const defaultBranch = (title: string, prefix = ''): string => {
 }
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
   const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
+  const prof = o.profile && o.profile !== 'default' ? getProfile(ctx, engine, o.profile) : undefined
+  if (o.profile && o.profile !== 'default' && !prof) throw new HttpError(400, `No such ${CODE_ENGINE_LABELS[engine]} account`)
   const repo = repoOf(ctx, o.repoId)
   if (!repo) throw new HttpError(404, `No such repo "${o.repoId}"`)
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
@@ -899,7 +903,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
+    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   const why = clashOf(ctx, o.agentId, cwd, o.resume) // no await between this check, the claim and the record being stored
@@ -1128,7 +1132,7 @@ export async function watch(ctx: Ctx): Promise<void> {
       const agent = sid ? agents?.get(sid) : undefined
       const asking = !!s.waiting || !!pendingAsks.get(s)?.length
       if (l.blocked && agents && agent !== 'blocked' && !asking) { delete l.blocked; delete s.step; setState(ctx, s, 'running') }
-      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid) : undefined }, now, { idleMs: (c.stallMin ?? 5) * 60_000, capMs: (c.turnCapMin ?? 120) * 60_000 })
+      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid, claudeConfigRoot(ctx, s, os.homedir())) : undefined }, now, { idleMs: (c.stallMin ?? 5) * 60_000, capMs: (c.turnCapMin ?? 120) * 60_000 })
       if (v.kind === 'done') turnEnded(ctx, l, v.text)
       else if (v.kind === 'waiting') {
         if (l.blocked) continue

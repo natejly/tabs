@@ -18,7 +18,7 @@ const arg = (n) => args[args.indexOf(n) + 1]
 if (args[0] === 'auth' && args[1] === 'login') {
   // login: { url?, needsCode?, code?, exit?, signIn? }; signIn flips auth.loggedIn in the script file (the status check reads it) before a clean exit
   const l = script.login ?? {}
-  log({ ev: 'login', argv: args, envKeys: Object.keys(process.env) })
+  log({ ev: 'login', argv: args, envKeys: Object.keys(process.env), configDir: process.env.CLAUDE_CONFIG_DIR })
   const finish = () => {
     if (l.signIn !== false && (l.exit ?? 0) === 0) {
       fs.writeFileSync(process.env.FAKECLI_SCRIPT, JSON.stringify({ ...script, auth: { loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' } }))
@@ -34,6 +34,7 @@ if (args[0] === 'auth' && args[1] === 'login') {
   await new Promise(() => {}) // the timers above end the process
 }
 if (args[0] === 'auth') {
+  log({ ev: 'status', argv: args, configDir: process.env.CLAUDE_CONFIG_DIR })
   const a = script.auth ?? { loggedIn: false, authMethod: 'none' }
   process.stdout.write(JSON.stringify(a))
   process.exit(a.loggedIn ? 0 : 1)
