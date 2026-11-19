@@ -189,7 +189,7 @@ export function toolLabel(name: string, input: unknown): string {
 /** Gate-class titles (server SURFACE_TITLES); a title equal to one of these is the generic default and may be made specific. */
 const GENERIC = new Set([
   'Run a command on your local computer', 'Read files on your local computer', 'Write files on your local computer', "Run a command on Boathouse's computer",
-  'Create or change a routine', 'Start a subagent', 'Start a helper', 'Send or share something outside Boathouse', 'Use a connected app', "Operate the Bot's screen", 'Act in your Chrome',
+  'Create or change a routine', 'Start a subagent', 'Start a helper', 'Send or share something outside Boathouse', 'Use a connected app', "Operate the Bot's screen", 'Act in your Chrome', 'Use the Boathouse browser',
 ])
 
 /** Per tool: [card title, what "remember" covers]. `{bot}` is the chat's Bot. */

@@ -35,7 +35,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   outbound: 'Send or share something outside Boathouse',
   writes: 'Use a connected app',
   computer: "Operate the Bot's screen",
-  browser: 'Act in your Chrome',
+  browser: 'Use the Boathouse browser',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
