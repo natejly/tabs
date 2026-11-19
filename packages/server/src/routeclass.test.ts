@@ -288,9 +288,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/voice/transcribe': 'device',
   'POST /api/voice/turn': 'device',
   // mixed
-  'POST /api/claude-code/sessions/:id/give': 'mixed',
+  'DELETE /api/claude-code/sessions/:id/bots/:botId': 'mixed',
+  'POST /api/claude-code/sessions/:id/bots': 'mixed',
   'POST /api/claude-code/sessions/:id/send': 'mixed',
-  'POST /api/claude-code/sessions/:id/take': 'mixed',
   'POST /api/claude-code/sessions/:id/attachments': 'mixed',
   'DELETE /api/claude-code/sessions/:id/attachments/:aid': 'mixed',
   'PUT /api/claude-code/sessions/:id/goal': 'mixed',
@@ -546,7 +546,7 @@ const MIXED_PROOF: Record<string, string> = {
   'PATCH /api/routines/:id': 'routeclass.test.ts (routines)', 'POST /api/suggestions/:id/accept': 'routeclass.test.ts (suggestions)',
   'POST /api/approvals/:id/resolve': 'routeclass.test.ts (grant card Always)', 'POST /api/uc/credential': 'routeclass.test.ts (uc)',
   'PUT /api/apps/imessage/recipients/:id': 'plugins/imessage/ownerwrites.test.ts', 'PATCH /api/apps/google/accounts/:id': 'plugins/imessage/ownerwrites.test.ts',
-  'POST /api/claude-code/sessions/:id/take': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/give': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
+  'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/bots': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'DELETE /api/claude-code/sessions/:id/bots/:botId': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
   'POST /api/claude-code/sessions/:id/attachments': 'plugins/claude-code/attachroutes.test.ts (phone: same caps; side-panel device 403)', 'DELETE /api/claude-code/sessions/:id/attachments/:aid': 'plugins/claude-code/attachroutes.test.ts', 'PUT /api/claude-code/sessions/:id/goal': 'plugins/claude-code/attachroutes.test.ts (side-panel device 403)',
   'POST /api/widgets/:entryId/action': 'ownergate.test.ts (widget action ownerOnly)', 'DELETE /api/devices/:id': 'plugins/devices (notPhone, home machine refused)',
 }
