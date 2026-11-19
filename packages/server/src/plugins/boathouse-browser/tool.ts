@@ -259,7 +259,8 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
       const epoch = epochOf(ctx, id, on)
       const meta = { ...input }
       /** The owner may have started using the tab since the first check (relay round trips in between): ask again right before anything is dispatched. */
-      const again = (): string | undefined => (softHeld(ctx, id, on) ? SOFT : undefined)
+      let held = on // the tab the call really acts on: tabOf can fall back to the first tab when none was named and s.current is gone
+      const again = (): string | undefined => (softHeld(ctx, id, held) ? SOFT : undefined)
       switch (act) {
         case 'handoff': return await handoff(ctx, s, id, args, c.signal)
         case 'tabs_list': {
@@ -329,6 +330,9 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         }
       }
       const t = await B.tabOf(s, tabId)
+      held = t.targetId
+      if (act !== 'handoff' && blocks(ctx, id, held)) return HELD
+      if (!READ_ONLY.has(act) && softHeld(ctx, id, held)) return SOFT
       if (NEEDS_PAGE.has(act) && isBlank(t.url)) return BLANK // opened by tabOf when the Bot had no tab: say so instead of failing
       switch (act) {
         case 'navigate': {
@@ -350,7 +354,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           c.attach?.([{ mediaType: 'image/jpeg', dataBase64: data }])
           return 'Screenshot attached.'
         }
-        case 'scroll': await B.scroll(s, t.targetId, String(args.direction ?? 'down'), typeof args.amount === 'number' ? args.amount : 1); return 'Scrolled.'
+        case 'scroll': { const w = again(); if (w) return w } await B.scroll(s, t.targetId, String(args.direction ?? 'down'), typeof args.amount === 'number' ? args.amount : 1); return 'Scrolled.'
         case 'click': case 'type': {
           const r = B.refOf(s, epoch, args.snapshotId, typeof args.ref === 'string' ? args.ref : undefined, t.targetId)
           if (act === 'type') {
