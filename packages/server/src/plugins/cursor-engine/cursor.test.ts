@@ -341,7 +341,7 @@ t('a second message starts a new turn on the same agent; stop then resume contin
   assert.equal(x.get(id).live, false)
   await sleep(1500) // stop() starts an unawaited `measure` that saves the rec after a git read; a resume racing it can be overwritten by its stale copy (runner behaviour, not the engine's)
   const before = x.get(id).turns
-  await resume(x.ctx, id, 'say hello again')
+  await resume(x.ctx, id, 'say hello again', undefined, undefined, { from: 'owner' })
   await x.settle(id)
   await waitFor(() => x.get(id).turns > before, 30_000)
   assert.equal(x.get(id).sdkSessionId, agent)
@@ -789,7 +789,7 @@ t('resuming an agent Cursor no longer has is a plain message', async (x) => {
   await x.settle(id)
   await stop(x.ctx, id)
   fs.rmSync(path.join(state, 'fake-agents.json'), { force: true }) // Cursor lost it
-  await resume(x.ctx, id, 'again')
+  await resume(x.ctx, id, 'again', undefined, undefined, { from: 'owner' })
   await x.settle(id)
   assert.match(x.get(id).error ?? '', /no longer exists in Cursor/)
 })
