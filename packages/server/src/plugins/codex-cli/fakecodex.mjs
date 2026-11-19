@@ -71,6 +71,7 @@ async function runTurn(text) {
     log({ approval: 'command', command, decision: r.decision, reason })
     if (t.interrupted) return
     if (r.decision !== 'accept') { note('item/completed', { ...base, item: { ...item, status: 'declined' } }); msg('m1', 'The command was declined.'); usage(); return done('completed') }
+    if (process.env.FAKE_CODEX_NOCOMPLETE) { msg('m1', 'Operation not permitted'); usage(); return done('completed') } // Codex 0.164 never completes a command the profile blocked
     let out = ''
     const child = spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     t.child = child

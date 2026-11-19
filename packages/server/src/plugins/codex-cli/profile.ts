@@ -10,7 +10,7 @@ import { HOME_SECRET_DIRS } from '../claude-code/policy.js'
  * gate approves without the owner (allow lists, Skip, the quick check, rules) had full disk access. A profile stays in force for an approved command.
  *  - read: the whole disk, except the deny list (`none`: not even readable). Write: the session folder and its private $TMPDIR; not /tmp, not anywhere else.
  *  - network: no `network` table, so off, as `workspace-write` was (an approved command that needs the network is still asked as a WebFetch card).
- * One thing the profile does not cover: a command the model asked to run with `require_escalated` still runs outside it once accepted (verified live). That is its own floor card (perm.ts).
+ * The profile does NOT cover, and each of these is its own floor card (perm.ts): a file patch Codex applies once accepted (verified live: it wrote outside the repo and into .git/hooks, because Codex applies patches itself, not inside the profile), so a patch outside the session folder or $TMPDIR, or under .git, .codex or .agents, is marked; and a command the model asked to run with `require_escalated` still runs outside it once accepted (verified live). That is its own floor card (perm.ts).
  */
 export const PROFILE = 'boathouse'
 
