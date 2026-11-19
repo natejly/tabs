@@ -5,6 +5,7 @@ import WebSocket from 'ws'
 import { botPartition, previewKey, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
+import { agentPartition } from '../shared/previewUrl'
 import { agentPreviews, appOrigins, isAppPort, PREVIEW_BLOCKED } from './previewGuard'
 import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie, type PageLog } from './botRelayShim'
 import type { IpcHandle } from './ipc'
@@ -30,7 +31,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   const keyOf = new Map<number, string>() // guest webContents id -> tab key
   const wcOf = new Map<string, BotWc>()
   const ses = (agentId: string) => session.fromPartition(botPartition(agentId))
-  const previewSes = (agentId: string) => { botPartition(agentId); return session.fromPartition(`preview-${agentId}`) } // botPartition only validates the id
+  const previewSes = (agentId: string) => { botPartition(agentId); return session.fromPartition(agentPartition(agentId)) } // botPartition only validates the id
   const win = (): BrowserWindow => { const w = deps.getWindow(); if (!w || w.isDestroyed()) throw new Error('Boathouse is not open'); return w }
 
   // Failed loads: one listener pair per Bot session (a webRequest slot holds one), routed to the tab that made the request.
@@ -107,7 +108,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       },
     },
   })
-  /** Opens a Bot web tab (its own session), or a Preview tab (loopback, `preview-<id>` session). The renderer mounts it and reports the guest back. */
+  /** Opens a Bot web tab (its own session), or a Preview tab (loopback, `agentpreview:<id>` session). The renderer mounts it and reports the guest back. */
   async function open(agentId: string, url: string, preview: boolean): Promise<BotWc> {
     const w = win()
     const key = randomBytes(8).toString('hex')

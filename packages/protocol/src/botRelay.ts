@@ -24,7 +24,7 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   // Bot's own tabs only (see OWNER_TAB_METHODS): a file into a file input, answer a JS dialog, viewport and colour-scheme emulation.
   'DOM.setFileInputFiles', 'Page.handleJavaScriptDialog', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia',
   'Boathouse.reveal',
-  // Preview tabs (loopback dev servers, partition preview-<agentId>): open or re-point one, and `evaluate` (a script of the Bot's own, run on a preview tab only: main refuses it anywhere else).
+  // Preview tabs (loopback dev servers, partition agentpreview:<agentId>): open or re-point one, and `evaluate` (a script of the Bot's own, run on a preview tab only: main refuses it anywhere else).
   'Boathouse.openPreview', 'Boathouse.evaluate',
   // Page state main keeps for a Bot's tab: console and failed loads (drained), pending dialog and loading. Never a CDP call into the page, so a blocking alert() cannot hang them.
   'Boathouse.console', 'Boathouse.status', 'Boathouse.resetView',

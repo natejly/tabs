@@ -834,6 +834,22 @@ test('B3: only the safe new actions are offered; upload, handoff, take_owner_tab
   } finally { await x.done() }
 })
 
+test('Codex sessions get no previews yet (network off: a preview would be their only way out); a Claude Code session still opens one', async () => {
+  const x = await previewRig(2)
+  try {
+    liveRec(x.ctx, x.ids[0]!)!.engine = 'codex' as never
+    const [cx, cc] = [await x.client(0), await x.client(1)]
+    for (const a of [{ action: 'preview_open', port: 3000 }, { action: 'evaluate', expression: '1' }]) errs(await x.call(cx, a), /not available to Codex sessions yet/)
+    assert.equal(x.pending().length, 0, 'refused before any card')
+    assert.equal(x.gated.length, 0)
+    assert.equal(x.tabs.size, 2, 'no preview tab was opened')
+    const open = x.call(cc, { action: 'preview_open', port: 3000 })
+    await waitFor(() => x.pending().length === 1); allow(x)
+    const r = await open
+    assert.equal(r.isError, false, r.text)
+  } finally { await x.done() }
+})
+
 test('B3: evaluate in a session: only on its preview tab (refused on a web tab), and a tainted session cards it, with Skip on or off', async () => {
   const x = await previewRig()
   try {

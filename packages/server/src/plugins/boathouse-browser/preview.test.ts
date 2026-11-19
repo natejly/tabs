@@ -187,6 +187,20 @@ test('evaluate on a preview tab: classified like a click, result capped, redacte
   assert.match(await run({ action: 'evaluate', expression: 'nope' }), /^The script threw \(page output\): ReferenceError/)
 })
 
+test('a tainted run asks for every act on a granted preview (click, type, key, select, drag, accepting a dialog, evaluate); reads and an untainted run do not', async () => {
+  const { prep, approve, s, turn } = setup({ tabs: [dev()] })
+  snap(s)
+  await approve({ action: 'preview_open', port: 3000 })
+  s.current = 'tP'
+  const acts: Record<string, unknown>[] = [{ action: 'click', ...ref }, { action: 'type', ...ref, text: 'x' }, { action: 'key', ...ref, keys: 'Enter' }, { action: 'select', ...ref, text: 'a' }, { action: 'drag', ...ref, toRef: 'e1' }, { action: 'dialog', accept: true }, { action: 'evaluate', expression: '1' }]
+  const reads: Record<string, unknown>[] = [{ action: 'read_page' }, { action: 'get_text' }, { action: 'screenshot' }, { action: 'scroll' }, { action: 'hover', ...ref }, { action: 'console' }, { action: 'status' }, { action: 'dialog', accept: false }]
+  const allowed = async (a: Record<string, unknown>) => (await prep(a).catch((e: Error) => ({ _allowed: `ERR ${e.message}` })))._allowed
+  for (const a of [...acts, ...reads]) assert.equal(await allowed(a), true, `untainted ${JSON.stringify(a)}`)
+  turn.tainted = true
+  for (const a of acts) assert.equal(await allowed(a), false, `tainted ${JSON.stringify(a)}`)
+  for (const a of reads) assert.equal(await allowed(a), true, `tainted read ${JSON.stringify(a)}`)
+})
+
 test('navigate: still refuses loopback from an ordinary Bot web tab, and a preview tab refuses any navigate (preview_open changes its address)', async () => {
   const saved = guardOpts.allowPrivate
   guardOpts.allowPrivate = false // the e2e seam is off in production
