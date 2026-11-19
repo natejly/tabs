@@ -1,0 +1,48 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { clampBox, defaultBox, parseBox, parsePinned, resizeBox, MIN_BOX } from '../renderer/src/lib/dockChat'
+
+const B = { w: 1000, h: 700 }
+const start = { w: 420, h: 500, b: 50 }
+
+test('parseBox rejects junk, accepts a stored box', () => {
+  assert.equal(parseBox(null), null)
+  assert.equal(parseBox('nope'), null)
+  assert.equal(parseBox('{"w":400,"h":"x","b":1}'), null)
+  assert.equal(parseBox('{"w":-1,"h":400,"b":1}'), null)
+  assert.deepEqual(parseBox('{"w":400,"h":500,"b":20}'), { w: 400, h: 500, b: 20 })
+})
+test('pinned parses only "1"', () => {
+  assert.equal(parsePinned('1'), true)
+  assert.equal(parsePinned(null), false)
+  assert.equal(parsePinned('true'), false)
+})
+test('clampBox enforces min, max and the bottom gap', () => {
+  assert.deepEqual(clampBox({ w: 10, h: 10, b: -5 }, B), { w: MIN_BOX.w, h: MIN_BOX.h, b: 0 })
+  assert.deepEqual(clampBox({ w: 5000, h: 5000, b: 900 }, B), { w: 1000, h: 700, b: 0 })
+  assert.deepEqual(clampBox({ w: 400, h: 400, b: 900 }, B), { w: 400, h: 400, b: 300 })
+})
+test('a tiny Stage shrinks the minimum instead of overflowing', () => {
+  assert.deepEqual(defaultBox({ w: 300, h: 300 }), { w: 300, h: 300, b: 0 })
+})
+test('left edge grows the width leftward, clamped', () => {
+  assert.equal(resizeBox(start, { l: true }, -100, 0, B).w, 520)
+  assert.equal(resizeBox(start, { l: true }, 500, 0, B).w, MIN_BOX.w)
+  assert.equal(resizeBox(start, { l: true }, -9999, 0, B).w, 1000)
+})
+test('top edge keeps the bottom fixed', () => {
+  const r = resizeBox(start, { t: true }, 0, -100, B)
+  assert.deepEqual([r.h, r.b], [600, 50])
+  assert.equal(resizeBox(start, { t: true }, 0, -9999, B).h, 650)
+})
+test('bottom edge keeps the top fixed', () => {
+  const r = resizeBox(start, { b: true }, 0, 30, B)
+  assert.deepEqual([r.h, r.b, r.h + r.b], [530, 20, 550])
+  const lo = resizeBox(start, { b: true }, 0, 9999, B)
+  assert.deepEqual([lo.h, lo.b], [550, 0])
+  assert.equal(resizeBox(start, { b: true }, 0, -9999, B).h, MIN_BOX.h)
+})
+test('corner moves two edges at once', () => {
+  const r = resizeBox(start, { l: true, t: true }, -50, -50, B)
+  assert.deepEqual([r.w, r.h], [470, 550])
+})
