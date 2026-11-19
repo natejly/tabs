@@ -174,9 +174,9 @@ export async function turnIntoProject(ctx: Ctx, id: string, rawDest: unknown, la
     const undo = (): void => {
       try {
         if (renamed) {
+          // The moved work goes back FIRST and is never deleted: put the gitfile back, rename dest to src, and only then recreate the empty folder the owner had picked.
           fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true })
           fs.writeFileSync(path.join(dest, '.git'), `gitdir: ${gd}\n`)
-          if (destExisted) fs.rmSync(dest, { recursive: true, force: true })
           fs.renameSync(dest, src)
           if (destExisted) fs.mkdirSync(dest)
         } else {
@@ -186,6 +186,7 @@ export async function turnIntoProject(ctx: Ctx, id: string, rawDest: unknown, la
       } catch { /* the scratch folder is still whole when this was a copy; after a rename the project folder is where it was moved */ }
     }
     let head = ''
+    let base = 'main'
     let added: Awaited<ReturnType<typeof addRepo>>
     try {
       try { moveEnv.rename(src, dest); renamed = true } catch (e) {
@@ -197,10 +198,13 @@ export async function turnIntoProject(ctx: Ctx, id: string, rawDest: unknown, la
       made.push('.git')
       fs.cpSync(gd, path.join(dest, '.git'), { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true })
       // The project's main branch is the scratch work as it stands; the session carries on as a task branch (`scratch`) off it, so Commit keeps working and later sessions start from the work so far.
-      await g(dest, ['branch', 'main'])
+      // A branch called main may already be there (the worker made one): take the next free name rather than touch it.
+      const have = new Set((await g(dest, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).split('\n'))
+      for (let n = 2; have.has(base); n++) base = `main-${n}`
+      await g(dest, ['branch', base])
       head = await g(dest, ['rev-parse', 'HEAD'])
       added = await addRepo(ctx, dest, label?.trim() || undefined)
-      saveConfig(ctx, { ...config(ctx), repos: config(ctx).repos.map((r) => (r.id === added.repo.id ? { ...r, base: 'main' } : r)) })
+      saveConfig(ctx, { ...config(ctx), repos: config(ctx).repos.map((r) => (r.id === added.repo.id ? { ...r, base } : r)) })
     } catch (e) {
       undo()
       throw e instanceof HttpError ? e : new HttpError(409, errMsg(e).slice(0, 200))
@@ -214,8 +218,8 @@ export async function turnIntoProject(ctx: Ctx, id: string, rawDest: unknown, la
     delete c.scratch
     delete c.sdkSessionId
     c.contractSent = false
-    c.ship = { mode: 'branch', why: 'This project has no remote yet', base: 'main', baseSha: head }
-    if (c.result) { c.result.base = 'main'; c.result.baseSha = head } // the diff and the facts start from the project as it was handed over
+    c.ship = { mode: 'branch', why: 'This project has no remote yet', base, baseSha: head }
+    if (c.result) { c.result.base = base; c.result.baseSha = head } // the diff and the facts start from the project as it was handed over
     save(ctx, c, true)
     ctx.audit.log('code_scratch', c.agentId, { sessionId: id, action: 'project', repo: added.repo.id, by: 'owner' })
     note(ctx, c, `Owner turned this scratch folder into the project "${added.repo.label}" at ${dest}.`, { from: 'system' })

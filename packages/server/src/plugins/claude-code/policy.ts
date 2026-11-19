@@ -83,6 +83,15 @@ const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', '
 const expand = (p: string, home?: string): string => { const m = /^(~|\$HOME|\$\{HOME\}|~([\w.-]+))(?=\/|$)/.exec(p); return m && (!m[2] || m[2] === os.userInfo().username) ? path.join(home ?? os.homedir(), p.slice(m[0].length)) : p }
 /** A `.git` folder or file, or `.gitattributes`, anywhere in a path: what a worker could plant a hook, a filter or a redirect in. */
 const GIT_SEG = /(^|\/)(\.git|\.gitattributes)(\/|$)/i
+/** A write into `.git` or `.gitattributes` by its plain spelling or through a link (`ln -s .git x` then `x/config`): the real path is read against the real worktree too. */
+/** The real path of something that may not exist yet or be a dangling link: a link is followed by hand (a link to a `.gitattributes` that is not there yet still names it). */
+function realish(p: string, depth = 0): string {
+  try { return fs.realpathSync(p) } catch { /* missing or dangling */ }
+  try { if (depth < 8 && fs.lstatSync(p).isSymbolicLink()) return realish(path.resolve(path.dirname(p), fs.readlinkSync(p)), depth + 1) } catch { /* not a link */ }
+  const d = path.dirname(p)
+  return d === p ? p : path.join(realish(d, depth + 1), path.basename(p))
+}
+const gitSeg = (cwd: string, abs: string, _rl: string): boolean => [path.relative(path.resolve(cwd), abs), path.relative(real(path.resolve(cwd)), realish(abs))].some((r) => !r.startsWith('..') && GIT_SEG.test(r.split(path.sep).join('/')))
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
 function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const q = expand(p, i.home)
@@ -95,7 +104,7 @@ function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const dir = secretDirOf(i, abs, rl)
   if (dir) return Q(`touches a folder of secrets or credentials (${dir})`)
   if (deep && secretBelow(i, abs, rl)) return Q('searches a folder that contains secrets or credentials')
-  if (inside(i.cwd, abs)) return write && GIT_SEG.test(path.relative(path.resolve(i.cwd), abs).split(path.sep).join('/')) ? Q('writes git config, hooks or attributes (they run commands later)') : A('inside the worktree')
+  if (inside(i.cwd, abs)) return write && gitSeg(i.cwd, abs, rl) ? Q('writes git config, hooks or attributes (they run commands later)') : A('inside the worktree')
   if (!write && i.repoRoot && inside(i.repoRoot, abs)) return A('inside the repo')
   return write ? Q(`writes outside the worktree (${q.slice(0, 80)})`) : G(`reads outside the worktree (${q.slice(0, 80)})`)
 }
