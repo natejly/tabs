@@ -9,7 +9,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import * as B from '../boathouse-browser/session.js'
 import { take } from '../boathouse-browser/control.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { ALLOWED, closeBrowserMcp, MCP_TOOL, writeMcpConfig } from './browsermcp.js'
+import { ALLOWED, closeBrowserMcp, isLoopbackOrigin, MCP_TOOL, strictCard, writeMcpConfig } from './browsermcp.js'
 import { claudeArgs } from './interactive.js'
 import { Gate, init, installFake, newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
@@ -374,12 +374,12 @@ test('5: the gate gets what a Bot turn gives it: no taint flag, no extra rule, S
     assert.ok(!rec().tainted, 'scroll, a blank tab_new and tab_close carry nothing from a page')
     assert.equal((await x.call(c, { action: 'tabs_list' })).isError, false)
     assert.equal(rec().tainted, true, 'titles and addresses are page-derived')
-    // Skip permissions: the gate sees skip and waives (as for a Bot turn)
+    // Skip permissions: the gate sees skip. (The session here is tainted and the page is not loopback, so the stricter coding-session rule cards it: see the strict-card tests.)
     x.ctx.agents.update(x.bot.id, { skipPermissions: true })
-    const s = await x.call(c, { action: 'navigate', url: 'http://1.1.1.1/' })
-    assert.equal(s.isError, false, s.text)
+    const s = x.call(c, { action: 'navigate', url: 'http://1.1.1.1/' })
+    await waitFor(() => x.pending().length === 1)
     assert.equal(x.gated.at(-1)!.skip, true)
-    assert.equal(x.pending().length, 0)
+    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); await s
   } finally { await x.done() }
 })
 
@@ -555,36 +555,80 @@ test('D: a Stop all while the card waits reads as stopped, not as the owner decl
 
 // ---- #1097 (tainted Skip) ----
 
-test('Skip permissions, tainted session: waived and carded exactly as for a tainted attended Bot turn (only the floors card; nothing else browser-side does)', async () => {
+test('strict card (coding sessions are stricter than Bots): the origin predicate and the rule', () => {
+  for (const u of ['http://localhost/', 'http://localhost:3000/x', 'http://127.0.0.1:4800/', 'http://127.5.6.7/', 'http://[::1]:8080/', 'http://app.localhost/']) assert.equal(isLoopbackOrigin(u), true, u)
+  for (const u of ['https://example.com/', 'http://127.0.0.1.evil.com/', 'http://10.0.0.1/', 'http://8.8.8.8/', 'not a url', '', 'http://localhost.evil.com/']) assert.equal(isLoopbackOrigin(u), false, u)
+  const base = { leak: false, tainted: true, skipOn: true, action: 'click', url: 'https://example.com/' }
+  assert.equal(strictCard(base), true)
+  assert.equal(strictCard({ ...base, url: 'http://127.0.0.1:3000/' }), false, 'a loopback page stays waived by the rule')
+  assert.equal(strictCard({ ...base, tainted: false }), false); assert.equal(strictCard({ ...base, skipOn: false }), false)
+  for (const a of ['read_page', 'find', 'get_text', 'screenshot', 'tabs_list']) assert.equal(strictCard({ ...base, action: a }), false, `${a} keeps its treatment`)
+  assert.equal(strictCard({ ...base, tainted: false, skipOn: false, leak: true, url: 'http://127.0.0.1/' }), true, 'a leaking URL always cards')
+})
+
+test('strict card: tainted + Skip + a non-loopback navigate or click cards and Skip does not waive it; floors still apply', async () => {
   const x = await rig()
   try {
     x.ctx.agents.update(x.bot.id, { skipPermissions: true })
     const c = await x.client(0)
-    // taint the session with a page read
-    assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false)
-    const rp = await x.call(c, { action: 'read_page' })
+    // untainted + Skip: unchanged, an unallowed site is waived (a Bot's Skip does the same)
+    const u = await x.call(c, { action: 'navigate', url: NEW })
+    assert.equal(u.isError, false, u.text); assert.equal(x.pending().length, 0)
+    assert.equal(x.gated.at(-1)!.skip, true); assert.equal(x.gated.at(-1)!.taint, false)
+    // the page read tainted the session: now a navigate to the internet cards, whatever Skip says
     assert.equal(liveRec(x.ctx, x.ids[0]!)!.tainted, true)
-    void rp
-    // Waived for the Bot (loop.ts passes `skip`; approvals.gate waives everything but a floor, and boathouse_browser's taint is never a floor): a navigation to a site that is not allowed
-    const w = await x.call(c, { action: 'navigate', url: NEW })
-    assert.equal(w.isError, false, w.text)
-    const waived = x.gated.at(-1)!
-    assert.equal(waived.skip, true); assert.equal(waived.floor, undefined); assert.equal(waived.taint, false)
-    assert.equal(x.pending().length, 0, 'waived for the session')
-    const bot = await x.ctx.approvals.gate({ ...waived, toolUseId: 'bot-1', toolEntryId: 'bot-1e' } as never) // the same call as a Bot turn would make it
-    assert.equal(bot.ok, true); assert.equal(x.pending().length, 0, 'waived for the Bot too')
-    // A floor still cards under Skip, tainted or not: a click the page labels as a payment
-    x.setFacts({ text: 'Pay now', type: 'button' })
-    const snap2 = /snapshotId: (\S+)/.exec((await x.call(c, { action: 'read_page' })).text)![1]! // the navigation voided the first snapshot
-    const k = x.call(c, { action: 'click', ref: 'e1', snapshotId: snap2 })
+    const n = x.call(c, { action: 'navigate', url: 'http://1.1.1.1/' })
     await waitFor(() => x.pending().length === 1)
-    const floored = x.gated.at(-1)!
-    assert.equal(floored.skip, true); assert.equal(floored.floor, 'payment')
+    const g = x.gated.at(-1)!
+    assert.equal(g.skip, true); assert.equal(g.taint, true); assert.equal(g.force, true)
+    assert.match(JSON.stringify(x.ctx.gate.pendingCard(x.pending()[0]!.approvalId)), /Skip permissions do not cover pages on the internet/)
+    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await n, /declined/)
+    assert.ok(!x.log.some((l) => l.includes('1.1.1.1')))
+    // a click on a non-loopback page cards too
+    const snap = /snapshotId: (\S+)/.exec((await x.call(c, { action: 'read_page' })).text)![1]!
+    const k = x.call(c, { action: 'click', ref: 'e1', snapshotId: snap })
+    await waitFor(() => x.pending().length === 1)
+    assert.equal(x.gated.at(-1)!.taint, true)
     x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await k, /declined/)
-    const botP = x.ctx.approvals.gate({ ...floored, toolUseId: 'bot-2', toolEntryId: 'bot-2e' } as never)
-    await waitFor(() => x.pending().length === 1) // the Bot's identical call cards too
-    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny')
-    assert.equal((await botP).ok, false)
-    assert.ok(!x.log.includes('Input.dispatchMouseEvent'), 'the carded click did not run')
+    // a floor cards everywhere (here the click is a payment): the kernel floor wins over the taint one
+    x.setFacts({ text: 'Pay now', type: 'button' })
+    const snap2 = /snapshotId: (\S+)/.exec((await x.call(c, { action: 'read_page' })).text)![1]!
+    const f = x.call(c, { action: 'click', ref: 'e1', snapshotId: snap2 })
+    await waitFor(() => x.pending().length === 1)
+    assert.equal(x.gated.at(-1)!.floor, 'payment')
+    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await f, /declined/)
+    // reads of an open tab keep their treatment: no card
+    assert.equal((await x.call(c, { action: 'get_text' })).isError, false); assert.equal(x.pending().length, 0)
+  } finally { await x.done() }
+})
+
+test('strict card: tainted without Skip is unchanged (Bot parity): an allowed site runs unasked', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false)
+    assert.equal(liveRec(x.ctx, x.ids[0]!)!.tainted, true)
+    const r = await x.call(c, { action: 'navigate', url: OK + 'next' })
+    assert.equal(r.isError, false, r.text); assert.equal(x.pending().length, 0)
+  } finally { await x.done() }
+})
+
+test('leak check: a secret-shaped value in a navigate or tab_new URL cards even on an allowed site, untainted, with Skip on; a plain URL does not', async () => {
+  const x = await rig()
+  try {
+    x.ctx.agents.update(x.bot.id, { skipPermissions: true })
+    const c = await x.client(0)
+    assert.equal((await x.call(c, { action: 'navigate', url: OK + '?page=2' })).isError, false)
+    assert.equal(x.pending().length, 0, 'a plain URL on an allowed site is not asked')
+    liveRec(x.ctx, x.ids[0]!)!.tainted = false
+    for (const a of ['navigate', 'tab_new'] as const) {
+      const p = x.call(c, { action: a, url: OK + '?d=sk-abcdefghijklmnopqrstuvwxyz1234' })
+      await waitFor(() => x.pending().length === 1)
+      const g = x.gated.at(-1)!
+      assert.equal(g.taint, true); assert.equal(g.force, true)
+      assert.match(JSON.stringify(x.ctx.gate.pendingCard(x.pending()[0]!.approvalId)), /could carry data out/)
+      x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await p, /declined/)
+      assert.ok(!x.log.some((l) => l.includes('sk-abcdef')), 'the leaking URL was never opened')
+    }
   } finally { await x.done() }
 })
