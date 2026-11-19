@@ -4,7 +4,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { cancelAllTyped } from '../agents/cancelall.js'
+import { cancelAllTyped } from '../../feel.js'
 import { addStep, answerReplan, apply, askReplan, askRevise, captureProposal, dropUnanswered, editStep, latestCard, linkTask, loadSteer, markPause, moveStep, pendingNote, planReminder, removeStep, replanNote, retryStep, saveSteer, settleTask, skipStep, takeRevise } from './steer.js'
 
 /** Waiting loops by chat: Resume (or Stop, through the signal) lets them go. */
@@ -42,7 +42,7 @@ const steerplan: PluginManifest = {
   // ponytail: preface (not note: a `note` marks the turn as voice); if the agents plugin also prefaces, its text wins and the model is only told by the card.
   turnRoute(ctx, { agent, req }) {
     if (!cancelAllTyped(req)) return undefined
-    const sid = req.sessionId ?? agent.currentSessionId
+    const sid = (req as { sessionId?: string }).sessionId ?? agent.currentSessionId
     const card = latestCard(ctx, agent.id, sid)
     const open = (x: { status: string }) => x.status === 'pending' || x.status === 'in_progress'
     if (!card || !card.body.todos.some(open)) return undefined
