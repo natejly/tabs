@@ -32,6 +32,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/git/message': 'owner',
   'POST /api/claude-code/sessions/:id/git/pr': 'owner',
   'POST /api/claude-code/sessions/:id/git/push': 'owner',
+  'POST /api/claude-code/sessions/:id/review/guide': 'owner', // the only model call of the review guide, on the owner's press
   'POST /api/claude-code/scratch': 'owner',
   'POST /api/claude-code/sessions/:id/scratch/delete': 'owner',
   'POST /api/claude-code/sessions/:id/scratch/project': 'owner',

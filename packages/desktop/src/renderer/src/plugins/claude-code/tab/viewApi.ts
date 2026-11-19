@@ -1,3 +1,4 @@
+import type { CodeReviewRes } from '@boathouse/protocol'
 import { getConnection, req } from '../../../api'
 import { bearerProtocol, wsUrl } from '../../computer/screen'
 
@@ -34,4 +35,10 @@ export const viewApi = {
     ws.onerror = ws.onclose = null
     return ws
   },
+}
+
+/** The Review guide view's routes (owner only). `POST guide` is the only model call, made on the press of "Write guide". */
+export const reviewApi = {
+  get: (id: string) => req<CodeReviewRes>('GET', `${at(id)}/review`),
+  write: (id: string) => req<CodeReviewRes>('POST', `${at(id)}/review/guide`),
 }
