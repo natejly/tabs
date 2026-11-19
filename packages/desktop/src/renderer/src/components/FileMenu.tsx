@@ -6,6 +6,7 @@ import { renameKeepingExt, stemOf } from '../lib/fileActions'
 import { trashFile } from '../lib/trashActions'
 import { exportMarkdown } from '../lib/exportMd'
 import type { ExportFormat } from '../lib/exportDoc'
+import { docDir } from '../lib/embeds'
 import { Combobox, ContextMenu, Modal, Tip, type MenuItem, Button } from '../ui'
 import { displayName, markdownNotes } from '../lib/uploads'
 import { Icon } from './icons'
@@ -56,7 +57,8 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
   const exportAs = async (format: ExportFormat) => {
     const d = f.type === 'doc' ? await (f.id === 'guide' ? api.guide() : api.document(f.id)) : null
     if (d && d.format !== 'markdown') throw new Error('Only markdown docs export')
-    const ok = await exportMarkdown({ name: f.name, text: d ? d.content : (await api.file(f.id)).text, agentId: f.agentId, ownerKind: f.ownerKind === 'crew' ? 'crew' : undefined }, format)
+    const file = d ? null : await api.file(f.id)
+    const ok = await exportMarkdown({ name: f.name, text: d ? d.content : file!.text, dir: file ? docDir(file) : undefined, agentId: f.agentId, ownerKind: f.ownerKind === 'crew' ? 'crew' : undefined }, format)
     if (ok) setMsg('Exported')
   }
   const place = async () => { const l = await api.fileLocation(f.id); return l.file ?? l.dir }

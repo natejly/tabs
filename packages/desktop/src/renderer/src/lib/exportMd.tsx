@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom'
 import { api } from '../api'
 import { Markdown, loadHighlight } from '../components/Markdown'
 import { embedIndex } from '../components/MdEmbed'
-import { embedNames, resolveEmbed } from './embeds'
+import { botImageUrl } from '../components/MdEmbed'
+import { embedNames, imgRefs, resolveEmbed } from './embeds'
 import { exportStem, inlineCssUrls, isAppUrl, standaloneHtml, type ExportFormat } from './exportDoc'
 import { containsMath } from './md'
 
@@ -39,9 +40,19 @@ async function embedHtml(text: string, agentId?: string, ownerKind?: 'crew'): Pr
   return out
 }
 
+/** Each relative image the doc shows, by its src as written: the bytes of the file it resolves to (missing ones are left out). */
+async function botImages(text: string, dir?: string, agentId?: string, ownerKind?: 'crew'): Promise<{ ref: string; blob: Blob }[]> {
+  if (!agentId) return []
+  const got = await Promise.all(imgRefs(text).map(async (ref) => {
+    try { const u = await botImageUrl(agentId, ownerKind, ref, dir); return u ? { ref, blob: await (await fetch(u)).blob() } : null } catch { return null }
+  }))
+  return got.filter((g): g is { ref: string; blob: Blob } => !!g)
+}
+
 /** The doc rendered by the app's own Markdown into a standalone page (offscreen, so math and diagrams have time to load). */
-export async function markdownToHtml(title: string, text: string, agentId?: string, ownerKind?: 'crew'): Promise<string> {
+export async function markdownToHtml(title: string, text: string, agentId?: string, ownerKind?: 'crew', dir?: string): Promise<string> {
   const html = await embedHtml(text, agentId, ownerKind)
+  const images = Object.fromEntries(await Promise.all((await botImages(text, dir, agentId, ownerKind)).map(async (i) => [i.ref, await toDataUri(i.blob)] as const)))
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:-99999px;top:0;width:780px'
   document.body.appendChild(host)
@@ -49,7 +60,7 @@ export async function markdownToHtml(title: string, text: string, agentId?: stri
   try {
     // the render below is synchronous and the export snapshots soon after, so have the grammars loaded first or fences export plain
     if (/^\s*(```|~~~)/m.test(text)) await loadHighlight().catch(() => {})
-    flushSync(() => root.render(<div className="viewer-doc"><Markdown text={text} embeds={{ agentId, ownerKind, html }} /></div>))
+    flushSync(() => root.render(<div className="viewer-doc"><Markdown text={text} embeds={{ agentId, ownerKind, html, dir, images }} /></div>))
     await new Promise((r) => setTimeout(r, containsMath(text) || /```mermaid/.test(text) ? 1500 : 50))
     await Promise.race([Promise.all([document.fonts.ready, ...[...host.querySelectorAll('img')].map((i) => i.decode().catch(() => {}))]), new Promise((r) => setTimeout(r, 5000))])
     await Promise.all([...host.querySelectorAll('img')].map(async (img) => {
@@ -64,7 +75,10 @@ export async function markdownToHtml(title: string, text: string, agentId?: stri
 }
 
 /** Native save dialog for a markdown doc; false = cancelled. */
-export async function exportMarkdown(f: { name: string; text: string; agentId?: string; ownerKind?: 'crew' }, format: ExportFormat): Promise<boolean> {
+export async function exportMarkdown(f: { name: string; text: string; dir?: string; agentId?: string; ownerKind?: 'crew' }, format: ExportFormat): Promise<boolean> {
   const stem = exportStem(f.name)
-  return window.desktop.exportDoc(stem, format, format === 'md' ? f.text : await markdownToHtml(stem, f.text, f.agentId, f.ownerKind))
+  if (format !== 'md') return window.desktop.exportDoc(stem, format, await markdownToHtml(stem, f.text, f.agentId, f.ownerKind, f.dir))
+  // the text is exported as written; its images go beside it at the same relative paths, so the links keep working
+  const assets = await Promise.all((await botImages(f.text, f.dir, f.agentId, f.ownerKind)).filter((i) => !i.ref.split('/').includes('..')).map(async (i) => ({ path: i.ref.replace(/^\/+/, ''), data: await i.blob.arrayBuffer() })))
+  return window.desktop.exportDoc(stem, 'md', f.text, assets)
 }

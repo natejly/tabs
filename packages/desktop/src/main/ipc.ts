@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { parseExport } from './exportdoc'
+import { parseAssets, parseExport } from './exportdoc'
 import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
@@ -195,11 +195,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     reveal: (file) => shell.showItemInFolder(file),
     scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
   })
-  handle('desktop:exportDoc', async (name, format, payload) => {
+  handle('desktop:exportDoc', async (name, format, payload, assets) => {
     const x = parseExport(name, format, payload)
     const r = await dialog.showSaveDialog(getWindow()!, { defaultPath: path.join(app.getPath('downloads'), x.file), filters: [{ name: x.label, extensions: [x.ext] }] })
     if (r.canceled || !r.filePath) return false
     writeFileSync(r.filePath, x.ext === 'pdf' ? await htmlToPdf(x.payload) : x.payload)
+    if (x.ext === 'md') for (const a of parseAssets(assets)) { // images beside the .md at their relative paths; one already there stays
+      const to = path.join(path.dirname(r.filePath), a.path)
+      if (!existsSync(to)) { mkdirSync(path.dirname(to), { recursive: true }); writeFileSync(to, a.data) }
+    }
     return true
   })
   handle('desktop:canvasPage', (js: string) => { try { return tsxShell(js, readFileSync(path.join(app.getAppPath(), 'out/canvas-kit/runtime.js'), 'utf8')) } catch { return null } })
