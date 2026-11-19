@@ -34,7 +34,8 @@ function worktree() {
   return { root, wt }
 }
 
-async function boot(page: any, env: any, wt: string) {
+/** `dev`: Dev mode on before the page loads (the Terminal view is Dev mode only; the fixture resets it per test). */
+async function boot(page: any, env: any, wt: string, dev = false) {
   const sessionId = `tt${Date.now()}`
   const Database = createRequire(join(serverDir, 'package.json'))('better-sqlite3')
   const db = new Database(join(env.root, 'data', 'server.db'))
@@ -58,6 +59,7 @@ async function boot(page: any, env: any, wt: string) {
       return orig(input, init)
     }
   }, { agentId: env.throwaway, sessionId, chatSession })
+  if (dev) await page.evaluate(() => (window as any).desktop.setDevMode(true))
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
@@ -72,7 +74,7 @@ test('terminal: watch tab, an owner shell in the worktree, a project script, clo
   test.setTimeout(120_000)
   const { root, wt } = worktree()
   try {
-    const { tab, sessionId } = await boot(page, env, wt)
+    const { tab, sessionId } = await boot(page, env, wt, true)
     await tab.getByRole('button', { name: 'Terminal', exact: true }).click()
     const view = page.getByTestId('code-terminal')
     await expect(view).toBeVisible({ timeout: 10_000 })
@@ -115,6 +117,7 @@ test('files: tree hides .git and ignored files, previews a file, never serves an
   const { root, wt } = worktree()
   try {
     const { tab, sessionId } = await boot(page, env, wt)
+    await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0) // plain mode: Files is a normal view, Terminal is Dev mode only
     await tab.getByRole('button', { name: 'Files', exact: true }).click()
     const view = page.getByTestId('code-files')
     await expect(view.getByRole('button', { name: 'src', exact: true })).toBeVisible({ timeout: 10_000 })
