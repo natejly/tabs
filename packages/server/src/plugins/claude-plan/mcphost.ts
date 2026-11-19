@@ -46,6 +46,7 @@ export async function startMcpHost(o: { list(): McpTool[]; call(p: CallParams, e
   })
   await new Promise<void>((r) => web.listen(0, '127.0.0.1', r))
   port = (web.address() as AddressInfo).port
+  web.unref() // a host whose owner never closed it (a test's leftover session) must not hold the process open
   return {
     port,
     token,
