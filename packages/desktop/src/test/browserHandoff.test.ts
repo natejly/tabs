@@ -91,7 +91,9 @@ test('a Bot reaches persist:boathouse-web only through a grant on one handed tab
   assert.match(relay, /session\.fromPartition\(botPartition\(agentId\)\)/)
   // The relay names the owner partition in exactly one place (the session a grant is checked against); every other session it opens is a Bot's.
   assert.equal((relay.match(/WEB_PARTITION/g) ?? []).length, 2, 'import + the one ownerSes helper')
-  assert.ok(!/fromPartition\((?!botPartition|WEB_PARTITION)/.test(relay))
+  assert.ok(!/fromPartition\((?!botPartition|agentPartition|WEB_PARTITION)/.test(relay))
+  // The one other partition is the agent-opened Preview's (`agentpreview:<id>`); the id is validated by botPartition in the same function first.
+  assert.match(relay, /previewSes = \(agentId: string\) => \{ botPartition\(agentId\); return session\.fromPartition\(agentPartition\(agentId\)\) \}/)
   const shim = read('main/botRelayShim.ts')
   assert.match(shim, /grantOk\(agentId, t, targetId as string\)/) // the grant is checked every time an owner tab is reached
   assert.ok(!/WEB_PARTITION|fromPartition/.test(shim), 'the pure shim never opens a partition: main hands it the owner session')
