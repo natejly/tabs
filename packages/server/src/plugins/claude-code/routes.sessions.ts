@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { controlOf, type CodeControlRefusal, type CodeEvent, type CodeGiveRes, type CodeOwnerSendRes, type CodeSummary, type CodeTakeRes } from '@boathouse/protocol'
+import type { CodeBotsRes, CodeEvent, CodeOwnerSendRes, CodeSummary } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -15,7 +15,7 @@ import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
-import { ownerGive, ownerTake } from './control.js'
+import { addBot, removeBot } from './control.js'
 import { ownerSend, resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
@@ -52,7 +52,7 @@ const Steer = z.object({
   text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
-const Give = z.object({ botId: z.string().min(1).max(100).optional() })
+const BotBody = z.object({ botId: z.string().min(1).max(100) })
 const Send = z.object({ text: z.string().min(1).max(4000), steer: z.boolean().optional() })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
@@ -128,7 +128,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
     return c.json({ ok: true })
   })
-  // Control (docs/t3-parity.md section 3). The owner taking or giving needs no card.
+  // Co-input (docs/t3-parity.md section 3): the owner sends any time; the starting Bot sends through `code message` meanwhile.
   /** The home device, or a paired iPhone: the phone is the owner away from the Mac. Other device tokens (the side panel) stay out. */
   const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => {
     const p = c.get('principal') as { kind: string; deviceId?: string } | undefined
@@ -136,22 +136,22 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const row = p?.kind === 'device' && p.deviceId ? ctx.store<{ id: string; platform: string; revokedAt?: number }>('devices').get(p.deviceId) : undefined
     return row?.platform === 'ios' && !row.revokedAt ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
   }
-  app.post('/api/claude-code/sessions/:id/take', (c) => {
-    const no = ownerOrPhone(c); if (no) return no
-    return c.json({ control: ownerTake(ctx, get(c.req.param('id'))) } satisfies CodeTakeRes)
-  })
-  app.post('/api/claude-code/sessions/:id/give', async (c) => {
-    const no = ownerOrPhone(c); if (no) return no
-    const b = await body(c, Give, true)
-    return c.json({ control: ownerGive(ctx, get(c.req.param('id')), b.botId, (c.get('principal' as never) as { kind: string } | undefined)?.kind === 'owner' ? 'owner' : 'phone') } satisfies CodeGiveRes)
-  })
   app.post('/api/claude-code/sessions/:id/send', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Send)
     const s = get(c.req.param('id'))
-    if (controlOf(s).holder !== 'owner') return c.json({ error: `The owner does not hold "${s.title}". Take control first.`, control: controlOf(s) } satisfies CodeControlRefusal, 409)
     const r = await ownerSend(ctx, s.id, b.text, b.steer === true)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
+  })
+  // Participants: the owner (or a paired phone) hands the session to a Bot, or takes one out. No card: it is the owner's own session.
+  app.post('/api/claude-code/sessions/:id/bots', async (c) => {
+    const no = ownerOrPhone(c); if (no) return no
+    const b = await body(c, BotBody)
+    return c.json({ bots: addBot(ctx, get(c.req.param('id')), b.botId, 'owner') } satisfies CodeBotsRes)
+  })
+  app.delete('/api/claude-code/sessions/:id/bots/:botId', (c) => {
+    const no = ownerOrPhone(c); if (no) return no
+    return c.json({ bots: removeBot(ctx, get(c.req.param('id')), c.req.param('botId')) } satisfies CodeBotsRes)
   })
   // The pending approval of a waiting session, as its card shows it (the gate's own entry: detail up to 4,096 chars with a truncation marker, secrets redacted). The wait record's copy is shorter and unmarked.
   app.get('/api/claude-code/sessions/:id/approval', (c) => {

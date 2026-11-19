@@ -4,17 +4,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { controlOf, type CodeControlChanged } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { gateDecision } from '../../toolpipeline.js'
 import { FakeClaude, makeCtx, waitFor, mintTestDevice } from '../../testutil.js'
 import { Gate, init, installFake, newRec } from './fakesdk.js'
-import { botGive, botTake, ownerGive, ownerHolds, ownerTake, refusalFor, releaseOnEnd, visibleTo } from './control.js'
+import { OWNER_ACTIVE_MS, ownerActive, visibleTo } from './control.js'
 import { mem } from './memory.js'
-import { stop } from './runner.js'
-import { cardData, config, DEFAULT_CONFIG, MAX_SESSIONS, saveConfig, sessions, type Rec } from './store.js'
+import { deliver, liveRec, stop } from './runner.js'
+import { cardData, DEFAULT_CONFIG, env, MAX_SESSIONS, saveConfig, sessions, type Rec } from './store.js'
 import { codeTools, WAIT } from './tools.js'
 import type { PluginManifest } from '../types.js'
 
@@ -28,7 +27,7 @@ try { execFileSync('git', ['--version']) } catch { gitOk = false }
 const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' })
 
 interface X {
-  ctx: Ctx; repo: string; agentId: string; other: string; fakes: ReturnType<typeof installFake>['fakes']; events: CodeControlChanged[]
+  ctx: Ctx; repo: string; agentId: string; other: string; fakes: ReturnType<typeof installFake>['fakes']
   tc(id: string, turn?: { tainted: boolean; sources: Set<string> }): never
   run(id: string, tool: string, input: Record<string, unknown>): Promise<string>
   prepare(id: string, input: Record<string, unknown>): Promise<Record<string, unknown>>
@@ -49,13 +48,11 @@ function t(name: string, fn: (x: X) => Promise<void>): void {
     WAIT.pollMs = 10
     const agentId = ctx.agents.ensureMain().id
     const other = ctx.agents.create({ name: 'Other', emoji: 'o' }).id
-    const events: CodeControlChanged[] = []
-    ctx.hub.subscribe((ch, p) => { if (ch === 'codecontrol') events.push(p as CodeControlChanged) })
     const app = createApp(ctx, 'tok')
     const tc = (id: string, turn?: { tainted: boolean; sources: Set<string> }) => ({ ctx, source: 'user', signal: new AbortController().signal, widget: () => assert.fail('no card is raised'), t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: turn ?? { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const } }) as never
     const def = (tool: string) => ctx.plugins.get('claude-code')!.tools.find((d) => d.name === tool)!
     const x: X = {
-      ctx, repo, agentId, other, fakes: fake.fakes, events, tc,
+      ctx, repo, agentId, other, fakes: fake.fakes, tc,
       run: (id, tool, input) => def(tool).run(input, tc(id)),
       prepare: (id, input) => def('code').prepare!(input, tc(id) as never),
       start: async () => {
@@ -71,114 +68,195 @@ function t(name: string, fn: (x: X) => Promise<void>): void {
   })
 }
 
-// ---- control.ts: the rules ----
-t('holder transitions: legacy record = the Bot; owner take, give, Bot take, Bot give; events carry previous and who', async (x) => {
-  const s = newRec(x.agentId, x.repo); sessions(x.ctx).put(s)
-  assert.deepEqual([controlOf(s).holder, controlOf(s).botId], ['bot', x.agentId])
-  assert.equal(refusalFor(x.ctx, s, x.agentId), undefined)
-  assert.equal(ownerTake(x.ctx, s).holder, 'owner')
-  assert.equal(ownerHolds(sessions(x.ctx).get(s.id)!), true) // persisted
-  const again = x.events.length
-  ownerTake(x.ctx, s)
-  assert.equal(x.events.length, again, 'taking what you hold is not a change')
-  assert.equal(ownerGive(x.ctx, s).botId, x.agentId, 'default: the Bot that started it')
-  assert.equal(ownerGive(x.ctx, s, x.other).botId, x.other)
-  assert.throws(() => ownerGive(x.ctx, s, 'nobody'), /No such Bot/)
-  botGive(x.ctx, s)
-  assert.equal(controlOf(sessions(x.ctx).get(s.id)!).holder, 'owner')
-  botTake(x.ctx, s, x.agentId)
-  assert.deepEqual(x.events.map((e) => [e.control.holder, e.previous.holder, e.by, e.sessionId]), [['owner', 'bot', 'owner', s.id], ['bot', 'owner', 'owner', s.id], ['bot', 'bot', 'owner', s.id], ['owner', 'bot', 'bot', s.id], ['bot', 'owner', 'bot', s.id]])
-  assert.equal(x.events[0]!.state, 'queued')
-})
-
-t('the owner holding refuses a Bot in plain words and names the control', async (x) => {
-  const s = newRec(x.agentId, x.repo); sessions(x.ctx).put(s)
-  ownerTake(x.ctx, s)
-  const r = refusalFor(x.ctx, sessions(x.ctx).get(s.id)!, x.agentId)!
-  assert.match(r.error, /You are not driving/)
-  assert.match(r.error, /owner took it over/)
-  assert.equal(r.control.holder, 'owner')
-})
-
-t('visibleTo: a session handed to another Bot is visible to it as well as to the starter', async (x) => {
+// ---- control.ts: co-input has no holder, only visibility and the owner-input clock ----
+t('visibleTo: only the Bot that started a session sees it (no hand to another Bot)', async (x) => {
   const s = newRec(x.agentId, x.repo); sessions(x.ctx).put(s)
   assert.deepEqual(visibleTo(x.ctx, x.other), [])
-  ownerGive(x.ctx, s, x.other)
-  assert.equal(visibleTo(x.ctx, x.other).length, 1)
   assert.equal(visibleTo(x.ctx, x.agentId).length, 1)
+  sessions(x.ctx).put({ ...s, control: { holder: 'bot', botId: x.other, since: 1 }, handedTo: [x.other] } as Rec) // an old record: both fields are ignored
+  assert.deepEqual(visibleTo(x.ctx, x.other), [])
 })
 
-t('stop ends the hold: the record goes back to the starting Bot and the event says system', async (x) => {
-  const s = await x.start()
-  ownerTake(x.ctx, s)
-  await stop(x.ctx, s.id)
-  const after = sessions(x.ctx).get(s.id)!
-  assert.equal(after.control, undefined)
-  assert.equal(controlOf(after).holder, 'bot')
-  assert.deepEqual(x.events.map((e) => [e.control.holder, e.by]), [['owner', 'owner'], ['bot', 'system']])
+t('ownerActive: true for 10 minutes after the owner last sent input, false before and after', async (x) => {
+  const now = env.now
+  try {
+    env.now = () => 1_000_000
+    assert.equal(ownerActive({}), false)
+    assert.equal(ownerActive({ ownerInputAt: 1_000_000 - OWNER_ACTIVE_MS + 1 }), true)
+    assert.equal(ownerActive({ ownerInputAt: 1_000_000 - OWNER_ACTIVE_MS }), false)
+  } finally { env.now = now }
+  assert.ok(x)
 })
 
-t('releaseOnEnd without a stored hold does nothing', async (x) => {
-  const s = newRec(x.agentId, x.repo)
-  releaseOnEnd(x.ctx, s, 'stopped')
-  assert.equal(x.events.length, 0)
+t('old records with `control` or `handedTo` load and are served without them; the Bot still messages and stops', async (x) => {
+  const s = newRec(x.agentId, x.repo, { live: false, state: 'idle', phase: 'ready' })
+  sessions(x.ctx).put({ ...s, control: { holder: 'owner', since: 1 }, handedTo: ['z'] } as Rec)
+  const body = await (await x.http(`/sessions/${s.id}`)).json() as Record<string, unknown>
+  assert.equal('control' in body || 'handedTo' in body, false)
+  assert.equal(visibleTo(x.ctx, x.agentId).length, 1)
+  assert.match(await x.run(x.agentId, 'code', { action: 'message', session: s.id, prompt: 'carry on' }), /Resumed/) // the old owner hold never refuses a Bot
 })
 
 // ---- tools ----
-t('while the owner holds it: message, finish and stop from a Bot are refused with no card, by prepare and by run', async (x) => {
+t('a Bot can message, finish and stop its session at any time; message is never refused', async (x) => {
   const s = await x.start()
-  ownerTake(x.ctx, s)
-  for (const input of [{ action: 'message', prompt: 'hi', session: s.id }, { action: 'finish', session: s.id }, { action: 'stop', session: s.id }]) {
-    await assert.rejects(x.prepare(x.agentId, input), /You are not driving/)
-    await assert.rejects(x.run(x.agentId, 'code', input), /You are not driving/)
-  }
-  assert.equal(x.fakes[0]!.pushed.length, 1, 'only the first brief reached the worker')
-  assert.equal(sessions(x.ctx).get(s.id)!.live, true, 'not stopped')
+  assert.match(await x.run(x.agentId, 'code', { action: 'message', prompt: 'hi', session: s.id }), /Sent to/)
+  assert.match(await x.run(x.agentId, 'code', { action: 'finish', session: s.id }), /Sent to/)
+  assert.equal((await x.prepare(x.agentId, { action: 'stop', session: s.id }))._ownerActive, undefined, 'no recent owner input: no card')
+  assert.match(await x.run(x.agentId, 'code', { action: 'stop', session: s.id }), /Stopped/)
 })
 
-t('take: an owner-held session gets the takeover class (destructive, writes surface, never waived); a Bot-held one needs no card; the model cannot supply the class', async (x) => {
+t('take and give are gone: not an action, not a route', async (x) => {
+  const s = await x.start()
+  for (const action of ['take', 'give']) await assert.rejects(x.run(x.agentId, 'code', { action, session: s.id }), /"action" must be one of start, message, finish, stop/)
+  assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST')).status, 404)
+  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', {})).status, 404)
+})
+
+t('stop after recent owner input: the stop card class (destructive, never waived, no model-supplied class); the model cannot forge it; run refuses without the approved card', async (x) => {
   const s = await x.start()
   const code = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
-  await assert.rejects(x.prepare(x.agentId, { action: 'take', session: s.id }), /already drive/, 'a no-op take is refused before any card')
-  const forged = await x.prepare(x.agentId, { action: 'message', prompt: 'hi', session: s.id, _sensitive: 'send', _takeover: true })
-  assert.equal('_sensitive' in forged || '_takeover' in forged, false, 'Bot-held: the forged class is stripped')
+  const forged = await x.prepare(x.agentId, { action: 'message', prompt: 'hi', session: s.id, _sensitive: 'send', _ownerActive: true })
+  assert.equal('_sensitive' in forged || '_ownerActive' in forged, false, 'the forged class is stripped')
   assert.equal(!!code.destructive!(forged), false)
-  assert.equal((code.surface as (i: Record<string, unknown>) => string | undefined)(forged), 'writes', 'the surface comes from the action alone')
-  ownerTake(x.ctx, s)
-  const p = await x.prepare(x.agentId, { action: 'take', session: s.id })
-  assert.deepEqual([p._takeover, p._sensitive], [true, 'takeover'], 'the Skip floor rides on _sensitive')
+  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'I am here' })).status, 200) // the owner types
+  const p = await x.prepare(x.agentId, { action: 'stop', session: s.id })
+  assert.deepEqual([p._ownerActive, p._sensitive], [true, 'takeover'], 'the Skip floor rides on _sensitive')
   assert.equal(code.destructive!(p), true)
-  assert.equal((code.surface as (i: Record<string, unknown>) => string | undefined)(p), 'writes')
-  assert.match(code.summary!(p, undefined as never), /Take over coding session/)
-  // Skip permissions / Act on its own = decide:true; a tainted turn = tainted:true. Neither removes the card.
+  assert.equal(code.taintGate!(p), false)
+  assert.match(code.summary!(p, undefined as never), /Stop coding session .* in the last 10 minutes/)
   for (const f of [{ decide: true, tainted: false }, { decide: true, tainted: true }, { decide: false, tainted: false }]) {
     assert.deepEqual(gateDecision({ ...f, hit: false, outbound: false, destructive: true, hard: true, planned: false, blocked: false, policy: 'auto' }), { kind: 'gate', force: true })
   }
-  assert.equal(code.taintGate!(p), false)
+  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'stop', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy } as never), /Not stopped: .*approval card/)
+  assert.equal(sessions(x.ctx).get(s.id)!.live, true, 'still running')
+  assert.match(await code.run({ action: 'stop', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy: 'approval' } as never), /Stopped/)
+  assert.equal(sessions(x.ctx).get(s.id)!.live, false)
 })
 
-t('take run: refused without the approved class when the owner holds; with it the Bot drives; its own session is a no-op; give hands it to the owner', async (x) => {
+t('stop: the card clears after 10 minutes without owner input', async (x) => {
   const s = await x.start()
-  assert.match(await x.run(x.agentId, 'code', { action: 'take', session: s.id }), /already drive/)
-  assert.match(await x.run(x.agentId, 'code', { action: 'give', session: s.id }), /Gave/)
-  assert.equal(ownerHolds(sessions(x.ctx).get(s.id)!), true)
-  assert.match(await x.run(x.agentId, 'code', { action: 'give', session: s.id }), /not driving/)
-  assert.match(await x.run(x.agentId, 'code', { action: 'take', session: s.id }), /Not taken: .*approval card/)
-  assert.equal(ownerHolds(sessions(x.ctx).get(s.id)!), true)
-  assert.match(await (x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!).run({ action: 'take', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy: 'approval' } as never), /You drive/)
-  const c = controlOf(sessions(x.ctx).get(s.id)!)
-  assert.deepEqual([c.holder, c.botId], ['bot', x.agentId])
-  assert.match(await x.run(x.agentId, 'code', { action: 'message', session: s.id, prompt: 'carry on' }), /Sent to/)
+  await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'hi' })
+  const now = env.now
+  try {
+    env.now = () => now() + OWNER_ACTIVE_MS + 1000
+    assert.equal((await x.prepare(x.agentId, { action: 'stop', session: s.id }))._ownerActive, undefined)
+  } finally { env.now = now }
 })
 
-t('the code tool and status expose the new enum values, wait and timeout', async (x) => {
+t('the owner clock: an owner message sets it on the live record; a Bot message does not', async (x) => {
+  const s = await x.start()
+  await x.run(x.agentId, 'code', { action: 'message', session: s.id, prompt: 'bot says' })
+  assert.equal(ownerActive(liveRec(x.ctx, s.id)!), false)
+  await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'owner says' })
+  assert.equal(ownerActive(liveRec(x.ctx, s.id)!), true)
+})
+
+t('the code tool and status expose the enum values, queue, wait and timeout', async (x) => {
   const [code, status] = ['code', 'code_status'].map((n) => x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === n)!)
-  assert.deepEqual((code.properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'take', 'give'])
+  assert.deepEqual((code.properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'join'])
+  assert.equal((code.properties.queue as { type: string }).type, 'boolean')
   assert.deepEqual((status.properties.wait as { enum: string[] }).enum, ['any', 'all'])
   assert.equal(status.readOnly, true)
   assert.equal(status.poll, true)
   assert.ok(x.ctx.plugins.get('claude-code')!.untrusted!.includes('code_status'))
   assert.equal(MAX_SESSIONS, 4)
+})
+
+// ---- participants: owner hand-over, removal, join ----
+const notices = (x: X, id: string) => x.ctx.tx.page(id).filter((e) => e.body.kind === 'notice').map((e) => (e.body as { text: string }).text)
+
+t('owner-started session (bots: []): no Bot sees it, lists it or can message it; code_status says there are none', async (x) => {
+  const s = put(x, { title: 'From the New tab', bots: [] })
+  assert.deepEqual(visibleTo(x.ctx, x.agentId), [])
+  assert.deepEqual(visibleTo(x.ctx, x.other), [])
+  assert.equal(await x.run(x.agentId, 'code_status', {}), 'No coding sessions.')
+  await assert.rejects(x.run(x.agentId, 'code', { action: 'message', session: s.id, prompt: 'hi' }), /Not sent/)
+  await assert.rejects(x.run(x.agentId, 'code', { action: 'stop', session: s.id }), /Not sent/)
+})
+
+t('routes: the owner hands a session to a Bot (no card): it appears in its code_status, gets one brief in its chat; idempotent; unknown Bot 404', async (x) => {
+  const s = put(x, { title: 'Fix the login', prompt: 'make login retry\nthree times', bots: [], state: 'running', step: 'Editing' })
+  let r = await x.http(`/sessions/${s.id}/bots`, 'POST', { botId: x.other })
+  assert.equal(r.status, 200)
+  assert.deepEqual(await r.json(), { bots: [x.other] })
+  assert.equal(visibleTo(x.ctx, x.other).length, 1)
+  assert.match(await x.run(x.other, 'code_status', {}), /Fix the login/)
+  const brief = notices(x, x.other)
+  assert.equal(brief.length, 1)
+  assert.match(brief[0]!, /Fix the login/); assert.match(brief[0]!, /Goal: make login retry three times/); assert.match(brief[0]!, /State: running, Editing/); assert.match(brief[0]!, /owner may keep typing/)
+  r = await x.http(`/sessions/${s.id}/bots`, 'POST', { botId: x.other })
+  assert.deepEqual(await r.json(), { bots: [x.other] })
+  assert.equal(notices(x, x.other).length, 1, 'a repeat adds nothing and says nothing')
+  assert.equal((await x.http(`/sessions/${s.id}/bots`, 'POST', { botId: 'nobody' })).status, 404)
+  assert.equal((await x.http('/sessions/nope/bots', 'POST', { botId: x.other })).status, 404)
+  assert.equal(((await (await x.http(`/sessions/${s.id}`)).json()) as { bots: string[] }).bots[0], x.other)
+})
+
+t('a Bot added by the owner may message and stop it (stop after recent owner input needs the card); the owner removes it and it loses sight of the session', async (x) => {
+  const s = await x.start()
+  await x.http(`/sessions/${s.id}/bots`, 'POST', { botId: x.other })
+  assert.match(await x.run(x.other, 'code', { action: 'message', session: s.id, prompt: 'from the second Bot' }), /Sent to/)
+  await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'owner here' })
+  const p = await x.prepare(x.other, { action: 'stop', session: s.id })
+  assert.equal(p._ownerActive, true)
+  const r = await x.http(`/sessions/${s.id}/bots/${x.other}`, 'DELETE')
+  assert.deepEqual(await r.json(), { bots: [x.agentId] })
+  assert.deepEqual(visibleTo(x.ctx, x.other), [])
+  await assert.rejects(x.run(x.other, 'code', { action: 'message', session: s.id, prompt: 'x' }), /Not sent/)
+  assert.equal(visibleTo(x.ctx, x.agentId).length, 1, 'the starter still takes part')
+  assert.deepEqual(await (await x.http(`/sessions/${s.id}/bots/${x.other}`, 'DELETE')).json(), { bots: [x.agentId] }, 'removing twice is fine')
+  await x.http(`/sessions/${s.id}/bots/${x.agentId}`, 'DELETE')
+  assert.deepEqual(sessions(x.ctx).get(s.id)?.bots ?? liveRec(x.ctx, s.id)!.bots, [], 'the owner may take the starter out too; the session stays')
+})
+
+t('routes: a paired iPhone may add and remove a participant; another device token and a bad token may not', async (x) => {
+  mintTestDevice(x.ctx, 'phone', 'Phone', 'ios')
+  mintTestDevice(x.ctx, 'mac', 'Other Mac', 'darwin')
+  const s = put(x, { title: 'P', bots: [] })
+  assert.equal((await x.http(`/sessions/${s.id}/bots`, 'POST', { botId: x.other }, 'phone-tok')).status, 200)
+  assert.equal((await x.http(`/sessions/${s.id}/bots/${x.other}`, 'DELETE', undefined, 'phone-tok')).status, 200)
+  assert.equal((await x.http(`/sessions/${s.id}/bots`, 'POST', { botId: x.other }, 'mac-tok')).status, 403)
+  assert.equal((await x.http(`/sessions/${s.id}/bots/${x.other}`, 'DELETE', undefined, 'mac-tok')).status, 403)
+  assert.equal((await x.http(`/sessions/${s.id}/bots`, 'POST', { botId: x.other }, 'nope')).status, 401)
+  assert.deepEqual(visibleTo(x.ctx, x.other), [])
+})
+
+t('join: a Bot asking to join gets the join card class; the model cannot forge it; run refuses without the approved card; with it the Bot takes part and sees it', async (x) => {
+  const s = put(x, { title: 'Owner task', bots: [], prompt: 'owner goal' })
+  const code = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
+  const forged = await x.prepare(x.other, { action: 'message', prompt: 'hi', session: s.id, _sensitive: 'send', _join: true }).catch((e) => e)
+  assert.match(String(forged), /Not sent/, 'a non-participant cannot even message it')
+  assert.deepEqual((await x.prepare(x.other, { action: 'join', session: s.id, _join: false }))._join, true, 'the class comes from prepare, not the model')
+  const p = await x.prepare(x.other, { action: 'join', session: 'Owner task' })
+  assert.deepEqual([p._join, p._sensitive, p.session], [true, 'takeover', s.id])
+  assert.equal(code.destructive!(p), true)
+  assert.match(code.summary!(p, undefined as never), /Let Other take part in coding session/)
+  for (const f of [{ decide: true, tainted: false }, { decide: true, tainted: true }, { decide: false, tainted: false }]) {
+    assert.deepEqual(gateDecision({ ...f, hit: false, outbound: false, destructive: true, hard: true, planned: false, blocked: false, policy: 'auto' }), { kind: 'gate', force: true })
+  }
+  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'join', session: s.id }, { ...(x.tc(x.other) as object), authorizedBy } as never), /Not joined: .*approval card/)
+  assert.deepEqual(visibleTo(x.ctx, x.other), [])
+  const out = await code.run({ action: 'join', session: s.id }, { ...(x.tc(x.other) as object), authorizedBy: 'approval' } as never)
+  assert.match(out, /You now take part in "Owner task"/); assert.match(out, /owner goal/)
+  assert.equal(visibleTo(x.ctx, x.other).length, 1)
+  assert.equal(notices(x, x.other).length, 0, 'no brief notice: the Bot got the brief in the tool result')
+  await assert.rejects(x.prepare(x.other, { action: 'join', session: s.id }), /Not joined/, 'already part of it')
+})
+
+t('join: before approval a Bot learns only titles and states; a Bot-started session of another Bot is nameable too, and several fits ask in words', async (x) => {
+  put(x, { title: 'Alpha work', bots: [] }); put(x, { title: 'Alpha tests', bots: [x.agentId], prompt: 'SECRET GOAL' })
+  const e = await x.prepare(x.other, { action: 'join', session: 'alpha' })
+    .then(() => 'resolved', (err) => String(err))
+  assert.match(e, /fits more than one session/)
+  assert.doesNotMatch(e, /SECRET GOAL/)
+  assert.deepEqual(visibleTo(x.ctx, x.other), [])
+})
+
+t('participants hear when the worker ends: the home chat and every handed-to Bot get the notice', async (x) => {
+  const s = put(x, { title: 'Ends', bots: [x.agentId, x.other], state: 'idle', live: false, phase: 'ready' })
+  deliver(x.ctx, s, 'finished its turn')
+  for (const id of [x.agentId, x.other]) assert.match(notices(x, id).join('\n'), /finished "Ends"/)
 })
 
 // ---- code_status wait ----
@@ -232,50 +310,36 @@ t('wait: scoped to the named session, read-only, taints the turn, and an owner m
   await assert.rejects(x.run(x.agentId, 'code_status', { wait: 'sometime' }), /any or all/)
 })
 
-t('status row: owner drives marker and a diff stat with the top changed files', async (x) => {
-  put(x, { title: 'Stat', files: ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'], result: { filesChanged: 4, insertions: 12, deletions: 3 } as Rec['result'], control: { holder: 'owner', since: 1 } })
+t('status row: owner-is-typing marker and a diff stat with the top changed files', async (x) => {
+  put(x, { title: 'Stat', files: ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'], result: { filesChanged: 4, insertions: 12, deletions: 3 } as Rec['result'], ownerInputAt: env.now() })
   const out = await x.run(x.agentId, 'code_status', {})
-  assert.match(out, /owner drives/)
+  assert.match(out, /owner is typing in it/)
   assert.match(out, /4 files \+12\/-3: a\.ts, b\.ts, c\.ts, \.\.\./)
 })
 
 // ---- approvals follow the session ----
-t('the chat card carries the ask whoever holds the session (nothing else can answer it yet)', async (x) => {
+t('the chat card carries the ask whether or not the owner is typing in the session', async (x) => {
   const waiting = { kind: 'approval' as const, approvalId: 'a1', title: 'Run it', toolName: 'Bash', key: 'k', detail: '' }
   const s = newRec(x.agentId, x.repo, { waiting, state: 'waiting' })
   assert.ok(cardData(s, 'Repo').waiting)
-  assert.deepEqual(cardData({ ...s, control: { holder: 'owner', since: 1 } }, 'Repo').waiting, waiting)
+  assert.deepEqual(cardData({ ...s, ownerInputAt: env.now() }, 'Repo').waiting, waiting)
 })
 
 // ---- routes ----
-t('routes: take, give and send under /sessions/:id; shapes match the contract; send is 409 unless the owner holds', async (x) => {
+t('routes: send under /sessions/:id any time; shapes match the contract; steer interrupts, otherwise it queues', async (x) => {
   const s = await x.start()
-  let r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'hi' })
-  assert.equal(r.status, 409)
-  const refusal = await r.json() as { error: string; control: { holder: string } }
-  assert.match(refusal.error, /Take control first/); assert.equal(refusal.control.holder, 'bot')
-  r = await x.http(`/sessions/${s.id}/take`, 'POST')
-  assert.equal(r.status, 200)
-  const taken = await r.json() as { control: { holder: string; since: number } }
-  assert.equal(taken.control.holder, 'owner'); assert.equal(typeof taken.control.since, 'number')
-  assert.equal(((await (await x.http(`/sessions/${s.id}`)).json()) as { control: { holder: string } }).control.holder, 'owner')
-  r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'queue this' })
-  assert.deepEqual(await r.json(), { ok: true, queued: true })
+  let r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'queue this' })
+  assert.deepEqual(await r.json(), { ok: true, queued: true }) // no take first: 200 straight away
   r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'now', steer: true })
   assert.deepEqual(await r.json(), { ok: true, queued: false })
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
   assert.deepEqual(x.fakes[0]!.pushed.slice(1).map((m) => [(m.message as { content: string }).content, m.priority]), [['now', 'now']]) // 'queue this' is held until the turn ends, not pushed into it
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: '  ' })).status, 400)
-  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: 'nobody' })).status, 404)
-  r = await x.http(`/sessions/${s.id}/give`, 'POST', {})
-  assert.deepEqual(((await r.json()) as { control: { holder: string; botId: string } }).control.botId, x.agentId)
-  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'x' })).status, 409)
-  assert.equal((await x.http('/sessions/nope/take', 'POST')).status, 404)
-  assert.deepEqual(x.events.map((e) => [e.control.holder, e.by]), [['owner', 'owner'], ['bot', 'owner']])
+  assert.equal((await x.http('/sessions/nope/send', 'POST', { text: 'x' })).status, 404)
 })
 
-t('routes: owner send to a closed session it holds resumes it', async (x) => {
-  const s = put(x, { title: 'Closed', live: false, state: 'idle', phase: 'ready', control: { holder: 'owner', since: 1 } })
+t('routes: owner send to a closed session resumes it', async (x) => {
+  const s = put(x, { title: 'Closed', live: false, state: 'idle', phase: 'ready' })
   const r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'carry on' })
   assert.equal(r.status, 200)
   assert.equal(x.fakes.length, 1)
@@ -295,16 +359,6 @@ t('wait: a live idle session counts as settled; the nothing-running branch taint
   assert.ok(a)
 })
 
-t('a crash while the owner drives posts a plain chat line; a plain Stop does not', async (x) => {
-  const s = put(x, { title: 'Crashy', control: { holder: 'owner', since: 1 } })
-  const notices = () => x.ctx.tx.page(x.agentId).filter((e) => e.body.kind === 'notice').map((e) => (e.body as { text: string }).text)
-  releaseOnEnd(x.ctx, sessions(x.ctx).get(s.id)!, 'stopped')
-  assert.deepEqual(notices(), [])
-  const s2 = put(x, { title: 'Crashy two', control: { holder: 'owner', since: 1 } })
-  releaseOnEnd(x.ctx, sessions(x.ctx).get(s2.id)!, 'failed')
-  assert.match(notices().join('\n'), /"Crashy two" failed while you were driving it, so control went back/)
-})
-
 t('the chat card Approve and Deny need the approvalId of the ask the card showed', async (x) => {
   const s = put(x, { title: 'Ask', waiting: { kind: 'approval', approvalId: 'a1', title: 't', toolName: 'Bash', key: 'k', detail: '' } })
   const w = { body: { data: { sessionId: s.id } } } as never
@@ -315,29 +369,11 @@ t('the chat card Approve and Deny need the approvalId of the ask the card showed
   }
 })
 
-t('routes: a phone may hand a session back only to its starting Bot or one the owner already gave it to', async (x) => {
-  mintTestDevice(x.ctx, 'phone', 'Phone', 'ios')
-  const other = x.ctx.agents.create({ name: 'Other' })
-  const third = x.ctx.agents.create({ name: 'Third' })
-  const s = put(x, { title: 'G' })
-  assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST', undefined, 'phone-tok')).status, 200)
-  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: other.id }, 'phone-tok')).status, 403) // some other Bot
-  assert.equal(controlOf(sessions(x.ctx).get(s.id)!).holder, 'owner')
-  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: s.agentId }, 'phone-tok')).status, 200) // the starter
-  // the owner hands it to `other` on the Mac; later a phone may hand it back to `other`, still not to `third`
-  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: other.id })).status, 200)
-  assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST', undefined, 'phone-tok')).status, 200)
-  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: third.id }, 'phone-tok')).status, 403)
-  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: other.id }, 'phone-tok')).status, 200)
-})
-
-t('routes: a paired iPhone may take, give and send; another device token and a bad token may not', async (x) => {
+t('routes: a paired iPhone may send; another device token and a bad token may not', async (x) => {
   mintTestDevice(x.ctx, 'phone', 'Phone', 'ios')
   mintTestDevice(x.ctx, 'mac', 'Other Mac', 'darwin')
   const s = put(x, { title: 'R' })
-  assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST', undefined, 'phone-tok')).status, 200)
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'hi' }, 'phone-tok')).status, 200)
-  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', {}, 'phone-tok')).status, 200)
-  for (const p of ['take', 'give', 'send']) assert.equal((await x.http(`/sessions/${s.id}/${p}`, 'POST', { text: 'x' }, 'mac-tok')).status, 403, p)
-  assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST', undefined, 'nope')).status, 401)
+  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'x' }, 'mac-tok')).status, 403)
+  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'x' }, 'nope')).status, 401)
 })

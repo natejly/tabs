@@ -38,7 +38,7 @@ export function termRoutes(app: Hono, ctx: Ctx): void {
     if (ctx.settings.get().halted) throw new HttpError(409, 'Boathouse is stopped. Resume in Settings.') // E19
     const e = live(c)
     if (!e.write) throw new HttpError(409, 'This session has no interactive terminal')
-    if (e.canWrite && !e.canWrite()) throw new HttpError(409, 'You are not driving this session. Take over first.')
+    if (e.canWrite && !e.canWrite()) throw new HttpError(409, 'This terminal is read-only right now.')
     e.write(p.data.data)
     return c.json({ ok: true })
   })

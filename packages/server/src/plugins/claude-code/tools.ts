@@ -2,7 +2,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CodeEngineId, CodeEvent, CodeForge } from '@boathouse/protocol'
 import { z } from 'zod'
-import { CODE_CONTROL_ACTIONS, CODE_ENGINE_LABELS, controlOf, type CodeStatusWait } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, type CodeStatusWait } from '@boathouse/protocol'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -16,7 +16,7 @@ import { git } from './git.js'
 import { forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
 import { measuredLine, prLine } from './facts.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
-import { botGive, botTake, drives, ownerHolds, clashOf, startCwd, refusalFor, visibleTo } from './control.js'
+import { addBot, clashOf, joinable, ownerActive, startCwd, visibleTo } from './control.js'
 import { config, events, sessions, type Rec } from './store.js'
 
 /** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
@@ -25,10 +25,8 @@ const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boole
   if ('ask' in r) throw new Error(`Not sent: ${r.ask}`)
   return r.s
 }
-/** A Bot's message, finish or stop on a session the owner drives: refused in plain words, thrown so no approval card is raised. */
-const notDriving = (c: Pick<ToolCtx, 'ctx' | 't'>, s: Rec): void => { const r = refusalFor(c.ctx, s, c.t.agent.id); if (r) throw new Error(`Not sent: ${r.error}`) }
-/** A start on a worktree or SDK session another party holds is refused: a second worker would fight the holder. */
-const noClash = (c: Pick<ToolCtx, 'ctx' | 't'>, cwd: string | undefined, resume: string | undefined): void => { const why = clashOf(c.ctx, c.t.agent.id, cwd, resume); if (why) throw new Error(`Not started: ${why}.`) }
+/** A start on a worktree or SDK session that already has a live worker is refused: a second worker would collide with it. */
+const noClash = (c: Pick<ToolCtx, 'ctx' | 't'>, cwd: string | undefined, resume: string | undefined): void => { const why = clashOf(c.ctx, cwd, resume); if (why) throw new Error(`Not started: ${why}.`) }
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. */
 const mark = (c: ToolCtx, s: Rec): void => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ...c.turn.sources])]; save(c.ctx, r) }
 /** Worker output is untrusted content whatever it read (we do not detect that): the turn and the chat are tainted like a web read, with 'claude-code' plus the sources of the turns that started or steered it. An outbound call here or in the next owner turn needs its card. */
@@ -53,7 +51,7 @@ const row = (s: Rec): string => {
   const brief = s.lastBrief ? `brief: "${s.lastBrief.replace(/\s+/g, ' ').slice(0, 120)}"` : ''
   const r = s.result
   const diff = s.files.length ? ` · ${r?.filesChanged ?? s.files.length} files${r?.filesChanged !== undefined ? ` +${r.insertions ?? 0}/-${r.deletions ?? 0}` : ''}: ${s.files.slice(0, 3).map((f) => path.basename(f)).join(', ')}${s.files.length > 3 ? ', ...' : ''}` : ''
-  return `${s.id} · ${s.title} · ${s.state}${ownerHolds(s) ? ' · owner drives' : ''} · ${cost(s)}${diff}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
+  return `${s.id} · ${s.title} · ${s.state}${ownerActive(s) ? ' · owner is typing in it' : ''} · ${cost(s)}${diff}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
 }
 type Preview = { mode?: string; base?: string; why?: string; forge?: CodeForge }
 /** What approving the start card authorises, in plain words (empty when the repo is not known yet). */
@@ -65,12 +63,14 @@ const shipSentence = (i: Record<string, unknown>): string => {
 const startApproved = new Set<string>()
 const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort])
 
-/** The takeover class. `_takeover` is what `destructive` reads; `_sensitive: 'takeover'` is the kernel Skip floor class, so Skip permissions still raise the card. */
-const TAKEOVER = { _takeover: true, _sensitive: 'takeover' } as const
+/** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'takeover'` is the kernel Skip floor class (the Bot overriding the owner), so Skip permissions still raise the card. */
+const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'takeover' } as const
+/** A Bot asking to join a session it is not part of: one card in every mode (the owner's consent is the approved card, never a flag the model sets). */
+const JOIN = { _join: true, _sensitive: 'takeover' } as const
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
 const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
 const decidesSentence = (who: string): string => `${who} decides what it asks before running commands or editing; Boathouse can't stop them beforehand.`
-const ACTIONS = ['start', 'message', 'finish', 'stop', ...CODE_CONTROL_ACTIONS] as const
+const ACTIONS = ['start', 'message', 'finish', 'stop', 'join'] as const
 type Action = (typeof ACTIONS)[number]
 const actionOf = (i: Record<string, unknown>): Action => {
   const a = opt(i.action)
@@ -81,7 +81,7 @@ const actionOf = (i: Record<string, unknown>): Action => {
 const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.branch ? contractFor(s.ship, s.branch) : 'Commit what is done, then end by naming the branch and what changed.'}`
 
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
-async function deliver(c: ToolCtx, s: Rec, text: string): Promise<string> {
+async function deliver(c: ToolCtx, s: Rec, text: string, queue = false): Promise<string> {
   await assertAttended(c.ctx, c.source, s)
   mark(c, s)
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
@@ -89,8 +89,9 @@ async function deliver(c: ToolCtx, s: Rec, text: string): Promise<string> {
     if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
     return `Resumed "${s.title}" with the message (it had finished and closed). The owner is notified when it ends.`
   }
-  await steer(c.ctx, s.id, text, 'now', undefined, undefined, { from: 'bot', botId: c.t.agent.id })
-  return `Sent to "${s.title}".`
+  const busy = s.state === 'running' || s.state === 'waiting'
+  await steer(c.ctx, s.id, text, queue ? 'next' : 'now', undefined, undefined, { from: 'bot', botId: c.t.agent.id }) // an idle session starts the turn either way
+  return queue && busy ? `Queued for "${s.title}": it goes out as its own message when the current turn ends.` : `Sent to "${s.title}".`
 }
 
 /** Test seam: the poll interval and the longest wait. */
@@ -133,12 +134,12 @@ export const codeTools: ToolDef[] = [
     name: 'code',
     parentOnly: true,
     outboundWhenTainted: true, // ponytail: gated only once tainted (an always-outbound call would card every owner start)
-    taintGate: (i) => i.action !== 'stop' && i.action !== 'take' && i.action !== 'give', // stopping and moving control carry nothing out
-    destructive: (i) => i._takeover === true || i._agentDecides === true, // a start on an engine that does not enforce asking is the same class: one card in every mode.   taking a session the owner drives: always one card, never waived by Skip, Act on its own or a tainted turn (same class as take_owner_tab)
-    surface: (i) => (i.action === 'stop' || i.action === 'give' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
-    description: "Coding sessions on the owner's Mac, run and steered by language. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay), take and give (control: the owner may take any session over in its tab, and while they drive it message, finish and stop from you are refused; you give a session to the owner, and take it back only when they ask, which needs their one approval). repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
+    taintGate: (i) => i.action !== 'stop', // stopping carries nothing out (a join is carded in every mode already)
+    destructive: (i) => i._ownerActive === true || i._join === true || i._agentDecides === true, // a start on an engine that does not enforce asking is the same class: one card in every mode. So is stopping a session the owner is using: never waived by Skip, Act on its own or a tainted turn
+    surface: (i) => (i.action === 'stop' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
+    description: "Coding sessions on the owner's Mac, run and steered by language. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one; it interrupts the current turn unless queue is true, which holds it until the turn ends), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay; if the owner sent it input in the last 10 minutes they must approve one card), join (the owner asked you to take over a session you are not part of, e.g. one they started from the New tab: name it in session; one approval card, then it is yours to message, finish and stop; until then you see only titles and states). The owner can type into the same session at any time, so read its recent messages in code_status before steering and do not fight their direction. repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
     properties: {
-      action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop | take | give' },
+      action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop | join' },
       prompt: S('start: the brief. message: what to tell the session'),
       repo: S('start: repo name, or an absolute folder path (omit for the repo used last)'),
       title: S('start: short title (default: first line of the brief)'),
@@ -147,25 +148,25 @@ export const codeTools: ToolDef[] = [
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
       worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
-      session: S('message, finish, stop, take, give: the session id, or words from its title, repo or engine (omit for the one running session)'),
+      queue: { type: 'boolean', description: 'message: true to hold it until the current turn ends instead of interrupting the turn (the owner may be typing too)' },
+      session: S('message, finish, stop, join: the session id, or words from its title, repo or engine (omit for the one running session)'),
     },
     required: ['action'],
     // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR. Anything unclear is refused here, before a card.
     async prepare(i, c) {
       const act = actionOf(i)
-      const { _sensitive: _never, _takeover: _no, _holder: _nh, _agentDecides: _ad, ...clean } = i // the model never supplies the takeover class
+      const { _sensitive: _never, _ownerActive: _no, _join: _jn, _who: _wh, _agentDecides: _ad, ...clean } = i // the model never supplies a card class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
-        notDriving(c, s)
         if (act === 'message') str(i.prompt, 'prompt')
         return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}` }
       }
-      if (act === 'stop') { const s = pickSession(c.ctx, c.t.agent.id, opt(i.session), { live: true }); if ('s' in s) notDriving(c, s.s); return clean }
-      if (act === 'take' || act === 'give') {
-        const s = which(c, i.session)
-        if (act === 'take' && drives(s, c.t.agent.id)) throw new Error(`You already drive "${s.title}"; there is nothing to take.`) // thrown here, so no card (skipApproval is for built-ins only)
-        return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}`, ...(act === 'take' && !drives(s, c.t.agent.id) ? { ...TAKEOVER, _holder: controlOf(s).holder === 'owner' ? 'the owner' : (c.ctx.agents.get(controlOf(s).botId ?? '')?.name ?? 'another Bot') } : {}) }
+      if (act === 'join') {
+        const r = pickSession(c.ctx, c.t.agent.id, opt(i.session), { pool: joinable(c.ctx, c.t.agent.id) })
+        if ('ask' in r) throw new Error(`Not joined: ${r.ask}`)
+        return { ...clean, session: r.s.id, about: `"${r.s.title}" in ${r.s.repoId}`, _who: c.t.agent.name, ...JOIN }
       }
+      if (act === 'stop') { const s = pickSession(c.ctx, c.t.agent.id, opt(i.session), { live: true }); return 's' in s && ownerActive(liveRec(c.ctx, s.s.id) ?? s.s) ? { ...clean, session: s.s.id, about: `"${s.s.title}" in ${s.s.repoId}`, ...OWNER_ACTIVE } : clean }
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
       const r0 = await resolveRepo(c.ctx, c.t.agent.id, opt(q.repo))
@@ -192,9 +193,8 @@ export const codeTools: ToolDef[] = [
     },
     summary: (i, x) => {
       const act = actionOf(i)
-      if (act === 'stop') return `Stop coding session ${String(i.session ?? '')}`.trim()
-      if (act === 'take') return `Take over coding session ${String(i.about ?? i.session)} from ${String(i._holder ?? 'its holder')}, who is driving it`
-      if (act === 'give') return `Give coding session ${String(i.about ?? i.session)} to the owner`
+      if (act === 'join') return `Let ${String(i._who ?? 'this Bot')} take part in coding session ${String(i.about ?? i.session)}: message, steer, finish and stop it alongside you`
+      if (act === 'stop') return i._ownerActive === true ? `Stop coding session ${String(i.about ?? i.session)}, which you sent a message in the last 10 minutes` : `Stop coding session ${String(i.session ?? '')}`.trim()
       if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}`
       if (act === 'finish') return `Finish coding session ${String(i.about ?? i.session)}: commit, push its task branch and open the pull request when allowed`
       const base = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
@@ -206,28 +206,23 @@ export const codeTools: ToolDef[] = [
     approved(i) { if (i.action === 'start') { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },
     async run(i, c) {
       const act = actionOf(i)
-      if (act === 'take' || act === 'give') {
-        const s = which(c, i.session)
-        if (act === 'give') {
-          if (!drives(s, c.t.agent.id)) return `You are not driving "${s.title}", so there is nothing to give.`
-          botGive(c.ctx, s)
-          return `Gave "${s.title}" to the owner. They drive it now: message, finish and stop from you are refused until they hand it back.`
-        }
-        if (drives(s, c.t.agent.id)) return `You already drive "${s.title}".`
-        if (c.authorizedBy !== 'approval') return `Not taken: "${s.title}" is driven by ${controlOf(s).holder === 'owner' ? 'the owner' : 'another Bot'}, and taking it needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
-        botTake(c.ctx, s, c.t.agent.id)
-        return `You drive "${s.title}" now. The owner can take it back from its tab.`
+      if (act === 'join') {
+        const r = pickSession(c.ctx, c.t.agent.id, opt(i.session), { pool: joinable(c.ctx, c.t.agent.id) })
+        if ('ask' in r) return `Not joined: ${r.ask}`
+        if (c.authorizedBy !== 'approval') return `Not joined: taking part in "${r.s.title}" needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
+        addBot(c.ctx, r.s, c.t.agent.id, 'bot')
+        const s = liveRec(c.ctx, r.s.id) ?? r.s
+        return `You now take part in "${s.title}" (${s.id}, ${s.state}). The owner may keep typing in it too: read its recent activity with code_status before you steer. First brief: "${s.prompt.replace(/\s+/g, ' ').trim().slice(0, 300)}"`
       }
       if (act === 'stop') {
         const s = which(c, i.session, { live: true })
-        notDriving(c, s)
+        if (ownerActive(liveRec(c.ctx, s.id) ?? s) && c.authorizedBy !== 'approval') return `Not stopped: the owner sent "${s.title}" input in the last 10 minutes, so stopping it needs their approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
         await stop(c.ctx, s.id)
         return `Stopped "${s.title}".`
       }
-      if (act === 'message') { const s = which(c, i.session); notDriving(c, s); return deliver(c, s, str(i.prompt, 'prompt')) }
+      if (act === 'message') { const s = which(c, i.session); return deliver(c, s, str(i.prompt, 'prompt'), i.queue === true) }
       if (act === 'finish') {
         const s = which(c, i.session)
-        notDriving(c, s)
         if (s.result?.pr?.state === 'open') return `"${s.title}" already has an open pull request: ${s.result.pr.url}. Nothing more to do; the owner reviews and merges it.`
         const out = await deliver(c, s, shipText(s))
         return `${out} ${s.ship?.mode === 'pr' ? 'It will push its task branch and open the pull request; the owner approves any push the start did not already cover.' : `Nothing will be pushed: ${s.ship?.why ?? 'pushing is not possible here'}.`} Do not claim a push or pull request until code_status says so.`
