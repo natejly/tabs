@@ -21,9 +21,7 @@ import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
-import { phaseOf } from './phase.js'
-import { syncInbox } from './codeinbox.js'
-import { noteChange } from './codenotify.js'
+import { save, saveWith } from './save.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
@@ -32,7 +30,7 @@ import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { clashOf, ownerActive, ownerTyping, reserve } from './control.js'
-import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, useGlobalSetup, type Rec } from './store.js'
+import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
@@ -132,6 +130,8 @@ const lastFull = new Map<string, string>()
 const livesByCtx = new CtxWeakMap<Map<string, Live>>()
 /** The live session's shared record, if it is running. */
 export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
+saveWith.liveRec = liveRec
+export { save }
 /** Last owner-reported viewport for a live session. */
 export const termSize = (ctx: Ctx, id: string): { cols?: number; rows?: number } | undefined => {
   const l = livesByCtx.get(ctx)?.get(id)
@@ -140,10 +140,6 @@ export const termSize = (ctx: Ctx, id: string): { cols?: number; rows?: number }
 const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
 /** Cumulative modelUsage already recorded, per session. */
 const seen = new Map<string, Record<string, ModelUsage>>()
-const lastSync = new Map<string, number>()
-const syncTimers = new Map<string, NodeJS.Timeout>()
-const SYNC_MS = 500
-
 /** A new turn begins: fresh turn id, remember the brief. */
 function beginTurn(s: Rec, text: string): string {
   lastFull.delete(s.id)
@@ -160,29 +156,6 @@ const stale = (s: Rec, expected?: string): void => {
 
 const userMsg = (text: string, priority?: 'now' | 'next', blocks?: readonly MsgBlock[]): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: contentOf(text, blocks) as SDKUserMessage['message']['content'] }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
 
-/** Persist, and sync the chat card: at most one update per 500 ms per session unless `force` (a trailing flush follows a skipped one). */
-export function save(ctx: Ctx, s: Rec, force = false): void {
-  s.phase = phaseOf(s)
-  sessions(ctx).put(s)
-  syncInbox(ctx, s) // the Inbox item follows the phase on every save
-  noteChange(ctx, s) // one banner/toast/push per state change (codenotify.ts)
-  const now = clock.now()
-  if (force || now - (lastSync.get(s.id) ?? -Infinity) >= SYNC_MS) {
-    lastSync.set(s.id, now)
-    clearTimeout(syncTimers.get(s.id))
-    syncTimers.delete(s.id)
-    syncCard(ctx, s)
-    return
-  }
-  if (syncTimers.has(s.id)) return
-  syncTimers.set(s.id, setTimeout(() => {
-    syncTimers.delete(s.id)
-    try {
-      const f = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
-      if (f) (lastSync.set(s.id, clock.now()), syncCard(ctx, f))
-    } catch { /* ctx closed */ }
-  }, SYNC_MS).unref())
-}
 /** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
 export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string }
 export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) })
