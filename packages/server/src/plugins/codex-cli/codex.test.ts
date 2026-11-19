@@ -18,6 +18,7 @@ import { pickModel } from './models.js'
 import { asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
 import { APPROVAL_POLICY, SANDBOX } from './query.js'
 import { ask, resumeQuestion } from '../claude-code/prompts.js'
+import { runWidgetAction } from '../core/widgets.js'
 import { callKey } from '../claude-code/prompts.js'
 import { cardDetail } from '../claude-code/perms.js'
 import { createApp } from '../../http.js'
@@ -551,4 +552,45 @@ test('Use my global Codex setup: owner only (a paired device gets 403), saved fo
     assert.equal(await put(ensureToken(root), body), 200)
     assert.equal(config(ctx).codexGlobalSetup, true)
   } finally { server.close(); cleanup() }
+})
+
+// ---- plans, todos and questions (tab plan card) ----
+const toolUses = (x: H, id: string, name: string): { id: string; input: any }[] => events(x.ctx, id, 0, 300).flatMap((e) => (e.kind === 'tool_use' && e.name === name ? [{ id: e.id, input: e.input }] : []))
+
+t('a Codex plan item becomes an ExitPlanMode event with the whole plan; the turn ends and waits for the owner', async (x) => {
+  const id = await x.start({ prompt: 'PLAN: 1. add the route\\n2. test it' })
+  await idle(x, id)
+  assert.deepEqual(toolUses(x, id, 'ExitPlanMode').map((u) => u.input), [{ plan: '1. add the route\n2. test it' }])
+  assert.equal(x.get(id).waiting, undefined) // Codex does not wait on a plan: the card's answer is a message
+})
+
+t('turn/plan/updated becomes a TodoWrite checklist with Claude\'s status words', async (x) => {
+  const id = await x.start({ prompt: 'TODO please' })
+  await idle(x, id)
+  const todos = toolUses(x, id, 'TodoWrite')[0]!.input.todos as { content: string; status: string }[]
+  assert.deepEqual(todos.map((t) => [t.content, t.status]), [['read the code', 'completed'], ['write the fix', 'in_progress'], ['run the tests', 'pending']])
+})
+
+t('a Codex question is a question card through the gate; the owner\'s answer goes back keyed by question id', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: Which database?' })
+  await waitFor(() => x.get(id).waiting?.kind === 'question', 20_000)
+  const entryId = x.get(id).waiting!.entryId!
+  const d = x.ctx.tx.get(entryId)!.body as { data: { questions: { id: string; question: string; options: { id: string; label: string }[] }[] } }
+  assert.deepEqual(d.data.questions[0]!.options.map((o) => o.label), ['Postgres', 'SQLite'])
+  await runWidgetAction(x.ctx, entryId, 'answer', { answers: JSON.stringify({ q1: { options: ['o2'] } }) })
+  await idle(x, id)
+  assert.deepEqual(lines().find((l) => l.answers)!.answers, { db: { answers: ['SQLite'] } })
+})
+
+t('a Codex free-text question gets stock options and takes the Other text; a secret question is never drawn', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: Name the table? FREE' })
+  await waitFor(() => x.get(id).waiting?.kind === 'question', 20_000)
+  const entryId = x.get(id).waiting!.entryId!
+  await runWidgetAction(x.ctx, entryId, 'answer', { answers: JSON.stringify({ q1: { other: 'users' } }) })
+  await idle(x, id)
+  assert.deepEqual(lines().find((l) => l.answers)!.answers, { db: { answers: ['users'] } })
+  const sec = await x.start({ prompt: 'ASKUSER: Your token? SECRET' })
+  await idle(x, sec)
+  assert.equal(x.get(sec).waiting, undefined) // no card was shown
+  assert.deepEqual(lines().filter((l) => l.answers).at(-1)!.answers, {})
 })
