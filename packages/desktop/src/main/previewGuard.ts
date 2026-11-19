@@ -81,6 +81,7 @@ export class AgentPreviews {
   ready = async (agentId: string): Promise<void> => { await this.chain.get(agentId); if (this.failed.has(agentId) && this.tabs.get(agentId)?.size) throw new Error('The preview could not be locked to localhost, so it was not opened') } // fails closed
   private keys = (agentId: string): string[] => [...new Set([...(this.grants.get(agentId) ?? []), ...(this.tabs.get(agentId)?.values() ?? [])])]
   /** Queued per Bot so two arms never overlap. */
+  arm(agentId: string): void { this.settle(agentId) }
   private settle(agentId: string): void {
     const net = this.net?.(agentId)
     if (!net) return
@@ -112,5 +113,7 @@ export class AgentPreviews {
   }
 }
 export const agentPreviews = new AgentPreviews()
+/** A preview session was just locked: an agent partition goes on the dead proxy at once with whatever keys are approved (none yet), whoever created it; an owner partition is never proxied. Returns the Bot. */
+export const armIfAgent = (partition: string): string | undefined => { const bot = agentOfPartition(partition); if (bot) agentPreviews.arm(bot); return bot }
 /** Why a request was cancelled, as the console's failed-loads list says it. */
 export const PREVIEW_BLOCKED = 'blocked: a preview opened by a Bot only reaches the localhost ports the owner approved'

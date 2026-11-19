@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test'
 import { previewKey } from '@boathouse/protocol'
 import { BotShim, type BotWc, type ShimHost } from './botRelayShim'
 import { runInNewContext } from 'node:vm'
-import { agentOfPartition, agentPreviews, AgentPreviews, appOrigins, boundedEval, cappedExpression, EVAL_CAP, guardAttach, isAppPort, navVerdict, previewPartition, proxyConfig, requestCancelled, type PreviewSes } from './previewGuard'
+import { agentOfPartition, agentPreviews, armIfAgent, AgentPreviews, appOrigins, boundedEval, cappedExpression, EVAL_CAP, guardAttach, isAppPort, navVerdict, previewPartition, proxyConfig, requestCancelled, type PreviewSes } from './previewGuard'
 import { agentPartition } from '../shared/previewUrl'
 
 // B3: preview tabs as a relay target class, the loopback-only request filter's decision, and evaluate's refusal in main.
@@ -307,4 +307,19 @@ test('evaluate result in main: only a string, cut to the cap; anything else is o
   assert.ok(boundedEval({ exceptionDetails: { text: 'x'.repeat(1e6), exception: { description: { a: 1 } } } }).exceptionDetails!.text.length <= 1000)
   assert.match(boundedEval({ exceptionDetails: { text: 'Uncaught', exception: { description: "EvalError: Refused to evaluate a string as JavaScript because 'unsafe-eval' is not an allowed source" } } }).exceptionDetails!.text, /content security policy forbids eval/)
   assert.match(boundedEval({ exceptionDetails: { text: 'Uncaught', exception: { description: 'ReferenceError: nope is not defined' } } }).exceptionDetails!.text, /nope is not defined/)
+})
+
+test('locking a preview session: an agentpreview: session is on the dead proxy at once with no keys, a later grant adds its key, an owner preview- session is never proxied', async () => {
+  const log: string[] = [], bySes = new Map<string, string[]>()
+  agentPreviews.net = (id) => ({ async setProxy(c) { (bySes.get(id) ?? bySes.set(id, []).get(id)!).push(`${c.proxyRules} | ${c.proxyBypassRules}`) } })
+  assert.equal(armIfAgent('preview-agentA'), undefined, 'an owner partition is not an agent one')
+  assert.equal(armIfAgent('preview-shared'), undefined)
+  await agentPreviews.ready(A)
+  assert.deepEqual([...bySes.keys()], [], 'nothing was proxied for the owner partitions')
+  assert.equal(armIfAgent('agentpreview:agentA'), A) // no tab, no grant: the webview came from somewhere other than openPreview
+  await agentPreviews.ready(A)
+  assert.deepEqual(bySes.get(A), ['http://127.0.0.1:9 | <-loopback>'], 'dead proxy, empty key list')
+  agentPreviews.grant(A, 'localhost:3000'); await agentPreviews.ready(A)
+  assert.equal(bySes.get(A)!.at(-1), 'http://127.0.0.1:9 | <-loopback>,localhost:3000')
+  agentPreviews.net = undefined; void log
 })
