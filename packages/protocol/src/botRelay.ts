@@ -46,5 +46,7 @@ export const NAVIGATING_METHODS: ReadonlySet<string> = new Set(['Target.createTa
 
 /** Server -> desktop. */
 export interface RelayRequest { id: number; op: 'cdp'; agentId: string; method: string; params?: Record<string, unknown>; sessionId?: string }
-/** Desktop -> server. `gone`: a Bot's last tab was closed by the owner, so its session is over. `revoked`: a tab handed to a Bot is no longer driven by it (taken back, closed, left the site, run ended). */
-export type RelayReply = { id: number; ok: true; result?: unknown } | { id: number; ok: false; error: string } | { ev: 'gone'; agentId: string } | { ev: 'revoked'; agentId: string; targetId: string; reason: string }
+/** How long after the owner's last click, key or scroll in a tab the Bot stays paused on it (the server's soft hold; the app's "You're driving" mark uses the same span). */
+export const OWNER_HOLD_MS = 4000
+/** Desktop -> server. `owner-input`: real input from the owner in a Bot's tab (never the Bot's own dispatches). `gone`: a Bot's last tab was closed by the owner, so its session is over. `revoked`: a tab handed to a Bot is no longer driven by it (taken back, closed, left the site, run ended). */
+export type RelayReply = { id: number; ok: true; result?: unknown } | { id: number; ok: false; error: string } | { ev: 'gone'; agentId: string } | { ev: 'revoked'; agentId: string; targetId: string; reason: string } | { ev: 'owner-input'; agentId: string; targetId: string }
