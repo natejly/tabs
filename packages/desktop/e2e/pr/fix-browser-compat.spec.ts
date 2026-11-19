@@ -188,6 +188,8 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
   const t0 = await page.locator('.bs-tab').count()
   await env.app.evaluate(async ({ webContents }, i: number) => { const wc = webContents.fromId(i)!; wc.focus(); for (const type of ['mouseMove', 'mouseDown', 'mouseUp'] as const) { wc.sendInputEvent({ type, x: 60, y: 40, button: 'left', clickCount: 1 } as any); await new Promise((r) => setTimeout(r, 60)) } }, g)
   await expect(page.locator('.bs-tab')).toHaveCount(t0 + 1, { timeout: 8000 })
+  await expect(page.locator('.stage-divider.stage-half')).toHaveCount(0) // a new tab in the strip, not a split view
+  await expect(page.locator('.stage-item.split')).toHaveCount(0)
   out.targetBlank = { tabs: [t0, await page.locator('.bs-tab').count()] }
 
   writeFileSync(`${OUT}/after-A-fixes.json`, JSON.stringify({ at: new Date().toISOString(), fixes: out }, null, 2))

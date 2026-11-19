@@ -197,9 +197,9 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await page.keyboard.press('Escape')
   expect(await log()).toContain('close')
 
-  // New coding session hands the composer starter to the caller; the page never sends anything itself.
+  // New coding session hands the caller a request to open the Sessions composer; the page never starts anything itself.
   await root.getByRole('option', { name: /Start a coding task/ }).click()
-  expect(await log()).toContain('open prefill Start a coding session in trip-planner: ')
+  expect(await log()).toContain('open compose')
   await page.evaluate(() => { location.hash = '' })
   await page.reload()
 })
