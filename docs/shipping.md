@@ -1,0 +1,97 @@
+# Shipping: signed, notarized builds and update channels
+
+Status: plan plus scaffolding. Nothing here has been run end to end. There is no Developer ID certificate or Apple credentials in the repo or in CI yet, and GitHub Actions is blocked by account billing. `pnpm package` is owner-only.
+
+## What exists
+
+- `scripts/package.mjs` (`pnpm package`): bundles server and daemon with esbuild into `.stage/`, installs the Electron-ABI `better-sqlite3`, `node-pty` and the Claude SDK binary into `.stage/server/node_modules`, builds the desktop app and native helpers, then runs `electron-builder --mac --arm64 --publish never`. It is unsigned unless `CSC_LINK` or `CSC_NAME` is set (otherwise it sets `CSC_IDENTITY_AUTO_DISCOVERY=false`). After the build it checks that the bundled `claude` binary is executable, reads the Electron fuses, and, when signing, runs `codesign --verify --strict` on every Mach-O under `Resources` and `codesign --verify --deep --strict` on the app.
+- `packages/desktop/electron-builder.config.mjs`: `hardenedRuntime`, `build/entitlements.mac.plist` for the app and helpers, an explicit `binaries` list (native modules, the Claude binary, everything in `.stage/bin` including the `boathouse-wake` and `boathouse-stt` helper apps), targets `dmg`, `zip` and `dir` for arm64, and `notarize` on when either credential set below is present.
+- `packages/desktop/build/afterPack.mjs`: flips Electron fuses before signing (RunAsNode, NODE_OPTIONS and `--inspect` off; asar integrity and only-load-from-asar on).
+- `packages/desktop/build/entitlements.mac.plist`: `allow-jit`, `audio-input`, `automation.apple-events`. No library-validation exception, so every bundled binary must be signed with the app's identity.
+- `packages/desktop/src/main/updater.ts`: electron-updater against the private GitHub repo `natejly/boathouse`. Runs only in a packaged app that has `BOATHOUSE_GH_TOKEN` in its environment. `BOATHOUSE_UPDATE_CHANNEL=beta` follows prereleases; anything else is stable.
+
+## Apple setup (one time, owner)
+
+1. Enroll in the Apple Developer Program. Note the Team ID.
+2. Create a **Developer ID Application** certificate (Xcode > Settings > Accounts > Manage Certificates, or developer.apple.com). Not "Apple Development", not "Developer ID Installer".
+3. Export it from Keychain Access with its private key as a `.p12` and set a password.
+4. Encode for CI: `base64 -i DeveloperID.p12 | pbcopy`. That string is `CSC_LINK`; the password is `CSC_KEY_PASSWORD`. electron-builder also accepts a file path or https URL in `CSC_LINK`.
+5. Notarization credentials. electron-builder 25 (`macPackager.getNotarizeOptions`, `notarytool`) accepts, in this order:
+   - `APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID` (app-specific password from appleid.apple.com);
+   - `APPLE_API_KEY` (path to the `.p8` file, not its contents) + `APPLE_API_KEY_ID` + `APPLE_API_ISSUER` (App Store Connect > Users and Access > Integrations > Keys);
+   - `APPLE_KEYCHAIN_PROFILE` (local only).
+
+   Prefer the API key in CI: it is not tied to a person's Apple ID. The config enables notarization when either of the first two sets is complete. electron-builder notarizes the `.app` and staples it before building the dmg and zip.
+
+## GitHub tokens
+
+Two different tokens, never the same one:
+
+- Publishing (CI): the workflow's `GITHUB_TOKEN` with `contents: write` is enough to create a release and upload assets in the same repo. A personal token is only needed if releases are published from another repo or machine (fine-grained, Contents: read and write on `natejly/boathouse` only).
+- In-app updates: `BOATHOUSE_GH_TOKEN`, fine-grained, Contents: read-only on `natejly/boathouse`, no other permissions. The updater hands it to `setFeedURL` in memory, never writes it to `app-update.yml`, and the server child process does not inherit it.
+
+## GitHub Actions secrets
+
+| Secret | Meaning |
+|---|---|
+| `CSC_LINK` | base64 of the Developer ID Application `.p12` |
+| `CSC_KEY_PASSWORD` | password of that `.p12` |
+| `APPLE_API_KEY_B64` | base64 of the App Store Connect `.p8`; the workflow decodes it to a file and exports `APPLE_API_KEY` |
+| `APPLE_API_KEY_ID` | key id |
+| `APPLE_API_ISSUER` | issuer id |
+
+The Apple ID trio (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) works too if you do not use an API key. No secret values belong in the repo, in logs, or in `docs/`.
+
+## Channels
+
+electron-updater on GitHub derives the feed from the release, not from a server:
+
+- Stable: the app asks for the latest non-prerelease, non-draft release (`releases/latest`) and reads `latest-mac.yml` from its assets.
+- Beta: `allowPrerelease = true` and `channel = 'beta'`. The app takes the newest release whose tag is a valid semver with no prerelease part or a `beta` one (it skips `alpha` and custom-channel tags), and reads `beta-mac.yml`. If that file is missing it falls back to `latest-mac.yml`. Setting `channel` also sets `allowDowngrade`.
+- electron-builder names the feed file from the app version: `0.2.0` writes `latest-mac.yml`, `0.2.0-beta.1` writes `beta-mac.yml` (`PublishManager` takes the channel from the version's prerelease tag). `generateUpdatesFilesForAllChannels` has no effect with the GitHub provider (`computeChannelNames` returns the single channel), so it is not set.
+- MacUpdater needs the `zip` target; it throws `ERR_UPDATER_ZIP_FILE_NOT_FOUND` otherwise. The dmg is for first installs.
+
+Each release must therefore carry: `Boathouse-<v>-arm64.dmg`, `Boathouse-<v>-arm64-mac.zip`, the `.blockmap` files, and `latest-mac.yml` or `beta-mac.yml`. File names come from electron-builder; check them on the first real build.
+
+## Release flow
+
+1. Branch `release/<version>` off `build`. Bump `version` in `packages/desktop/package.json` (`0.2.0`, or `0.2.0-beta.1` for a beta). Merge into `build`, then `build` into `main` as usual.
+2. Run the full suite once: `pnpm test:full`, plus `pnpm smoke`.
+3. Run the **Release** workflow (`.github/workflows/release.yml`, workflow_dispatch, input `channel`). It checks that the version matches the channel, writes the API key, runs `pnpm package` with the signing secrets, verifies, then creates a draft release (`--prerelease` for beta) and uploads the artifacts with `gh release upload`. `scripts/package.mjs` stays on `--publish never`.
+4. Download the dmg from the draft and run the verification commands below on a clean Mac. Install over the previous build and confirm the app launches, the server comes up, and an update from the previous release is offered.
+5. Publish the draft. A published stable release is what existing stable installs see; a published prerelease is only seen by beta installs.
+6. A build for anyone other than the owner ships without the Claude plan backend (`plugins/claude-plan`) unless Anthropic has approved it in writing.
+
+Without CI, the same thing locally: `CSC_LINK=... CSC_KEY_PASSWORD=... APPLE_API_KEY=/path/AuthKey.p8 APPLE_API_KEY_ID=... APPLE_API_ISSUER=... pnpm package`, then `gh release create` and `gh release upload` as in the workflow.
+
+## Verification
+
+```sh
+app=packages/desktop/release/mac-arm64/Boathouse.app
+codesign --verify --deep --strict --verbose=2 "$app"
+codesign -dv --verbose=4 "$app" 2>&1 | grep -E 'Authority|TeamIdentifier|flags'   # flags include runtime
+spctl -a -vvv -t exec "$app"          # accepted, source=Notarized Developer ID
+xcrun stapler validate "$app"
+# the dmg as a user gets it: download it, then
+spctl -a -vvv -t open --context context:primary-signature Boathouse-*.dmg
+```
+
+`pnpm package` already runs the two `codesign` checks on the app and each helper. `spctl` and `stapler` are not run by it.
+
+## Rollback
+
+- Drafts: delete the draft; nothing reached users.
+- Published stable release with a bad build: mark it as a draft or delete it. `releases/latest` then points at the previous release, so no new installs update to it. Installs that already updated do not downgrade on their own: ship a new, higher version (for example `0.2.1`) built from the last good commit. Do not reuse a version number; electron-updater compares versions and the zip checksums in the yml.
+- Bad beta: delete the prerelease; beta installs fall back to the newest remaining release.
+- Database: the server snapshots `server.db` into `<dataRoot>/backups` before a schema migration (see `ARCHITECTURE.md`), and refuses to open a database newer than itself, so a rolled-back app does not silently corrupt a migrated database. Restore from the backup to go back.
+
+## Open gaps and risks
+
+- Nothing here has run. Expect the first signed build to need fixes (nested helper signing, notarization rejections for unsigned Mach-O, file names in the release).
+- Private-repo updater: the app needs `BOATHOUSE_GH_TOKEN` in its environment, and a Finder-launched app has none. Today it has to come from launchd (`launchctl setenv`) or similar on each machine. A read-only token in a distributed app is extractable by any user, so this only suits a small trusted group. For wider distribution, make the releases public, or serve updates from a bucket or a small proxy (`generic` provider) and drop the token.
+- Swift helpers: `boathouse-sck`, `boathouse-ptt`, `boathouse-notch`, and the `boathouse-wake`, `boathouse-stt` and `boathouse-act` app bundles are copied to `Resources/bin` and listed in `binaries`, so electron-builder signs them with the same identity and entitlements. `build-notch.mjs` also signs its binary itself, but only when `CSC_NAME` is set. `whisper-*`, `llama-server` and their dylibs come from `scripts/local-bins.mjs`; confirm they are also signed and that Library Validation does not reject them (no `disable-library-validation` entitlement is granted). The helper `.app` bundles have `Info.plist` files; confirm their bundle ids and usage strings survive signing.
+- Entitlements review: the same file is used for the app and all helpers (`allow-jit` is only needed by the Electron binaries; `audio-input` by the helpers that record). Re-check that each helper works under the hardened runtime with exactly these entitlements, and that Automation (Messages) and Screen Recording prompts still appear.
+- TCC: permissions are tied to the code signature. The first signed build has a different identity from existing unsigned or ad-hoc installs, so users re-grant Screen Recording, Input Monitoring and Automation once.
+- arm64 only. No x64 or universal build, and `package.mjs` hardcodes the arm64 prebuilds.
+- Auto-update install is Squirrel.Mac: it only applies to a properly signed app, so unsigned builds can check but not install.
+- The release workflow is a skeleton: untested, no Windows or Linux, no changelog, no staging between draft and published beyond the manual step.

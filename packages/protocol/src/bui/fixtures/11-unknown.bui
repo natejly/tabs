@@ -1,0 +1,1 @@
+root = Stack([Nope("x"), Text("kept"), Text(@Evil("x"))])

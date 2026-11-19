@@ -1,0 +1,82 @@
+import { expect, test } from '../fixtures'
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
+const composer = (page: import('@playwright/test').Page) => page.getByRole('textbox', { name: 'Message' })
+
+test.beforeEach(async ({ page }) => {
+  await page.locator('.rail-bot, .rail-row[data-id]').first().click()
+  await expect(composer(page)).toBeVisible()
+  await page.locator('body').click({ position: { x: 5, y: 5 } })
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+})
+
+test('? opens the shortcuts sheet, Esc closes it', async ({ page }) => {
+  const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  await page.keyboard.press('Shift+?')
+  await expect(sheet).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+})
+
+test('mod+F opens the switcher like mod+K', async ({ page }) => {
+  const sw = page.getByRole('dialog', { name: 'Switch Bot or go to' })
+  await page.keyboard.press(`${MOD}+f`)
+  await expect(sw).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(sw).toHaveCount(0)
+  await page.keyboard.press(`${MOD}+k`)
+  await expect(sw).toBeVisible()
+  await page.keyboard.press('Escape')
+})
+
+test('mod+B toggles the sidebar between wide and rail', async ({ page }) => {
+  const rail = page.locator('nav.rail')
+  const wasWide = await rail.evaluate((n) => n.classList.contains('wide'))
+  await page.keyboard.press(`${MOD}+b`)
+  await expect(rail).toHaveClass(wasWide ? /^(?!.*\bwide\b)/ : /\bwide\b/)
+  await page.keyboard.press(`${MOD}+b`)
+  await expect(rail).toHaveClass(wasWide ? /\bwide\b/ : /^(?!.*\bwide\b)/)
+})
+
+test('J focuses a sidebar item with a focus ring; Enter opens it', async ({ page }) => {
+  if (!(await page.locator('nav.rail').evaluate((n) => n.classList.contains('wide')))) await page.keyboard.press(`${MOD}+b`)
+  await page.keyboard.press('j')
+  const item = page.locator('.rail [data-nav-item]:focus')
+  await expect(item).toHaveCount(1)
+  await expect(item).toBeFocused()
+  await expect.poll(() => item.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none')
+  await page.keyboard.press('j')
+  await expect(page.locator('.rail [data-nav-item]:focus')).toHaveCount(1)
+  // K walks back up to the Inbox row; Enter opens it.
+  const inbox = page.getByRole('button', { name: 'Inbox' })
+  for (let i = 0; i < 80 && !(await inbox.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('k')
+  await expect(inbox).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(inbox).toHaveAttribute('aria-current', 'page')
+})
+
+test('typing j, s, ? in the composer inserts text and fires no shortcut', async ({ page }) => {
+  const c = composer(page)
+  await c.click()
+  await page.keyboard.type('js?')
+  await expect(c).toHaveValue('js?')
+  await expect(c).toBeFocused()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('mod+L focuses the composer, again blurs it', async ({ page }) => {
+  await page.keyboard.press(`${MOD}+l`)
+  await expect(composer(page)).toBeFocused()
+  await page.keyboard.press(`${MOD}+l`)
+  await expect(composer(page)).not.toBeFocused()
+})
+
+test('Ctrl+2 goes to Inbox, Backspace returns', async ({ page }) => {
+  test.skip(process.platform !== 'darwin', 'Ctrl+digit sections are Mac-only')
+  const inbox = page.getByRole('button', { name: 'Inbox' })
+  await page.keyboard.press('Control+2')
+  await expect(inbox).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Backspace')
+  await expect(inbox).not.toHaveAttribute('aria-current', 'page')
+  await expect(composer(page)).toBeVisible()
+})

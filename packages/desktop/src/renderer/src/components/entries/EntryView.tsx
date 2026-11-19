@@ -1,0 +1,380 @@
+import { bubblePair } from '@boathouse/protocol'
+import type { Entry, ManifestItem, PayReason, TurnStats } from '@boathouse/protocol'
+import type { CSSProperties } from 'react'
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../../api'
+import { reportChatError } from '../../lib/bus'
+import { answerText, showsQuote } from '../../lib/replies'
+import { notifyError, useApp } from '../../context'
+import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
+import { targetOf } from '../../lib/ctxpanel'
+import { formatRelative } from '../../lib/format'
+import { artifactHistory } from '../../lib/artifactCards'
+import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
+import { docCard } from '../../lib/thumb'
+import { FileThumb } from '../FileThumb'
+import { DocCard } from '../../plugins/docs/DocCard'
+import { ChangesMenu } from '../../plugins/docs/DiffLines'
+import { openEventLine } from '../../lib/eventline'
+import { costLabel, decisionWidget, errorView, formatMs, noticeBlock, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { Avatar, useNow } from '../../ui'
+import { Icon } from '../icons'
+import { Markdown } from '../Markdown'
+import { canRetry } from '../Workers'
+import { ApprovalCard } from './ApprovalCard'
+import { BotToolCard } from './BotCards'
+import { botToolKind, plain } from '../../lib/exchanges'
+import type { WithNested } from '../../lib/groupEntries'
+import { MentionText, useMentionNames } from './MentionText'
+import { DigestCard } from './DigestCard'
+import { OutboxCard } from './OutboxCard'
+import { SuggestionCard } from './SuggestionCard'
+import { CanvasCard } from '../../plugins/canvas/CanvasCard'
+import { FileMenu, useLiveFile } from '../FileMenu'
+import { PopOutButton } from '../PopOutButton'
+import { UiCard } from '../../plugins/genui/UiCard'
+import { ProactiveBadge } from './ProactiveBadge'
+import { ToolCard } from './ToolCard'
+import { WidgetCard } from './WidgetCard'
+import { entryRows } from '../../plugins/rows'
+import { msgTime } from '../../lib/msgTime'
+
+const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
+
+const LONG = 12
+
+/** Small subtle label above a routine message ("⏰ Reminder"); the time is its tooltip. */
+function MsgTag({ tag, at }: { tag: string; at: number }) {
+  return <div className="msg-tag" title={msgTime(at)}>{tag}</div>
+}
+
+/** Dev mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
+function MetaRow({ meta }: { meta: { text: string; why?: string } }) {
+  return <div className="meta-row hint" title={meta.why}>{meta.text}</div>
+}
+
+/** A finished subagent's report: readable, not muted; long ones collapse behind Show more. */
+function SubagentResult({ title, result }: { title: string; result: string }) {
+  const [open, setOpen] = useState(false)
+  const lines = result.split('\n'), long = lines.length > LONG
+  return (
+    <div className="subagent-result">
+      <div className="subagent-head">Helper finished · <strong>{title}</strong></div>
+      <Markdown text={long && !open ? lines.slice(0, LONG).join('\n') + '\n\n…' : result} />
+      {long && <button type="button" className="btn sm ghost" onClick={() => setOpen((v) => !v)}>{open ? 'Show less' : 'Show more'}</button>}
+    </div>
+  )
+}
+
+/** One-tap Retry for a job that failed on a config error; the owner decides, never automatic. */
+function RetryTask({ id }: { id: string }) {
+  const { tasks } = useApp()
+  const t = tasks.find((x) => x.id === id)
+  if (!t || !canRetry(t)) return null
+  return <button type="button" className="btn sm" onClick={() => { api.retryTask(id).catch(notifyError) }}>Retry</button>
+}
+
+export function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
+  const [open, setOpen] = useState(false)
+  const v = thinkingView(summary, streaming)
+  return (
+    <div className="thinking-row">
+      <button type="button" className="thinking-head" aria-expanded={open} onClick={() => setOpen((x) => !x)} disabled={!v.expandable}>
+        <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={11} /></span>
+        <span className="thinking-label">{v.label}</span>
+        {!open && v.preview && <span className="thinking-preview truncate">{v.preview}</span>}
+      </button>
+      {open && v.expandable && <div className="thinking-body pre-wrap">{summary}</div>}
+    </div>
+  )
+}
+
+function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
+  const { openInLibrary, settings } = useApp()
+  const { entries } = useContext(ChatEntries)
+  const now = useNow(60_000)
+  const hist = useMemo(() => artifactHistory(entries, b.type, b.id), [entries, b.type, b.id])
+  const [flash, setFlash] = useState(false)
+  const seen = useRef(b.version)
+  useEffect(() => {
+    if (seen.current === b.version) return
+    seen.current = b.version
+    setFlash(true)
+    const t = setTimeout(() => setFlash(false), 1200)
+    return () => clearTimeout(t)
+  }, [b.version])
+  /** The only way a chat card opens an artifact; `version` picks an older canvas version. */
+  const openArtifact = (version?: number) => openInLibrary({ type: b.type, id: b.id, title: b.title, ...(version ? { version } : {}) }, entry.agentId)
+  if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
+  const versions = hist.length > 1 && (
+    <details className="version-menu">
+      <summary className="btn sm ghost" aria-label="Version history">History</summary>
+      <ul className="version-list">
+        {[...hist].reverse().map((v, i) => (
+          <li key={i}>
+            {b.type === 'canvas' && v.version
+              ? <button type="button" className="link-btn" onClick={() => openArtifact(v.version)}>v{v.version}</button>
+              : <span>{v.version ? `v${v.version}` : 'Earlier'}</span>}
+            <span className="hint"> · {formatRelative(v.at, now)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+  const changes = settings.docDiffs !== false && (b.type === 'file' || b.type === 'canvas') && (b.version ?? 0) > 1 && <ChangesMenu kind={b.type} id={b.id} version={b.version!} onAll={() => openArtifact(b.type === 'canvas' ? b.version : undefined)} />
+  const hist2 = changes || versions ? <>{changes}{versions}</> : undefined
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={hist2} />
+  return <FileCard entry={entry} body={b} now={now} flash={flash} history={hist2} onOpen={() => openArtifact()} />
+}
+
+function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number; flash: boolean; history?: ReactNode; onOpen: () => void }) {
+  const live = useLiveFile(b.type, b.id, b.title)
+  const gone = live.deleted
+  const kind = b.type === 'file' ? kindOfName(live.name) : undefined
+  const c = docCard(b.type, live.name, kind)
+  return (
+    <DocCard name={live.name} label={c.label} icon={c.icon} gone={gone} flash={flash} onOpen={onOpen}
+      thumb={<FileThumb large type={b.type === 'doc' ? 'doc' : 'file'} id={c.thumb ? b.id : undefined} version={b.version} kind={kind} title={live.name} />}
+      actions={gone ? undefined : <>
+        <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
+        <span className="spacer" />
+        {history}
+        <PopOutButton item={{ type: b.type as 'file', id: b.id, title: live.name, version: b.version, kind }} />
+        <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open', 'popout']} />
+      </>} />
+  )
+}
+
+/** Why a reply that could have used the ChatGPT plan went to the API key. */
+const SKIPPED_PLAN: Partial<Record<PayReason, string>> = {
+  image: 'This message had an image, which the ChatGPT plan cannot take.',
+  not_on_plan: 'This model is not on your ChatGPT plan.',
+  plan_limit: 'Your ChatGPT plan limit was reached.',
+}
+
+/** Dev-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */
+function TurnFooter({ t }: { t: TurnStats }) {
+  const model = t.model.slice(t.model.indexOf(':') + 1)
+  return (
+    <div className="turn-foot hint tnum" aria-label="Turn details">
+      <span>{model}</span>
+      <span>{tokenParts(t).join(' · ')}</span>
+      <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
+      <span>{formatMs(t.ms)}</span>
+      {t.billing === 'subscription' && <span>ChatGPT plan</span>}
+      {t.billing === 'api_key' && <span>API key</span>}
+      {t.billing === 'local' && <span>On this Mac</span>}
+      {t.toolCalls > 0 && <span>{t.toolCalls} tool call{t.toolCalls === 1 ? '' : 's'}</span>}
+    </div>
+  )
+}
+
+/** An incoming Bot-to-Bot message: from another Bot, not the owner. */
+function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message' }> & { from: NonNullable<Extract<Entry['body'], { kind: 'user_message' }>['from']> } }) {
+  const { agents, select, setFocusEntry } = useApp()
+  const sender = agents.find((a) => a.id === b.from.agentId)
+  const del = b.from.delegated
+  return (
+    <div className="row-incoming">
+      <div className="bubble incoming">
+        <div className="incoming-head">
+          <Icon name="arrowIn" size={12} />
+          <Avatar agent={sender ?? { id: b.from.agentId, name: b.from.name }} size="sm" />
+          <span>from{' '}
+            {sender ? <button type="button" className="link-btn" onClick={() => select(sender.id)}>{b.from.name}</button> : <strong>{b.from.name}</strong>}
+          </span>
+          {b.from.hop > 1 && <span className="badge">hop {b.from.hop}</span>}
+          {del && <span className="badge">Delegated by {b.from.name}</span>}
+          {del && sender && <button type="button" className="link-btn" onClick={() => { select(sender.id); setFocusEntry({ agentId: sender.id, entryId: del.messageId }) }}>View original</button>}
+        </div>
+        <div className="pre-wrap"><MentionText text={plain(b.text)} /></div>
+      </div>
+    </div>
+  )
+}
+
+/** Numbered like the server's <excerpts> block, so [n] in the reply lines up. */
+function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }) {
+  const { openBeside } = useApp()
+  const seen = new Set<string>()
+  const list = (items ?? []).filter((i) => i.plugin === 'retrieval' && !seen.has(i.id + i.label) && !!seen.add(i.id + i.label))
+  if (!list.length) return null
+  return (
+    <div className="sources hint">Sources:{' '}
+      {list.map((i, n) => {
+        const t = targetOf(i)
+        return t?.t === 'beside'
+          ? <button key={i.id + i.label} type="button" className="chip" onClick={() => openBeside(t.item, agentId)}>[{n + 1}] {i.label}</button>
+          : <span key={i.id + i.label} className="chip">[{n + 1}] {i.label}</span>
+      })}
+    </div>
+  )
+}
+
+/** `noByline`: the group-chat sender run already shows the name and avatar. */
+export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
+  const { agents, openInLibrary, devMode, navigate, openBeside, tasks } = useApp()
+  const { entries } = useContext(ChatEntries)
+  const names = useMentionNames()
+  const b = entry.body
+  // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
+  const foreign = !!entry.authorAgentId && entry.authorAgentId !== entry.agentId
+  const author = !noByline && (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
+  const byline = author ? (
+    <div className="byline"><Avatar agent={author} size="sm" /> <span>{author.name}</span></div>
+  ) : null
+
+  switch (b.kind) {
+    case 'user_message':
+      if (b.from) return <IncomingBubble b={{ ...b, from: b.from }} />
+      if (b.initiator !== 'user') {
+        return (
+          <div className="sysline">
+            <span>{SYSTEM_LINE[b.initiator as keyof typeof SYSTEM_LINE] ?? 'Bot message'}</span>
+            {b.text && <details><summary className="sr-only">Show prompt</summary><div className="pre-wrap">{b.text}</div></details>}
+          </div>
+        )
+      }
+      const botColor = agents.find((a) => a.id === entry.agentId)?.color
+      const [bl, bd] = botColor ? bubblePair(botColor) : [null, null]
+      const tint = bl && bd ? ({ '--ub-bg-l': bl.bg, '--ub-fg-l': bl.fg, '--ub-bg-d': bd.bg, '--ub-fg-d': bd.fg } as CSSProperties) : undefined
+      return (
+        <div className="row-user">
+          <div className="msg msg-user">
+          <QuoteLine replyTo={b.replyTo} />
+          <div className={tint ? 'bubble user tinted' : 'bubble user'} style={tint}>
+            {b.images && b.images.length > 0 && (
+              <div className="thumbs">
+                {b.images.map((im, i) => (
+                  <img key={i} className="thumb" alt="Attached" src={`data:${im.mediaType};base64,${im.dataBase64}`} />
+                ))}
+              </div>
+            )}
+            {b.attachments && b.attachments.length > 0 && (
+              <div className="doc-cards">
+                {b.attachments.map((a) => (
+                  <DocCard key={a.id} name={displayName(a.name)} {...docCard('attachment', a.name, a.kind)} label={`${docCard('attachment', a.name, a.kind).label} · ${a.pages ? `${a.pages} p` : fmtSize(a.size)}`} onOpen={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}
+                    thumb={<FileThumb large type="attachment" id={a.id} kind={a.kind} title={a.name} />} />
+                ))}
+              </div>
+            )}
+            {b.text && <div className="pre-wrap"><MentionText text={answerText(b.text)} /></div>}
+            {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
+          </div>
+          <ReactionPills entry={entry} reactions={b.reactions} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />
+          </div>
+        </div>
+      )
+    case 'assistant_text': {
+      const text = replyText(b)
+      if (!text && b.streaming) return null
+      return (
+        <div className={`assistant msg${b.held && devMode ? ' held' : ''}`}>
+          {byline}
+          {showsQuote(entries, entry.entryId, b.replyTo) && <QuoteLine replyTo={b.replyTo} />}
+          {b.tag && <MsgTag tag={b.tag} at={entry.createdAt} />}
+          {b.proactive?.source === 'routine'
+            ? devMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
+            : <>
+                {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={devMode && b.held} />}
+                {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
+              </>}
+          {b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming} caret={devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {b.turn?.billing === 'api_key' && b.turn.payReason && SKIPPED_PLAN[b.turn.payReason] && !b.streaming && <div className="turn-foot hint" title={SKIPPED_PLAN[b.turn.payReason]}>Billed to API key</div>}
+          {devMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}
+          {devMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
+          <ReactionPills entry={entry} reactions={b.reactions} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={text} saveTo={!b.streaming && text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
+        </div>
+      )
+    }
+    case 'thinking':
+      return <Thinking summary={b.summary} streaming={b.streaming} />
+    case 'tool_call':
+      return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} entryId={entry.entryId} /></>
+    case 'approval':
+      return <>{byline}<ApprovalCard key={b.approvalId} approval={b} agentId={entry.agentId} /></>
+    case 'routine_event':
+      return (
+        <div className="meta-row hint">Routine {b.event} · {b.name}</div>
+      )
+    case 'routine_report':
+      return (
+        <div className={`assistant${b.held && devMode ? ' held' : ''}`}>
+          {byline}
+          <MsgTag tag={`⏰ ${b.name}`} at={entry.createdAt} />
+          {devMode && <MetaRow meta={routineMeta(b, 'routine_report')!} />}
+          <Markdown text={b.text} />
+        </div>
+      )
+    case 'task_event':
+      if (b.taskKind === 'subagent' && b.event === 'finished' && b.result) return <SubagentResult title={b.title} result={b.result} />
+      return (
+        <div className={`quiet-card task-${b.event}`}>
+          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Helper' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
+          <strong className="truncate">{b.title}</strong>
+          {b.result && <details className="quiet-more"><summary>Result</summary><pre>{b.result}</pre></details>}
+          {b.event === 'failed' && <RetryTask id={b.taskId} />}
+        </div>
+      )
+    case 'document':
+      return (
+        <div className="quiet-card">
+          <span className="quiet-label"><Icon name="file" size={13} /> Document</span>
+          <strong className="truncate">{b.title}</strong>
+          <span className="spacer" />
+          <button className="btn sm ghost" onClick={() => openInLibrary({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)}>Open</button>
+        </div>
+      )
+    case 'artifact':
+      return <ArtifactCard entry={entry} body={b} />
+    case 'event_line':
+      if (b.items?.length) {
+        return (
+          <div className="sysline">
+            <details>
+              <summary>{b.text}</summary>
+              <div>{b.items.map((item, i) => <div key={i}>{item}</div>)}</div>
+            </details>
+          </div>
+        )
+      }
+      return b.open
+        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text, kind: tasks.find((t) => t.id === id)?.handle?.startsWith('codex:') ? 'codex' : undefined }, entry.agentId))}>{b.text}</button>
+        : <div className="sysline">{b.text}</div>
+    case 'notice': {
+      const nb = noticeBlock(b.text)
+      if (nb) return <div className="notice-block"><div>{nb.head}</div><details className="quiet-more" open><summary>Full report</summary><div className="notice-body"><Markdown text={nb.body} /></div></details></div>
+      return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
+    }
+    case 'error': {
+      const v = errorView(b, devMode)
+      const again = retryText(entries)
+      return (
+        <div className="error-entry" role="alert">
+          <span className="error-entry-ico"><Icon name="x" size={14} /></span>
+          <span className="grow">
+            {v.text}
+            {v.retry && again && <button type="button" className="btn sm" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }}>Try again</button>}
+            {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
+          </span>
+        </div>
+      )
+    }
+    case 'suggestion':
+      return <SuggestionCard s={b} />
+    case 'digest':
+      return <DigestCard digest={b} />
+    case 'outbox':
+      return <OutboxCard o={b} />
+    case 'widget':
+      if (!decisionWidget(b.type)) return <div className="tool-line hint" role="status">{b.fallback || b.type}</div>
+      { const Row = entryRows[b.type]; if (Row) return <Row entry={{ ...entry, body: b }} /> }
+      return <WidgetCard entry={{ ...entry, body: b }} />
+    case 'plan':
+      return null
+    default: // a kind from a newer server
+      return <div className="sysline" role="status">This item needs a newer version of Boathouse.</div>
+  }
+}

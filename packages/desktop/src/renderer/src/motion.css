@@ -1,0 +1,76 @@
+/* Grain motion tokens (Personal OS motion.css / motion-playground). Physical, short, one overshoot.
+   Loaded after styles.css. prefers-reduced-motion collapses the tokens; styles.css also kills animation. */
+:root {
+  --dur-press: 90ms;
+  --dur-btn-press: 50ms;
+  --dur-btn-release: 120ms;
+  --dur-btn-launch: 120ms;
+  --dur-hover: 120ms;
+  --dur-snap: 120ms;
+  --dur-spring: 120ms;
+  --dur-window: 120ms;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --spring: var(--ease-out);
+  --spring-snappy: var(--ease-out);
+  --spring-bouncy: var(--ease-out);
+  --spring-gentle: var(--ease-out);
+
+  --press-sink: 1px;
+
+  /* Existing transitions read these. Point them at the Grain curve. */
+  --ease: var(--ease-out);
+  --dur-1: var(--dur-hover);
+  --dur-2: var(--dur-snap);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-press: 0.01ms; --dur-hover: 0.01ms; --dur-snap: 0.01ms; --dur-spring: 0.01ms; --dur-window: 0.01ms;
+    --dur-btn-press: 0.01ms; --dur-btn-release: 0.01ms; --dur-btn-launch: 0.01ms;
+    --press-sink: 0px;
+  }
+}
+
+@keyframes msg-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes card-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes send-launch { 0% { translate: 0 0; } 35% { translate: 0 -5px; } 100% { translate: 0 0; } }
+
+/* View change: fade the surface, not the chrome. */
+.chat, .page { animation: fade var(--dur-window) var(--ease-out); }
+
+/* Overlays. Scale stays on the container. */
+.modal-backdrop { animation: fade var(--dur-snap) var(--ease-out); }
+.modal, .palette { animation: pop-in var(--dur-spring) var(--spring-snappy); }
+.toast { animation: msg-rise var(--dur-spring) var(--spring-snappy); }
+
+/* Messages that arrived with this view. History is not .enter, so opening a chat does not replay it. */
+.transcript-col > .enter > * { animation: msg-rise var(--dur-spring) var(--spring-snappy) backwards; }
+.approval.pending { animation: card-rise var(--dur-spring) var(--spring-snappy); }
+
+/* No hover lift (design-spec.md). Press sinks on `translate` so a transform elsewhere still composes. */
+.btn, .chip, .card.interactive {
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy);
+}
+.btn:active:not(:disabled), .chip:active:not(:disabled), .card.interactive:active {
+  transform: none; /* styles.css sinks with transform; press lives on translate */
+  translate: 0 var(--press-sink);
+  transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-hover), var(--dur-hover), var(--dur-btn-press);
+  transition-timing-function: var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-out);
+}
+
+/* Send: the button sinks, the arrow nudges, then launches on the spring. */
+.btn.send svg { transition: translate var(--dur-btn-release) var(--spring-snappy); }
+.btn.send:active:not(:disabled) svg { translate: 0 -2px; transition-duration: var(--dur-btn-press); transition-timing-function: var(--ease-out); }
+.btn.send svg.launch { animation: send-launch var(--dur-btn-launch) var(--spring-snappy); }
+
+/* Switch knob travels on the spring. Geometry stays the existing translate. */
+.switch, input[type='checkbox'].switch { transition: background var(--dur-snap) var(--ease-out), border-color var(--dur-snap) var(--ease-out); }
+.switch::after, input[type='checkbox'].switch::after { transition: transform var(--dur-spring) var(--spring-snappy), background var(--dur-snap) var(--ease-out); }
+
+.chev { transition: transform var(--dur-snap) var(--spring-snappy); }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled), .chip:active, .card.interactive:active, .btn.send:active svg { translate: none; }
+}

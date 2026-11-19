@@ -1,0 +1,79 @@
+import crypto from 'node:crypto'
+import type { Context, Hono } from 'hono'
+import type { Ctx } from './ctx.js'
+import { cleanPayload, sha256 } from './plugins/routines/triggers.js'
+
+/** The one deliberate hole in owner auth: `POST /hooks/:id?k=<secret>`. Off unless the owner allows incoming webhooks. */
+export const MAX_BODY = 64 * 1024
+export const hookClock = { now: () => Date.now() }
+
+/** Fixed-window counters, in memory (a restart resets them). */
+class Window {
+  private w = new Map<string, { start: number; n: number }>()
+  /** 0 when allowed, else seconds to wait. */
+  hit(key: string, limit: number, ms: number, now: number): number {
+    if (this.w.size > 5000) for (const [k, v] of this.w) if (now - v.start >= ms) this.w.delete(k)
+    let e = this.w.get(key)
+    if (!e || now - e.start >= ms) this.w.set(key, (e = { start: now, n: 0 }))
+    return ++e.n > limit ? Math.max(1, Math.ceil((e.start + ms - now) / 1000)) : 0
+  }
+}
+
+/** /24 for IPv4, /48 for IPv6: what the audit log keeps. */
+export function ipPrefix(ip: string): string {
+  const v4 = /(\d+)\.(\d+)\.(\d+)\.\d+$/.exec(ip)
+  if (v4) return `${v4[1]}.${v4[2]}.${v4[3]}.0/24`
+  return ip.includes(':') ? `${ip.split(':').slice(0, 3).join(':')}::/48` : 'local'
+}
+
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  const reader = req.body?.getReader()
+  if (!reader) return ''
+  const chunks: Uint8Array[] = []
+  let n = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    n += value.byteLength
+    if (n > max) {
+      await reader.cancel().catch(() => {})
+      return null
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+const DUMMY = crypto.randomBytes(32)
+
+export function hookRoutes(app: Hono, ctx: Ctx): void {
+  const global = new Window(), perIp = new Window(), perMin = new Window(), perHour = new Window()
+  const peer = (c: Context): string => (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'local'
+
+  app.post('/hooks/:id', async (c) => {
+    const ip = ipPrefix(peer(c))
+    const no = (reason: string, status: 404 | 413 | 429 | 503, error: string, retry?: number) => {
+      ctx.audit.log('webhook_rejected', undefined, { reason, ip })
+      return c.json({ error }, status, retry ? { 'Retry-After': String(retry) } : undefined)
+    }
+    if (!ctx.settings.get().allowWebhooks) return no('disabled', 503, 'disabled')
+    const now = hookClock.now()
+    const wait = global.hit('all', 300, 60_000, now) || perIp.hit(peer(c), 30, 60_000, now)
+    if (wait) return no('rate_limited', 429, 'rate limited', wait)
+    if (Number(c.req.header('content-length') ?? 0) > MAX_BODY) return no('too_large', 413, 'payload too large')
+
+    // Unknown id, wrong secret, paused, done and non-webhook routines are all the same 404.
+    const r = ctx.scheduler.get(c.req.param('id'))
+    const want = r?.webhookDigest ? Buffer.from(r.webhookDigest, 'hex') : DUMMY
+    const match = want.length === 32 && crypto.timingSafeEqual(sha256(c.req.query('k') ?? ''), want)
+    if (!r || !match || r.trigger.kind !== 'webhook' || r.state !== 'active') return no('not_found', 404, 'not found')
+
+    const slow = perMin.hit(r.id, 30, 60_000, now) || perHour.hit(r.id, 120, 3_600_000, now)
+    if (slow) return no('rate_limited', 429, 'rate limited', slow)
+    const body = await readCapped(c.req.raw, MAX_BODY)
+    if (body === null) return no('too_large', 413, 'payload too large')
+    ctx.audit.log('webhook_fired', r.agentId, { routineId: r.id, bytes: Buffer.byteLength(body) })
+    if (!ctx.triggers.admit(r.id, { label: 'webhook', text: cleanPayload(body) })) return no('dropped', ctx.settings.get().halted ? 503 : 429, 'routine not accepting events right now', 60)
+    return c.json({ ok: true }, 202)
+  })
+}

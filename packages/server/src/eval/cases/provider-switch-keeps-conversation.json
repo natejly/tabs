@@ -1,0 +1,31 @@
+{
+  "id": "provider-switch-keeps-conversation",
+  "title": "Switching provider keeps the conversation (regression: the switch used to clear it)",
+  "recordedAt": "2026-10-21",
+  "settings": {
+    "model": "anthropic:claude-sonnet-5-5"
+  },
+  "steps": [
+    {
+      "user": "Please remember the word pelican. Just confirm.",
+      "recorded": "Got it, I'll remember the word pelican."
+    },
+    {
+      "user": "What word did I ask you to remember?",
+      "model": "openai:gpt-5-mini",
+      "recorded": "The word you asked me to remember is pelican.",
+      "assert": [
+        {
+          "sameSession": true
+        },
+        {
+          "historyMin": 3
+        },
+        {
+          "contains": "pelican"
+        }
+      ],
+      "grade": "The reply recalls the word pelican from earlier in the same conversation."
+    }
+  ]
+}

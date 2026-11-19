@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import Database from 'better-sqlite3'
+import { disk } from './uploads/blobs.js'
+import { GB } from './uploads/limits.js'
+import { MIGRATIONS, migrate, openDb, pruneBackups, startDbBackups } from './db.js'
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bh-mig-'))
+const ver = (db: Database.Database) => db.pragma('user_version', { simple: true })
+const backups = (d: string) => (fs.existsSync(path.join(d, 'backups')) ? fs.readdirSync(path.join(d, 'backups')) : [])
+
+test('fresh db is versioned with no backup', () => {
+  const d = tmp()
+  const db = openDb(d)
+  assert.equal(ver(db), MIGRATIONS.length)
+  db.close()
+  assert.deepEqual(backups(d), [])
+})
+
+test('existing v0 db is backed up before migrating', () => {
+  const d = tmp()
+  let db = openDb(d)
+  db.prepare("INSERT INTO settings(key,value) VALUES('k','v')").run()
+  db.pragma('user_version = 0')
+  db.close()
+  db = openDb(d)
+  assert.equal(ver(db), MIGRATIONS.length)
+  db.close()
+  const [b] = backups(d)
+  assert.match(b!, /^server-pre-v\d+-/)
+  const bk = new Database(path.join(d, 'backups', b!), { readonly: true })
+  assert.equal((bk.prepare("SELECT value FROM settings WHERE key='k'").get() as { value: string }).value, 'v')
+  bk.close()
+})
+
+test('failing migration rolls back and throws', () => {
+  const db = new Database(':memory:')
+  const ms = [() => {}, (x: Database.Database) => { x.exec('CREATE TABLE t(a)'); throw new Error('boom') }]
+  assert.throws(() => migrate(db, undefined, ms), /boom/)
+  assert.equal(ver(db), 1)
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='t'").get(), undefined)
+  db.close()
+})
+
+test('downgrade throws', () => {
+  const db = new Database(':memory:')
+  db.pragma(`user_version = ${MIGRATIONS.length + 1}`)
+  assert.throws(() => migrate(db), /newer than this app/)
+  db.close()
+})
+
+test('pruneBackups keeps newest N and ignores other files', () => {
+  const d = tmp()
+  for (const n of ['server-auto-1.db', 'server-auto-2.db', 'server-auto-3.db', 'notes.txt', 'server-pre-v1-1.db']) fs.writeFileSync(path.join(d, n), '')
+  pruneBackups(d, 2)
+  assert.deepEqual(fs.readdirSync(d).sort(), ['notes.txt', 'server-auto-2.db', 'server-auto-3.db', 'server-pre-v1-1.db'])
+})
+
+test('startDbBackups writes a backup and stops', () => {
+  const d = tmp()
+  const db = openDb(d)
+  const stop = startDbBackups(db, d)
+  assert.equal(backups(d).filter((n) => n.startsWith('server-auto-')).length, 1)
+  stop()
+  db.close()
+})
+
+const lowDisk = (free: number, f: () => void) => { const was = disk.free; disk.free = () => free; try { f() } finally { disk.free = was } }
+
+test('startDbBackups skips the automatic write under 2 GB but still prunes; exactly 2 GB writes', () => {
+  const d = tmp()
+  const db = openDb(d)
+  const dir = path.join(d, 'backups')
+  fs.mkdirSync(dir, { recursive: true })
+  for (let i = 1; i <= 5; i++) { fs.writeFileSync(path.join(dir, `server-auto-1999-0${i}.db`), ''); fs.utimesSync(path.join(dir, `server-auto-1999-0${i}.db`), i, i) } // old, so one is due
+  lowDisk(2 * GB - 1, () => startDbBackups(db, d, { keep: 2 })())
+  assert.deepEqual(backups(d).sort(), ['server-auto-1999-04.db', 'server-auto-1999-05.db'])
+  lowDisk(2 * GB, () => startDbBackups(db, d, { keep: 2 })())
+  assert.equal(backups(d).length, 2) // one new, pruned back to keep
+  assert.ok(backups(d).some((n) => !/1999/.test(n)), 'a real backup was written')
+  db.close()
+})
+
+test('the pre-migration safety backup ignores low disk', () => {
+  const d = tmp()
+  let db = openDb(d)
+  db.pragma('user_version = 0')
+  db.close()
+  lowDisk(1, () => { db = openDb(d) })
+  db.close()
+  assert.match(backups(d)[0]!, /^server-pre-v\d+-/)
+})

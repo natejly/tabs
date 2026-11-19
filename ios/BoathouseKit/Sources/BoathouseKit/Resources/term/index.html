@@ -1,0 +1,43 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="xterm.css">
+<style>html,body{margin:0;height:100%;background:#0e0f11;overflow:hidden}#t{position:absolute;inset:4px}</style>
+</head><body><div id="t"></div><script>window.onerror=function(m,u,l){try{window.webkit.messageHandlers.bh.postMessage({type:"error",d:String(m)+" @"+l})}catch(e){}}</script><script src="xterm.js"></script><script>
+(function(){
+  var post = function(m){ try { window.webkit.messageHandlers.bh.postMessage(m) } catch (e) {} }
+  var term = new Terminal({ fontSize: 12, fontFamily: 'Menlo, ui-monospace, monospace', cursorBlink: true, scrollback: 2000, convertEol: false,
+    allowProposedApi: true,
+    theme: { background: '#0e0f11', foreground: '#ececee', cursor: '#ececee',
+      black: '#1e1e1e', red: '#f26d78', green: '#8fc77a', yellow: '#e5c07b', blue: '#61afef', magenta: '#c678dd', cyan: '#56b6c2', white: '#d4d4d4',
+      brightBlack: '#6b7280', brightRed: '#ff8b94', brightGreen: '#a9de95', brightYellow: '#f5d68f', brightBlue: '#82c4ff', brightMagenta: '#da98ee', brightCyan: '#7bd0db', brightWhite: '#ffffff' } })
+  var el = document.getElementById('t')
+  term.open(el)
+  el.addEventListener('click', function(){ term.focus() })
+  term.onData(function(d){ post({ type: 'data', d: d }) })
+  var probe = document.createElement('span')
+  probe.style.cssText = 'position:absolute;visibility:hidden;font:12px Menlo, ui-monospace, monospace;white-space:pre'
+  probe.textContent = 'WWWWWWWWWW'
+  document.body.appendChild(probe)
+  var last = ''
+  function fit(){
+    var r = probe.getBoundingClientRect(); var cw = r.width / 10 || 7.2; var ch = Math.ceil(r.height * 1.2) || 15
+    var cols = Math.max(2, Math.min(500, Math.floor(el.clientWidth / cw)))
+    var rows = Math.max(2, Math.min(200, Math.floor(el.clientHeight / ch)))
+    if (cols + 'x' + rows === last) return
+    last = cols + 'x' + rows
+    term.resize(cols, rows)
+    post({ type: 'size', cols: cols, rows: rows })
+  }
+  new ResizeObserver(fit).observe(el)
+  fit()
+  window.bh = {
+    write: function(s){ var v = term.buffer.active; var follow = v.viewportY >= v.baseY; term.write(s, function(){ if (follow) term.scrollToBottom() }) },
+    reset: function(){ term.reset() },
+    focus: function(){ term.focus() },
+    blur: function(){ term.blur() },
+    stdin: function(on){ term.options.disableStdin = !on }
+  }
+  post({ type: 'ready' })
+})()
+</script></body></html>

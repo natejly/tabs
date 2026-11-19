@@ -1,0 +1,5 @@
+$nights = 3
+$rate = 120
+$food = 40
+root = Stack([Heading("Trip budget", 2), Row([NumberInput("Nights", $nights, 1, 30), NumberInput("Hotel / night", $rate, 0, 2000), NumberInput("Food / day", $food, 0, 500)]), Stat("Total", total, "USD")])
+total = $nights * ($rate + $food)

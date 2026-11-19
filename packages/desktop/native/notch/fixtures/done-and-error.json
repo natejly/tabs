@@ -1,0 +1,48 @@
+{
+  "name": "done-and-error",
+  "now": 1700000134000,
+  "state": {
+    "v": 2,
+    "op": "state",
+    "voice": {
+      "mode": "off"
+    },
+    "meeting": {
+      "recording": false,
+      "transcribing": false,
+      "startedAt": null
+    },
+    "crew": [
+      {
+        "id": "b2",
+        "name": "Juniper",
+        "avatar": {
+          "color": "#7fc8a9",
+          "pattern": "hoops"
+        },
+        "state": "error",
+        "phrase": "Something went wrong",
+        "startedAt": null,
+        "endedAt": 1700000039000,
+        "workers": 0,
+        "approvalId": null,
+        "approvals": 0
+      },
+      {
+        "id": "b1",
+        "name": "Sage",
+        "avatar": {
+          "color": "#6fa8dc",
+          "pattern": "stripes"
+        },
+        "state": "done",
+        "phrase": "Finished",
+        "startedAt": null,
+        "endedAt": 1699999944000,
+        "workers": 0,
+        "approvalId": null,
+        "approvals": 0
+      }
+    ]
+  }
+}

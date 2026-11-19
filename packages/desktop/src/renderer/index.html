@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The real CSP is a header set from main (window.ts lockDownSession) so connect-src can include the remote server. This meta is a backstop; policies intersect, so it only tightens. -->
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src canvas:" />
+    <title>Boathouse</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

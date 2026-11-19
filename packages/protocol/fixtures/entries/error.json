@@ -1,0 +1,13 @@
+{
+  "seq": 13,
+  "updatedSeq": 13,
+  "entryId": "e-error",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "error",
+    "message": "Daily spend limit reached",
+    "code": "spend_limit"
+  },
+  "createdAt": 1760000000012
+}

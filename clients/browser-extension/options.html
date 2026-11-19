@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Boathouse</title>
+<style>:root{--fg:#1f2328;--bg:#fff;--muted:#656d76;--accent:#f97316}@media (prefers-color-scheme:dark){:root{--fg:#e6edf3;--bg:#16181d;--muted:#9198a1}}body{font:14px system-ui;max-width:480px;margin:24px;color:var(--fg);background:var(--bg)}h1{display:flex;align-items:center;gap:10px;font-size:20px}h1 img{width:28px;height:28px}.hint{color:var(--muted)}label{display:block;margin-top:12px}input,select{width:100%;box-sizing:border-box;padding:5px}button{margin:12px 6px 0 0}</style>
+<h1><img src="icons/logo.svg" alt="" width="28" height="28">Boathouse</h1>
+<p class="hint">With Boathouse running on this Mac, the extension pairs by itself: open the side panel (toolbar icon) and turn on "Let Boathouse use Chrome" in its Chrome sheet. Use this page only for a Boathouse on another machine (Tailscale), where you paste a token.</p>
+<label>Server
+  <select id="sel"><option value="http://localhost:4000">http://localhost:4000</option><option value="custom">Custom (Tailscale) URL...</option></select>
+</label>
+<input id="custom" aria-label="Custom server URL" placeholder="https://your-mac.tailnet.ts.net" hidden>
+<label>Capture token <input id="token" type="password" autocomplete="off"></label>
+<label><input type="checkbox" id="ctl" style="width:auto"> Let Boathouse use Chrome (a Bot acts in a "Boathouse" tab group in this Chrome, plus the tab you chat from when "Using this tab" is on; needs access to all sites)</label>
+<button id="save">Save</button><button id="test">Test connection</button>
+<div id="s" role="status" aria-live="polite"></div>
+<script src="redact.js"></script>
+<script src="control-state.js"></script>
+<script src="options.js"></script>

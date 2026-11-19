@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Browser
+Exec=box-browser
+Icon=/usr/share/icons/hicolor/48x48/apps/chromium.png

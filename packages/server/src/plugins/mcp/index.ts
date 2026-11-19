@@ -1,0 +1,157 @@
+import { denyNonOwner } from '../../auth.js'
+import { errMsg, HttpError } from '../../util.js'
+import type { Ctx } from '../../ctx.js'
+import type { PluginManifest } from '../types.js'
+import { checkUrl, closeAll, closeSession, diffTools, hashTools, liveIds, manifestFor, peek, peekStdio, pluginId, sealToken, servers, session, shown, slug, where, type McpServer } from './servers.js'
+import { commandLine, idleFor, parseStdio, readLog, removeScratch, resetSup, stdioLimits, stdioStatus, type StdioConfig } from './stdio.js'
+
+const name = (v: unknown): string => {
+  const s = typeof v === 'string' ? v.trim() : ''
+  if (!s || s.length > 60) throw new HttpError(400, 'Give the server a name (at most 60 characters)')
+  return s
+}
+const freeId = (ctx: Ctx, n: string): string => {
+  const taken = new Set(servers(ctx).list().map((s) => s.id))
+  const base = slug(n)
+  let id = base
+  for (let i = 2; taken.has(id); i++) id = `${base}-${i}`
+  return id
+}
+const stdioView = (ctx: Ctx, r: McpServer) => r.stdio && ({
+  commandLine: commandLine(r.stdio), sandboxed: !r.stdio.unsandboxed, folders: r.stdio.folders, envNames: Object.keys(r.stdio.env), ...(r.stdio.cwd ? { cwd: r.stdio.cwd } : {}), status: stdioStatus(ctx, r.id),
+})
+const token = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+
+/**
+ * Remote MCP servers (streamable HTTP, bearer token). This built-in plugin owns the storage and the add flow; every
+ * stored server becomes a runtime plugin `mcp:<id>` (see servers.ts). Not an app card itself.
+ */
+const mcp: PluginManifest = {
+  id: 'mcp',
+  halt: () => 0, // start() only pings servers once at boot; tool calls ride the kernel loop's abort
+  name: 'MCP servers',
+  icon: 'plug',
+  version: '1.0.0',
+  description: 'Connect remote MCP servers by URL',
+  tools: [],
+  hot: [],
+  outbound: [],
+  hidden: true,
+  suggestable: false,
+  defaultEnabled: false,
+  collections: ['mcp_servers'],
+  routes(app, ctx) {
+    // Owner-only detail for the Apps page: never includes the token.
+    app.get('/api/apps/mcp/servers/:id', (c) => {
+      const r = servers(ctx).get(c.req.param('id'))
+      if (!r) throw new HttpError(404, 'No such MCP server')
+      return c.json({ url: r.stdio ? '' : shown(r.url), ...(r.stdio ? { stdio: stdioView(ctx, r) } : {}), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools) } : {}) })
+    })
+    // Local commands: owner token only (not a paired device), never a Bot tool, package, link or capture endpoint.
+    app.post('/api/apps/mcp/local', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      return c.json(await addLocal(ctx, (await c.req.json().catch(() => ({}))) as Record<string, unknown>))
+    })
+    app.put('/api/apps/mcp/servers/:id', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      return c.json(await editLocal(ctx, c.req.param('id'), (await c.req.json().catch(() => ({}))) as Record<string, unknown>))
+    })
+    app.post('/api/apps/mcp/servers/:id/restart', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const r = servers(ctx).get(c.req.param('id'))
+      if (!r?.stdio) throw new HttpError(404, 'No such local MCP server')
+      await closeSession(ctx, r.id)
+      resetSup(ctx, r.id)
+      let error: string | undefined
+      try { await session(ctx, r.id) } catch (e) { error = errMsg(e) }
+      ctx.audit.log('mcp_restarted', undefined, { id: r.id })
+      return c.json({ status: stdioStatus(ctx, r.id), ...(error ? { error } : {}) })
+    })
+    app.get('/api/apps/mcp/servers/:id/log', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const r = servers(ctx).get(c.req.param('id'))
+      if (!r?.stdio) throw new HttpError(404, 'No such local MCP server')
+      return c.json({ log: readLog(ctx, r.id) })
+    })
+  },
+  async connect(ctx, input) {
+    // This route is open to every principal (paired devices too): a local command can only come through the owner-only /local route.
+    if (['command', 'args', 'env', 'stdio', 'cwd', 'folders', 'unsandboxed'].some((k) => k in input) || (input.transport !== undefined && input.transport !== 'http')) throw new HttpError(403, 'A local command can only be added by the owner, from Add server on the home device')
+    const n = name(input.name)
+    const url = checkUrl(input.url).toString()
+    const tok = token(input.token)
+    let tools
+    const skipped: string[] = []
+    try { tools = await peek(url, tok, skipped) } catch (e) { throw new HttpError(400, `Could not connect: ${e instanceof Error ? e.message : String(e)}`) }
+    const hash = hashTools(tools)
+    if (input.step !== 'approve') return { step: 'review', name: n, url, ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
+    // approve: only what the owner reviewed gets stored
+    if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')
+    const id = freeId(ctx, n)
+    const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), hash, tools, ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
+    servers(ctx).put(rec)
+    ctx.plugins.register(manifestFor(ctx, rec))
+    ctx.audit.log('mcp_added', undefined, { id, url: shown(url), tools: tools.map((t) => t.name), hash })
+    return { step: 'done', id }
+  },
+  // Rebuild one runtime manifest per stored server (recover() runs this before HTTP serves).
+  migrate(ctx) {
+    for (const r of servers(ctx).list()) ctx.plugins.register(manifestFor(ctx, r))
+  },
+  // After boot: check each server against its pin in the background (never blocks startup).
+  start(ctx) {
+    // never-connected package servers and servers of a package that is off are not contacted until the owner says so
+    // local commands start on first use, never at boot
+    for (const r of servers(ctx).list()) if (r.hash && !r.stdio && !(r.source && ctx.plugins.isOff(r.source))) void session(ctx, r.id).catch(() => {})
+    // a local command is stopped when its app is turned off or it has sat unused (it starts again on the next call)
+    const sweep = setInterval(() => { for (const id of liveIds(ctx)) if (servers(ctx).get(id)?.stdio && (ctx.plugins.isOff(pluginId(id)) || idleFor(ctx, id) > stdioLimits.idleMs)) void closeSession(ctx, id) }, 20_000)
+    sweep.unref()
+    return () => { clearInterval(sweep); return closeAll(ctx) } // the registry waits (3 s cap) for the processes to end
+  },
+}
+export default mcp
+
+/** The owner's "Local command" add flow: review lists the tools (the program runs sandboxed unless the owner ticked the switch), approve stores exactly what was reviewed. */
+async function addLocal(ctx: Ctx, input: Record<string, unknown>) {
+  const n = name(input.name)
+  const cfg = parseStdio(ctx, input)
+  const id = freeId(ctx, n)
+  const skipped: string[] = []
+  let tools
+  try { tools = await peekStdio(ctx, id, cfg, skipped) } catch (e) {
+    const tail = readLog(ctx, id).trim().split('\n').slice(-5).join('\n')
+    removeScratch(ctx, id)
+    throw new HttpError(400, `Could not start the program: ${errMsg(e)}${tail ? `\n${tail}` : ''}`)
+  }
+  const hash = hashTools(tools)
+  const view = { name: n, commandLine: commandLine(cfg), sandboxed: !cfg.unsandboxed, folders: cfg.folders, envNames: Object.keys(cfg.env) }
+  if (input.step !== 'approve') { removeScratch(ctx, id); return { step: 'review', ...view, ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash } }
+  if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: add it again.')
+  const rec: McpServer = { id, name: n, transport: 'stdio', url: '', stdio: cfg, hash, tools, ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
+  servers(ctx).put(rec)
+  ctx.plugins.register(manifestFor(ctx, rec))
+  ctx.audit.log('mcp_added', undefined, { id, command: where(rec), sandboxed: !cfg.unsandboxed, folders: cfg.folders, tools: tools.map((t) => t.name), hash })
+  void session(ctx, id).catch(() => {}) // Running right away
+  return { step: 'done', id }
+}
+
+/** Owner edit of a local command. The tool pin still guards the result: a different program that offers different tools parks them for review. */
+async function editLocal(ctx: Ctx, id: string, b: Record<string, unknown>) {
+  const rec = servers(ctx).get(id)
+  if (!rec?.stdio) throw new HttpError(404, 'No such local MCP server')
+  if (rec.source) throw new HttpError(400, 'This server belongs to a plugin package')
+  const cur = rec.stdio
+  const nm = 'name' in b ? name(b.name) : rec.name
+  const next: StdioConfig = parseStdio(ctx, {
+    command: b.command ?? cur.command, args: b.args ?? cur.args, folders: b.folders ?? cur.folders,
+    cwd: 'cwd' in b ? b.cwd : cur.cwd, unsandboxed: 'unsandboxed' in b ? b.unsandboxed : cur.unsandboxed,
+    env: b.env ?? Object.fromEntries(Object.keys(cur.env).map((k) => [k, null])), // a value of null keeps the stored secret; names left out are removed
+  }, cur)
+  servers(ctx).put({ ...rec, name: nm, stdio: next })
+  ctx.plugins.register(manifestFor(ctx, servers(ctx).get(id)!))
+  await closeSession(ctx, id)
+  resetSup(ctx, id)
+  ctx.audit.log('mcp_edited', undefined, { id, command: commandLine(next), sandboxed: !next.unsandboxed, folders: next.folders, envNames: Object.keys(next.env) })
+  void session(ctx, id).catch(() => {})
+  return { ok: true }
+}

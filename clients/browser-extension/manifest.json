@@ -1,0 +1,65 @@
+{
+  "manifest_version": 3,
+  "name": "Boathouse",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAg2kNQMv28ePydQwHVy67oxckmLyAqB9HpbROVMjatb7i+emJE0Oh2BF57w98NrungsmFg5dmtF2+LowhWINUpbM6auktr7Zdci8RT47VymZk3/pu2A4Rn4LpR8Ujnhjwtxj7zVNwyjlALD7bvTqmEQoYU545dRjKSMPFqcJXFKrqQJibLYT7PAqV6mCYjMuHtoZxeheqzeYD6fXZBFeGaWI8lL6ewRAbnYfH94UmfsHJstwLvMuDMQ7xCx3x4GMY5hutess4UOWNLdqVXYQ+307WnZdrvFxKcGa4MSvEuq/q70rK2I5E8/GZXbTCsbNrVdzdSzMjqDFL4rxNrJDPzwIDAQAB",
+  "version": "0.4.3",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "storage",
+    "sidePanel",
+    "tabs",
+    "alarms",
+    "debugger"
+  ],
+  "optional_permissions": [
+    "tabGroups"
+  ],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*.ts.net/*",
+    "<all_urls>"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  },
+  "externally_connectable": { "ids": [], "matches": [] },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Boathouse",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "commands": {
+    "open-side-panel": {
+      "suggested_key": {
+        "default": "Ctrl+I",
+        "mac": "Command+I"
+      },
+      "description": "Open the Boathouse side panel"
+    }
+  }
+}

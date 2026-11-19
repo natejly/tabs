@@ -1,0 +1,16 @@
+{
+  "seq": 14,
+  "updatedSeq": 14,
+  "entryId": "e-event_line",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "event_line",
+    "text": "New routine “Morning digest”",
+    "open": {
+      "kind": "routine",
+      "id": "r-1"
+    }
+  },
+  "createdAt": 1760000000013
+}

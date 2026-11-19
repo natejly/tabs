@@ -1,0 +1,3 @@
+$on = true
+$n = 2
+root = Stack([Switch("Show extra", $on), Text($on ? "Extra is on" : "Extra is off"), Text(@Concat("n = ", $n))])

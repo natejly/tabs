@@ -1,0 +1,143 @@
+import { useState } from 'react'
+import { api, errText, type McpFolder, type McpLocalReview } from '../../api'
+import { mcpUrlError } from '../../lib/apps'
+import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
+import { Banner, Field, Modal, Segmented } from '../../ui'
+
+interface Review { tools: { name: string; description: string }[]; hash: string }
+type Kind = 'url' | 'local'
+
+const Tools = ({ tools }: { tools: Review['tools'] }) => (
+  <section aria-label="Tools">
+    <p className="hint">This server offers {tools.length} tool{tools.length === 1 ? '' : 's'}. They are third-party code: read them, then add. They are pinned, and you review any later change.</p>
+    <ul className="list">{tools.map((t) => <li key={t.name}><div className="stack grow"><span className="mono">{t.name}</span><span className="hint app-desc">{t.description}</span></div></li>)}</ul>
+  </section>
+)
+
+/** Name + URL + optional bearer token, or a local command; Connect lists the tools; Add approves them (nothing is stored before). */
+export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id: string): void }) {
+  const canLocal = typeof window !== 'undefined' && !!window.desktop // a local command is added from the home Mac only
+  const [kind, setKind] = useState<Kind>('url')
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const [token, setToken] = useState('')
+  const [command, setCommand] = useState('')
+  const [argsText, setArgsText] = useState('')
+  const [env, setEnv] = useState<{ name: string; value: string }[]>([])
+  const [folders, setFolders] = useState<McpFolder[]>([])
+  const [unsandboxed, setUnsandboxed] = useState(false)
+  const [paste, setPaste] = useState('')
+  const [pasted, setPasted] = useState<Pasted[]>([])
+  const [review, setReview] = useState<Review | null>(null)
+  const [local, setLocal] = useState<McpLocalReview | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const urlErr = kind === 'url' && url ? mcpUrlError(url) : null
+  const body = { name: name.trim(), url: url.trim(), ...(token ? { token } : {}) }
+  const args = argsText.split('\n').map((a) => a.trim()).filter(Boolean)
+  const localBody = { name: name.trim(), command: command.trim(), args, env: Object.fromEntries(env.filter((e) => e.name.trim()).map((e) => [e.name.trim(), e.value])), folders, ...(unsandboxed ? { unsandboxed: true } : {}) }
+  const locked = !!review || !!local
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr(null)
+    try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
+  const connect = () => run(async () => (kind === 'url' ? setReview((await api.connectApp('mcp', body)) as unknown as Review) : setLocal((await api.connectLocal(localBody)) as McpLocalReview)))
+  const add = () => run(async () => {
+    const r = (kind === 'url' ? await api.connectApp('mcp', { ...body, step: 'approve', hash: review!.hash }) : await api.connectLocal({ ...localBody, step: 'approve', hash: local!.hash })) as { id: string }
+    onAdded(`mcp:${r.id}`)
+  })
+  const fill = (p: Pasted) => {
+    setErr(null); setReview(null); setLocal(null); setName(p.name)
+    if (p.kind === 'local') { setKind('local'); setCommand(p.command); setArgsText(p.args.join('\n')); setEnv(Object.entries(p.env).map(([n, value]) => ({ name: n, value }))); setFolders([]); setUnsandboxed(false) }
+    else { setKind('url'); setUrl(p.url); setToken(p.token ?? '') }
+  }
+  const parse = () => {
+    const r = parseMcpJson(paste)
+    setPasted(r.servers); setErr(r.error ?? null)
+    if (r.servers.length === 1) fill(r.servers[0]!)
+  }
+  const pick = async () => { const p = await window.desktop.pickFolder().catch(() => null); if (p && !folders.some((f) => f.path === p)) setFolders([...folders, { path: p, write: false }]) }
+
+  const ready = !!name.trim() && (kind === 'url' ? !!url.trim() && !urlErr : !!command.trim())
+  return (
+    <Modal title="Add MCP server" onClose={onClose} footer={
+      <>
+        <button className="btn" onClick={onClose}>Cancel</button>
+        {review || local
+          ? <button className="btn primary" disabled={busy} aria-busy={busy} onClick={add}>Add</button>
+          : <button className="btn primary" disabled={busy || !ready} aria-busy={busy} onClick={connect}>Connect</button>}
+      </>
+    }>
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      {canLocal && !locked && (
+        <>
+          <Segmented<Kind> label="Kind of server" value={kind} onChange={setKind} options={[{ value: 'url', label: 'Web address' }, { value: 'local', label: 'Local command' }]} />
+          <details>
+            <summary>Paste a server block</summary>
+            <p className="hint">The <span className="mono">mcpServers</span> JSON from Claude Desktop, Cursor or a <span className="mono">.mcp.json</span> file. It only fills the form below; nothing starts until you press Connect.</p>
+            <textarea className="textarea mono" aria-label="Server block" rows={5} value={paste} placeholder={'{ "mcpServers": { "name": { "command": "npx", "args": ["-y", "some-server"] } } }'} onChange={(e) => setPaste(e.target.value)} />
+            <div className="row gap"><button type="button" className="btn sm" disabled={!paste.trim()} onClick={parse}>Fill the form</button></div>
+            {pasted.length > 1 && (
+              <Field label="Which server">{(id) => <select id={id} className="select" defaultValue="" onChange={(e) => { const p = pasted.find((x) => x.name === e.target.value); if (p) fill(p) }}><option value="" disabled>Choose one…</option>{pasted.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</select>}</Field>
+            )}
+            {pasted.some((p) => p.kind === 'remote' && p.ignored?.length) && <p className="hint">Headers other than a bearer token are not supported and were left out.</p>}
+          </details>
+        </>
+      )}
+      <Field label="Name">{(id) => <input id={id} className="input" value={name} disabled={locked} onChange={(e) => setName(e.target.value)} />}</Field>
+      {kind === 'url' ? (
+        <>
+          <Field label="URL" error={urlErr}>{(id) => <input id={id} className="input" placeholder="https://example.com/mcp" value={url} disabled={locked} onChange={(e) => setUrl(e.target.value)} />}</Field>
+          <Field label="Bearer token (optional)">{(id) => <input id={id} className="input" type="password" autoComplete="off" value={token} disabled={locked} onChange={(e) => setToken(e.target.value)} />}</Field>
+        </>
+      ) : (
+        <>
+          <Field label="Command">{(id) => <input id={id} className="input mono" placeholder="npx" value={command} disabled={locked} onChange={(e) => setCommand(e.target.value)} />}</Field>
+          <Field label="Arguments (one per line)">{(id) => <textarea id={id} className="textarea mono" rows={3} placeholder={'-y\nsome-mcp-server'} value={argsText} disabled={locked} onChange={(e) => setArgsText(e.target.value)} />}</Field>
+          <p className="hint">Put keys and passwords in Environment variables below, not in the arguments.</p>
+          <section aria-label="Environment variables">
+            <strong>Environment variables</strong>
+            {env.map((e, i) => (
+              <div key={i} className="row gap">
+                <input className="input mono" aria-label="Variable name" placeholder="NAME" value={e.name} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} />
+                <input className="input mono" type="password" autoComplete="off" aria-label="Variable value" placeholder="value" value={e.value} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)))} />
+                {!locked && <button type="button" className="btn sm" aria-label="Remove variable" onClick={() => setEnv(env.filter((_, j) => j !== i))}>Remove</button>}
+              </div>
+            ))}
+            {!locked && <div><button type="button" className="btn sm" onClick={() => setEnv([...env, { name: '', value: '' }])}>Add variable</button></div>}
+            <p className="hint">Only these variables reach the program, stored encrypted. Boathouse's own keys never do.</p>
+          </section>
+          <section aria-label="Folder access">
+            <strong>Folder access</strong>
+            <p className="hint">The program can read and write only its own scratch folder. Add the folders it needs.</p>
+            {folders.map((f, i) => (
+              <div key={f.path} className="stack">
+                <span className="mono pre-wrap">{f.path}</span>
+                <div className="row gap"><select className="select" aria-label={`Access to ${f.path}`} value={f.write ? 'rw' : 'ro'} disabled={locked} onChange={(e) => setFolders(folders.map((x, j) => (j === i ? { ...x, write: e.target.value === 'rw' } : x)))}><option value="ro">Read only</option><option value="rw">Read and write</option></select>
+                {!locked && <button type="button" className="btn sm" aria-label={`Remove ${f.path}`} onClick={() => setFolders(folders.filter((_, j) => j !== i))}>Remove</button>}</div>
+              </div>
+            ))}
+            {!locked && <div><button type="button" className="btn sm" onClick={() => void pick()}>Choose folder…</button></div>}
+          </section>
+          <section aria-label="Where it runs">
+            <strong>Where it runs</strong>
+            <p className="hint">On this Mac, {unsandboxed ? 'with no sandbox.' : 'inside a sandbox: no access to your other files, passwords or apps.'}</p>
+            <label className="row gap"><input type="checkbox" checked={unsandboxed} disabled={locked} onChange={(e) => setUnsandboxed(e.target.checked)} /> Run without sandbox on this Mac</label>
+            {unsandboxed && <Banner kind="warn">This program will run on your Mac with your user's access.</Banner>}
+          </section>
+          {command.trim() && <p className="hint">It will run: <span className="mono pre-wrap">{[command.trim(), ...args].join(' ')}</span></p>}
+          {!locked && <p className="hint">Connect starts the program once to see which tools it offers. Nothing is saved until you press Add.</p>}
+        </>
+      )}
+      {review && <Tools tools={review.tools} />}
+      {local && (
+        <>
+          <p className="hint">Exact command: <span className="mono pre-wrap">{local.commandLine}</span></p>
+          {!local.sandboxed && <Banner kind="warn">This program will run on your Mac with your user's access. It will be labelled "Not sandboxed".</Banner>}
+          <Tools tools={local.tools} />
+        </>
+      )}
+    </Modal>
+  )
+}

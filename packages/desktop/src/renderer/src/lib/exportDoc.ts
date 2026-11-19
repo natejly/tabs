@@ -1,0 +1,52 @@
+export type ExportFormat = 'md' | 'html' | 'pdf'
+
+/** Document name to a file stem: no path, no extension, nothing a save dialog or filesystem rejects. */
+export const exportStem = (name: string): string =>
+  (name.split(/[\\/]/).pop() ?? '').replace(/\.(md|markdown|txt)$/i, '').replace(/[:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 100) || 'document'
+
+export const escapeHtml = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
+const APP_SCHEMES = new Set(['boathouse:', 'canvas:', 'blob:', 'file:', 'app:', 'devtools:', 'chrome-extension:'])
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0'])
+
+/** True for urls that only resolve inside the app (custom schemes, localhost, relative paths); false for data:, external http(s), mailto:, tel: and #anchors. */
+export function isAppUrl(u: string): boolean {
+  const t = u.trim()
+  if (!t || t.startsWith('#')) return false
+  const m = /^([a-z][a-z0-9+.-]*:)/i.exec(t)
+  if (!m) return !t.startsWith('//')
+  const scheme = m[1].toLowerCase()
+  if (APP_SCHEMES.has(scheme)) return true
+  if (scheme !== 'http:' && scheme !== 'https:') return false
+  try { return LOCAL_HOSTS.has(new URL(t).hostname) } catch { return false }
+}
+
+const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/g
+
+/** Replaces every non-data `url(...)` in css with a data uri from `load`; app urls that can't load become `none`. */
+export async function inlineCssUrls(css: string, base: string, load: (absUrl: string) => Promise<string | null>): Promise<string> {
+  const resolve = (u: string) => { if (!u || u.startsWith('#') || /^data:/i.test(u)) return null; try { return new URL(u, base).href } catch { return null } }
+  const abs = new Map<string, Promise<string | null>>()
+  for (const m of css.matchAll(CSS_URL)) {
+    const a = resolve(m[1] ?? m[2] ?? m[3] ?? '')
+    if (a && !abs.has(a)) abs.set(a, Promise.resolve().then(() => load(a)).catch(() => null))
+  }
+  const done = new Map(await Promise.all([...abs].map(async ([k, v]) => [k, await v] as const)))
+  return css.replace(CSS_URL, (all, a, b, c) => {
+    const u = a ?? b ?? c ?? ''
+    const r = resolve(u)
+    if (!r) return all
+    const d = done.get(r)
+    return d ? `url("${d}")` : isAppUrl(u) || isAppUrl(r) ? 'none' : all
+  })
+}
+
+/** Safety net on serialized html: drops src/href/poster that point into the app (srcdoc is entity-escaped, so its contents never match). */
+export const scrubAppUrls = (html: string): string => html.replace(/\s(src|href|poster)="([^"]*)"/gi, (all, _n, v: string) => (isAppUrl(v.replace(/&amp;/g, '&')) ? '' : all))
+
+/** Wins over the app css: the app locks html/body to one viewport, which clips a printed or saved page to its first screen. */
+export const EXPORT_CSS = 'html,body,#root{height:auto!important;min-height:0!important;overflow:visible!important}@page{margin:16mm}img,svg{max-width:100%;height:auto}@media print{main{max-width:none;padding:0}pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible}.codeblock,.codeblock pre{overflow:visible}.codeblock,pre,img,svg,.md-embed,iframe,tr,blockquote{break-inside:avoid;page-break-inside:avoid}h1,h2,h3,h4{break-after:avoid;page-break-after:avoid}}'
+
+/** One self-contained page: the app's css (already resolved against the theme attributes on <html>) plus the rendered body. */
+export const standaloneHtml = (title: string, body: string, css: string, htmlAttrs = ''): string =>
+  `<!doctype html><html${htmlAttrs ? ' ' + htmlAttrs : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${css.replace(/<\/style/gi, '<\\/style')}</style><style>body{margin:0;background:var(--bg,#fff);color:var(--text,#111)}main{max-width:780px;margin:0 auto;padding:32px 24px}.md-embed iframe{width:100%;border:1px solid var(--border,#ddd);border-radius:8px;background:#fff}</style><style>${EXPORT_CSS}</style></head><body><main>${scrubAppUrls(body)}</main></body></html>`

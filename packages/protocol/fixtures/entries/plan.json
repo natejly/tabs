@@ -1,0 +1,21 @@
+{
+  "seq": 17,
+  "updatedSeq": 17,
+  "entryId": "e-plan",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "plan",
+    "todos": [
+      {
+        "content": "Find flights",
+        "status": "completed"
+      },
+      {
+        "content": "Book hotel",
+        "status": "in_progress"
+      }
+    ]
+  },
+  "createdAt": 1760000000016
+}

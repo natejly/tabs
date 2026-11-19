@@ -1,0 +1,232 @@
+import { app, dialog, Notification, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { resume, stopAll } from './control'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
+import { extensionFolder } from './extensionFolder'
+import { startLoopback } from './loopback'
+import { readPackage } from './pkgpick'
+import { normalizeServerUrl } from './remote'
+import { machineId } from './daemon'
+import { confirmServerSwitch, pairWithHome } from './pairing'
+import * as tailscale from './tailscale'
+import { remoteServer, serverToken, serverUrl, testServer } from './server'
+import { confirmTouchId, createTouchId, macTouchId } from './touchid'
+import { dataFile } from './paths'
+import { state } from './state'
+import { writeFileAtomic } from './jsonFile'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parseExport } from './exportdoc'
+import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
+import { createDelivered } from './deliver'
+import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
+import { privacyPaneUrl } from './privacy'
+import { filesState, micState, notifState } from './permsProbe'
+import { homedir } from 'node:os'
+import type { PermKind } from '@boathouse/protocol'
+import { openExternalSafe } from './window'
+import type { Overlay } from './overlay'
+import type { QuickEntry } from './quick-entry'
+import type { PopOuts } from './popout'
+
+// The quick-entry window shares the renderer bundle but may only call these.
+const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain', 'quick:resize'])
+
+const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
+
+/** A pop-out window shows one doc/canvas/file: it may read its server connection, theme, tsx canvas shell, open links, and dock. */
+export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath'])
+
+/** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
+async function htmlToPdf(html: string): Promise<Buffer> {
+  const dir = mkdtempSync(path.join(tmpdir(), 'boathouse-export-'))
+  const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export-pdf' } })
+  try {
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+    win.webContents.on('will-navigate', (e) => e.preventDefault())
+    win.webContents.on('will-frame-navigate', (e) => { if (!/^(about:|data:|blob:)/.test(e.url) && e.url !== pageUrl) e.preventDefault() })
+    // file:// loads fire no response headers (no onHeadersReceived), so the CSP rides in a <meta>, same policy as canvases but embedded frames (srcdoc) allowed.
+    const csp = CANVAS_CSP.replace("frame-src 'none'", 'frame-src about: data: blob:')
+    const pageUrl = pathToFileURL(path.join(dir, 'doc.html')).href
+    writeFileSync(path.join(dir, 'doc.html'), `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}">${withRtcStub(html)}`)
+    await win.loadFile(path.join(dir, 'doc.html'))
+    // wait for fonts and images, then a beat for embedded frames to paint
+    await Promise.race([win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => true)').catch(() => {}), new Promise((r) => setTimeout(r, 5000))])
+    await new Promise((r) => setTimeout(r, 300))
+    return await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+  } finally { win.destroy(); rmSync(dir, { recursive: true, force: true }) }
+}
+
+export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
+export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
+
+/** `ready` resolves when the server is up (rejects if it could not be started). */
+export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
+  try { extensionFolder() } catch (e) { console.error('[desktop] extension folder:', e) } // refresh the stable copy Chrome points at; never block startup
+  const handle = (channel: string, fn: (...args: any[]) => unknown) =>
+    ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
+      const win = getWindow()
+      const fromMain = !!win && event.sender === win.webContents
+      const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
+      const ov = deps.overlay()
+      const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
+      const fromPop = !!deps.popouts.owns(event.sender) && POPOUT_CHANNELS.has(channel)
+      if (!fromMain && !fromQuick && !fromOverlay && !fromPop) throw new Error('Untrusted sender')
+      return fn(...args)
+    })
+
+  handle('desktop:getServerConnection', async () => {
+    // Remote server down at startup: fail fast so the renderer shows the retry state; ensureServer keeps polling.
+    if (remoteServer()) await Promise.race([ready, new Promise<void>((_, rej) => setTimeout(() => rej(new Error(`Can't reach ${serverUrl()} — retrying…`)), 3000))])
+    else await ready
+    return { url: serverUrl(), token: serverToken() }
+  })
+  handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
+  handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
+  handle('desktop:setLocalToolPermission', (p) => {
+    if (!isPermission(p)) throw new Error('Invalid permission')
+    setLocalToolPermission(p)
+  })
+  handle('desktop:setTheme', (t) => {
+    if (t !== 'system' && !THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
+    nativeTheme.themeSource = t === 'system' ? 'system' : themeById(t).base // native chrome follows the theme's light/dark base
+  })
+  // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
+  const keyFile = () => dataFile('touchid.key')
+  const touchid = createTouchId({
+    provider: process.platform === 'darwin'
+      ? macTouchId(systemPreferences)
+      : confirmTouchId(async (reason) => (await dialog.showMessageBox(getWindow()!, { type: 'question', message: reason, buttons: ['Allow', 'Cancel'], defaultId: 1, cancelId: 1 })).response === 0),
+    local: () => !remoteServer() && safeStorage.isEncryptionAvailable(),
+    key: {
+      get: () => (existsSync(keyFile()) ? safeStorage.decryptString(readFileSync(keyFile())) : undefined),
+      set: (k) => writeFileAtomic(keyFile(), safeStorage.encryptString(k)),
+    },
+    post: async (path, body) => {
+      const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
+      return { ok: r.ok, status: r.status, json: await r.json().catch(() => null) }
+    },
+  })
+  handle('desktop:touchidAvailable', () => touchid.available())
+  handle('desktop:touchidApprove', (id, nonce, reason, hash) => touchid.approve(String(id), String(nonce), String(reason).slice(0, 200), String(hash ?? '')))
+  handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
+  handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
+  handle('desktop:getDevMode', () => getDevMode())
+  handle('desktop:setDevMode', (v) => {
+    if (typeof v !== 'boolean') throw new Error('Invalid value')
+    setDevMode(v)
+  })
+  handle('desktop:getRemoteServer', () => getRemoteServer())
+  handle('desktop:setRemoteServer', async (s) => {
+    if (s === null) return setRemoteServer(null)
+    const n = normalizeServerUrl(String(s?.url))
+    if ('error' in n) throw new Error(n.error)
+    if (typeof s.token !== 'string' || !s.token.trim()) throw new Error('Token is required')
+    if (!(await confirmServerSwitch(n.url))) throw new Error('Cancelled')
+    setRemoteServer({ url: n.url, token: s.token.trim() })
+  })
+  handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
+  handle('desktop:tailscaleStatus', () => tailscale.status())
+  handle('desktop:tailscaleServe', () => tailscale.serve())
+  handle('desktop:tailscaleUnserve', () => tailscale.unserve())
+  handle('desktop:tailscaleIp', () => tailscale.tailscaleIp())
+  handle('desktop:tailscaleReachable', (ip) => {
+    const u = new URL(serverUrl())
+    return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
+  })
+  handle('desktop:pairWithHome', (s) => pairWithHome(s))
+  handle('desktop:machineId', () => machineId())
+  // First-run permissions. Notifications can only be probed by showing one, so `notified` remembers that for this run.
+  let notified = false
+  const permsStatus = () => ({
+    mic: micState(process.platform, process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'),
+    notifications: notifState(Notification.isSupported(), notified),
+    files: filesState(process.platform, homedir()),
+  })
+  handle('perms:status', () => permsStatus())
+  handle('perms:ask', async (kind: PermKind) => {
+    if (kind === 'mic') { if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone') }
+    else if (kind === 'notifications') {
+      if (Notification.isSupported()) { new Notification({ title: 'Boathouse', body: 'Notifications are on.' }).show(); notified = true }
+    } else if (kind === 'files') {
+      if (process.platform === 'darwin') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
+    } else throw new Error('unknown permission')
+    return permsStatus()
+  })
+  handle('desktop:stopAll', () => stopAll())
+  handle('desktop:resume', () => resume())
+  handle('desktop:pickFolder', async () => {
+    const win = getWindow()
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })
+    return r.canceled ? null : (r.filePaths[0] ?? null)
+  })
+  handle('desktop:pickPackage', async () => {
+    const r = await dialog.showOpenDialog(getWindow()!, { properties: ['openFile', 'openDirectory'], filters: [{ name: 'Plugin package (folder or .zip)', extensions: ['zip'] }] })
+    return r.canceled || !r.filePaths[0] ? null : readPackage(r.filePaths[0])
+  })
+  let pending: Awaited<ReturnType<typeof startLoopback>> | null = null
+  handle('desktop:oauthListen', async () => {
+    pending?.close() // a restarted sign-in must not leave the previous listener open
+    pending = await startLoopback()
+    return { redirectUri: pending.redirectUri }
+  })
+  handle('desktop:oauthResult', async (url) => {
+    const l = pending
+    if (!l) throw new Error('Start sign-in first')
+    pending = null
+    if (typeof url !== 'string' || !url.startsWith('https://') || !openExternalSafe(url)) throw new Error('Unsupported URL')
+    return l.result
+  })
+  const delivered = createDelivered({
+    pickSavePath: async (name) => {
+      const r = await dialog.showSaveDialog(getWindow()!, { defaultPath: path.join(app.getPath('downloads'), name) })
+      return r.canceled ? undefined : r.filePath
+    },
+    write: async (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, data) },
+    exists: existsSync,
+    reveal: (file) => shell.showItemInFolder(file),
+    scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
+  })
+  handle('desktop:exportDoc', async (name, format, payload) => {
+    const x = parseExport(name, format, payload)
+    const r = await dialog.showSaveDialog(getWindow()!, { defaultPath: path.join(app.getPath('downloads'), x.file), filters: [{ name: x.label, extensions: [x.ext] }] })
+    if (r.canceled || !r.filePath) return false
+    writeFileSync(r.filePath, x.ext === 'pdf' ? await htmlToPdf(x.payload) : x.payload)
+    return true
+  })
+  handle('desktop:canvasPage', (js: string) => { try { return tsxShell(js, readFileSync(path.join(app.getAppPath(), 'out/canvas-kit/runtime.js'), 'utf8')) } catch { return null } })
+  handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
+  handle('desktop:revealPath', (file) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
+    shell.showItemInFolder(file)
+    return true
+  })
+  handle('desktop:showExtensionFolder', () => { const dir = extensionFolder(); shell.showItemInFolder(path.join(dir, 'manifest.json')); return dir })
+  handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
+  handle('desktop:openWidgetUrl', (url) => {
+    if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
+  })
+  // Fixed macOS Settings URLs only; opened directly so the OPEN_EXTERNALLY allowlist in window.ts stays narrow.
+  handle('desktop:openPrivacyPane', async (pane) => {
+    const url = privacyPaneUrl(pane)
+    if (!url) throw new Error('Unsupported pane')
+    await shell.openExternal(url)
+  })
+  handle('desktop:openExternal', (url) => {
+    if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
+  })
+
+  handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })
+  handle('desktop:dock', (item) => { if (!deps.popouts.dock(item)) throw new Error('Invalid item') })
+  handle('plugins:refresh', () => deps.syncPlugins())
+  handle('quick:hide', () => deps.quick.hide())
+  handle('quick:resize', (h) => deps.quick.resize(h))
+  handle('quick:openMain', (agentId) => {
+    if (typeof agentId !== 'string' || !agentId) throw new Error('Invalid Bot')
+    deps.quick.hide()
+    deps.openMain(agentId)
+  })
+  return { handle }
+}

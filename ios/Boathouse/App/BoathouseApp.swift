@@ -1,0 +1,85 @@
+import BoathouseKit
+import SwiftUI
+
+@main
+struct BoathouseApp: App {
+    @State private var state = AppState()
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Appearance.themeKey) private var themeRaw = ThemeSync.auto
+
+    init() {
+        UIScrollView.appearance().showsVerticalScrollIndicator = false
+        UIScrollView.appearance().showsHorizontalScrollIndicator = false
+    }
+
+    @ViewBuilder private var root: some View {
+        #if DEBUG
+        if CommandLine.arguments.contains("-avatarGallery") { AvatarGallery() } else { RootView() }
+        #else
+        RootView()
+        #endif
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            root
+                .scrollIndicators(.hidden)
+                .environment(state)
+                .tint(Theme.accent)
+                .preferredColorScheme(Appearance.scheme(themeRaw))
+                .onOpenURL { state.handle($0) }
+                .task {
+                    state.launch()
+                    #if DEBUG
+                    let args = ProcessInfo.processInfo.arguments
+                    if args.contains("-uiPreviewFixtures") { state.seedFixtures() }
+                    if let i = args.firstIndex(of: "-uiPreviewServer"), let u = URL(string: args[i + 1]) { state.debugUseServer(u) }
+                    if args.contains("-uiPreviewChat") { state.path = [.chat("recruit")] }
+                    if args.contains("-uiPreviewCrew") { state.path = [.crew("c1")] }
+                    if args.contains("-uiPreviewChatReady") { state.path = [.chat("recruit")] }
+                    if args.contains("-screen-preview") || args.contains("-talk-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") {
+                        state.phase = .ready
+                        state.locked = false
+                        state.showPairing = false
+                    }
+                    if args.contains("-screen-preview") { state.screen = ScreenRoute(id: "preview") }
+                    if args.contains("-terminal-preview") { state.terminals = ScreenRoute(id: "preview") }
+                    if args.contains("-talk-preview") { state.talk = TalkRoute(id: "preview") }
+                    #endif
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    switch phase {
+                    case .active:
+                        if state.phase == .ready { state.foreground() }
+                        if state.locked { Task { if await Lock.authenticate() { state.locked = false } } }
+                    case .background:
+                        state.background()
+                        if state.lockEnabled && state.phase == .ready { state.locked = true; state.talk = nil }
+                        state.dropPendingTalk()
+                    default: break
+                    }
+                }
+        }
+        .commands {
+            CommandMenu("Bots") {
+                Button("New Bot") { state.showNewBot = true }.keyboardShortcut("n")
+                ForEach(Array(state.orderedBotIds.prefix(9).enumerated()), id: \.offset) { i, id in
+                    Button(state.name(of: id)) { state.open(.chat(id)) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                }
+                Button("Previous Bot") { step(-1) }.keyboardShortcut("[")
+                Button("Next Bot") { step(1) }.keyboardShortcut("]")
+                Button("Toggle Files") { inspector.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+            }
+        }
+    }
+
+    @AppStorage("ipad-inspector") private var inspector = false
+
+    private func step(_ d: Int) {
+        let ids = state.orderedBotIds
+        guard !ids.isEmpty else { return }
+        let cur: String? = { if case .chat(let id)? = state.path.last { return id } else { return nil } }()
+        let i = cur.flatMap { ids.firstIndex(of: $0) }.map { ($0 + d + ids.count) % ids.count } ?? (d > 0 ? 0 : ids.count - 1)
+        state.open(.chat(ids[i]))
+    }
+}

@@ -1,0 +1,12 @@
+#!/bin/bash
+# Runs as root by the server each time a box starts. Volumes made by older images are root-owned: hand /home/box to `box` once per container
+# (mount points are pruned: never into, and never chown, the ~/files mount; a host folder refuses chown, as on Apple containers), and move an old in-home Chromium profile to chrome's private home. Safe to repeat.
+set -e
+home=/home/box
+[ -e /root/.box-owned ] || { find "$home" -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }
+chown box:box "$home"; chmod 700 "$home"
+install -d -o chrome -g chrome -m 700 /home/chrome /home/chrome/run /home/chrome/log
+old="$home/.chrome-profile"
+if [ -d "$old" ] && [ ! -L "$old" ] && [ ! -e /home/chrome/.chrome-profile ]; then mv "$old" /home/chrome/.chrome-profile; fi
+rm -rf "$old"
+if [ -d /home/chrome/.chrome-profile ]; then chown -R chrome:chrome /home/chrome/.chrome-profile; chmod -R go-rwx /home/chrome/.chrome-profile; fi

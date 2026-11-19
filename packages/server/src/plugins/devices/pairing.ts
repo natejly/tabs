@@ -1,0 +1,40 @@
+import crypto from 'node:crypto'
+
+const TTL_MS = 5 * 60_000
+const MAX_WRONG = 3
+const LIMIT = 10 // attempts per IP per minute
+
+export interface Pending { code: string; url: string; expiresAt: number }
+
+/** In-memory pairing codes (one live code at a time, single use) and a per-IP attempt limiter. Lost on restart, which is fine: codes live 5 minutes. */
+export class Pairing {
+  private cur?: Pending & { wrong: number }
+  private hits = new Map<string, number[]>()
+  constructor(private now: () => number = Date.now) {}
+
+  start(url: string): Pending {
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+    this.cur = { code, url, expiresAt: this.now() + TTL_MS, wrong: 0 }
+    return { code, url, expiresAt: this.cur.expiresAt }
+  }
+
+  /** Burns the code on success and after 3 wrong guesses. */
+  complete(code: string): 'ok' | 'expired' | 'wrong' {
+    const c = this.cur
+    if (!c) return 'wrong'
+    if (this.now() > c.expiresAt) return (this.cur = undefined), 'expired'
+    const a = Buffer.from(code), b = Buffer.from(c.code)
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return (this.cur = undefined), 'ok'
+    if (++c.wrong >= MAX_WRONG) this.cur = undefined
+    return 'wrong'
+  }
+
+  /** Sliding window; false = over the limit. */
+  allow(ip: string): boolean {
+    const t = this.now()
+    const h = (this.hits.get(ip) ?? []).filter((x) => t - x < 60_000)
+    if (h.length >= LIMIT) return this.hits.set(ip, h), false
+    this.hits.set(ip, [...h, t])
+    return true
+  }
+}

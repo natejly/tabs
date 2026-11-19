@@ -1,0 +1,133 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type { CodeEvent, CodeSummary } from '@boathouse/protocol'
+import type { Hono } from 'hono'
+import { z } from 'zod'
+import { denyNonOwner } from '../../auth.js'
+import type { Ctx } from '../../ctx.js'
+import { HttpError, errMsg } from '../../util.js'
+import { candidates } from './candidates.js'
+import { git, worktrees } from './git.js'
+import { mem } from './memory.js'
+import { addRepo, isRepo } from './repos.js'
+import { interrupt, resume, steer, stop } from './runner.js'
+import { config, events, merges, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { codeEventText, termRead, termReady, termSeed } from './term.js'
+
+const Repo = z.object({
+  id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string().refine(isRepo, 'Not a git work tree'),
+  base: z.string().min(1).max(200), mergeInto: z.string().refine(isRepo, 'Merge target is not a git work tree').optional(), qa: z.string().max(1000).optional(),
+})
+const Config = z.object({
+  repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
+  ...SCALAR,
+  interactive: z.boolean().optional(),
+  permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
+})
+
+/** The repo's shared .git dir as an absolute realpath: equal for a checkout and its worktrees. */
+const commonDir = async (cwd: string): Promise<string> => fs.realpathSync(path.resolve(cwd, (await git(cwd, ['rev-parse', '--git-common-dir'])).trim()))
+
+const Steer = z.object({
+  text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
+  cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
+}).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
+const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
+async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
+  const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
+  if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+  return p.data
+}
+
+export function sessionRoutes(app: Hono, ctx: Ctx): void {
+  app.get('/api/claude-code/summary', (c) => {
+    const all = sessions(ctx).list()
+    const jobs = merges(ctx).list()
+    const out: CodeSummary = {
+      active: all.filter((s) => s.live).length, queued: all.filter((s) => s.state === 'queued').length, waiting: all.filter((s) => s.state === 'waiting').length,
+      memoryPct: Math.round(mem.level()), mergeRunning: jobs.some((j) => j.state === 'running'), mergeReady: jobs.filter((j) => j.state === 'merged').length,
+    }
+    return c.json(out)
+  })
+  app.get('/api/claude-code/config', (c) => c.json(config(ctx)))
+  app.put('/api/claude-code/config', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = Config.safeParse(await c.req.json().catch(() => null))
+    if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    for (const r of p.data.repos) {
+      if (r.mergeInto && (await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
+    }
+    saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
+    return c.json(config(ctx))
+  })
+
+  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path))))
+  app.post('/api/claude-code/repos', async (c) => {
+    const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
+    const { cfg, repo } = await addRepo(ctx, b.path, b.label)
+    return c.json({ ...cfg, repoId: repo.id })
+  })
+
+  app.get('/api/claude-code/repos/:id/worktrees', async (c) => {
+    const r = repoOf(ctx, c.req.param('id'))
+    if (!r) throw new HttpError(404, 'No such repo')
+    return c.json(await worktrees(r.path).catch((e) => { throw new HttpError(400, errMsg(e)) }))
+  })
+
+  const get = (id: string) => {
+    const s = sessions(ctx).get(id)
+    if (!s) throw new HttpError(404, 'No such session')
+    return s
+  }
+  // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
+  app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map(pub)))
+  app.get('/api/claude-code/sessions/:id', (c) => c.json(pub(get(c.req.param('id')))))
+  app.post('/api/claude-code/sessions/:id/steer', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, Steer)
+    get(c.req.param('id'))
+    await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
+    return c.json({ ok: true })
+  })
+  app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
+    const b = await body(c, z.object({ expectedTurnId: z.string().max(64).optional() }), true)
+    get(c.req.param('id'))
+    await interrupt(ctx, c.req.param('id'), b.expectedTurnId)
+    return c.json({ ok: true })
+  })
+  app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
+  app.post('/api/claude-code/sessions/:id/resume', async (c) => {
+    const b = await body(c, Resume, true)
+    get(c.req.param('id'))
+    const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
+    return r ? c.json(r) : c.json(pub(get(c.req.param('id'))))
+  })
+  app.delete('/api/claude-code/sessions/:id', (c) => {
+    const s = get(c.req.param('id'))
+    if (s.live) throw new HttpError(409, 'Stop the session first')
+    sessions(ctx).del(s.id)
+    ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
+    return c.json({ ok: true })
+  })
+  app.get('/api/claude-code/sessions/:id/term', (c) => {
+    const s = get(c.req.param('id'))
+    if (!termReady(ctx, s.id)) {
+      const all: CodeEvent[] = []
+      let after = 0
+      for (;;) {
+        const batch = events(ctx, s.id, after, 1000)
+        all.push(...batch)
+        if (batch.length < 1000) break
+        after = batch[batch.length - 1]!.seq
+      }
+      termSeed(ctx, s.id, all.map(codeEventText).join(''))
+    }
+    const q = Number(c.req.query('after'))
+    return c.json(termRead(ctx, s.id, Number.isFinite(q) && q > 0 ? Math.floor(q) : 0))
+  })
+  app.get('/api/claude-code/sessions/:id/events', (c) => {
+    const s = get(c.req.param('id'))
+    const n = (v: string | undefined, d: number) => (v !== undefined && Number.isFinite(Number(v)) ? Math.floor(Number(v)) : d)
+    return c.json(events(ctx, s.id, Math.max(n(c.req.query('after'), 0), 0), Math.min(Math.max(n(c.req.query('limit'), 200), 1), 1000)))
+  })
+}

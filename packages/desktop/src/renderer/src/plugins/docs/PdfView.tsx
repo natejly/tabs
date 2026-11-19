@@ -1,0 +1,137 @@
+import * as pdfjs from 'pdfjs-dist'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
+import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { errText } from '../../api'
+import { Skeleton } from '../../ui'
+
+// The worker ships inside this chunk and starts from a blob: URL (the page is file://, where module workers can't load siblings). No network, no CDN.
+let workerUrl: string | undefined
+const worker = () => (workerUrl ??= URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' })))
+
+/** First page as a ~72px-wide PNG for file lists. */
+export async function pdfThumb(buf: ArrayBuffer): Promise<Blob> {
+  pdfjs.GlobalWorkerOptions.workerSrc = worker()
+  const d = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise
+  try {
+    const page = await d.getPage(1)
+    const vp = page.getViewport({ scale: 72 / page.getViewport({ scale: 1 }).width })
+    const c = document.createElement('canvas')
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height)
+    await page.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise
+    return await new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no thumbnail'))), 'image/png'))
+  } finally { void d.destroy() }
+}
+
+const ZOOMS = [['fit', 'Fit width'], ['1', '100%'], ['1.5', '150%']] as const
+
+function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: number; scale: number; est: { w: number; h: number }; root: React.RefObject<HTMLDivElement>; onSeen(n: number): void }) {
+  const wrap = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [near, setNear] = useState(false)
+  const [size, setSize] = useState<{ w: number; h: number }>()
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    // Render the visible pages and one screen either side; the rest stay empty boxes.
+    const near = new IntersectionObserver(([e]) => setNear(!!e?.isIntersecting), { root: root.current, rootMargin: '100% 0px' })
+    const seen = new IntersectionObserver(([e]) => { if (e?.isIntersecting) onSeen(n) }, { root: root.current, threshold: 0.4 })
+    near.observe(el); seen.observe(el)
+    return () => { near.disconnect(); seen.disconnect() }
+  }, [n, onSeen, root])
+  useEffect(() => {
+    if (!near) return
+    let task: { cancel(): void; promise: Promise<unknown> } | undefined
+    let dead = false
+    // Via then(): a destroyed document throws synchronously from getPage (sendWithPromise of null); that must land in the catch below.
+    Promise.resolve().then(() => doc.getPage(n)).then((page) => {
+      if (dead || !canvas.current) return
+      const vp = page.getViewport({ scale })
+      const dpr = window.devicePixelRatio || 1
+      const c = canvas.current
+      c.width = Math.floor(vp.width * dpr); c.height = Math.floor(vp.height * dpr)
+      setSize({ w: vp.width, h: vp.height })
+      task = page.render({ canvasContext: c.getContext('2d')!, viewport: vp, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] })
+      task.promise.catch(() => {}) // a cancelled render rejects
+    }).catch(() => {})
+    return () => { dead = true; task?.cancel() }
+  }, [near, doc, n, scale])
+  const w = size?.w ?? est.w, h = size?.h ?? est.h
+  return (
+    <div ref={wrap} id={`pdf-page-${n}`} className="pdf-page" style={{ width: w, height: h }}>
+      <canvas ref={canvas} style={{ width: w, height: h }} aria-label={`Page ${n}`} />
+    </div>
+  )
+}
+
+/** Pages render to <canvas> as they scroll into view. `text` is the server's extraction, used for find (no scripts or links from the PDF run). */
+export default function PdfView({ load, text }: { load(): Promise<ArrayBuffer>; text: string }) {
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [zoom, setZoom] = useState<(typeof ZOOMS)[number][0]>('fit')
+  const [width, setWidth] = useState(600)
+  const [base, setBase] = useState<{ w: number; h: number }>({ w: 612, h: 792 })
+  const [cur, setCur] = useState(1)
+  const [q, setQ] = useState('')
+  const [hit, setHit] = useState(0)
+  const root = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let dead = false
+    let d: PDFDocumentProxy | undefined
+    pdfjs.GlobalWorkerOptions.workerSrc = worker()
+    load().then(async (buf) => {
+      d = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise
+      if (dead) return void d.destroy()
+      const vp = (await d.getPage(1)).getViewport({ scale: 1 })
+      if (dead) return void d.destroy() // a switch or unmount during getPage: never publish a document the cleanup already destroyed
+      setBase({ w: vp.width, h: vp.height })
+      setDoc(d)
+    }).catch((e) => !dead && setErr(/password/i.test(String(e?.name ?? e)) ? 'This PDF is password-protected.' : errText(e)))
+    // Drop the destroyed document from state too, or Pages keep calling getPage on it until the next load lands.
+    return () => { dead = true; setDoc(null); void d?.destroy() }
+  }, [load])
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    setWidth(el.clientWidth)
+    return () => ro.disconnect()
+  }, [doc])
+
+  const scale = zoom === 'fit' ? Math.max(0.2, (width - 32) / base.w) : Number(zoom)
+  const est = { w: base.w * scale, h: base.h * scale }
+  // Page-split extraction ("--- page N ---") for find: plain substring, one hit per page.
+  const pages = useMemo(() => text.split(/--- page \d+ ---/).slice(1).map((t) => t.toLowerCase()), [text])
+  const hits = useMemo(() => (q.trim() ? pages.flatMap((t, i) => (t.includes(q.trim().toLowerCase()) ? [i + 1] : [])) : []), [pages, q])
+  const go = (n: number) => root.current?.querySelector(`#pdf-page-${n}`)?.scrollIntoView({ block: 'start' })
+  const step = (d: number) => {
+    if (!hits.length) return
+    const i = (hit + d + hits.length) % hits.length
+    setHit(i); go(hits[i]!)
+  }
+  useEffect(() => { setHit(0); if (hits[0]) go(hits[0]) }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (err) return <div className="viewer-err error-text" role="alert">{err}</div>
+  if (!doc) return <Skeleton lines={6} />
+  return (
+    <div className="pdf-view">
+      <div className="pdf-bar">
+        <button className="btn sm ghost" disabled={cur <= 1} onClick={() => go(cur - 1)} aria-label="Previous page">‹</button>
+        <span className="tnum hint">Page {cur} of {doc.numPages}</span>
+        <button className="btn sm ghost" disabled={cur >= doc.numPages} onClick={() => go(cur + 1)} aria-label="Next page">›</button>
+        <select className="select sm" aria-label="Zoom" value={zoom} onChange={(e) => setZoom(e.target.value as typeof zoom)}>
+          {ZOOMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <span className="grow" />
+        <input className="input sm" type="search" aria-label="Find in document" placeholder="Find…" value={q} onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') step(e.shiftKey ? -1 : 1) }} />
+        {q.trim() && <span className="hint tnum">{hits.length ? `${hit + 1}/${hits.length} pages` : 'No matches'}</span>}
+      </div>
+      <div ref={root} className="pdf-pages">
+        {Array.from({ length: doc.numPages }, (_, i) => <Page key={i} doc={doc} n={i + 1} scale={scale} est={est} root={root} onSeen={setCur} />)}
+      </div>
+    </div>
+  )
+}

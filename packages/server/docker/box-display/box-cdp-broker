@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// Runs Chromium with --remote-debugging-pipe and shares that one pipe on /home/chrome/run/cdp.sock (a directory only `chrome` can enter).
+// Several clients may connect; their message ids are remapped so answers find their way back. Frames are NUL-terminated JSON, as on the pipe.
+// The socket appears only once Chromium has answered, so "the socket exists" means "the browser is ready".
+const { spawn } = require('node:child_process'), net = require('node:net'), fs = require('node:fs')
+const DIR = '/home/chrome/run', SOCK = `${DIR}/cdp.sock`, DL = '/tmp/downloads', MAX = 64 << 20
+fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.chmodSync(DIR, 0o700)
+fs.mkdirSync(DL, { recursive: true }) // downloads land where the Bot's shell (user box) can read them
+const log = fs.openSync('/home/chrome/log/chromium.err', 'a')
+// /usr/bin/chromium directly: bypasses the /usr/local/bin/chromium wrapper. 756 = 800 minus the 44px dock.
+const ch = spawn('/usr/bin/chromium', ['--no-sandbox', '--no-first-run', '--window-position=0,0', '--window-size=1280,756', '--user-data-dir=/home/chrome/.chrome-profile', '--remote-debugging-pipe', ...process.argv.slice(2)], { stdio: ['ignore', log, log, 'pipe', 'pipe'] })
+ch.on('exit', () => process.exit(0))
+const out = ch.stdio[3], inn = ch.stdio[4]
+const clients = new Set(), routes = new Map()
+let seq = 10, ready = false, onReady
+const send = (m) => out.write(JSON.stringify(m) + '\0')
+const frames = (sock, fn) => { let b = Buffer.alloc(0); sock.on('data', (d) => { b = Buffer.concat([b, d]); if (b.length > MAX) return sock.destroy(); for (let i; (i = b.indexOf(0)) >= 0; ) { const raw = b.subarray(0, i).toString(); b = b.subarray(i + 1); fn(raw) } }) }
+frames(inn, (raw) => {
+  let m; try { m = JSON.parse(raw) } catch { return }
+  if (m.id === undefined) { for (const c of clients) c.write(raw + '\0'); return }
+  if (m.id === 1) { ready = true; onReady?.(); return }
+  const r = routes.get(m.id); if (!r) return
+  routes.delete(m.id); m.id = r.id; r.c.write(JSON.stringify(m) + '\0')
+})
+const server = net.createServer((c) => {
+  clients.add(c); c.on('error', () => {})
+  c.on('close', () => { clients.delete(c); for (const [k, r] of routes) if (r.c === c) routes.delete(k) })
+  frames(c, (raw) => { let m; try { m = JSON.parse(raw) } catch { return } const id = ++seq; routes.set(id, { c, id: m.id }); m.id = id; send(m) })
+})
+onReady = () => {
+  send({ id: 2, method: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: DL } })
+  try { fs.unlinkSync(SOCK) } catch {}
+  server.listen(SOCK, () => fs.chmodSync(SOCK, 0o600))
+}
+send({ id: 1, method: 'Browser.getVersion' })
+setTimeout(() => ready || process.exit(1), 60000).unref()

@@ -1,0 +1,3690 @@
+{
+  "normal": {
+    "rail": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      }
+    ],
+    "chat": {
+      "header": [
+        {
+          "kind": "button",
+          "label": "Show details"
+        },
+        {
+          "kind": "button",
+          "label": "Save to Library"
+        },
+        {
+          "kind": "button",
+          "label": "React 👍"
+        },
+        {
+          "kind": "button",
+          "label": "React ❤️"
+        },
+        {
+          "kind": "button",
+          "label": "React 😂"
+        },
+        {
+          "kind": "button",
+          "label": "React ✅"
+        },
+        {
+          "kind": "button",
+          "label": "React 👀"
+        },
+        {
+          "kind": "button",
+          "label": "React 🎉"
+        },
+        {
+          "kind": "button",
+          "label": "React 😮"
+        },
+        {
+          "kind": "button",
+          "label": "React 🙏"
+        },
+        {
+          "kind": "button",
+          "label": "React 👎"
+        },
+        {
+          "kind": "button",
+          "label": "Reply"
+        },
+        {
+          "kind": "button",
+          "label": "Attach files"
+        },
+        {
+          "kind": "textarea",
+          "label": "Message"
+        },
+        {
+          "kind": "button",
+          "label": "Send"
+        }
+      ],
+      "banners": []
+    },
+    "rightPane": [
+      {
+        "kind": "button",
+        "label": "Hide details"
+      },
+      {
+        "kind": "button",
+        "label": "Save to Library"
+      },
+      {
+        "kind": "button",
+        "label": "React 👍"
+      },
+      {
+        "kind": "button",
+        "label": "React ❤️"
+      },
+      {
+        "kind": "button",
+        "label": "React 😂"
+      },
+      {
+        "kind": "button",
+        "label": "React ✅"
+      },
+      {
+        "kind": "button",
+        "label": "React 👀"
+      },
+      {
+        "kind": "button",
+        "label": "React 🎉"
+      },
+      {
+        "kind": "button",
+        "label": "React 😮"
+      },
+      {
+        "kind": "button",
+        "label": "React 🙏"
+      },
+      {
+        "kind": "button",
+        "label": "React 👎"
+      },
+      {
+        "kind": "button",
+        "label": "Reply"
+      },
+      {
+        "kind": "button",
+        "label": "Attach files"
+      },
+      {
+        "kind": "textarea",
+        "label": "Message"
+      },
+      {
+        "kind": "button",
+        "label": "Send"
+      }
+    ],
+    "botEditor": [
+      {
+        "kind": "button",
+        "label": "Close"
+      },
+      {
+        "kind": "textarea",
+        "label": "What is this Bot for?"
+      },
+      {
+        "kind": "button",
+        "label": "Skip, I'll fill it in"
+      },
+      {
+        "kind": "button",
+        "label": "Cancel"
+      },
+      {
+        "kind": "button",
+        "label": "Continue"
+      }
+    ],
+    "inbox": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      },
+      {
+        "kind": "button",
+        "label": "Mark all read"
+      },
+      {
+        "kind": "select",
+        "label": "Bot"
+      },
+      {
+        "kind": "switch",
+        "label": "Show archived"
+      }
+    ],
+    "library": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      },
+      {
+        "kind": "select",
+        "label": "Kind"
+      },
+      {
+        "kind": "select",
+        "label": "Author"
+      },
+      {
+        "kind": "select",
+        "label": "Bot"
+      },
+      {
+        "kind": "input:search",
+        "label": "Search titles and contents"
+      },
+      {
+        "kind": "button",
+        "label": "extra-6.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-5.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-4.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-3.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-2.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-1.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "notes.mdFile · 689 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "input:checkbox",
+        "label": "Auto-save long replies (documents over 1,500 words and whole code files) to the "
+      }
+    ],
+    "apps": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      },
+      {
+        "kind": "button",
+        "label": "GGoogle WorkspaceGmail, Calendar, Tasks, Drive, Docs and SheetsNeeds sign-in"
+      },
+      {
+        "kind": "button",
+        "label": "Add server"
+      },
+      {
+        "kind": "button",
+        "label": "boathouse-guideHow Boathouse works: features, settings, commands — read when the"
+      },
+      {
+        "kind": "button",
+        "label": "Add skill"
+      },
+      {
+        "kind": "button",
+        "label": "CorePlan, conversation search, skills and suggestionsConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "MemoryPermanent memory, kept by the memory provider chosen in SettingsConnected+"
+      },
+      {
+        "kind": "button",
+        "label": "Bot's computerThe Bot's own Linux computer: shell, files, a screen you can watch"
+      },
+      {
+        "kind": "button",
+        "label": "YYour computerRun commands and read or write files on the owner's computer, with"
+      },
+      {
+        "kind": "button",
+        "label": "WebSearch the web and read pagesConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "RRoutinesRecurring tasks on a scheduleConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "SSubagentsAsk or message other Bots and crews, or hand jobs to background worker"
+      },
+      {
+        "kind": "button",
+        "label": "DDocsWrite documents and reports the owner can openConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "CanvasMake live HTML pages the owner can open beside the chatConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "Generative UIDraw interactive forms, calculators, tables and dashboards in the c"
+      },
+      {
+        "kind": "button",
+        "label": "FilesText, PDF, Word, Excel and image files a Bot always knows about; it edits t"
+      },
+      {
+        "kind": "button",
+        "label": "CCode modeRun TypeScript that calls your tools in one stepOff"
+      },
+      {
+        "kind": "button",
+        "label": "MessagesRead and send texts on the owner's MacNeeds setup"
+      },
+      {
+        "kind": "button",
+        "label": "Phone notificationsPush alerts to your phone with ntfyNeeds setup+22"
+      },
+      {
+        "kind": "button",
+        "label": "VaultSecrets the Bot can use without ever seeing themOff"
+      },
+      {
+        "kind": "button",
+        "label": "MMeetingsRecord meetings, take rough notes, get enhanced notesConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "CClaude CodeRun Claude Code sessions in your repos, with approvals and mergeNeed"
+      },
+      {
+        "kind": "button",
+        "label": "BackupsEncrypted, versioned backups of your Boathouse dataNeeds setup"
+      }
+    ],
+    "tasks": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      }
+    ],
+    "routines": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      },
+      {
+        "kind": "button",
+        "label": "Add routine"
+      }
+    ],
+    "settings": {
+      "General": {
+        "count": 15,
+        "controls": [
+          {
+            "kind": "select",
+            "label": "Theme"
+          },
+          {
+            "kind": "select",
+            "label": "Message bubbles"
+          },
+          {
+            "kind": "combobox",
+            "label": "Timezone"
+          },
+          {
+            "kind": "select",
+            "label": "Transcription"
+          },
+          {
+            "kind": "select",
+            "label": "Model size"
+          },
+          {
+            "kind": "button",
+            "label": "Download"
+          },
+          {
+            "kind": "button",
+            "label": "Quick entry shortcut, ⌥ Space. Click to change."
+          },
+          {
+            "kind": "select",
+            "label": "Voice"
+          },
+          {
+            "kind": "button",
+            "label": "Play sample"
+          },
+          {
+            "kind": "switch",
+            "label": "Tweaker mode"
+          },
+          {
+            "kind": "switch",
+            "label": "Allow incoming webhooks"
+          },
+          {
+            "kind": "select",
+            "label": "Talk mode engine"
+          },
+          {
+            "kind": "select",
+            "label": "Model for spoken turns"
+          },
+          {
+            "kind": "select",
+            "label": "Longest pause before I'm done speaking"
+          },
+          {
+            "kind": "button",
+            "label": "Replay"
+          }
+        ]
+      },
+      "Devices": {
+        "count": 7,
+        "controls": [
+          {
+            "kind": "button",
+            "label": "Turn on tailnet access"
+          },
+          {
+            "kind": "button",
+            "label": "Check again"
+          },
+          {
+            "kind": "select",
+            "label": "Send captures to"
+          },
+          {
+            "kind": "button",
+            "label": "Create token"
+          },
+          {
+            "kind": "input:text",
+            "label": "Home address"
+          },
+          {
+            "kind": "input:text",
+            "label": "Pairing code"
+          },
+          {
+            "kind": "button",
+            "label": "Pair"
+          }
+        ]
+      },
+      "Plugins": {
+        "count": 39,
+        "controls": [
+          {
+            "kind": "input:search",
+            "label": "Search plugins"
+          },
+          {
+            "kind": "button",
+            "label": "Corev1.0.0Built inPlan, conversation search, skills and suggestions"
+          },
+          {
+            "kind": "button",
+            "label": "Memoryv1.0.0Built inPermanent memory, kept by the memory provider chosen in Sett"
+          },
+          {
+            "kind": "switch",
+            "label": "Memory on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Bot's computerv1.1.0Built inThe Bot's own Linux computer: shell, files, a screen"
+          },
+          {
+            "kind": "switch",
+            "label": "Bot's computer on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Your computerv1.0.0Built inRun commands and read or write files on the owner's c"
+          },
+          {
+            "kind": "switch",
+            "label": "Your computer on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Webv1.0.0Built inSearch the web and read pages"
+          },
+          {
+            "kind": "switch",
+            "label": "Web on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Routinesv1.0.0Built inRecurring tasks on a schedule"
+          },
+          {
+            "kind": "switch",
+            "label": "Routines on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Subagentsv1.1.0Built inAsk or message other Bots and crews, or hand jobs to back"
+          },
+          {
+            "kind": "switch",
+            "label": "Subagents on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Docsv1.0.0Built inWrite documents and reports the owner can open"
+          },
+          {
+            "kind": "switch",
+            "label": "Docs on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Canvasv1.0.0Built inMake live HTML pages the owner can open beside the chat"
+          },
+          {
+            "kind": "switch",
+            "label": "Canvas on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Generative UIv1.0.0Built inDraw interactive forms, calculators, tables and dashb"
+          },
+          {
+            "kind": "switch",
+            "label": "Generative UI on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Filesv1.0.0Built inText, PDF, Word, Excel and image files a Bot always knows abo"
+          },
+          {
+            "kind": "switch",
+            "label": "Files on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Code modev1.0.0Built inRun TypeScript that calls your tools in one step"
+          },
+          {
+            "kind": "switch",
+            "label": "Code mode on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Messagesv1.0.0Built inRead and send texts on the owner's Mac"
+          },
+          {
+            "kind": "switch",
+            "label": "Messages on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Phone notificationsv1.0.0Built inPush alerts to your phone with ntfy"
+          },
+          {
+            "kind": "switch",
+            "label": "Phone notifications on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Vaultv1.0.0Built inSecrets the Bot can use without ever seeing them"
+          },
+          {
+            "kind": "switch",
+            "label": "Vault on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Meetingsv1.0.0Built inRecord meetings, take rough notes, get enhanced notes"
+          },
+          {
+            "kind": "switch",
+            "label": "Meetings on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Claude Codev1.0.0Built inRun Claude Code sessions in your repos, with approvals "
+          },
+          {
+            "kind": "switch",
+            "label": "Claude Code on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Backupsv1.0.0Built inEncrypted, versioned backups of your Boathouse data"
+          },
+          {
+            "kind": "switch",
+            "label": "Backups on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Install from URL or file…"
+          },
+          {
+            "kind": "input:text",
+            "label": "GitHub repo (owner/repo, optionally @branch and /path)"
+          },
+          {
+            "kind": "button",
+            "label": "Save catalog"
+          }
+        ]
+      },
+      "Usage": {
+        "count": 19,
+        "controls": [
+          {
+            "kind": "radio",
+            "label": "7 days"
+          },
+          {
+            "kind": "radio",
+            "label": "14 days"
+          },
+          {
+            "kind": "radio",
+            "label": "30 days"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "input:number",
+            "label": "Per Bot (USD)"
+          },
+          {
+            "kind": "input:number",
+            "label": "All Bots (USD)"
+          },
+          {
+            "kind": "input:number",
+            "label": "Anthropic"
+          },
+          {
+            "kind": "input:number",
+            "label": "OpenAI"
+          },
+          {
+            "kind": "input:number",
+            "label": "Fireworks"
+          },
+          {
+            "kind": "input:number",
+            "label": "Chat"
+          },
+          {
+            "kind": "input:number",
+            "label": "Routines"
+          },
+          {
+            "kind": "input:number",
+            "label": "Background tasks"
+          },
+          {
+            "kind": "input:number",
+            "label": "Heartbeat"
+          },
+          {
+            "kind": "input:number",
+            "label": "Bot-to-Bot"
+          },
+          {
+            "kind": "input:number",
+            "label": "Claude Code"
+          },
+          {
+            "kind": "input:number",
+            "label": "Reviewer & misc"
+          },
+          {
+            "kind": "switch",
+            "label": "Stop calls at the limit"
+          },
+          {
+            "kind": "switch",
+            "label": "Push alerts to phone"
+          },
+          {
+            "kind": "button",
+            "label": "Save limits"
+          }
+        ]
+      },
+      "Activity": {
+        "count": 13,
+        "controls": [
+          {
+            "kind": "select",
+            "label": "Bot"
+          },
+          {
+            "kind": "switch",
+            "label": "Auto-refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "select",
+            "label": "Bot"
+          },
+          {
+            "kind": "input:search",
+            "label": "Search activity"
+          },
+          {
+            "kind": "button",
+            "label": "All"
+          },
+          {
+            "kind": "button",
+            "label": "bridge"
+          },
+          {
+            "kind": "button",
+            "label": "credential"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "imsg"
+          },
+          {
+            "kind": "button",
+            "label": "machineId, label"
+          }
+        ]
+      }
+    },
+    "settingsNav": [
+      "General",
+      "Devices",
+      "Plugins",
+      "Usage",
+      "Activity"
+    ]
+  },
+  "tweaker": {
+    "rail": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      }
+    ],
+    "chat": {
+      "header": [
+        {
+          "kind": "button",
+          "label": "Show details"
+        },
+        {
+          "kind": "button",
+          "label": "Save to Library"
+        },
+        {
+          "kind": "button",
+          "label": "React 👍"
+        },
+        {
+          "kind": "button",
+          "label": "React ❤️"
+        },
+        {
+          "kind": "button",
+          "label": "React 😂"
+        },
+        {
+          "kind": "button",
+          "label": "React ✅"
+        },
+        {
+          "kind": "button",
+          "label": "React 👀"
+        },
+        {
+          "kind": "button",
+          "label": "React 🎉"
+        },
+        {
+          "kind": "button",
+          "label": "React 😮"
+        },
+        {
+          "kind": "button",
+          "label": "React 🙏"
+        },
+        {
+          "kind": "button",
+          "label": "React 👎"
+        },
+        {
+          "kind": "button",
+          "label": "Reply"
+        },
+        {
+          "kind": "button",
+          "label": "Attach files"
+        },
+        {
+          "kind": "textarea",
+          "label": "Message"
+        },
+        {
+          "kind": "button",
+          "label": "Send"
+        },
+        {
+          "kind": "button",
+          "label": "Context 0% full"
+        }
+      ],
+      "banners": []
+    },
+    "rightPane": [
+      {
+        "kind": "button",
+        "label": "Hide details"
+      },
+      {
+        "kind": "button",
+        "label": "Save to Library"
+      },
+      {
+        "kind": "button",
+        "label": "React 👍"
+      },
+      {
+        "kind": "button",
+        "label": "React ❤️"
+      },
+      {
+        "kind": "button",
+        "label": "React 😂"
+      },
+      {
+        "kind": "button",
+        "label": "React ✅"
+      },
+      {
+        "kind": "button",
+        "label": "React 👀"
+      },
+      {
+        "kind": "button",
+        "label": "React 🎉"
+      },
+      {
+        "kind": "button",
+        "label": "React 😮"
+      },
+      {
+        "kind": "button",
+        "label": "React 🙏"
+      },
+      {
+        "kind": "button",
+        "label": "React 👎"
+      },
+      {
+        "kind": "button",
+        "label": "Reply"
+      },
+      {
+        "kind": "button",
+        "label": "Attach files"
+      },
+      {
+        "kind": "textarea",
+        "label": "Message"
+      },
+      {
+        "kind": "button",
+        "label": "Send"
+      },
+      {
+        "kind": "button",
+        "label": "Context 0% full"
+      }
+    ],
+    "botEditor": [
+      {
+        "kind": "button",
+        "label": "Close"
+      },
+      {
+        "kind": "textarea",
+        "label": "What is this Bot for?"
+      },
+      {
+        "kind": "button",
+        "label": "Skip, I'll fill it in"
+      },
+      {
+        "kind": "button",
+        "label": "Cancel"
+      },
+      {
+        "kind": "button",
+        "label": "Continue"
+      }
+    ],
+    "inbox": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      },
+      {
+        "kind": "button",
+        "label": "Mark all read"
+      },
+      {
+        "kind": "select",
+        "label": "Bot"
+      },
+      {
+        "kind": "switch",
+        "label": "Show archived"
+      }
+    ],
+    "library": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      },
+      {
+        "kind": "select",
+        "label": "Kind"
+      },
+      {
+        "kind": "select",
+        "label": "Author"
+      },
+      {
+        "kind": "select",
+        "label": "Bot"
+      },
+      {
+        "kind": "input:search",
+        "label": "Search titles and contents"
+      },
+      {
+        "kind": "button",
+        "label": "extra-6.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-5.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-4.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-3.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-2.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "extra-1.mdFile · 9 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "button",
+        "label": "notes.mdFile · 689 B · Yours · just now"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
+      },
+      {
+        "kind": "input:checkbox",
+        "label": "Auto-save long replies (documents over 1,500 words and whole code files) to the "
+      }
+    ],
+    "apps": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      },
+      {
+        "kind": "button",
+        "label": "GGoogle WorkspaceGmail, Calendar, Tasks, Drive, Docs and SheetsNeeds sign-in"
+      },
+      {
+        "kind": "button",
+        "label": "Add server"
+      },
+      {
+        "kind": "button",
+        "label": "boathouse-guideHow Boathouse works: features, settings, commands — read when the"
+      },
+      {
+        "kind": "button",
+        "label": "Add skill"
+      },
+      {
+        "kind": "button",
+        "label": "CorePlan, conversation search, skills and suggestionsConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "MemoryPermanent memory, kept by the memory provider chosen in SettingsConnected+"
+      },
+      {
+        "kind": "button",
+        "label": "Bot's computerThe Bot's own Linux computer: shell, files, a screen you can watch"
+      },
+      {
+        "kind": "button",
+        "label": "YYour computerRun commands and read or write files on the owner's computer, with"
+      },
+      {
+        "kind": "button",
+        "label": "WebSearch the web and read pagesConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "RRoutinesRecurring tasks on a scheduleConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "SSubagentsAsk or message other Bots and crews, or hand jobs to background worker"
+      },
+      {
+        "kind": "button",
+        "label": "DDocsWrite documents and reports the owner can openConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "CanvasMake live HTML pages the owner can open beside the chatConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "Generative UIDraw interactive forms, calculators, tables and dashboards in the c"
+      },
+      {
+        "kind": "button",
+        "label": "FilesText, PDF, Word, Excel and image files a Bot always knows about; it edits t"
+      },
+      {
+        "kind": "button",
+        "label": "CCode modeRun TypeScript that calls your tools in one stepOff"
+      },
+      {
+        "kind": "button",
+        "label": "MessagesRead and send texts on the owner's MacNeeds setup"
+      },
+      {
+        "kind": "button",
+        "label": "Phone notificationsPush alerts to your phone with ntfyNeeds setup+22"
+      },
+      {
+        "kind": "button",
+        "label": "VaultSecrets the Bot can use without ever seeing themOff"
+      },
+      {
+        "kind": "button",
+        "label": "MMeetingsRecord meetings, take rough notes, get enhanced notesConnected+22"
+      },
+      {
+        "kind": "button",
+        "label": "CClaude CodeRun Claude Code sessions in your repos, with approvals and mergeNeed"
+      },
+      {
+        "kind": "button",
+        "label": "BackupsEncrypted, versioned backups of your Boathouse dataNeeds setup"
+      }
+    ],
+    "tasks": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      }
+    ],
+    "routines": [
+      {
+        "kind": "button",
+        "label": "Agent inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
+      },
+      {
+        "kind": "button",
+        "label": "Crews, 1"
+      },
+      {
+        "kind": "button",
+        "label": "Crew"
+      },
+      {
+        "kind": "button",
+        "label": "Recent, 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 01"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 02"
+      },
+      {
+        "kind": "button",
+        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+      },
+      {
+        "kind": "button",
+        "label": "Ünïcödé 机器人 Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 10"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 11"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 12"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 13"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 14"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 15"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 16"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 17"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 18"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 19"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 20"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 21"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 22"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 23"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 24"
+      },
+      {
+        "kind": "button",
+        "label": "Throwaway"
+      },
+      {
+        "kind": "button",
+        "label": "New crew"
+      },
+      {
+        "kind": "button",
+        "label": "Expand sidebar"
+      },
+      {
+        "kind": "button",
+        "label": "Search"
+      },
+      {
+        "kind": "button",
+        "label": "New Bot"
+      },
+      {
+        "kind": "button",
+        "label": "Library"
+      },
+      {
+        "kind": "button",
+        "label": "Apps"
+      },
+      {
+        "kind": "button",
+        "label": "Settings"
+      },
+      {
+        "kind": "button",
+        "label": "Add routine"
+      }
+    ],
+    "settings": {
+      "General": {
+        "count": 15,
+        "controls": [
+          {
+            "kind": "select",
+            "label": "Theme"
+          },
+          {
+            "kind": "select",
+            "label": "Message bubbles"
+          },
+          {
+            "kind": "combobox",
+            "label": "Timezone"
+          },
+          {
+            "kind": "select",
+            "label": "Transcription"
+          },
+          {
+            "kind": "select",
+            "label": "Model size"
+          },
+          {
+            "kind": "button",
+            "label": "Download"
+          },
+          {
+            "kind": "button",
+            "label": "Quick entry shortcut, ⌥ Space. Click to change."
+          },
+          {
+            "kind": "select",
+            "label": "Voice"
+          },
+          {
+            "kind": "button",
+            "label": "Play sample"
+          },
+          {
+            "kind": "switch",
+            "label": "Tweaker mode"
+          },
+          {
+            "kind": "switch",
+            "label": "Allow incoming webhooks"
+          },
+          {
+            "kind": "select",
+            "label": "Talk mode engine"
+          },
+          {
+            "kind": "select",
+            "label": "Model for spoken turns"
+          },
+          {
+            "kind": "select",
+            "label": "Longest pause before I'm done speaking"
+          },
+          {
+            "kind": "button",
+            "label": "Replay"
+          }
+        ]
+      },
+      "Devices": {
+        "count": 7,
+        "controls": [
+          {
+            "kind": "button",
+            "label": "Turn on tailnet access"
+          },
+          {
+            "kind": "button",
+            "label": "Check again"
+          },
+          {
+            "kind": "select",
+            "label": "Send captures to"
+          },
+          {
+            "kind": "button",
+            "label": "Create token"
+          },
+          {
+            "kind": "input:text",
+            "label": "Home address"
+          },
+          {
+            "kind": "input:text",
+            "label": "Pairing code"
+          },
+          {
+            "kind": "button",
+            "label": "Pair"
+          }
+        ]
+      },
+      "Plugins": {
+        "count": 48,
+        "controls": [
+          {
+            "kind": "input:search",
+            "label": "Search plugins"
+          },
+          {
+            "kind": "select",
+            "label": "Bot's computer engine"
+          },
+          {
+            "kind": "select",
+            "label": "Browser engine"
+          },
+          {
+            "kind": "select",
+            "label": "Memory engine"
+          },
+          {
+            "kind": "select",
+            "label": "Web search engine"
+          },
+          {
+            "kind": "select",
+            "label": "Transcription engine"
+          },
+          {
+            "kind": "select",
+            "label": "Secret storage engine"
+          },
+          {
+            "kind": "select",
+            "label": "Document search engine"
+          },
+          {
+            "kind": "select",
+            "label": "Owner's computer engine"
+          },
+          {
+            "kind": "select",
+            "label": "Owner's browser logins engine"
+          },
+          {
+            "kind": "button",
+            "label": "Corev1.0.0Built inPlan, conversation search, skills and suggestions"
+          },
+          {
+            "kind": "button",
+            "label": "Memoryv1.0.0Built inPermanent memory, kept by the memory provider chosen in Sett"
+          },
+          {
+            "kind": "switch",
+            "label": "Memory on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Bot's computerv1.1.0Built inThe Bot's own Linux computer: shell, files, a screen"
+          },
+          {
+            "kind": "switch",
+            "label": "Bot's computer on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Your computerv1.0.0Built inRun commands and read or write files on the owner's c"
+          },
+          {
+            "kind": "switch",
+            "label": "Your computer on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Webv1.0.0Built inSearch the web and read pages"
+          },
+          {
+            "kind": "switch",
+            "label": "Web on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Routinesv1.0.0Built inRecurring tasks on a schedule"
+          },
+          {
+            "kind": "switch",
+            "label": "Routines on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Subagentsv1.1.0Built inAsk or message other Bots and crews, or hand jobs to back"
+          },
+          {
+            "kind": "switch",
+            "label": "Subagents on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Docsv1.0.0Built inWrite documents and reports the owner can open"
+          },
+          {
+            "kind": "switch",
+            "label": "Docs on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Canvasv1.0.0Built inMake live HTML pages the owner can open beside the chat"
+          },
+          {
+            "kind": "switch",
+            "label": "Canvas on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Generative UIv1.0.0Built inDraw interactive forms, calculators, tables and dashb"
+          },
+          {
+            "kind": "switch",
+            "label": "Generative UI on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Filesv1.0.0Built inText, PDF, Word, Excel and image files a Bot always knows abo"
+          },
+          {
+            "kind": "switch",
+            "label": "Files on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Code modev1.0.0Built inRun TypeScript that calls your tools in one step"
+          },
+          {
+            "kind": "switch",
+            "label": "Code mode on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Messagesv1.0.0Built inRead and send texts on the owner's Mac"
+          },
+          {
+            "kind": "switch",
+            "label": "Messages on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Phone notificationsv1.0.0Built inPush alerts to your phone with ntfy"
+          },
+          {
+            "kind": "switch",
+            "label": "Phone notifications on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Vaultv1.0.0Built inSecrets the Bot can use without ever seeing them"
+          },
+          {
+            "kind": "switch",
+            "label": "Vault on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Meetingsv1.0.0Built inRecord meetings, take rough notes, get enhanced notes"
+          },
+          {
+            "kind": "switch",
+            "label": "Meetings on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Claude Codev1.0.0Built inRun Claude Code sessions in your repos, with approvals "
+          },
+          {
+            "kind": "switch",
+            "label": "Claude Code on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Backupsv1.0.0Built inEncrypted, versioned backups of your Boathouse data"
+          },
+          {
+            "kind": "switch",
+            "label": "Backups on for the whole app"
+          },
+          {
+            "kind": "button",
+            "label": "Install from URL or file…"
+          },
+          {
+            "kind": "input:text",
+            "label": "GitHub repo (owner/repo, optionally @branch and /path)"
+          },
+          {
+            "kind": "button",
+            "label": "Save catalog"
+          }
+        ]
+      },
+      "Usage": {
+        "count": 19,
+        "controls": [
+          {
+            "kind": "radio",
+            "label": "7 days"
+          },
+          {
+            "kind": "radio",
+            "label": "14 days"
+          },
+          {
+            "kind": "radio",
+            "label": "30 days"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "input:number",
+            "label": "Per Bot (USD)"
+          },
+          {
+            "kind": "input:number",
+            "label": "All Bots (USD)"
+          },
+          {
+            "kind": "input:number",
+            "label": "Anthropic"
+          },
+          {
+            "kind": "input:number",
+            "label": "OpenAI"
+          },
+          {
+            "kind": "input:number",
+            "label": "Fireworks"
+          },
+          {
+            "kind": "input:number",
+            "label": "Chat"
+          },
+          {
+            "kind": "input:number",
+            "label": "Routines"
+          },
+          {
+            "kind": "input:number",
+            "label": "Background tasks"
+          },
+          {
+            "kind": "input:number",
+            "label": "Heartbeat"
+          },
+          {
+            "kind": "input:number",
+            "label": "Bot-to-Bot"
+          },
+          {
+            "kind": "input:number",
+            "label": "Claude Code"
+          },
+          {
+            "kind": "input:number",
+            "label": "Reviewer & misc"
+          },
+          {
+            "kind": "switch",
+            "label": "Stop calls at the limit"
+          },
+          {
+            "kind": "switch",
+            "label": "Push alerts to phone"
+          },
+          {
+            "kind": "button",
+            "label": "Save limits"
+          }
+        ]
+      },
+      "Activity": {
+        "count": 13,
+        "controls": [
+          {
+            "kind": "select",
+            "label": "Bot"
+          },
+          {
+            "kind": "switch",
+            "label": "Auto-refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "select",
+            "label": "Bot"
+          },
+          {
+            "kind": "input:search",
+            "label": "Search activity"
+          },
+          {
+            "kind": "button",
+            "label": "All"
+          },
+          {
+            "kind": "button",
+            "label": "bridge"
+          },
+          {
+            "kind": "button",
+            "label": "credential"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "chrome_origins"
+          },
+          {
+            "kind": "button",
+            "label": "imsg"
+          },
+          {
+            "kind": "button",
+            "label": "machineId, label"
+          }
+        ]
+      },
+      "Models": {
+        "count": 37,
+        "controls": [
+          {
+            "kind": "button",
+            "label": "Test"
+          },
+          {
+            "kind": "button",
+            "label": "Replace key"
+          },
+          {
+            "kind": "button",
+            "label": "Test"
+          },
+          {
+            "kind": "button",
+            "label": "Replace key"
+          },
+          {
+            "kind": "input:password",
+            "label": "Fireworks API key"
+          },
+          {
+            "kind": "button",
+            "label": "Save"
+          },
+          {
+            "kind": "select",
+            "label": "Default model"
+          },
+          {
+            "kind": "select",
+            "label": "Reviewer model"
+          },
+          {
+            "kind": "switch",
+            "label": "Live activity line"
+          },
+          {
+            "kind": "select",
+            "label": "Activity line model"
+          },
+          {
+            "kind": "select",
+            "label": "Effort"
+          },
+          {
+            "kind": "select",
+            "label": "Boathouse model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 01 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 02 model"
+          },
+          {
+            "kind": "select",
+            "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
+          },
+          {
+            "kind": "select",
+            "label": "Ünïcödé 机器人 Bot model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 05 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 06 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 07 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 08 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 09 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 10 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 11 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 12 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 13 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 14 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 15 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 16 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 17 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 18 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 19 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 20 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 21 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 22 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 23 model"
+          },
+          {
+            "kind": "select",
+            "label": "Bot 24 model"
+          },
+          {
+            "kind": "select",
+            "label": "Throwaway model"
+          }
+        ]
+      },
+      "Context": {
+        "count": 16,
+        "controls": [
+          {
+            "kind": "radio",
+            "label": "Lean"
+          },
+          {
+            "kind": "radio",
+            "label": "Balanced"
+          },
+          {
+            "kind": "radio",
+            "label": "Generous"
+          },
+          {
+            "kind": "select",
+            "label": "Own memory at wake"
+          },
+          {
+            "kind": "select",
+            "label": "Shared memory at wake"
+          },
+          {
+            "kind": "select",
+            "label": "Files shown inline"
+          },
+          {
+            "kind": "select",
+            "label": "Long tool output"
+          },
+          {
+            "kind": "select",
+            "label": "Clear old tool results at"
+          },
+          {
+            "kind": "select",
+            "label": "Keep latest"
+          },
+          {
+            "kind": "select",
+            "label": "Clear at least"
+          },
+          {
+            "kind": "select",
+            "label": "Heartbeat memory"
+          },
+          {
+            "kind": "select",
+            "label": "Tool search"
+          },
+          {
+            "kind": "switch",
+            "label": "Compaction"
+          },
+          {
+            "kind": "switch",
+            "label": "Context index"
+          },
+          {
+            "kind": "switch",
+            "label": "Quote relevant file passages"
+          },
+          {
+            "kind": "select",
+            "label": "Preview for"
+          }
+        ]
+      },
+      "Approvals & review": {
+        "count": 15,
+        "controls": [
+          {
+            "kind": "button",
+            "label": "Apps"
+          },
+          {
+            "kind": "select",
+            "label": "Run a command on your local computer"
+          },
+          {
+            "kind": "select",
+            "label": "Read files on your local computer"
+          },
+          {
+            "kind": "select",
+            "label": "Write files on your local computer"
+          },
+          {
+            "kind": "select",
+            "label": "Run a command on Boathouse's computer"
+          },
+          {
+            "kind": "select",
+            "label": "Create or change a routine"
+          },
+          {
+            "kind": "select",
+            "label": "Start a subagent"
+          },
+          {
+            "kind": "select",
+            "label": "Send or share something outside Boathouse"
+          },
+          {
+            "kind": "select",
+            "label": "Use a connected app"
+          },
+          {
+            "kind": "select",
+            "label": "Operate the Bot's screen"
+          },
+          {
+            "kind": "switch",
+            "label": "Review actions automatically"
+          },
+          {
+            "kind": "textarea",
+            "label": "New allow rules rule"
+          },
+          {
+            "kind": "button",
+            "label": "Add rule"
+          },
+          {
+            "kind": "textarea",
+            "label": "New block rules rule"
+          },
+          {
+            "kind": "button",
+            "label": "Add rule"
+          }
+        ]
+      },
+      "Limits": {
+        "count": 7,
+        "controls": [
+          {
+            "kind": "input:number",
+            "label": "Max steps per turn"
+          },
+          {
+            "kind": "input:number",
+            "label": "Max steps per subagent"
+          },
+          {
+            "kind": "input:number",
+            "label": "Parallel subagents"
+          },
+          {
+            "kind": "input:number",
+            "label": "Cost cap per owner message"
+          },
+          {
+            "kind": "select",
+            "label": "Concierge routing"
+          },
+          {
+            "kind": "select",
+            "label": "Bot-started chats, per crew, per hour"
+          },
+          {
+            "kind": "select",
+            "label": "Bot-to-Bot chats, all crews, per hour"
+          }
+        ]
+      },
+      "System": {
+        "count": 58,
+        "controls": [
+          {
+            "kind": "button",
+            "label": "Re-check"
+          },
+          {
+            "kind": "radio",
+            "label": "Local (this computer)"
+          },
+          {
+            "kind": "radio",
+            "label": "Remote"
+          },
+          {
+            "kind": "button",
+            "label": "Save"
+          },
+          {
+            "kind": "button",
+            "label": "Stop all"
+          },
+          {
+            "kind": "select",
+            "label": "Local execution"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          },
+          {
+            "kind": "button",
+            "label": "Refresh"
+          },
+          {
+            "kind": "button",
+            "label": "Reset"
+          }
+        ]
+      }
+    },
+    "settingsNav": [
+      "General",
+      "Devices",
+      "Plugins",
+      "Usage",
+      "Activity",
+      "Models",
+      "Context",
+      "Approvals & review",
+      "Limits",
+      "System"
+    ]
+  }
+}

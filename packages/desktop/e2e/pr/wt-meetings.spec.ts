@@ -1,0 +1,32 @@
+import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
+
+test('meetings page renders, and idle bot panel hides activity tabs', async ({ page }) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'General')
+  const dev = page.getByRole('switch', { name: 'Dev mode' })
+  if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
+  await openSettingsPage(page, 'Apps')
+  await page.getByRole('region', { name: 'Plugins', exact: true }).getByRole('button', { name: /Meetings/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start meeting' })).toBeVisible()
+  await expect(page.getByLabel('Ask across meetings')).toHaveCount(0)
+
+  await page.locator('.rail-bot').first().click()
+  await page.getByRole('button', { name: 'Show side panel' }).click()
+  const tabs = page.getByRole('tablist', { name: 'Bot panel' })
+  await expect(tabs).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Details' })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Library' })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Meetings' })).toHaveCount(0)
+  await expect(tabs.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
+  await expect(tabs.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
+  await expect(tabs.getByRole('tab', { name: 'Coding sessions' })).toHaveCount(0)
+  await expect(page.locator('.pane-body').getByRole('heading', { name: 'Subagents', exact: true })).toHaveCount(0)
+  await tabs.getByRole('tab', { name: 'Library' }).click()
+  const body = page.locator('.pane-body')
+  await expect(body.getByRole('button', { name: 'New folder' })).toHaveCount(0)
+  await expect(body.getByRole('button', { name: 'Upload' })).toHaveCount(0)
+  await expect(body.getByRole('button', { name: 'Reveal in Finder' })).toHaveCount(0)
+  await expect(body.getByRole('button', { name: /^Trash/ })).toHaveCount(0)
+})

@@ -1,0 +1,42 @@
+{
+  "name": "personal-agent",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": "^20.16.0"
+  },
+  "scripts": {
+    "dev": "concurrently -n server,desktop -c blue,green \"pnpm --filter @boathouse/server dev\" \"pnpm --filter @boathouse/desktop dev\"",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "box:build": "pnpm --filter @boathouse/server box:build",
+    "package": "node scripts/package.mjs",
+    "install-local": "node scripts/install-local.mjs",
+    "wt:prune": "node scripts/wt-prune.mjs",
+    "genui:bench": "pnpm --filter @boathouse/protocol exec tsx --test ../../scripts/genui-bench/gate.test.ts",
+    "e2e": "pnpm --filter @boathouse/desktop e2e",
+    "chaos": "pnpm --filter @boathouse/server chaos && pnpm --filter @boathouse/daemon chaos",
+    "smoke": "pnpm --filter @boathouse/desktop e2e:smoke",
+    "test:scoped": "node scripts/test-scoped.mjs",
+    "test:full": "pnpm typecheck && pnpm test && pnpm e2e",
+    "audit:deps": "node scripts/audit.mjs",
+    "postinstall": "node scripts/ensure-native.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "esbuild": "^0.24"
+  },
+  "pnpm": {
+    "overrides": {
+      "body-parser@>=2.0.0 <2.4.0": "^2.4.0",
+      "tar@<7.5.21": "^7.5.21"
+    },
+    "onlyBuiltDependencies": [
+      "electron",
+      "better-sqlite3",
+      "esbuild",
+      "node-pty"
+    ]
+  }
+}

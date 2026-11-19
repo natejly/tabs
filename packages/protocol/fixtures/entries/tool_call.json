@@ -1,0 +1,21 @@
+{
+  "seq": 4,
+  "updatedSeq": 4,
+  "entryId": "e-tool_call",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "tool_call",
+    "toolUseId": "tu-1",
+    "name": "calendar_list",
+    "surface": "outbound",
+    "input": {
+      "day": "friday"
+    },
+    "status": "done",
+    "output": "2 events",
+    "startedAt": 1760000000000,
+    "endedAt": 1760000001000
+  },
+  "createdAt": 1760000000003
+}

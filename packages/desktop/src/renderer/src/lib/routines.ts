@@ -1,0 +1,98 @@
+import type { PluginInfo, Routine } from '@boathouse/protocol'
+import { formatRelative, formatTime12 } from './format'
+
+const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** Minimal cron -> English. Returns null when the expression is not one of the simple shapes. */
+export function humanCron(cron: string): string | null {
+  const p = cron.trim().split(/\s+/)
+  if (p.length !== 5) return null
+  const [m, h, dom, mon, dow] = p
+  const step = /^\*\/(\d+)$/.exec(m)
+  if (step && h === '*' && dom === '*' && mon === '*' && dow === '*') return `Every ${step[1]} minutes`
+  if (!/^\d+$/.test(m) || dom !== '*' || mon !== '*') return null
+  if (h === '*' && dow === '*') return m === '0' ? 'Every hour' : `Hourly at :${m.padStart(2, '0')}`
+  if (!/^\d+$/.test(h)) return null
+  const t = formatTime12(`${h.padStart(2, '0')}:${m.padStart(2, '0')}`)
+  if (dow === '*') return `Daily at ${t}`
+  if (dow === '1-5') return `Weekdays at ${t}`
+  if (/^[0-6]$/.test(dow)) return `${DOW[Number(dow)]}s at ${t}`
+  return null
+}
+
+const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+const countdown = (ms: number | null | undefined, now: number) =>
+  !ms ? '—' : ms > now ? `in ${Math.max(1, Math.round((ms - now) / 60_000))}m` : formatRelative(ms, now)
+const nextLabel = (ms: number, now: number) => (ms - now > 3_600_000 ? when(ms) : countdown(ms, now))
+
+/** Plugin event labels keyed "<pluginId>.<event>", from the catalog. */
+export const triggerLabels = (plugins: PluginInfo[]): Record<string, string> =>
+  Object.fromEntries(plugins.flatMap((p) => (p.triggers ?? []).map((t) => [`${p.id}.${t.event}`, t.label] as const)))
+
+/** The short chip: `Weekdays at 9:00 AM`, `Once · Tue 3:00 PM`, `Webhook`, `New email`. */
+export function triggerChip(r: Routine, labels: Record<string, string> = {}): string {
+  const t = r.trigger
+  if (t.kind === 'cron') return humanCron(t.cron) ?? 'Custom schedule'
+  if (t.kind === 'once') return `Once · ${when(t.at)}`
+  if (t.kind === 'webhook') return 'Webhook'
+  return labels[`${t.pluginId}.${t.event}`] ?? t.event
+}
+
+/** The muted line under a routine name: `Paused`, `Every 10 minutes`, `Once October 21 at 8:00 PM`. */
+export function routineSubtitle(r: Routine, labels: Record<string, string> = {}): string {
+  if (r.needs) return r.needs
+  if (r.state === 'done') return 'Done'
+  if (r.state === 'paused') return 'Paused'
+  const t = r.trigger
+  if (t.kind === 'once') { const d = new Date(t.at); return `Once ${d.toLocaleString(undefined, { month: 'long', day: 'numeric' })} at ${d.toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
+  return triggerChip(r, labels)
+}
+
+/** How often it runs, in plain words ("Every 30 min", "Daily at 8 AM"), ignoring paused or done. */
+export function routineFrequency(r: Routine, labels: Record<string, string> = {}): string {
+  return routineSubtitle({ ...r, state: 'active', needs: undefined }, labels)
+}
+
+export function nextText(r: Routine, now: number): string {
+  if (r.state === 'done') return 'Done'
+  if (r.needs) return r.needs
+  if (r.state === 'paused') return 'Paused'
+  if (!r.nextRunAt) return 'On event'
+  return nextLabel(r.nextRunAt, now)
+}
+
+export function lastText(r: Routine, now: number): string {
+  const l = r.lastResult
+  if (!l) return r.lastRunAt ? `Ran ${formatRelative(r.lastRunAt, now)}` : 'Never run'
+  const what = l.outcome === 'reported' ? `Reported: ${(l.text ?? '').slice(0, 60)}` : l.outcome === 'quiet' ? 'Nothing to report' : l.outcome === 'error' ? `Error${l.text ? `: ${l.text}` : ''}` : l.text ?? 'Skipped'
+  return `${formatRelative(l.at, now)} · ${what}`
+}
+
+/** `Next Wed 5:00 AM · Last 2h ago · Nothing to report`, or `Runs on event · Never run`. */
+export function statusLine(r: Routine, now: number): string {
+  const n = nextText(r, now)
+  const next = r.state === 'active' && !r.needs && r.nextRunAt ? `Next ${n}` : n === 'On event' ? 'Runs on event' : n
+  return `${next} · ${r.lastResult || r.lastRunAt ? `Last ${lastText(r, now)}` : lastText(r, now)}`
+}
+
+export const webhookUrl = (base: string, path: string): string => base.replace(/\/+$/, '') + path
+/** Hide the secret after `k=` until the owner reveals it. */
+export const maskUrl = (url: string): string => url.replace(/(\?k=).+$/, '$1••••••••••••')
+
+// ---- the Add routine form: schedules are picked, never typed ----
+export type Frequency = 'hourly' | 'daily' | 'weekdays' | 'weekly'
+export const FREQUENCIES: { value: Frequency; label: string }[] = [
+  { value: 'hourly', label: 'Every hour' }, { value: 'daily', label: 'Every day' }, { value: 'weekdays', label: 'Weekdays' }, { value: 'weekly', label: 'Every week' },
+]
+export const WEEKDAYS = DOW.map((label, i) => ({ value: String(i), label }))
+
+/** Cron for a frequency + HH:MM (+ weekday 0-6). Hourly uses the minutes of `time`. */
+export function buildCron(freq: Frequency, time: string, dow = '1'): string {
+  const [h, m] = time.split(':').map((x) => String(Number(x) || 0))
+  return freq === 'hourly' ? `${m} * * * *` : `${m} ${h} * * ${freq === 'daily' ? '*' : freq === 'weekdays' ? '1-5' : dow}`
+}
+
+/** Plugin events the owner can pick: only plugins that declare triggers. */
+export function pluginEvents(plugins: PluginInfo[]): { value: string; label: string; keys: { value: string; label: string }[] }[] {
+  return plugins.flatMap((p) => (p.triggers ?? []).map((t) => ({ value: `${p.id}|${t.event}`, label: `${t.label} (${p.name})`, keys: t.keyOptions ?? [] })))
+}

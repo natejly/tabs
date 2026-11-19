@@ -1,0 +1,18 @@
+#!/bin/bash
+# Start the virtual screen if it is not running. Idempotent; returns when the display answers. Runs as `chrome` (the server starts it so).
+# Xvfb has no access control (-ac) so GUI programs the Bot starts from its shell can open windows; everything binds 127.0.0.1 / a unix socket.
+# Adaptive wait: a cold box (first start, a busy machine) gets up to 60 s per stage, but a process that died fails at once with its log.
+[ "$(id -un)" = chrome ] || { echo "the screen is started by the computer tool, not from the shell" >&2; exit 1; }
+export DISPLAY=:1
+L=/home/chrome/log
+up() { pgrep -r R,S,D -u chrome -x "$1" >/dev/null; } # not zombies: PID 1 may not reap
+fail() { echo "$1" >&2; [ -n "$2" ] && tail -n 5 "$2" >&2 2>/dev/null; exit 1; }
+up Xvfb || { rm -f /tmp/.X1-lock /tmp/.X11-unix/X1; (nohup Xvfb :1 -screen 0 1280x800x24 -nolisten tcp -ac >$L/xvfb.log 2>&1 &); }
+for i in $(seq 1 300); do xdotool getdisplaygeometry >/dev/null 2>&1 && break; [ $i -gt 10 ] && { up Xvfb || break; }; sleep 0.2; done
+xdotool getdisplaygeometry >/dev/null 2>&1 || fail "the display did not start ($(up Xvfb && echo 'Xvfb was still not answering after 60 s' || echo 'Xvfb exited'))" $L/xvfb.log
+up openbox || (nohup openbox >$L/openbox.log 2>&1 &)
+xsetroot -solid '#3b4252' # a visible desktop: "nothing open" must not look like a broken (black) screen
+up tint2 || (nohup tint2 -c /etc/xdg/tint2/tint2rc >$L/tint2.log 2>&1 &)
+up x11vnc || (nohup x11vnc -display :1 -localhost -rfbport 5900 -nopw -shared -forever -noxdamage >$L/x11vnc.log 2>&1 &)
+for i in $(seq 1 300); do (exec 3<>/dev/tcp/127.0.0.1/5900) 2>/dev/null && exit 0; [ $i -gt 10 ] && { up x11vnc || break; }; sleep 0.2; done
+fail "the screen sharing did not start ($(up x11vnc && echo 'x11vnc was still not listening after 60 s' || echo 'x11vnc exited'))" $L/x11vnc.log

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Dock launcher (runs as `chrome`): asks the box-side listener to open a window. Only the word `files` is special (a file manager), anything else means Terminal; nothing is executed. dd with nofollow+nocreat: a plain `>` is refused on box's FIFO (fs.protected_fifos) and would follow a symlink box could plant.
+[ "$1" = files ] && W=files || W=go
+[ -p /tmp/.box-term ] && echo $W | timeout 2 dd of=/tmp/.box-term oflag=nofollow conv=nocreat,notrunc status=none
+exit 0

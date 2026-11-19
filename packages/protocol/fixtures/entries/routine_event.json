@@ -1,0 +1,14 @@
+{
+  "seq": 6,
+  "updatedSeq": 6,
+  "entryId": "e-routine_event",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "routine_event",
+    "routineId": "r-1",
+    "name": "Morning brief",
+    "event": "fired"
+  },
+  "createdAt": 1760000000005
+}
