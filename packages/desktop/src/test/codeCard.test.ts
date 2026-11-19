@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PopOutProvider } from '../renderer/src/context'
-import { cardModel, discardNote, factsLine, PHASE_VOCAB, phaseOfCard, summaryExcerpt } from '../renderer/src/plugins/claude-code/cardModel'
+import { cardModel, detailShown, discardNote, factsLine, PHASE_VOCAB, phaseOfCard, summaryExcerpt } from '../renderer/src/plugins/claude-code/cardModel'
 import { parsePatch } from '../renderer/src/plugins/claude-code/diffModel'
 import { renderers } from '../renderer/src/plugins/claude-code/widgets'
 
@@ -21,7 +21,7 @@ test('cardModel: every phase has one chip word, at most one primary action, and 
 
   const appr = cardModel(card({ phase: 'needs_you', state: 'waiting', live: true, waiting: { kind: 'approval', approvalId: 'a1', title: 'Run npm test?', detail: 'npm test\nsecond\nthird' } }))
   assert.deepEqual([appr.chip.label, ids(appr), appr.actions.filter((a) => a.primary).map((a) => a.id)], ['Needs you', ['approve', 'deny', 'open'], ['approve']])
-  assert.deepEqual(appr.wait, { title: 'Run npm test?', detail: 'npm test\nsecond' }) // the first lines only
+  assert.deepEqual(appr.wait, { title: 'Run npm test?', detail: 'npm test\nsecond\nthird' }) // a short command is shown whole: that is what Approve answers
   for (const kind of ['question', 'resume', undefined] as const) {
     const q = cardModel(card({ phase: 'needs_you', state: 'waiting', waiting: { kind, entryId: 'e1', title: 'Which branch?' } }))
     assert.deepEqual(ids(q), ['answer', 'open'], String(kind)) // one Answer (the chat card or the terminal), and Open for the terminal
@@ -156,4 +156,17 @@ test('cardModel: editsAuto adds one muted line in running, needs-you and ready o
   assert.equal(cardModel(ready({ editsAuto: true })).editsLine, L)
   for (const phase of ['no_changes', 'failed', 'stopped', 'done'] as const) assert.equal(cardModel(card({ phase, editsAuto: true })).editsLine, undefined, phase)
   assert.equal(cardModel(card({ phase: 'running', state: 'running', live: true })).editsLine, undefined)
+})
+
+const waitCard = (w: Partial<NonNullable<CodeCardData['waiting']>>): CodeCardData => ({ sessionId: 's', title: 't', repo: 'r', state: 'waiting', live: true, files: [], filesCount: 0, costUsd: 0, turns: 1, startedAt: 1, phase: 'needs_you', waiting: { kind: 'approval', approvalId: 'a', title: 'Claude Code: Bash', ...w } } as CodeCardData)
+test('session card: Approve only when the whole command is on the card; otherwise Open leads and says why', () => {
+  const ids = (d: CodeCardData) => cardModel(d).actions.map((a) => a.id + (a.primary ? '*' : ''))
+  assert.deepEqual(ids(waitCard({ detail: 'In /repo\nnpm test' })), ['approve*', 'deny', 'open'])
+  for (const w of [{ detail: 'x'.repeat(300) }, { detail: 'a\nb\nc\nd\ne' }, { detail: 'echo ok\u202e; rm -rf x' }, { detail: 'echo ok', detailCut: true as const }, { detail: 'echo\u{E0041}' }]) {
+    const m = cardModel(waitCard(w))
+    assert.deepEqual(ids(waitCard(w)), ['open*', 'deny'], JSON.stringify(w).slice(0, 40))
+    assert.match(m.wait!.note!, /Open the session/)
+  }
+  assert.ok(cardModel(waitCard({ detail: 'echo\u202eok' })).wait!.detail!.includes('‹U+202E›')) // hidden characters are shown, not drawn
+  assert.equal(detailShown({ detail: 'ls' }), true)
 })
