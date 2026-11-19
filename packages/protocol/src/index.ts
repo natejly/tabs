@@ -161,6 +161,10 @@ export interface AutoReviewSettings {
 }
 export type ToolPolicy = 'allow' | 'ask' | 'block'
 export type Effort = 'low' | 'medium' | 'high'
+/** One chat's own model and thinking effort (chatprefs plugin). A missing field follows the Bot (its model, else Settings; effort from Settings). */
+export interface ChatPrefs { model?: string; effort?: Effort }
+/** GET/PUT /api/agents/:id/chatprefs: this chat's picks plus what each one falls back to. */
+export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
@@ -496,6 +500,8 @@ export interface Agent {
   color: string
   instructions: string
   model: string
+  /** Turn view only, never stored: this chat's thinking-effort pick (chatprefs plugin). Missing = Settings.effort. */
+  effort?: Effort
   kind: 'bot'
   isMain: boolean
   status: AgentStatus
@@ -1300,6 +1306,8 @@ export interface CtxPanelResponse {
 export interface SystemPromptResponse { blocks: { text: string; cached: boolean }[]; chars: number }
 export interface ExactRequest {
   model: string
+  /** The thinking effort the request carried. */
+  effort?: Effort
   system: unknown[]
   tools: unknown[]
   messages: unknown[]
@@ -2408,7 +2416,7 @@ export interface CodeConfig {
   autoCleanup?: boolean
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
-export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The raw command or change as the worker gave it, without the derived `In <dir>` and `Steps:` lines that `detail` adds. The approve rule runs on this. */ command?: string; /** The server cut `command` (or `detail` when there is no `command`): its cap, as opposed to worker text that merely looks cut. */ detailCut?: true; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
+export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The raw command or change as the worker gave it, without the derived `In <dir>` and `Steps:` lines that `detail` adds. The approve rule runs on this. */ command?: string; /** The server cut `command` (or `detail` when there is no `command`): its cap, as opposed to worker text that merely looks cut. */ detailCut?: true; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean; /** The SDK call that raised this ask (ExitPlanMode): the tab shows that event's text, not the newest. */ toolUseId?: string }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 /** The task's stored phase (plugins/claude-code/phase.ts derives it; `state` stays the process state). */
@@ -2499,7 +2507,7 @@ interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
   (
     | { kind: 'text'; text: string }
-    | { kind: 'tool_use'; id: string; name: string; input: unknown }
+    | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string }
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }

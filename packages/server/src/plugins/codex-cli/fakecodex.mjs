@@ -38,6 +38,27 @@ async function runTurn(text) {
   const usage = () => note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: 30, inputTokens: 20, cachedInputTokens: 5, cacheWriteInputTokens: 0, outputTokens: 10, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } })
   const raw = (item) => rawOn && note('rawResponseItem/completed', { ...base, item })
   raw({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
+  if (/\bTODO\b/.test(text)) { note('turn/plan/updated', { ...base, explanation: null, plan: [{ step: 'read the code', status: 'completed' }, { step: 'write the fix', status: 'inProgress' }, { step: 'run the tests', status: 'pending' }] }) }
+  const pl = /\bPLAN:[ \t]*(.+)/.exec(text)
+  if (pl) { // a proposed plan item, then the turn ends (collaboration mode plan)
+    note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'plan', id: `plan-${t.id}`, text: '' } })
+    note('item/completed', { ...base, item: { type: 'plan', id: `plan-${t.id}`, text: pl[1].trim().replace(/\\n/g, '\n') } })
+    msg('m1', 'Here is the plan.'); usage(); return done('completed')
+  }
+  const au = /\bASKUSER:[ \t]*(.+)/.exec(text)
+  if (au) { // a question to the user, answered through the gate. Flags in the line: SECRET, FREE (no options), MCP (an MCP tool approval question), NONBLOCK, DUP (two questions with one text), RESOLVE (Codex stops waiting)
+    const w = au[1]
+    const opt = (l) => ({ label: l, description: '' })
+    const mcp = /\bMCP\b/.test(w)
+    if (mcp) note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'mcpToolCall', id: `mcp-${t.id}`, server: 'demo', tool: 'echo', status: 'inProgress', arguments: { text: 'hi' } } })
+    const q = mcp ? [{ id: `mcp_tool_call_approval_${t.id}`, header: 'Approve app tool call?', question: 'Allow the demo MCP server to run tool "echo"?', isOther: false, isSecret: false, options: [opt('Allow'), opt('Allow for this session'), opt("Allow and don't ask me again")] }]
+      : [{ id: 'db', header: 'Database', question: w.trim(), isOther: true, isSecret: /SECRET/.test(w), options: /FREE/.test(w) ? null : [opt('Postgres'), opt('SQLite')] }, ...(/DUP/.test(w) ? [{ id: 'db2', header: 'Database', question: w.trim(), isOther: true, isSecret: false, options: [opt('Postgres'), opt('SQLite')] }] : [])]
+    const rid = nextId // the id ask() is about to use
+    if (/RESOLVE/.test(w)) setTimeout(() => note('serverRequest/resolved', { threadId: thread, requestId: rid }), 300)
+    const r = await ask('item/tool/requestUserInput', { ...base, itemId: mcp ? `mcp-${t.id}` : `q-${t.id}`, isBlocking: !/NONBLOCK/.test(w), autoResolutionMs: null, questions: q })
+    log({ answers: r.answers })
+    msg('m1', `Got ${JSON.stringify(r.answers)}`); usage(); return done('completed')
+  }
   const sh = /(SHELL|ESCALATE):[ \t]*(.+)/.exec(text)
   const reason = /REASON:[ \t]*(.+)/.exec(text)?.[1].trim() ?? null
   const pa = /PATCH:[ \t]*([^=\s]+)=(.*)/.exec(text)

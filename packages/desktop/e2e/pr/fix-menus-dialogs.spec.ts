@@ -32,7 +32,7 @@ test('model picker: bounded, above the composer, plain words, Esc closes', async
   await expect(pop).toBeVisible()
   await page.waitForTimeout(300)
   const m = await pop.evaluate((e) => { const r = e.getBoundingClientRect(); const c = document.querySelector('.composer')!.getBoundingClientRect(); return { w: r.width, h: r.height, gap: c.top - r.bottom, radius: getComputedStyle(e).borderTopLeftRadius } })
-  expect(m.w).toBeLessThanOrEqual(420)
+  expect(m.w).toBeLessThanOrEqual(560) // 420 + the effort column (#1076)
   expect(m.h).toBeLessThanOrEqual(360)
   expect(m.gap).toBeGreaterThanOrEqual(0) // not over the composer
   expect(m.radius).toBe('16px')
