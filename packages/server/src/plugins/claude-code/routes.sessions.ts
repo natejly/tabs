@@ -20,7 +20,7 @@ import { buildReport } from './report.js'
 import { ownerGive, ownerTake } from './control.js'
 import { ownerSendWith } from './routes.attach.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
-import { resume, steer, stop } from './runner.js'
+import { dropJobFiles, resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
@@ -165,7 +165,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Resume, true)
     get(c.req.param('id'))
-    const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
+    const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm, undefined, { from: 'owner' })
     return r ? c.json(r) : c.json(pub(get(c.req.param('id'))))
   })
   app.post('/api/claude-code/sessions/:id/refresh', async (c) => {
@@ -200,6 +200,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
     dropAll(ctx, s.id)
+    dropJobFiles(ctx, s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     dropFromIndex(ctx, s.id)
     return c.json({ ok: true })

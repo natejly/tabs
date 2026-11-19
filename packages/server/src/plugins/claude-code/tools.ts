@@ -96,7 +96,7 @@ async function deliver(c: ToolCtx, s: Rec, text: string, attachmentIds: string[]
   const extra = assemble(s.engine, items, [], c.t.agent.name || 'A Bot')
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
     if (extra) throw new Error('Not sent: the session has closed and cannot take attachments. Send the words alone to wake it, then attach.')
-    const r = await resume(c.ctx, s.id, text)
+    const r = await resume(c.ctx, s.id, text, undefined, undefined, { from: 'bot', botId: c.t.agent.id })
     if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
     return `Resumed "${s.title}" with the message (it had finished and closed). The owner is notified when it ends.`
   }

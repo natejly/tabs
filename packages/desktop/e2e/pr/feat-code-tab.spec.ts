@@ -1,6 +1,9 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // PR 1.6: a coding session is a `code` tab (the attached terminal): watch-only until Take over, header with Stop and Open in editor, and the chat card's Open.
 // The session, its terminal and the stop route are STUBBED at fetch (no real claude, no PTY); the pty stream is down, so the tab polls.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-code-tab'
@@ -8,6 +11,9 @@ const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-code-tab'
 test('the card’s Open shows the session as a watch-only tab; Take over lets typing through, Done takes it back, Stop stops it', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only
+  await page.reload() // the page reads Dev mode at load
+  await page.locator('.rail').waitFor()
   await page.evaluate(({ agentId, sessionId }) => {
     window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never
     const w = window as unknown as { __sent: string[]; __stops: number }
