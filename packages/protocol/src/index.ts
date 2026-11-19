@@ -2448,7 +2448,7 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
-import type { CodeControl, CodeControlChanged } from './codeSession.js'
+import type { CodeAttachmentRef, CodeControl, CodeControlChanged, CodeGoal } from './codeSession.js'
 export interface CodeSession {
   id: string
   agentId: string
@@ -2465,6 +2465,8 @@ export interface CodeSession {
   engine?: CodeEngineId
   /** Who may drive it (codeSession.ts). Missing = the starting Bot; read through controlOf. */
   control?: CodeControl
+  /** The pinned session goal (codeSession.ts): native on Claude Code and Codex, re-sent as context each message elsewhere. */
+  goal?: CodeGoal
   /** From the SDK init message (OpenCode: its session id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
@@ -2501,7 +2503,7 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }
-    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system'; botId?: string }
+    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system'; botId?: string; /** Files sent with this message (their bytes live in the session's attachment folder). */ attachments?: CodeAttachmentRef[] }
   )
 export interface CodeMergeJob {
   id: string

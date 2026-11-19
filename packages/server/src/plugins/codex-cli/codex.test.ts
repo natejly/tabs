@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { engineFor, pickEngine } from '../claude-code/engines.js'
+import { assemble } from '../claude-code/attachmap.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
 import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
@@ -236,6 +237,28 @@ t('steering starts a new turn; stop then resume continues the same Codex thread'
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
   assert.equal(x.get(id).sdkSessionId, thread)
   assert.ok(lines().some((l) => l['thread/resume']?.cwd === x.proj))
+})
+
+t('attachments and /goal reach Codex in its own shapes: an image item with a data URL, thread/goal/set and thread/goal/clear (never a prompt)', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('0000000049454e44ae426082', 'hex')])
+  const extra = assemble('codex', [{ meta: { id: 'a'.repeat(32), sessionId: id, name: 'p.png', kind: 'image', mime: 'image/png', size: png.length, createdAt: 1, by: 'owner' }, bytes: png }], [])
+  const turns = x.get(id).turns
+  await steer(x.ctx, id, 'what is in this', 'now', undefined, undefined, undefined, extra)
+  await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 30_000)
+  const withImage = lines().find((l) => Array.isArray(l.input))!
+  assert.deepEqual(withImage.input.map((i: { type: string }) => i.type), ['text', 'image'])
+  assert.match(withImage.input[1].url, /^data:image\/png;base64,/)
+  await steer(x.ctx, id, '/goal all tests pass')
+  await waitFor(() => lines().some((l) => l['thread/goal/set']), 20_000)
+  assert.deepEqual(lines().find((l) => l['thread/goal/set'])!['thread/goal/set'], { threadId: x.get(id).sdkSessionId, objective: 'all tests pass', status: 'active', origin: 'user' })
+  await waitFor(() => x.get(id).state === 'idle', 30_000)
+  assert.ok(!lines().some((l) => l.turn === '/goal all tests pass'), 'the slash command is not sent to the model as text')
+  await steer(x.ctx, id, '/goal clear')
+  await waitFor(() => lines().some((l) => l['thread/goal/clear']), 20_000)
+  assert.equal(lines().find((l) => l['thread/goal/clear'])!['thread/goal/clear'].origin, 'user')
+  await waitFor(() => x.get(id).state === 'idle', 30_000)
 })
 
 t('a failed turn ends with its message and the sign-in hint', async (x) => {

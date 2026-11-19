@@ -1,4 +1,4 @@
-import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, type CodeEvent, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
@@ -16,6 +16,7 @@ import { phaseChip } from '../cardModel'
 import { usd } from '../text'
 import { tabApi } from './api'
 import { CodeComposer } from './Composer'
+import { GoalLine } from './ComposerExtras'
 import { headerActions, secondaryViews } from './index'
 import { approvalView, controlView, needsYou, phaseOf, queueAfter, routeMissing } from './model'
 import { Transcript } from './Transcript'
@@ -131,7 +132,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth about who drives, also after a refusal; the views beside the tab re-read too
   }
   const toggle = () => void act(() => (ctl.action === 'take' ? tabApi.take(id) : tabApi.give(id, ctl.giveTo)), "This server can't hand control over yet, so the tab is read-only.")
-  const send = (text: string, steer: boolean) => act(async () => { const r = await tabApi.send(id, text, steer); if (r.queued) setQueued((q) => q + 1) }, "This server can't take messages from here yet, so the tab is read-only.")
+  const send = (text: string, steer: boolean, extras?: CodeSendExtras) => act(async () => { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1) }, "This server can't take messages from here yet, so the tab is read-only.")
+  const setGoal = (text: string | null) => act(() => tabApi.goal(id, text), "This server can't pin a goal yet.")
   const stop = () => void act(() => codeApi.stop(id), 'Stop is not available.')
   const w = s.waiting
   const header = headerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
@@ -151,6 +153,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.model && <span>{s.model}</span>}
           {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
         </div>
+        {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
         <div className="ct-row ct-ctl">
           <span className="ct-row ct-control" data-testid="ct-control">
             <span className={`ct-driver${ctl.mine ? ' me' : ''}`}>{ctl.label}</span>
@@ -173,7 +176,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript events={events} hideTools={hide} botName={botName} />
+      <Transcript events={events} hideTools={hide} botName={botName} sessionId={id} />
       {s.error && <Banner kind="error">{s.error}</Banner>}
       {needsYou(s) && w && (
         <div className="ct-ask">
@@ -182,7 +185,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
-      <CodeComposer s={s} ctl={ctl} queued={queued} busy={busy} readOnly={noControl} onSend={send} />
+      <CodeComposer s={s} ctl={ctl} queued={queued} busy={busy} readOnly={noControl} onSend={send} onGoal={setGoal} />
     </div>
   )
 }
