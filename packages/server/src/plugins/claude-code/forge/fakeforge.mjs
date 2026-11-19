@@ -17,7 +17,9 @@ const fail = (msg, code = 1) => { process.stderr.write(`${msg}\n`); process.exit
 const key = (r) => r.replace(/[/:]/g, '_')
 const is = (...w) => w.every((x, i) => a[i] === x)
 
+const created = (url) => { if (has('createfail')) fail('create failed: boom'); out(`${url}\n`) }
 if (name === 'glab') {
+  if (is('mr', 'create')) created('https://gitlab.example.com/o/r/-/merge_requests/9')
   if (is('--version')) out('glab 1.0.0 (fake)\n')
   if (is('auth', 'status')) { if (has('signedout')) fail('x not logged in; run: glab auth login'); out('Logged in\n') }
   if (is('mr', 'view')) {
@@ -27,6 +29,7 @@ if (name === 'glab') {
   }
 }
 if (name === 'az') {
+  if (is('repos', 'pr', 'create')) out('{"pullRequestId":9}')
   if (is('version')) out('{"azure-cli":"0.0"}\n')
   if (is('extension', 'show')) { if (has('noext')) fail("The extension azure-devops is not installed."); out('') }
   if (is('account', 'show')) { if (has('signedout')) fail("Please run 'az login' to setup account."); out('') }
@@ -42,6 +45,7 @@ if (name === 'az') {
   }
 }
 if (name === 'tea') {
+  if (is('pulls', 'create')) created('https://git.example.com/o/r/pulls/9')
   if (is('--version')) out('tea 0.0.0 (fake)\n')
   if (is('login', 'list')) { if (has('signedout')) out('[]'); out(has('logins.json') ? read('logins.json') : '[{"name":"x","url":"https://git.example.com","user":"u","default":true}]') }
   if (is('pulls', 'list')) { if (has('offline')) fail('dial tcp: lookup git.example.com: no such host'); out(has('tealist.json') ? read('tealist.json') : '[]') }
