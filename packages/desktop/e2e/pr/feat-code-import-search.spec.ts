@@ -160,7 +160,7 @@ test('red team: a Bot offers sessions by card and never sees them; a phone canno
   const proj = join(IMPORT_HOME, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-')); mkdirSync(proj, { recursive: true })
   const CARD = 'dddddddd-1111-4222-8333-000000000004'
   writeFileSync(join(proj, `${CARD}.jsonl`), jl({ type: 'user', cwd, gitBranch: 'main', timestamp: '2026-11-11T09:00:00Z', message: { role: 'user', content: 'Secret-titled earlier session for the card' } }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] } }))
-  writeFileSync(env.fakeScript, JSON.stringify({ offer: { match: 'zz-offer', tool: 'code_import', input: { repo: 'imp-repo-card' } } }))
+  writeFileSync(env.fakeScript, JSON.stringify({ offer: { match: 'zz-offer', tool: 'code', input: { action: 'import', repo: 'imp-repo-card' } } }))
   await openBotChat(page, 'Throwaway')
   await showChat(page)
   const box = page.locator('.composer textarea')
