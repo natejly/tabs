@@ -376,7 +376,7 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await page.locator('body').click({ position: { x: 600, y: 600 } })
   await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
-  await page.getByRole('button', { name: 'Collapse chat' }).click() // the window has its own collapse control (no scrim: the page stays usable)
+  await page.keyboard.press(`${MOD}+j`) // ⌘J folds it again (the window's corner button is Pin open)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
   await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()

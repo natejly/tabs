@@ -3,6 +3,7 @@ import { engineLabel } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { notifyError, useApp } from '../../../context'
 import { Icon } from '../../../components/icons'
+import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, openItem } from '../../../lib/stage'
 import { Button, EmptyState, Skeleton, useNow } from '../../../ui'
@@ -11,12 +12,12 @@ import { ImportPane } from './ImportPane'
 import { group, LIST_STATE, snippetParts, stateOf } from './model'
 import './sessions.css'
 
-/** Open a coding session as its own tab (⌘-click opens it beside). */
-export const openCode = (s: Pick<CodeSession, 'id' | 'title' | 'agentId'>, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, s.agentId), beside ? { beside: true } : {})
+/** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
+export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
 
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' ? 'ready' : 'ended' }
 
-/** The Stage's Sessions list (the thread list): every coding session grouped by project, state, branch and engine, pin and settle on each row, a search box, and the import entry. */
+/** The Stage's Sessions list (the thread list): the coding composer on top (a start opens that session's tab), then every coding session grouped by project, state, branch and engine, pin and settle on each row, a search box, and the import entry. */
 export function SessionsPanel({ agent }: { agent: Agent }) {
   const { toast } = useApp()
   const now = useNow(30_000)
@@ -48,7 +49,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     const st = stateOf(s)
     return (
       <li key={s.id} className="item-col pane-tile ss-tile" data-pinned={s.pinnedAt ? '' : undefined}>
-        <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} onClick={(e) => openCode(s, e.metaKey || e.ctrlKey)}>
+        <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} onClick={(e) => openCode(s, agent.id, e.metaKey || e.ctrlKey)}>
           <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
           <span className="ss-main">
             <span className="truncate item-title" title={s.title}>{s.title}</span>
@@ -64,9 +65,10 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     )
   }
 
-  if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s) }} />
+  if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s, agent.id) }} />
   return (
     <div className="ss" data-testid="sessions-panel">
+      <CodingComposer onStarted={(item) => { openItem(itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} />
       <div className="ss-top">
         <input className="input" type="search" placeholder="Search sessions" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
         <Button variant="secondary" size="sm" icon="arrowIn" data-testid="sessions-import" onClick={() => setImporting(true)}>Import from Claude Code / Codex</Button>
@@ -79,7 +81,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <ul className="list compact">
             {hits.map((h) => (
               <li key={h.sessionId} className="item-col pane-tile">
-                <Button variant="ghost" className="pane-row ss-row ss-hit" data-session={h.sessionId} onClick={(e) => { const s = byId.get(h.sessionId); if (s) openCode(s, e.metaKey || e.ctrlKey) }}>
+                <Button variant="ghost" className="pane-row ss-row ss-hit" data-session={h.sessionId} onClick={(e) => { const s = byId.get(h.sessionId); if (s) openCode(s, agent.id, e.metaKey || e.ctrlKey) }}>
                   <span className="ss-main">
                     <span className="truncate item-title" title={h.title}>{h.title}</span>
                     <span className="hint truncate">{[label(h.repoId), h.branch, formatRelative(h.at, now)].filter(Boolean).join(' · ')}</span>
@@ -91,7 +93,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           </ul>
         </section>
       )}
-      {!hits && list !== null && !g.groups.length && !g.settled.length && (q.trim() ? <EmptyState title="No sessions match" /> : <EmptyState title="No coding sessions yet." desc="Your Bot starts them from chat. Import the ones you already ran in a terminal." />)}
+      {!hits && list !== null && !g.groups.length && !g.settled.length && (q.trim() ? <EmptyState title="No sessions match" /> : <EmptyState title="No coding sessions yet." desc="Start one above, or ask your Bot in chat. Import the ones you already ran in a terminal." />)}
       {!hits && g.groups.map((x) => (
         <section key={x.repoId} className="pane-section ss-group" aria-label={x.label} data-testid="sessions-group">
           <h3 className="pane-title ss-title"><Icon name="folder" size={13} /><span className="truncate">{x.label}</span><span className="hint">{x.rows.length}</span></h3>
