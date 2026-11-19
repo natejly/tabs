@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
@@ -16,6 +16,7 @@ import { phaseChip } from '../cardModel'
 import { usd } from '../text'
 import { tabApi } from './api'
 import { CodeComposer } from './Composer'
+import { GoalLine } from './ComposerExtras'
 import './GitActions'
 import { Participants } from './Participants'
 import { headerActions, secondaryViews } from './index'
@@ -170,7 +171,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     setBusy(true); setErr(null)
     try { await fn(); return true } catch (e) { setErr(errText(e)); return false } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth, also after a refusal; the views beside the tab re-read too
   }
-  const send = (text: string, steer: boolean) => act(async () => { const r = await tabApi.send(id, text, steer); if (r.queued) setQueued((q) => q + 1) })
+  const send = (text: string, steer: boolean, extras?: CodeSendExtras) => act(async () => { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1) })
+  const setGoal = (text: string | null) => act(() => tabApi.goal(id, text))
   const stop = () => void act(() => codeApi.stop(id))
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && (!x.devOnly || devMode)) // Terminal is Dev mode only
   keyAct.current = (k) => {
@@ -204,6 +206,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
         </div>
         {(s.continuedOn || s.continuedFrom || s.forkedFrom) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
+        {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
         <div className="ct-row ct-ctl">
           <Participants s={s} agents={agents} busy={busy} onAdd={(b) => void act(() => tabApi.addBot(id, b))} onRemove={(b) => void act(() => tabApi.removeBot(id, b))} />
           <span className="ct-actions">
@@ -224,7 +227,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript events={events} hideTools={hide} botName={botName} session={s} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} forkTurns={ckpts} onForkTurn={(n) => void handoff(() => tabApi.fork(id, n))} />
+      <Transcript events={events} hideTools={hide} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} forkTurns={ckpts} onForkTurn={(n) => void handoff(() => tabApi.fork(id, n))} />
       {s.error && <Banner kind="error">{s.error}</Banner>}
       {needsYou(s) && w && (
         <div className="ct-ask">
@@ -237,7 +240,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       <Todos todos={todos} />
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
-        : <CodeComposer s={s} queued={queued} busy={busy} onSend={send} />}
+        : <CodeComposer s={s} queued={queued} busy={busy} onSend={send} onGoal={setGoal} />}
     </div>
   )
 }
