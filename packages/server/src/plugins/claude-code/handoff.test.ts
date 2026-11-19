@@ -107,7 +107,7 @@ function h(name: string, fn: (x: X) => Promise<void>): void {
     const app = createApp(ctx, 'tok')
     try {
       const s = await create(ctx, { agentId, source: 'user', repoId: 'r1', prompt: 'Add a hello route', title: 'Hello route', branch: 'hello', origin: 'agent' }) as Rec
-      await waitFor(() => (events(ctx, s.id).some((e) => e.kind === 'text') ? true : undefined))
+      await waitFor(() => events(ctx, s.id).some((e) => e.kind === 'text'))
       await fn({ ctx, repo, agentId, src: sessions(ctx).get(s.id)!, http: async (p, method = 'GET', body, token = 'tok') => app.request(`/api/claude-code${p}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }) })
     } finally {
       for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {})
@@ -124,7 +124,7 @@ h('continue on: same worktree and branch, old ends cleanly and links to the new 
   const old = sessions(x.ctx).get(x.src.id)!
   assert.equal(n.cwd, x.src.cwd); assert.equal(n.branch, 'hello'); assert.equal(n.madeWt, x.src.madeWt); assert.deepEqual(n.ship, x.src.ship)
   assert.equal(n.engine, 'codex'); assert.equal(n.model, 'gpt-5.5'); assert.equal(n.title, x.src.title)
-  assert.equal(old.live, false); assert.equal(old.state, 'stopped')
+  assert.equal(!!old.live, false); assert.equal(old.state, 'stopped')
   assert.equal(old.continuedOn?.sessionId, n.id); assert.equal(old.continuedOn?.engine, 'codex')
   assert.equal(n.continuedFrom?.sessionId, old.id); assert.equal(n.continuedFrom?.engine, 'claude-code')
   assert.ok(fs.existsSync(x.src.cwd), 'no worktree cleanup'); assert.match(g(x.repo, 'branch', '--list', 'hello'), /hello/)

@@ -286,8 +286,8 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
   const undo = async (): Promise<void> => { await git(repo.path, ['worktree', 'remove', made.path]).then(() => git(repo.path, ['branch', '-d', made.branch])).catch(() => {}) } // plain, unforced: git refuses anything it could lose
   try {
     if (ckpt) await restoreTree(made.path, head, ckpt)
-    const base = src.ship?.base ? { base: src.ship.base, ...(src.ship.baseSha ? { baseSha: src.ship.baseSha } : {}), hasOrigin: src.ship.mode === 'pr' || !/no origin/i.test(src.ship.why ?? '') } : await resolveBase(repo.path, repo.base)
-    const ship = await resolveShip({ freshBranch: true, hasOrigin: base.hasOrigin, base: base.base, baseSha: base.sha ?? (base as { baseSha?: string }).baseSha, cwd: made.path, forge: repo.forge }) // never authorised: a push from the fork asks the owner
+    const base: { base: string; sha?: string; hasOrigin: boolean } = src.ship?.base ? { base: src.ship.base, ...(src.ship.baseSha ? { sha: src.ship.baseSha } : {}), hasOrigin: src.ship.mode === 'pr' || !/no origin/i.test(src.ship.why ?? '') } : await resolveBase(repo.path, repo.base)
+    const ship = await resolveShip({ freshBranch: true, hasOrigin: base.hasOrigin, base: base.base, baseSha: base.sha, cwd: made.path, forge: repo.forge }) // never authorised: a push from the fork asks the owner
     const rec: Rec = { ...fresh(src, to, by), id: uid(), title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), ...startHeld(src, by.origin === 'user', false), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) } }
     let evs = events(ctx, src.id, 0, 5000)
     if (o.turn !== undefined) evs = eventsThroughTurn(evs, o.turn)
