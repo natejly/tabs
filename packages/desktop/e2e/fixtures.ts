@@ -29,6 +29,11 @@ process.env.BOATHOUSE_CURSOR_HOME = CURSOR_HOME
 process.env.FAKE_CURSOR_STATE = join(CURSOR_HOME, 'state') // the fake's sign-in marker and agent store (a session's own HOME is private)
 mkdirSync(process.env.FAKE_CURSOR_STATE, { recursive: true })
 
+/** The owner's native Claude Code and Codex transcript folders, faked: every worker's server (and app) reads sessions to import from here, never from the real ~/.claude or ~/.codex. Specs write their own transcripts into it. */
+export const IMPORT_HOME = mkdtempSync(join(tmpdir(), 'import-e2e-'))
+process.env.CLAUDE_CONFIG_DIR = join(IMPORT_HOME, '.claude')
+process.env.CODEX_HOME = join(IMPORT_HOME, '.codex')
+
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark'; keys: boolean }
 const here = dirname(fileURLToPath(import.meta.url))
 const desktopDir = join(here, '..')

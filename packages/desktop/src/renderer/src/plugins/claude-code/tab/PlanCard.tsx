@@ -41,7 +41,7 @@ export function PlanCard({ s, row, text, askId, onDone }: { s: CodeSession; row?
   }
   const lab = LABEL[status]
   return (
-    <section className={`ct-plan ${status}`} data-testid="ct-plan" data-status={status} aria-label="Proposed plan">
+    <section className={`ct-plan ct-askroot ${status}`} data-testid="ct-plan" data-status={status} aria-label="Proposed plan" tabIndex={-1} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canAnswer && mode === 'read' && !busy && !cut) { e.preventDefault(); void answer('accept') } }}>
       <header className="ct-plan-head">
         <strong className="truncate">Plan</strong>
         <Chip tone={lab.tone}>{lab.text}</Chip>

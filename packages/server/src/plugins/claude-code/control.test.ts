@@ -173,7 +173,7 @@ t('take run: refused without the approved class when the owner holds; with it th
 
 t('the code tool and status expose the new enum values, wait and timeout', async (x) => {
   const [code, status] = ['code', 'code_status'].map((n) => x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === n)!)
-  assert.deepEqual((code.properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'take', 'give'])
+  assert.deepEqual((code.properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'take', 'give', 'import'])
   assert.deepEqual((status.properties.wait as { enum: string[] }).enum, ['any', 'all'])
   assert.equal(status.readOnly, true)
   assert.equal(status.poll, true)
