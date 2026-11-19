@@ -46,7 +46,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   const pins: { name: PanelName; icon: IconName }[] = [
     { name: 'Details', icon: 'info' },
     ...((hasComputer && boxExists(box.state)) || sessions.length > 0 ? [{ name: 'Computer' as const, icon: 'computer' as const }] : []),
-    ...(bot && codingOn ? [{ name: 'Sessions' as const, icon: 'tasks' as const }] : []),
+    ...(bot && codingOn ? [{ name: 'Sessions' as const, icon: 'code' as const }] : []),
     { name: 'Library', icon: 'library' },
   ]
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
