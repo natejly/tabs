@@ -218,7 +218,9 @@ const readWrites = (name: string, a: string[]): boolean => {
     : name === 'uniq' ? ops.length > 1
     : name === 'tree' ? a.some((x) => /^-[a-zA-Z]*o$/.test(x))
     : name === 'date' ? a.some((x) => /^(-s|--set)(=|$)/.test(x))
-    : name === 'hostname' ? ops.length > 0 : false
+    : name === 'hostname' ? ops.length > 0
+    : name === 'printf' ? a.some((x) => /^-[a-zA-Z]*v/.test(x)) // printf -v assigns a variable
+    : false
 }
 const WRITE_CMDS = new Set(['cp', 'mv', 'mkdir', 'touch', 'ln', 'tee', 'truncate', 'rm', 'rmdir', 'chmod', 'chown', 'chgrp'])
 const RUNNERS = new Set(['tsc', 'vitest', 'jest', 'eslint', 'prettier', 'playwright', 'pytest', 'mypy', 'ruff', 'black', 'tox', 'swiftlint', 'swiftformat', 'xcodegen', 'biome', 'tsx', 'turbo', 'nx', 'vite', 'next', 'webpack', 'esbuild', 'rollup', 'node:test'])
@@ -228,6 +230,8 @@ const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
 const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
 const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
 const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|GH_HOST|GH_REPO|GH_ENTERPRISE_TOKEN|GITLAB_HOST|GL_HOST|GITLAB_URI|GITLAB_TOKEN|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
+/** Builtins that assign a shell variable from their operands (printf -v is handled on its own). */
+const ASSIGN_BUILTINS = new Set(['declare', 'typeset', 'local', 'readonly', 'read', 'mapfile', 'readarray', 'getopts', 'let'])
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const name0 = (a: string[]): string => path.basename(a[0] ?? '')
 const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout'])
@@ -344,6 +348,9 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (name0(a) === 'export' || ((name0(a) === 'declare' || name0(a) === 'typeset') && a.slice(1).some((x) => /^-[a-zA-Z]*x/.test(x)))) { // `export PATH=.`, `declare -x GH_HOST=x`: the same variables, set for the rest of the shell
     if (a.slice(1).some((x) => !x.startsWith('-') && BAD_ENV.test(`${x.split('=')[0]}=`))) return Q('exports an environment variable that can run code or redirect a CLI')
   }
+  const set = (n: string): boolean => BAD_ENV.test(`${n.replace(/\[.*$/, '').split('=')[0]}=`) // the variable a builtin assigns, array index and value dropped
+  if (name0(a) === 'printf') { const k = a.findIndex((x) => /^-[a-zA-Z]*v/.test(x)); if (k > 0 && (/^-v./.test(a[k]!) ? set(a[k]!.slice(2)) : set(a[k + 1] ?? ''))) return Q('printf -v sets an environment variable that can run code or redirect a CLI') }
+  if (ASSIGN_BUILTINS.has(name0(a)) && a.slice(1).some((x) => !x.startsWith('-') && set(x))) return Q(`${name0(a)} sets an environment variable that can run code or redirect a CLI`) // read -r HOME, mapfile PATH, declare HOME=x ...
   const name = path.basename(a[0]!), args = a.slice(1)
   const rm = name === 'rm' ? args.filter((x) => !x.startsWith('-')) : []
   if (name === 'rm') {
