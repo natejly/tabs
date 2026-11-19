@@ -120,6 +120,7 @@ async function handle(m) {
     case 'model/list': return reply({ data: [{ id: 'fake-codex-1', model: 'fake-codex-1', displayName: 'Fake Codex 1', hidden: false, isDefault: true }], nextCursor: null })
     case 'thread/start': case 'thread/resume': case 'thread/fork':
       if (badMcp && p.config?.mcp_servers?.[badMcp]) { const n = badMcp; badMcp = undefined; log({ rejected: n }); return send({ id: m.id, error: { code: -32600, message: `failed to load configuration: invalid transport\nin \`mcp_servers.${n}\`\n` } }) }
+      if (m.method !== 'thread/start' && p.threadId === 'thr-gone') return send({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id thr-gone' } }) // a thread Codex no longer has
       thread = m.method === 'thread/resume' ? p.threadId : `thr-${m.method === 'thread/fork' ? 'fork-' : ''}${Date.now().toString(36)}`
       cwd = p.cwd ?? cwd
       rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
