@@ -34,6 +34,7 @@ const boot = async (page: Page, fail = false) => {
   await stub(page, fail)
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i') // the top rail's pinned panels are the Stage's
 }
 const pin = (page: Page) => page.locator('.top-rail [data-pin="sessions"]')
 
@@ -50,7 +51,7 @@ test('Sessions panel: coding icon, composer on top, Enter starts a session and o
   await expect(nt).toBeVisible()
   await expect(nt.getByRole('radio', { name: 'Coding session' })).toHaveCount(0)
   await expect(nt.getByRole('radiogroup', { name: 'New tab mode' })).toHaveCount(0)
-  await expect(nt.getByTestId('omnibox').or(nt.getByRole('combobox', { name: 'Search or type an address' }))).toBeVisible()
+  await expect(nt.getByTestId('omnibox')).toBeVisible()
   await shot('1-newtab')
 
   await expect(pin(page).locator('svg path[d^="M5.5 4.5 2 8"]')).toHaveCount(1) // the </> glyph, not the checklist

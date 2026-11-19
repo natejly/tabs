@@ -10,7 +10,7 @@ import { expect, test } from '../fixtures'
 test.use({ keys: false })
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/newtab-code'
 // the composer is at the top of the Bot's Sessions panel
-const openComposer = async (page: Page) => { await page.locator('.top-rail [data-pin="sessions"]').click(); await expect(page.getByTestId('ncs').or(page.getByTestId('ncs-empty'))).toBeVisible() }
+const openComposer = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i'); await page.locator('.top-rail [data-pin="sessions"]').click(); await expect(page.getByTestId('ncs').or(page.getByTestId('ncs-empty'))).toBeVisible() }
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const mkRepo = (name: string) => {
   const d = join(mkdtempSync(join(tmpdir(), 'cc-ntc-')), name); mkdirSync(d)
