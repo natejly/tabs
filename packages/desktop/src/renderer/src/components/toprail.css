@@ -1,11 +1,9 @@
-/* The top rail (TopRail.tsx): 40px across the window top inside the title-bar row. Empty space drags the window; every control opts out. */
-.top-rail { flex: none; height: 40px; box-sizing: border-box; display: grid; align-items: center; background: var(--rail-glass-bg); -webkit-backdrop-filter: blur(var(--rail-glass-blur)) saturate(var(--rail-glass-sat)); backdrop-filter: blur(var(--rail-glass-blur)) saturate(var(--rail-glass-sat)); -webkit-app-region: drag; position: relative; z-index: 6; grid-template-rows: minmax(0, 1fr); } /* a definite row: the Stage column's height:100% was resolving to its content (48px), so the tabs hung 8px under the rail */
-/* The rail's bottom line is a layer under the tabs, so the active tab can sit over it and join the Stage below. */
-.top-rail::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); pointer-events: none; z-index: 0; }
-/* The chat runs under the rail, so its messages scroll softly behind the glass; the Stage (a page, a panel) starts below it. */
-.cs-chat { margin-top: -40px; }
-.cs-chat .transcript.transcript { padding-top: 56px; scroll-padding-top: 56px; }
-html[data-rail-hidden] .top-rail { padding-left: calc(var(--rail-btn-x) + 28px + var(--s-3)); } /* the traffic lights sit over the window corner when the sidebar is hidden */
+/* The top rail (TopRail.tsx): the window row's content, portalled into #top-rail-slot (App.tsx). It sits on the frame, right of the traffic lights and the sidebar toggle. Empty space drags the window; every control opts out. */
+.top-rail { flex: none; height: 40px; box-sizing: border-box; display: grid; align-items: center; -webkit-app-region: drag; position: relative; z-index: 6; grid-template-rows: minmax(0, 1fr); } /* a definite row: the Stage column's height:100% was resolving to its content (48px), so the tabs hung 8px under the rail */
+/* The row is above the panel now, not over the chat: the transcript starts with a normal top pad. */
+.cs-chat .transcript.transcript { padding-top: var(--s-4); scroll-padding-top: var(--s-4); }
+/* The first column clears the lights + toggle (--lead-end) when the sidebar is too narrow to; the main panel's inner left edge is --rail-live-w + 9px (8px margin, 1px border). */
+.top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2) - 1px)); }
 .top-rail button, .top-rail input, .top-rail [role='tab'], .top-rail .bs-tab, .top-rail .bs-list { -webkit-app-region: no-drag; } /* a tab drags as a tab (reorder, hand off), never as the window */
 .tr-chat { min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
 .tr-chat.left { justify-content: flex-start; }

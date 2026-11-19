@@ -11,10 +11,9 @@ body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their o
 
 /* ---------- three surfaces: frame, inset page panel, cards ---------- */
 .app { position: relative; background: var(--glass-rail-bg); }
-.app::before { content: ''; position: absolute; z-index: 0; top: 0; left: 0; right: 0; height: var(--s-2); -webkit-app-region: drag; } /* drag strip above the inset panel */
 .rail { border-right: 0; background: transparent; }
 .main {
-  margin: var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-panel);
+  margin: 0 var(--s-2) var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-panel); /* the window row is above it */
   background: var(--bg); overflow: hidden; box-shadow: none;
 }
 html.vibrant .main { background: var(--bg); }
@@ -132,10 +131,14 @@ button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-ra
 html[data-rail-hidden] .rail { width: 0 !important; overflow: hidden; visibility: hidden; }
 html[data-rail-anim] .rail { transition: width var(--dur-hover) var(--ease-out); }
 html[data-rail-anim][data-rail-hidden] .rail { transition: width var(--dur-hover) var(--ease-out), visibility 0s var(--dur-hover); }
-html { --traffic-inset: 14px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 29px; } /* the top rail's centre (main/frame.ts TOP_RAIL_CENTRE): lights, this button and the Bot pill share it */
+html { --traffic-inset: 14px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 20px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
 html[data-mac] { --rail-btn-x: calc(var(--traffic-inset) + 54px + var(--s-3)); } /* right of the 54px traffic-light cluster, one normal gap, on the same row */
-html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the left gutter */
-.rail-reveal { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); /* 28px button centred on the top rail, like the Bot pill and the traffic lights */ left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
+html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the leading controls slide to the inset */
+html[data-rail-hidden] { --rail-live-w: 0px !important; }
+/* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
+.window-row { flex: none; position: relative; z-index: 6; height: 40px; box-sizing: border-box; padding: 0 calc(var(--s-2) + 1px) 0 calc(var(--rail-live-w) + var(--s-2) + 1px); display: flex; -webkit-app-region: drag; }
+#top-rail-slot { flex: 1; min-width: 0; display: flex; }
+#top-rail-slot > .top-rail { flex: 1; min-width: 0; }
+.app-body { flex: 1; min-height: 0; display: flex; }
+.rail-reveal { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
 .rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
-/* Headers clear the button (and the lights) instead of sitting under them. */
-html[data-rail-hidden] :is(.chat-bar) { padding-left: calc(var(--rail-btn-x) + 27px); }
