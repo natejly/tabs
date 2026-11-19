@@ -97,7 +97,11 @@ test('the coding tab shows one dev-server chip and a pages chip that fronts the 
   await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).live, { timeout: 20_000 }).toBe(false)
   for (const name of [`Close tab 127.0.0.1:${port}`, 'Close tab <b>Bold</b> Session page']) {
     const x = page.getByRole('button', { name, exact: true })
-    if (await x.count()) await x.click()
+    if (await x.count()) {
+      await x.click()
+      const stop = page.getByRole('button', { name: 'Stop and close' }) // the Bot still shows as working in this page: closing asks first
+      if (await stop.isVisible({ timeout: 1000 }).catch(() => false)) await stop.click()
+    }
   }
   await expect(page.getByRole('tab', { name: /127\.0\.0\.1|Session page/ })).toHaveCount(0, { timeout: 15_000 })
   await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview' && w.getURL().includes('127.0.0.1')).length), { timeout: 15_000 }).toBe(0)
