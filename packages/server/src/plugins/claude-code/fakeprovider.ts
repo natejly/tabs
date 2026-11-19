@@ -26,7 +26,10 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       const c = (m.message as { content?: unknown }).content
       const t = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b as { text?: string }).text ?? '').join('') : ''
       if (m.priority === 'now') push(done()) // a steer: like the CLI, the turn in flight is aborted with a result of its own, then the steer is answered
-      push(say(`Fake session got: ${t}`))
+      const sent = Array.isArray(c) ? c.map((b) => (b as { type?: string }).type).filter((k) => k && k !== 'text') : [] // pictures and PDFs that came with the words (attachmap.ts)
+      push(say(`Fake session got: ${t.replace(/</g, '\u2039')}${sent.length ? ` [attached: ${sent.join(', ')}]` : ''}`))
+      const g = /^\/goal (.+)$/s.exec(t.trim()) // Claude Code's own /goal reports the goal it keeps with an active_goal message
+      if (g) push({ ...base, type: 'active_goal', value: /^clear$/i.test(g[1]!) ? null : { condition: g[1]!, iterations: 0, set_at: Date.now(), tokens_at_start: 0 } } as unknown as SDKMessage)
       if (!/needs approval/i.test(t)) push(done())
       if (/needs approval/i.test(t) && options?.canUseTool) {
         const r = await options.canUseTool('Write', { file_path: '/etc/hosts', content: 'x' }, { signal: options.abortController!.signal, toolUseID: 'fake-tool' } as never)
