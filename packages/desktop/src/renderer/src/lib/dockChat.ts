@@ -41,3 +41,10 @@ export function resizeBox(start: ChatBox, edges: Edges, dx: number, dy: number, 
   }
   return clampBox({ w, h, b }, bounds)
 }
+
+export const HOVER_OPEN_MS = 120 // the pointer rests on the tab this long before the chat opens
+export const HOVER_GRACE_MS = 300 // a hover-opened chat folds this long after the pointer leaves tab and chat
+
+export type OpenBy = 'hover' | 'click'
+/** Whether leaving the tab and chat folds the chat: only a hover-opened, unpinned one (a click, ⌘J or pin keeps it). */
+export const foldsOnLeave = (by: OpenBy, pinned: boolean): boolean => by === 'hover' && !pinned
