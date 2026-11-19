@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
  * components/BotWebHost.tsx (one per key, mounted for as long as the tab exists, shown wherever the tab's pane is); this is the small store between
  * the host, main's requests and the tab's pane.
  */
-export interface BotWebEntry { key: string; agentId: string; url: string; /** The guest webContents id once mounted: the relay's tab id is `t<this>`. */ wc?: number }
+export interface BotWebEntry { key: string; agentId: string; url: string; /** A Preview tab the Bot opened: a loopback dev server in the `agentpreview:<agentId>` session, not a `persist:bot-` web tab. */ preview?: boolean; /** The guest webContents id once mounted: the relay's tab id is `t<this>`. */ wc?: number }
 /** Where a page is, read from its own webview (the Bot's feed only knows the tab the Bot last acted on). */
 export interface BotWebPage { url: string; title: string; canBack: boolean; canForward: boolean }
 /** The Bot just clicked or typed here: the element's box in page pixels, drawn as a ring for a moment. `n` makes a repeat on the same box a new act. */

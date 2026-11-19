@@ -24,6 +24,8 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   // Bot's own tabs only (see OWNER_TAB_METHODS): a file into a file input, answer a JS dialog, viewport and colour-scheme emulation.
   'DOM.setFileInputFiles', 'Page.handleJavaScriptDialog', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia',
   'Boathouse.reveal',
+  // Preview tabs (loopback dev servers, partition agentpreview:<agentId>): open or re-point one, and `evaluate` (a script of the Bot's own, run on a preview tab only: main refuses it anywhere else).
+  'Boathouse.openPreview', 'Boathouse.evaluate',
   // Page state main keeps for a Bot's tab: console and failed loads (drained), pending dialog and loading. Never a CDP call into the page, so a blocking alert() cannot hang them.
   'Boathouse.console', 'Boathouse.status', 'Boathouse.resetView',
   // Owner tabs (see OWNER_TAB_METHODS): list what the owner has open (title and address only), take a tab the owner handed over, give it back, open a page in an owner tab, drop every grant of this Bot.
@@ -65,3 +67,31 @@ export interface RelayRequest { id: number; op: 'cdp'; agentId: string; method: 
 export const OWNER_HOLD_MS = 4000
 /** Desktop -> server. `owner-input`: real input from the owner in a Bot's tab (never the Bot's own dispatches). `gone`: a Bot's last tab was closed by the owner, so its session is over. `revoked`: a tab handed to a Bot is no longer driven by it (taken back, closed, left the site, run ended). */
 export type RelayReply = { id: number; ok: true; result?: unknown } | { id: number; ok: false; error: string } | { ev: 'gone'; agentId: string } | { ev: 'revoked'; agentId: string; targetId: string; reason: string } | { ev: 'owner-input'; agentId: string; targetId: string }
+
+// ---- Preview addresses (shared by the server tool and desktop main) ----
+export const PREVIEW_REFUSAL = 'Preview only opens servers on this Mac (localhost, 127.0.0.1 or [::1]). Open other sites in your browser.'
+const PREVIEW_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+/** http on a loopback host, any port, no credentials. Matched on the parsed hostname, so localhost.evil.com and 127.0.0.1.evil.com fail. */
+export function isPreviewOrigin(raw: string): boolean {
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'http:' && PREVIEW_HOSTS.has(u.hostname) && !u.username && !u.password
+  } catch { return false }
+}
+export type PreviewUrl = { ok: true; url: string } | { ok: false; reason: string }
+/** Typed or reported text to a previewable URL. Bare `localhost:3000`, `:3000` and `3000` get http://; 0.0.0.0 (what dev servers print) becomes 127.0.0.1. */
+export function parsePreviewUrl(input: string): PreviewUrl {
+  let s = input.trim()
+  if (/^:?\d{2,5}$/.test(s)) s = `http://localhost:${s.replace(':', '')}`
+  else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i.test(s)) s = `http://${s}`
+  try {
+    const u = new URL(s)
+    if (u.hostname === '0.0.0.0') u.hostname = '127.0.0.1'
+    return isPreviewOrigin(u.href) ? { ok: true, url: u.href } : { ok: false, reason: PREVIEW_REFUSAL }
+  } catch { return { ok: false, reason: PREVIEW_REFUSAL } }
+}
+/**
+ * What a preview grant is keyed by: the host exactly as spelled, with its port (`localhost:3000`). `localhost`, `127.0.0.1` and `[::1]` are three keys on purpose: a different
+ * service can listen on each, so a grant for one never covers another. Null for anything that is not a preview address.
+ */
+export const previewKey = (raw: string): string | null => { try { return isPreviewOrigin(raw) ? new URL(raw).host : null } catch { return null } }
