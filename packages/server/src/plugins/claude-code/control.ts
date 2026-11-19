@@ -61,6 +61,12 @@ export const botTake = (ctx: Ctx, s: Rec, botId: string): CodeControl => change(
 /** A Bot hands the session to the owner (no card: giving up control). */
 export const botGive = (ctx: Ctx, s: Rec): CodeControl => change(ctx, target(ctx, s), { holder: 'owner', since: env.now() }, 'bot')
 
+/** Who drives a session started from another one. A switch keeps the holder; the owner's own fork is theirs to drive; a Bot's fork starts with the Bot. One place, so the control rules change here only. */
+export function startHeld(src: Rec, fromOwner: boolean, keep: boolean): Partial<Rec> {
+  if (keep) return src.control ? { control: src.control } : {}
+  return fromOwner ? { control: { holder: 'owner', since: env.now() } } : {}
+}
+
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
 /** Worktrees a start has claimed but not yet stored: two starts racing for one folder cannot both pass. */
 const reserved = new Set<string>()

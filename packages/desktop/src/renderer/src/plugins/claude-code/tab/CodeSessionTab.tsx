@@ -18,6 +18,7 @@ import { tabApi } from './api'
 import { CodeComposer } from './Composer'
 import { headerActions, secondaryViews } from './index'
 import { approvalView, controlView, needsYou, phaseOf, queueAfter, routeMissing } from './model'
+import { HandoffLinks, HandoffMenu, openSession } from './Handoff'
 import { Transcript } from './Transcript'
 import './tab.css'
 
@@ -83,6 +84,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [busy, setBusy] = useState(false)
   const [hide, setHide] = useState(false)
   const [noControl, setNoControl] = useState(false)
+  const [ckpts, setCkpts] = useState<Set<number>>(new Set()) // turns that have a checkpoint to fork from
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); noEvents.current = false }, [id])
   const live = !!s?.live
@@ -113,6 +115,12 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
   useEffect(() => { if (!live) setQueued(0) }, [live])
+  useEffect(() => { // a turn row offers Fork only when the server holds that turn's checkpoint (a session worktree Boathouse made); nothing otherwise
+    if (!s || s.continuedFrom) return setCkpts(new Set())
+    let off = false
+    void codeApi.checkpoints(id).then((r) => { if (!off) setCkpts(new Set(r.turns.map((t) => t.turn))) }).catch(() => { if (!off) setCkpts(new Set()) })
+    return () => { off = true }
+  }, [id, s?.turns, lastState, !!s?.continuedFrom]) // eslint-disable-line react-hooks/exhaustive-deps
   const hint = s ? `${engineLabel(s)} · ${s.repoId}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
 
@@ -133,6 +141,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const toggle = () => void act(() => (ctl.action === 'take' ? tabApi.take(id) : tabApi.give(id, ctl.giveTo)), "This server can't hand control over yet, so the tab is read-only.")
   const send = (text: string, steer: boolean) => act(async () => { const r = await tabApi.send(id, text, steer); if (r.queued) setQueued((q) => q + 1) }, "This server can't take messages from here yet, so the tab is read-only.")
   const stop = () => void act(() => codeApi.stop(id), 'Stop is not available.')
+  const handoff = (fn: () => Promise<{ sessionId: string } | undefined>, fail: string) => act(async () => { const r = await fn(); if (r) openSession(r.sessionId, s.agentId, `${s.title} (fork)`) }, fail).then(() => undefined)
   const w = s.waiting
   const header = headerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
@@ -151,6 +160,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.model && <span>{s.model}</span>}
           {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
         </div>
+        {(s.continuedOn || s.continuedFrom || s.forkedFrom) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         <div className="ct-row ct-ctl">
           <span className="ct-row ct-control" data-testid="ct-control">
             <span className={`ct-driver${ctl.mine ? ' me' : ''}`}>{ctl.label}</span>
@@ -159,6 +169,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="ct-actions">
             {secondaryViews.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
             {header.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
+            <HandoffMenu s={s} busy={busy} run={handoff} />
             {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
             {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
             <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>
@@ -173,7 +184,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript events={events} hideTools={hide} botName={botName} />
+      <Transcript events={events} hideTools={hide} botName={botName} forkTurns={ckpts} onForkTurn={(n) => void handoff(() => tabApi.fork(id, n), 'Fork is not available.')} />
       {s.error && <Banner kind="error">{s.error}</Banner>}
       {needsYou(s) && w && (
         <div className="ct-ask">

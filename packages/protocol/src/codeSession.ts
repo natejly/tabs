@@ -1,4 +1,4 @@
-import type { CodeSession, CodeSessionState } from './index.js'
+import type { CodeEngineId, CodeSession, CodeSessionState } from './index.js'
 
 /** Who may drive a coding session. The other side reads only. Missing on a record = the Bot that started it (see controlOf). */
 export interface CodeControl { holder: 'bot' | 'owner'; botId?: string; since: number }
@@ -41,3 +41,22 @@ export const wholeCommandShown = (w: { command?: string; detail?: string; detail
 }
 /** What the server answers when the rule above fails. */
 export const OPEN_SESSION_TO_APPROVE = 'Open the session to approve this command'
+
+// ---- switch engine and fork (docs/t3-parity.md rows 7 and 15) ----
+
+/** A link between two sessions: the one a session was continued on, came from, or forked from. Stored on the record, so it survives a restart. */
+export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number }
+
+/** One engine as the "Continue on..." menu lists it: only engines that are installed, turned on and signed in. `models` is the engine's own list (empty = it picks its own). */
+export interface CodeEngineOption { id: CodeEngineId; label: string; models: { id: string; label: string }[]; /** The agent decides what it asks (no enforced Ask first): the tab says so. */ enforcesAsk: boolean }
+export interface CodeEnginesRes { engines: CodeEngineOption[] }
+
+/** POST /api/claude-code/sessions/:id/continue: end this session and start a new one in the same worktree on another engine, seeded with a handoff digest. `prompt` is what to tell it first (default: carry on). */
+export interface CodeContinueReq { engine: CodeEngineId; model?: string; prompt?: string }
+/** POST /api/claude-code/sessions/:id/fork: a new worktree from this session's HEAD (or the end of `turn`, a checkpoint), seeded the same way. The original keeps running. `engine` defaults to the original's. */
+export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: string; prompt?: string }
+/** Both answer the new session's id (the tab opens it). */
+export interface CodeHandoffRes { sessionId: string; session: CodeSession }
+
+/** How long after the owner last wrote to a session a Bot's switch of it needs the owner's card. */
+export const OWNER_RECENT_MIN = 10
