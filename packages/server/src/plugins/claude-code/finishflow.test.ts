@@ -147,6 +147,9 @@ h('saving config is not blocked by a stale repo path, but a newly typed bad path
   const cur = config(x.ctx)
   assert.equal((await put({ ...cur, autoCleanup: false })).status, 200)
   assert.equal(config(x.ctx).autoCleanup, false)
+  assert.equal(config(x.ctx).repos.some((r) => r.trusted), false) // "Trust this project" is off until the owner turns it on
+  assert.equal((await put({ ...cur, repos: cur.repos.map((r, i) => (i === 0 ? { ...r, trusted: true } : r)) })).status, 200)
+  assert.equal(config(x.ctx).repos[0]!.trusted, true) // and the flag survives the save and the read back
   assert.equal((await put({ ...cur, repos: [...cur.repos, { id: 'new', label: 'New', path: path.join(x.fix.dir, 'nope'), base: 'origin/main' }] })).status, 400)
   assert.equal((await put({ ...cur, worktreeLocation: 'folder', worktreeFolder: '/' })).status, 400)
   assert.equal((await put({ ...cur, worktreeLocation: 'folder', worktreeFolder: path.join(x.fix.repo, '.git') })).status, 400)

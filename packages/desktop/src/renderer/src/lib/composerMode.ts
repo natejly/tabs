@@ -1,4 +1,5 @@
 import { chatStep, chatStepPatch, skipPatch, type Autonomy, type PermissionStep } from '@boathouse/protocol'
+import type { MenuEntry } from '../ui/Menu'
 
 /** What the composer's mode chip shows: one of the three permission levels, or Skip permissions. Plan first is separate and combines with any of them. */
 export type ComposerMode = PermissionStep | 'skip'
@@ -32,3 +33,14 @@ export const modePatch = (mode: ComposerMode): ReturnType<typeof chatStepPatch> 
 /** Mod+Shift+M cycles the level (composer only). Shift+Tab is left alone: it is focus navigation. */
 export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
+
+/** Skip permissions in a coding session: this session only, owner only, asked every time, never remembered. The floors still ask. */
+export const CODE_SKIP_CONFIRM_COPY = 'Skip permissions turns off the approval cards in this coding session. The agent will write files and run commands without asking, and it can delete or overwrite things in the project. Only sending as you, payments, force pushes and saved secrets still ask. It applies to this session only.'
+
+/** The menu both coding mode chips show: the three levels, then Skip permissions (`withSkip` false where it cannot apply). */
+export function codeModeEntries(mode: ComposerMode, pick: (m: ComposerMode) => void, withSkip = true): MenuEntry[] {
+  return [
+    ...LEVEL_ITEMS.map((l): MenuEntry => ({ label: l.label, desc: l.desc, checked: mode === l.id, onSelect: () => pick(l.id) })),
+    ...(withSkip ? ['sep' as const, { label: MODE_LABEL.skip, desc: SKIP_DESC, icon: 'warn' as const, danger: true, checked: mode === 'skip', onSelect: () => pick('skip') }] : []),
+  ]
+}

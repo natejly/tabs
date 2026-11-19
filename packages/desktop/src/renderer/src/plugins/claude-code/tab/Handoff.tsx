@@ -10,7 +10,7 @@ import { tabApi } from './api'
 export const openSession = (id: string, agentId: string, title: string): void => openItem({ kind: 'code', ref: id, botId: agentId, title }, {})
 
 /** "Continue on…": the engines that are installed, on and signed in, their own models, and what to tell it first. The old session ends; the new one takes over the same worktree. */
-function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose: () => void; onDone: (e: unknown | null, id?: string) => void }) {
+export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose: () => void; onDone: (e: unknown | null, id?: string) => void }) {
   const [engines, setEngines] = useState<CodeEngineOption[] | null>(null)
   const [engine, setEngine] = useState('')
   const [model, setModel] = useState('')
