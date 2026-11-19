@@ -4,6 +4,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { cancelAllTyped } from '../../feel.js'
 import { addStep, answerReplan, apply, askReplan, askRevise, captureProposal, dropUnanswered, editStep, latestCard, linkTask, loadSteer, markPause, moveStep, pendingNote, planReminder, removeStep, replanNote, retryStep, saveSteer, settleTask, skipStep, takeRevise } from './steer.js'
 
 /** Waiting loops by chat: Resume (or Stop, through the signal) lets them go. */
@@ -36,6 +37,20 @@ const steerplan: PluginManifest = {
     // The checkpoint too: the boundary that still follows a Stop repaints the card from it, and would put the step back on the spinner.
     const cp = loadCheckpoint(ctx.db, t.agentId)
     if (cp && cp.sessionId === t.sessionId) saveCheckpoint(ctx.db, t.agentId, { ...cp, todos: cp.todos.map((x) => x.status === 'in_progress' ? { ...x, status: 'pending' as const } : x) })
+  },
+  // "nvm stop all" also closes the open plan: every pending/in_progress step is cancelled on the card and the checkpoint, so no reminder revives it.
+  // ponytail: preface (not note: a `note` marks the turn as voice); if the agents plugin also prefaces, its text wins and the model is only told by the card.
+  turnRoute(ctx, { agent, req }) {
+    if (!cancelAllTyped(req)) return undefined
+    const sid = (req as { sessionId?: string }).sessionId ?? agent.currentSessionId
+    const card = latestCard(ctx, agent.id, sid)
+    const open = (x: { status: string }) => x.status === 'pending' || x.status === 'in_progress'
+    if (!card || !card.body.todos.some(open)) return undefined
+    const reason = 'Cancelled by the owner'
+    ctx.tx.update(card.entryId, { todos: card.body.todos.map((x) => open(x) ? { ...x, status: 'cancelled' as const, reason } : x), stopped: undefined })
+    const cp = loadCheckpoint(ctx.db, agent.id)
+    if (cp && cp.sessionId === sid) saveCheckpoint(ctx.db, agent.id, { ...cp, todos: cp.todos.map((x) => open(x) ? { ...x, status: 'cancelled' as const, result: reason } : x) })
+    return { preface: '<notice>The owner asked to cancel everything, so the open plan steps are already cancelled on the plan card. Do not restart them or call todo_write to reopen them. Confirm briefly.</notice>' }
   },
   // A worker started under a running step belongs to that step; when it ends the step follows (and the Bot is told, on its wake message).
   taskEvent(ctx, { event, task }) {
