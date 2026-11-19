@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { Agent, ChatPrefs, ChatPrefsView } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { usableModels } from '../../providers/keys.js'
+import { onProvidersChanged, usableModels } from '../../providers/keys.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -27,42 +27,60 @@ const prefsOf = (ctx: Ctx, agentId: string, session: string): ChatPrefs => {
 
 /**
  * Which models the owner can use right now, kept in memory so the turn hook (sync) can drop a pick whose provider was disconnected.
- * ponytail: refreshed at most every 15 s, so the first turn after a key is removed may still carry the pick; the provider then answers with its usual error.
+ * Refreshed at most every 15 s and at once when Settings or a provider key changes. Before the first answer a pick is trusted;
+ * after it, a model that is not listed (including when no provider is connected at all) is dead.
+ * ponytail: a key removed outside both signals is noticed within 15 s.
  */
 const usable = new CtxWeakMap<{ at: number; ids: Set<string>; busy?: boolean }>()
+const told = new CtxWeakMap<Set<string>>()
 const TTL = 15_000
 async function refresh(ctx: Ctx): Promise<Set<string>> {
   const ids = new Set(await usableModels(ctx))
   usable.set(ctx, { at: Date.now(), ids })
+  const seen = told.get(ctx) // a provider that came back may fail again later: tell again then
+  if (seen) for (const k of seen) if (ids.has(k.slice(k.indexOf('\0') + 1))) seen.delete(k)
   return ids
+}
+/** Settings or a key changed: what we know is stale; look again now. */
+const invalidate = (ctx: Ctx): void => {
+  const u = usable.get(ctx)
+  if (!u || u.at === 0) return // nothing was ever asked: the first use will look
+  usable.set(ctx, { at: 1, ids: u.ids, busy: true })
+  refresh(ctx).catch(() => usable.set(ctx, { at: 1, ids: u.ids }))
 }
 const isUsable = (ctx: Ctx, model: string): boolean => {
   const u = usable.get(ctx)
   if (!u || (Date.now() - u.at > TTL && !u.busy)) {
     usable.set(ctx, { at: u?.at ?? 0, ids: u?.ids ?? new Set(), busy: true })
-    refresh(ctx).catch(() => usable.set(ctx, { at: Date.now(), ids: u?.ids ?? new Set() }))
+    refresh(ctx).catch(() => usable.set(ctx, { at: u?.at ?? 0, ids: u?.ids ?? new Set() }))
   }
-  return !u || u.ids.size === 0 || u.ids.has(model) // nothing known yet: trust the pick
+  return !u || u.at === 0 || u.ids.has(model)
 }
 
-const told = new CtxWeakMap<Set<string>>()
 const view = async (ctx: Ctx, a: Agent): Promise<ChatPrefsView> => {
   const p = prefsOf(ctx, a.id, a.currentSessionId)
   const ids = p.model ? await refresh(ctx).catch(() => undefined) : undefined
   return { ...p, ...(p.model && ids && !ids.has(p.model) ? { usable: false } : {}), botModel: ctx.settings.modelFor(a), botEffort: ctx.settings.get().effort }
 }
 
-/** The chat's model and effort on top of the Bot's, for one turn. Never written back to the Bot. A pick on a provider that is no longer connected is dropped, with one notice in the chat. */
+/** The chat's model and effort on top of the Bot's, for one turn. Never written back to the Bot. A pick on a provider that is no longer connected is dropped (the notice is posted by `onRequest`, from a real turn only: this runs on read paths too). */
 export const withPrefs = (ctx: Ctx, agent: Agent, session: string): Agent => {
   const p = prefsOf(ctx, agent.id, session)
-  if (p.model && !isUsable(ctx, p.model)) {
-    const seen = told.get(ctx) ?? new Set<string>()
-    told.set(ctx, seen)
-    const key = `${session}\0${p.model}`
-    if (!seen.has(key)) { seen.add(key); try { ctx.tx.add(agent.id, session, { kind: 'notice', text: `This chat's model (${p.model.slice(p.model.indexOf(':') + 1)}) is no longer connected, so ${agent.name} is using its own model. Pick another from the model chip.` }) } catch { /* a notice must never fail a turn */ } }
-    delete p.model
-  }
+  if (p.model && !isUsable(ctx, p.model)) delete p.model
   return p.model || p.effort ? { ...agent, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}) } : agent
+}
+
+/** A real model request is about to go out for this chat: if its pick was dropped, say so once. */
+const notifyDead = (ctx: Ctx, agentId: string, session: string): void => {
+  const p = prefsOf(ctx, agentId, session)
+  if (!p.model || isUsable(ctx, p.model)) return
+  const seen = told.get(ctx) ?? new Set<string>()
+  told.set(ctx, seen)
+  const key = `${session}\0${p.model}`
+  if (seen.has(key)) return
+  seen.add(key)
+  const name = ctx.agents.get(agentId)?.name ?? 'The Bot'
+  try { ctx.tx.add(agentId, session, { kind: 'notice', text: `This chat's model (${p.model.slice(p.model.indexOf(':') + 1)}) is no longer connected, so ${name} is using its own model. Pick another from the model chip.` }) } catch { /* a notice must never fail a turn */ }
 }
 
 /** Per-chat model and effort picks from the composer's model chip. Stored per chat session; a cleared pick follows the Bot again. Owner-only to write: a phone can read it. */
@@ -70,7 +88,7 @@ const plugin: PluginManifest = {
   id: 'chatprefs',
   name: 'Chat model and effort',
   icon: 'brain',
-  version: '1.1.0',
+  version: '1.2.0',
   description: "A chat's own model and thinking effort",
   tools: [],
   hot: [],
@@ -81,6 +99,13 @@ const plugin: PluginManifest = {
   alwaysOn: true,
   collections: [COLL],
   turnAgent: (ctx, agent, session) => withPrefs(ctx, agent, session),
+  onRequest: (ctx, { agentId, sessionId }) => notifyDead(ctx, agentId, sessionId),
+  start(ctx) {
+    const off = onProvidersChanged((c) => { if (c === ctx) invalidate(ctx) })
+    const sub = ctx.hub.subscribe((ch) => { if (ch === 'settings') invalidate(ctx) })
+    return () => { off(); sub() }
+  },
+  halt: () => 0, // no runs of its own
   onAgentDelete: (ctx, id) => { rows(ctx).delByAgent(id) },
   routes(app, ctx) {
     app.get('/api/agents/:id/chatprefs', async (c) => c.json(await view(ctx, bot(ctx, c.req.param('id')))))
