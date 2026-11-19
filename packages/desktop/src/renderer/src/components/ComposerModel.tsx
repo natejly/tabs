@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
+import { useChatPrefs } from '../lib/chatPrefs'
 import { Button, Popover, Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
@@ -39,10 +40,8 @@ const FIXED: Route[] = [
   { key: 'local', mark: 'local', title: 'Local', tip: 'On this Mac', pays: 'On this Mac' },
 ]
 interface Row { id: string; label: string; route: string }
-const EFFORTS: Effort[] = ['low', 'medium', 'high']
 /** Provider is named on the rail, so rows drop a leading "Claude " (search still matches the full label). */
 const short = (r: Row) => r.label.replace(/^Claude\s+/i, '')
-const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 
 /** Which route a row from groupModels belongs to; availability itself stays groupModels' job. */
@@ -60,41 +59,100 @@ function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; r
   return { rows, routes: [...FIXED.filter((f) => used.has(f.key)), ...custom] }
 }
 
-/** Model picker under the composer: sets the Bot's model (what the composer's Model select used to set). Effort is the global Settings value. */
+/** Does this model take a reasoning effort? Anthropic and the Claude plan always send it; the rest follow the capability data. */
+export function useEffortSupport(model: string): boolean {
+  const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
+  const always = model.startsWith('anthropic:') || model.startsWith('claude-cli:')
+  useEffect(() => {
+    if (always) { setCaps(null); return }
+    let live = true
+    api.modelCaps(model).then((c) => live && setCaps(c)).catch(() => live && setCaps(null))
+    return () => { live = false }
+  }, [model, always])
+  return always || !!caps?.reasoning
+}
+
+/** The model this chat runs on: its own pick (unless that provider is gone), else the Bot's, else Settings. */
+export function useChatModel(agentId: string): string {
+  const { agents, settings } = useApp()
+  const { prefs } = useChatPrefs(agentId)
+  return full((prefs?.usable === false ? '' : prefs?.model) || prefs?.botModel || agents.find((a) => a.id === agentId)?.model || settings.model)
+}
+
+/** The "open the model picker" shortcut: T3's is Mod+Shift+M, which is this composer's mode cycle, so Mod+Shift+L. */
+export const isModelPickerKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
+  e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
+
+const LEVELS: { id: Effort; label: string; desc: string }[] = [
+  { id: 'low', label: 'Low', desc: 'Quick answers, little thinking' },
+  { id: 'medium', label: 'Medium', desc: 'Balanced' },
+  { id: 'high', label: 'High', desc: 'Thinks longest; slowest and costliest' },
+]
+/** Rising bars on whole pixels (T3's effort glyph): one per level, filled up to the current one; colour follows the text. */
+export function EffortBars({ filled }: { filled: number }) {
+  return (
+    <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true" focusable="false" style={{ flex: 'none' }}>
+      {[0, 1, 2].map((i) => <rect key={i} x={i * 4} y={11 - (i + 1) * 3} width="2" height={(i + 1) * 3} rx="0.5" fill="currentColor" opacity={i < filled ? 1 : 0.28} />)}
+    </svg>
+  )
+}
+
+/** Older model families sit in a collapsed section (T3 does the same); the check is on the id, so a new family is never hidden by accident. */
+const LEGACY = /(^|[:/\-.])(claude-3|claude-(opus|sonnet|haiku)-4|gpt-4|gpt-3|o1|o3-mini|gemma-2|llama-3)/i
+const FAV_KEY = 'boathouse.favModels'
+const readFavs = (): string[] => { try { const v: unknown = JSON.parse(localStorage.getItem(FAV_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] } }
+const Star = ({ on }: { on: boolean }) => (
+  <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"><path d="M8 2l1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.2l-3.7 2.1.8-4.1L2 6.3l4.2-.5z" /></svg>
+)
+
+type Section = { key: string; title?: string; rows: Row[]; fold?: boolean }
+
+/** Model chip inside the composer: model name and effort. A pick belongs to this chat (the Bot keeps its own model); the Bot's configured model carries the "Default" mark, and one "Reset to Bot default" drops the chat's picks. */
 export function ComposerModel({ agentId }: { agentId: string }) {
-  const { agents, settings, devMode, refreshAgents, patchSettings } = useApp()
+  const { agents, settings, devMode } = useApp()
+  const { prefs, set, reset } = useChatPrefs(agentId)
   const { list } = useProviders()
   const [open, setOpen] = useState(false)
   const [route, setRoute] = useState('')
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [err, setErr] = useState('')
+  const [olderOpen, setOlderOpen] = useState(false)
+  const [favs, setFavs] = useState<string[]>(readFavs)
   const [lift, setLift] = useState(4) // gap between the trigger and the popover: clears the whole composer, so it never sits on the text field
-  const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
   const root = useRef<HTMLSpanElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const uid = useId()
 
   const agent = agents.find((a) => a.id === agentId)
-  const defaultId = full(settings.model)
-  const current = full(agent?.model || settings.model)
+  const dead = prefs?.usable === false // this chat's model is on a provider that is no longer connected: turns use the Bot's own
+  const defaultId = full(prefs?.botModel || agent?.model || settings.model)
+  const current = full((!dead && prefs?.model) || defaultId)
   const { rows, routes } = useMemo(() => rowsAndRoutes(list ?? [], devMode), [list, devMode])
   const curRow = rows.find((r) => r.id === current)
   const cur = routes.find((r) => r.key === curRow?.route)
   const shown = routes.find((r) => r.key === route) ?? routes[0]
-  // Typing searches every route (a model is easier to find than its route); no query shows the selected route.
   const needle = q.trim().toLowerCase()
-  const visible = needle ? rows.filter((r) => r.label.toLowerCase().includes(needle)) : rows.filter((r) => r.route === shown?.key)
+  const hasEffort = useEffortSupport(current)
+  const effortDef = prefs?.botEffort ?? settings.effort
+  const effort = prefs?.effort ?? effortDef
+  const lvl = LEVELS.find((l) => l.id === effort) ?? LEVELS[1]!
 
-  // Effort applies when the model takes it: Anthropic and the Claude plan always send it; the rest follow the capability data.
-  const alwaysEffort = current.startsWith('anthropic:') || current.startsWith('claude-cli:')
-  useEffect(() => {
-    if (alwaysEffort) { setCaps(null); return }
-    let live = true
-    api.modelCaps(current).then((c) => live && setCaps(c)).catch(() => live && setCaps(null))
-    return () => { live = false }
-  }, [current, alwaysEffort])
-  const hasEffort = alwaysEffort || !!caps?.reasoning
+  // Sections: Favorites (any route), then the selected route's models with older families folded. A search lists every route, flat.
+  const sections: Section[] = useMemo(() => {
+    if (needle) return [{ key: 'all', rows: rows.filter((r) => r.label.toLowerCase().includes(needle)) }]
+    const route = rows.filter((r) => r.route === shown?.key)
+    const fav = rows.filter((r) => favs.includes(r.id))
+    const rest = route.filter((r) => !favs.includes(r.id)) // a starred model is listed once, under Favorites
+    const older = rest.filter((r) => LEGACY.test(r.id) && r.id !== current)
+    const main = rest.filter((r) => !older.includes(r))
+    return [
+      ...(fav.length ? [{ key: 'fav', title: 'Favorites', rows: fav }] : []),
+      { key: 'main', title: fav.length ? shown?.title : undefined, rows: main },
+      ...(older.length ? [{ key: 'older', title: `Older models (${older.length})`, rows: olderOpen ? older : [], fold: true }] : []),
+    ]
+  }, [needle, rows, shown, favs, current, olderOpen])
+  const visible = sections.flatMap((s) => s.rows.map((r) => ({ r, sec: s.key })))
 
   useEffect(() => { document.getElementById(`${uid}-o${active}`)?.scrollIntoView({ block: 'nearest' }) }, [active, uid, open])
 
@@ -102,39 +160,61 @@ export function ComposerModel({ agentId }: { agentId: string }) {
     if (open) return setOpen(false)
     if (routes.length === 0) return emit('navigate', 'settings:models') // nothing connected: the picker is a way to connect one
     const r = curRow?.route ?? routes[0]?.key ?? ''
-    // Sit above the whole composer (not the footer row): lift by the distance from the trigger to the composer's top edge.
-    const box = root.current?.closest('.composer-meta')?.parentElement?.querySelector('.composer')?.getBoundingClientRect()
+    // Sit above the whole composer: lift by the distance from the trigger to the composer's top edge.
+    const box = root.current?.closest('.composer')?.getBoundingClientRect()
     const at = trigger.current?.getBoundingClientRect()
     setLift(box && at ? Math.max(4, at.top - box.top + 8) : 4)
-    setRoute(r); setQ(''); setErr('')
-    setActive(Math.max(0, rows.filter((x) => x.route === r).findIndex((x) => x.id === current)))
+    setRoute(r); setQ(''); setErr(''); setOlderOpen(false)
+    setActive(0)
     setOpen(true)
   }
   const close = () => setOpen(false) // Popover returns focus to the trigger
-  const pick = (id: string) => {
-    // The global default is stored as '' so the Bot keeps following it.
-    api.updateAgent(agentId, { model: id === defaultId ? '' : id }).then(() => refreshAgents()).catch((e) => setErr(e instanceof Error ? e.message : 'Could not change the model'))
-    close()
-  }
-  const pickRoute = (k: string) => { setRoute(k); setQ(''); setActive(Math.max(0, rows.filter((x) => x.route === k).findIndex((x) => x.id === current))) }
+  const fail = (e: unknown) => setErr(e instanceof Error ? e.message : 'Could not save the choice')
+  // The Bot's own model is stored as no pick, so the chat keeps following the Bot if the Bot's model changes.
+  const pick = (id: string) => { set({ model: id === defaultId ? null : id }).catch(fail); close() }
+  const pickEffort = (e: Effort) => { set({ effort: e === effortDef ? null : e }).catch(fail) } // stays open: the effort sits beside the list
+  const picked = !!prefs?.model || !!prefs?.effort
+  const toggleFav = (id: string) => setFavs((cur) => { const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; try { localStorage.setItem(FAV_KEY, JSON.stringify(next)) } catch { /* private window: favorites last for this session */ } return next })
+  // Mod+Shift+L opens (or closes) the picker of the composer that has focus; it yields to anything that already took the key, an open dialog or menu, and a composer that is not on screen.
+  const toggleRef = useRef(toggle)
+  toggleRef.current = toggle
+  useEffect(() => {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+    const h = (e: KeyboardEvent) => {
+      if (!isModelPickerKey(e, mac) || e.defaultPrevented || e.isComposing) return
+      const el = root.current
+      if (!el || !el.getClientRects().length) return
+      if (document.querySelector('[role="dialog"]:not(.mp-card), [role="menu"], [aria-modal="true"]')) return // a modal or menu is open
+      const t = e.target as HTMLElement | null
+      const inThisChat = !!t && !!t.closest && (el.closest('.composer')?.contains(t) || t === document.body || !t.closest('input, textarea, [contenteditable="true"], .composer'))
+      if (!inThisChat) return // another composer, or another text field, owns the key
+      e.preventDefault(); toggleRef.current()
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [])
+  const pickRoute = (k: string) => { setRoute(k); setQ(''); setActive(0) }
 
-  const name = (list && (curRow?.label ?? modelName(list)(current))) || current.slice(current.indexOf(':') + 1)
-  const effortLabel = hasEffort ? ` · ${cap(settings.effort)}` : ''
-  const tipText = `${cur?.title ?? 'Model'} · ${name}${effortLabel}`
+  const name = dead
+    ? `${(prefs?.model ?? '').slice((prefs?.model ?? '').indexOf(':') + 1)}`
+    : (curRow ? short(curRow) : list ? modelName(list)(current)?.replace(/^Claude\s+/i, '') : undefined) ?? current.slice(current.indexOf(':') + 1)
+  const tipText = `${dead ? 'Unavailable: ' : ''}${cur?.title ?? 'Model'} · ${name}${hasEffort && !dead ? ` · ${lvl.label}` : ''}${picked ? ' · this chat' : ''}`
   const sub = shown?.pays
+  const fullLabel = (r: Row) => r.label
 
   return (
     <span className="mp" ref={root}>
-      <Tip label={tipText} side="top">
-        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
+      <Tip label={dead ? `${name} is no longer connected. This chat uses the Bot's own model.` : tipText} side="top">
+        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger composer-chip${open ? ' on' : ''}${dead ? ' dead' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open} data-effort={hasEffort ? effort : undefined} data-picked={picked || undefined}
           disabled={!list} title={list && routes.length === 0 ? 'Connect a model provider' : undefined} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
-          {hasEffort && <span className="mp-effort">{cap(settings.effort)}</span>}
+          {dead && <Icon name="warn" size={13} />}
+          {hasEffort && !dead && <span className="mp-effort"><EffortBars filled={LEVELS.indexOf(lvl) + 1} /><span className="mp-effort-word">{lvl.label}</span></span>}
         </Button>
       </Tip>
       {open && shown && (
-        <Popover anchor={trigger} onClose={close} side="top" align="end" offset={lift} role="dialog" label="Choose a model" className="mp-card">
+        <Popover anchor={trigger} onClose={close} side="top" align="start" offset={lift} role="dialog" label="Choose a model" className="mp-card">
           <div className="mp-rail" role="group" aria-label="Where the model runs">
             {routes.map((r) => (
               <Button key={r.key} variant="ghost" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><ProviderLogo model={RAIL_LOGO[r.key]} size={16} fallback={<Mark id={r.mark} size={16} />} /><span className="mp-route-name">{r.title}</span></Button>
@@ -148,28 +228,43 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               value={q} onChange={(e) => { setQ(e.target.value); setActive(0) }}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (visible.length) setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + visible.length) % visible.length) }
-                else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (visible[active]) pick(visible[active]!.id) }
+                else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (visible[active]) pick(visible[active]!.r.id) }
               }} />
             <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label="Models">
-              {visible.map((r, i) => (
-                <div key={r.id} id={`${uid}-o${i}`} role="option" aria-selected={r.id === current} className={`mp-opt${i === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(i)}>
-                  <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
-                  <span className="truncate">{short(r)}</span>
-                  {r.id === defaultId && <span className="mp-pill">default</span>}
-                  {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
+              {(() => { let i = -1; return sections.map((s) => (
+                <div key={s.key} className="mp-sec" role="group" aria-label={s.title}>
+                  {s.title && (s.fold
+                    ? <button type="button" className="mp-sec-head fold" aria-expanded={olderOpen} onClick={() => setOlderOpen((o) => !o)}><Icon name="chevron" size={12} />{s.title}</button>
+                    : <div className="mp-sec-head">{s.title}</div>)}
+                  {s.rows.map((r) => { i++; const k = i; const fav = favs.includes(r.id); return (
+                    <div key={`${s.key}:${r.id}`} id={`${uid}-o${k}`} role="option" aria-selected={r.id === current} aria-label={fullLabel(r)} title={fullLabel(r)} className={`mp-opt${k === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(k)}>
+                      <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
+                      <span className="mp-opt-name">{short(r)}</span>
+                      {r.id === defaultId && <span className="mp-def">Default</span>}
+                      {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
+                      <button type="button" className={`mp-star${fav ? ' on' : ''}`} aria-label={`${fav ? 'Remove from' : 'Add to'} favorites: ${short(r)}`} aria-pressed={fav} tabIndex={-1} onClick={(e) => { e.stopPropagation(); toggleFav(r.id) }}><Star on={fav} /></button>
+                    </div>
+                  ) })}
                 </div>
-              ))}
-              {visible.length === 0 && <p className="mp-none">No models match.</p>}
+              )) })()}
+              {visible.length === 0 && !sections.some((s) => s.fold) && <p className="mp-none">No models match.</p>}
             </div>
             {err && <p className="mp-err" role="alert">{err}</p>}
-            {hasEffort && (
-              <div className="mp-foot">
-                <label htmlFor={`${uid}-eff`} title="Applies to every Bot">Effort</label>
-                <select id={`${uid}-eff`} value={settings.effort} onChange={(e) => void patchSettings({ effort: e.target.value as Effort })}>
-                  {EFFORTS.map((x) => <option key={x} value={x}>{cap(x)}</option>)}
-                </select>
-              </div>
-            )}
+          </div>
+          {hasEffort && (
+            <div className="mp-effort-col" role="radiogroup" aria-label="Thinking effort">
+              <div className="mp-col-head">Effort</div>
+              {LEVELS.map((l) => (
+                <button key={l.id} type="button" role="radio" aria-checked={l.id === effort} className={`mp-eff-row${l.id === effort ? ' on' : ''}`} title={l.desc} onClick={() => pickEffort(l.id)}>
+                  <span className="truncate">{l.label}</span>
+                  {l.id === effort ? <Icon name="check" size={12} /> : l.id === effortDef ? <span className="mp-def">Default</span> : null}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="mp-foot">
+            <span>{dead ? 'Not connected: using the Bot\'s model' : picked ? 'Set for this chat' : 'Following the Bot'}</span>
+            <Button variant="ghost" size="sm" className="mp-reset" disabled={!picked} onClick={() => { reset().then(close, fail) }}>Reset to Bot default</Button>
           </div>
         </Popover>
       )}
