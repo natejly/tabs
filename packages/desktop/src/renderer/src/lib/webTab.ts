@@ -74,8 +74,8 @@ export function newWebTab(botId: string, url?: string): OpenItem {
   if (url) setWebUrl(ref, url)
   return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New page' }
 }
-/** Open a page beside the current Stage item, in the owner's browser. */
-export const openWebBeside = (botId: string, url: string): void => openItem(newWebTab(botId, url), { beside: true })
+/** Open a page as a new focused tab in the owner's tab strip (never a split). */
+export const openWebTab = (botId: string, url: string): void => openItem(newWebTab(botId, url))
 
 /** The tab for the Bot's own browser opened on `url` (Hand to <Bot>). */
 export const botBrowserTab = (botId: string, url: string): OpenItem => ({ id: itemId('browser', url, botId), kind: 'browser', ref: url, botId, title: 'Browser' })

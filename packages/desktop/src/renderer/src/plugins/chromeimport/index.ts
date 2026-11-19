@@ -5,7 +5,6 @@ import type { PluginModule } from '../registry'
 /** Chrome logins: its Computer-tab flow is mounted by the Bot's Computer tab; this adds the Browser section (import, saved passwords, what Bots hold) to Settings. */
 export const chromeimportDesktop: DesktopPlugin = {
   id: 'chromeimport',
-  screens: [{ id: 'this-page', kind: 'panel', slot: 'composer-actions' }],
   settings: [{ id: 'browser', title: 'Browser', place: 'browser' }],
 }
 
