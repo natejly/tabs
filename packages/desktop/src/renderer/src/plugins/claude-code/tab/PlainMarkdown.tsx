@@ -1,3 +1,4 @@
+import React from 'react' // classic-JSX runners (bare tsx --test) need it in scope; the app build uses the automatic runtime
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 

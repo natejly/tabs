@@ -12,14 +12,7 @@ import { env, sessions, type Rec } from './store.js'
 /** Sessions a Bot can see and act on: the ones it takes part in (it started them, or the owner handed them over or approved its join). */
 export const visibleTo = (ctx: Ctx, agentId: string): Rec[] => sessions(ctx).list().filter((s) => codeBotsOf(s).includes(agentId))
 
-/** How long after the owner's last message or keystroke a session counts as in active use by them. A Bot's `stop` inside it needs the owner's card. */
-export const OWNER_ACTIVE_MS = 10 * 60_000
-/** The owner sent this session input (a message, a steer, or a pty keystroke) within OWNER_ACTIVE_MS. */
-export const ownerActive = (s: Pick<Rec, 'ownerInputAt'>): boolean => s.ownerInputAt !== undefined && env.now() - s.ownerInputAt < OWNER_ACTIVE_MS
-
-/** A shorter window: the owner is probably mid-line in the terminal, so a Bot's text is not typed into it. */
-export const OWNER_TYPING_MS = 30_000
-export const ownerTyping = (s: Pick<Rec, 'ownerInputAt'>): boolean => s.ownerInputAt !== undefined && env.now() - s.ownerInputAt < OWNER_TYPING_MS
+export { OWNER_ACTIVE_MS, OWNER_TYPING_MS, ownerActive, ownerTyping } from './ownership.js'
 
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
 /** Worktrees a start has claimed but not yet stored: two starts racing for one folder cannot both pass. */

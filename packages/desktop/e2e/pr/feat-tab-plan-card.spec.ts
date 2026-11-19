@@ -57,6 +57,7 @@ async function boot(page: any, env: any, o: Opts) {
       if (p === '/api/claude-code/sessions/s1/plan' || p === '/api/claude-code/sessions/s1/question') {
         if (init?.method === 'POST') { posts.push({ path: p.split('/').pop(), body: JSON.parse(init.body) }); answered = true; return json(p.endsWith('/plan') ? { ok: true, how: o.codexPlan ? 'message' : 'gate' } : { ok: true }) }
       }
+      if (p === '/api/claude-code/sessions/s1/checkpoints') return json({ turns: [], latest: null, redo: null }) // the tab asks for the Undo list on every load
       if (p === '/api/claude-code/sessions/s1/diff') return json({ base: 'origin/main', files: [] })
       if (/\/api\/coding\/terminals/.test(p)) return json(p === '/api/coding/terminals' ? [] : { ok: true })
       if (p.startsWith('/api/claude-code/sessions/s1/git')) return json({ branch: 'cc/x', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: true, ahead: 0, behind: 0, pushed: true, can: { commit: 'Nothing to commit.', push: 'Nothing to push.', pr: 'Nothing to open.' }, next: null }) // the git buttons poll this on every tab (#1072)

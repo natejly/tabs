@@ -19,7 +19,7 @@ import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { askConfirm, Avatar, Banner, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { askConfirm, Avatar, Banner, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ComposerModel } from './ComposerModel'
 import { ComposerMode } from './ComposerMode'
@@ -519,7 +519,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </button></Tip>
           ) : (
           <>
-          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><button type="button" className="btn ghost queue-btn" disabled={sending || halted || uploading || failed || !hasContent} onClick={() => send(true)}>Queue</button></Tip>}
+          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn" disabled={sending || halted || uploading || failed || !hasContent} onClick={() => send(true)}>Queue</Button></Tip>}
           <Tip label={busy ? (devMode ? 'Steer the running turn (Enter)' : 'Send (Enter)') : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
