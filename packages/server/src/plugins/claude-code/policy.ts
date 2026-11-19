@@ -43,26 +43,60 @@ const under = (p: string, d: string): boolean => p === d || p.startsWith(d + pat
 function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefined {
   const own = real(path.resolve(i.cwd))
   const open = OPEN_UNDER_CLAUDE.flatMap((d) => [d, real(d)]).some((d) => under(rl, d) || under(abs, d))
-  const hit = under(rl, own) || open ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d))
+  if (open) return undefined
+  // The owner's credential folders under home win over "inside the worktree": a session whose folder is HOME (or holds one of them) still asks for `.codex/auth.json`. Only the data root (a worktree that sits inside it) is the worktree's own.
+  const home = HOME_SECRET_DIRS.flatMap((d) => { const f = path.join(os.homedir(), d); return [f, real(f)] }).find((d) => (under(abs, d) || under(rl, d)) && !(own !== d && under(own, d) && under(rl, own))) // a session whose own folder is inside one (worktrees under ~/.codex/worktrees) owns what is under that folder, but nothing else in it
+  const hit = home ?? (under(rl, own) ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d)))
   return hit ? path.basename(hit) : undefined
 }
 /** Is this path a folder above a secret one (the home folder, `/`, ~/.config)? A recursive search or archive of it would walk into the secrets. */
 /** Under the folder that holds the users' homes (/Users) but not under this user's own: someone else's files. */
 const otherHome = (abs: string, rl: string): boolean => { const base = path.dirname(os.homedir()); return base !== path.sep && [abs, rl].some((p) => p.startsWith(base + path.sep) && !under(p, os.homedir()) && !p.startsWith(path.join(base, 'Shared') + path.sep) && p !== path.join(base, 'Shared')) }
 const secretBelow = (i: PolicyInput, abs: string, rl: string): boolean => secretRoots(i).some((d) => d !== abs && d !== rl && (d.startsWith(abs + path.sep) || d.startsWith(rl + path.sep) || abs === path.sep))
+/** The secret folder a path the owner picks as a project's home is, or is under (any spelling of the case), or undefined. Used by Turn into project. */
+export function secretDest(dataRoot: string | undefined, abs: string): string | undefined {
+  const rl = real(abs), lo = (x: string): string => x.toLowerCase()
+  const hit = secretRoots({ dataRoot } as PolicyInput).find((d) => [abs, rl].some((x) => under(lo(x), lo(d))))
+  return hit ? path.basename(hit) : SECRET.test(abs) || SECRET.test(rl) ? path.basename(abs) : undefined
+}
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
-export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string): boolean => {
+export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string, cwd?: string): boolean => {
   if (namesProfileVar(input)) return true // $CODEX_HOME / $CLAUDE_CONFIG_DIR: the account folder, even when it is not spelled out
   const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
   // A session with a private HOME (Cursor): that folder holds its hook config and startup files, so naming it, `~` or $HOME is owner data too.
-  return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))
+  if (OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))) return true
+  // Not only the words: any argument that RESOLVES under the data root (`../../settings.json` from a folder nearby, a link, a glob) is owner data too.
+  const root = ctx.cfg.dataRoot ? [ctx.cfg.dataRoot, real(ctx.cfg.dataRoot)].map((d) => d.toLowerCase()) : []
+  if (!root.length) return false
+  const own = cwd ? [cwd, real(cwd)].map((d) => d.toLowerCase()) : [] // the session's own folder is its own, wherever it sits
+  const inRoot = (p: string): boolean => [p, real(p)].some((x) => root.some((d) => under(x.toLowerCase(), d)) && !own.some((o) => under(x.toLowerCase(), o)))
+  for (const tok of t.split(/[\s'"=;&|<>()`,:]+/)) {
+    if (!tok || !/[/.~]/.test(tok)) continue
+    const glob = /[*?[\]{}]/.exec(tok)
+    const base = glob ? tok.slice(0, glob.index).replace(/[^/]*$/, '') || './' : tok
+    const abs = path.resolve(cwd ?? '/', expand(base, home))
+    const lo = abs.toLowerCase().replace(/\/+$/, '')
+    if (inRoot(abs) || (glob && lo && root.some((d) => d !== lo && under(d, lo)))) return true // a glob over a folder that holds the data root can match it
+  }
+  return false
 }
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
 const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
 
 /** `~`, `$HOME` and `~me` are this user's home; any other `~name` is left as it is and asks (another user's home). */
 const expand = (p: string, home?: string): string => { const m = /^(~|\$HOME|\$\{HOME\}|~([\w.-]+))(?=\/|$)/.exec(p); return m && (!m[2] || m[2] === os.userInfo().username) ? path.join(home ?? os.homedir(), p.slice(m[0].length)) : p }
+/** A `.git` folder or file, or `.gitattributes`, anywhere in a path: what a worker could plant a hook, a filter or a redirect in. */
+const GIT_SEG = /(^|\/)(\.git|\.gitattributes)(\/|$)/i
+/** A write into `.git` or `.gitattributes` by its plain spelling or through a link (`ln -s .git x` then `x/config`): the real path is read against the real worktree too. */
+/** The real path of something that may not exist yet or be a dangling link: a link is followed by hand (a link to a `.gitattributes` that is not there yet still names it). */
+function realish(p: string, depth = 0): string {
+  try { return fs.realpathSync(p) } catch { /* missing or dangling */ }
+  try { if (depth < 8 && fs.lstatSync(p).isSymbolicLink()) return realish(path.resolve(path.dirname(p), fs.readlinkSync(p)), depth + 1) } catch { /* not a link */ }
+  const d = path.dirname(p)
+  return d === p ? p : path.join(realish(d, depth + 1), path.basename(p))
+}
+const gitSeg = (cwd: string, abs: string, _rl: string): boolean => [path.relative(path.resolve(cwd), abs), path.relative(real(path.resolve(cwd)), realish(abs))].some((r) => !r.startsWith('..') && GIT_SEG.test(r.split(path.sep).join('/')))
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
 function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const q = expand(p, i.home)
@@ -75,7 +109,7 @@ function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const dir = secretDirOf(i, abs, rl)
   if (dir) return Q(`touches a folder of secrets or credentials (${dir})`)
   if (deep && secretBelow(i, abs, rl)) return Q('searches a folder that contains secrets or credentials')
-  if (inside(i.cwd, abs)) return A('inside the worktree')
+  if (inside(i.cwd, abs)) return write && gitSeg(i.cwd, abs, rl) ? Q('writes git config, hooks or attributes (they run commands later)') : A('inside the worktree')
   if (!write && i.repoRoot && inside(i.repoRoot, abs)) return A('inside the repo')
   return write ? Q(`writes outside the worktree (${q.slice(0, 80)})`) : G(`reads outside the worktree (${q.slice(0, 80)})`)
 }
