@@ -476,8 +476,9 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
  * Returns true when a turn was started, so the caller does not tell the Bot the session finished.
  */
 function flushQueued(ctx: Ctx, l: Live): boolean {
-  const q = l.queuedNext?.splice(0)
   const s = l.rec
+  if (l.pty && l.queuedNext?.length && ownerTyping(s)) return false // the owner is mid-line in the terminal: keep holding (tick tries again)
+  const q = l.queuedNext?.splice(0)
   if (!q?.length || l.done || s.state !== 'idle') return false
   const mixed = new Set(q.map((m) => (m.from === 'bot' ? `bot:${m.botId}` : m.from))).size > 1 // both sides spoke: say who said each piece
   const who = (m: (typeof q)[number]): string => (m.from === 'owner' ? 'Owner' : m.from === 'bot' ? `Bot ${ctx.agents.get(m.botId ?? '')?.name ?? ''}`.trim() : 'Relay')
@@ -943,7 +944,6 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
   if (l.pty) {
     if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
-      if (ownerTyping(s) && s.state === 'idle') throw new HttpError(409, 'The owner is typing in this session\'s terminal. Try again in a moment.')
       if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
         (l.queuedNext ??= []).push({ text, from: by.from, botId: by.botId })
         return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by)
@@ -1067,6 +1067,7 @@ export function tick(ctx: Ctx): void {
   const off = ctx.plugins.isOff('claude-code')
   for (const l of [...livesOf(ctx).values()]) {
     if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
+    if (l.pty && l.rec.state === 'idle' && l.queuedNext?.length && !ownerTyping(l.rec)) flushQueued(ctx, l) // a Bot message held while the owner was typing goes in once they stop
     if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000) continue
     note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
     finish(ctx, l, 'idle')

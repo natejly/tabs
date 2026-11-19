@@ -1652,14 +1652,18 @@ ti('co-input (pty): a Bot message is held while a turn runs and typed only at id
   await waitFor(() => pty().writes.at(-1) === '\r')
   pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done again' }) // the held message ran as the next turn; it ends too
   await idle(x, id)
-  // idle, owner typed a moment ago: refused, nothing typed
+  // idle, owner typed a moment ago: queued (never refused, so a Bot is not made to retry), nothing typed yet
   liveRec(x.ctx, id)!.ownerInputAt = x.h.now
   const n = pty().writes.length
-  await assert.rejects(steer(x.ctx, id, 'bot over the owner', 'now', undefined, undefined, bot), /owner is typing/)
+  await steer(x.ctx, id, 'bot over the owner', 'now', undefined, undefined, bot)
   assert.equal(pty().writes.length, n)
-  x.h.now += 60_000 // the owner stopped typing: now it goes straight in
+  tick(x.ctx)
+  assert.equal(pty().writes.length, n, 'the owner is still typing: tick holds it')
+  x.h.now += 60_000 // the owner stopped typing: the next tick types it
+  tick(x.ctx)
+  await waitFor(() => pty().writes.slice(n).join('|') === 'bot over the owner|\r')
+  // idle and the owner quiet: straight in
   await steer(x.ctx, id, 'bot at idle', 'now', undefined, undefined, bot)
-  assert.deepEqual(pty().writes.slice(n), ['bot at idle', '\r'])
 })
 
 ti('co-input (pty): terminal auto-replies (focus, mouse, query answers) are not owner input; real keys and pastes are', async (x) => {
@@ -1672,4 +1676,21 @@ ti('co-input (pty): terminal auto-replies (focus, mouse, query answers) are not 
   liveRec(x.ctx, id)!.ownerInputAt = undefined
   w('hello')
   assert.equal(liveRec(x.ctx, id)!.ownerInputAt, x.h.now)
+})
+
+ti('co-input (pty): a held Bot message is NOT flushed at turn end while the owner is mid-line; it goes in once they stop', async (x, pty) => {
+  const id = await x.start({ origin: 'user' })
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  await steer(x.ctx, id, 'BOT-HELD', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
+  termEntry(x.ctx, id)!.write!('owner half li') // the owner drafts the next message while the turn runs
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
+  await idle(x, id)
+  await new Promise((r) => setTimeout(r, 150))
+  assert.deepEqual(pty().writes, ['owner half li'], 'the Bot text is not typed into the owner\'s draft')
+  assert.equal(x.reports.length >= 1, true, 'the turn is reported finished')
+  x.h.now += 60_000
+  tick(x.ctx)
+  await waitFor(() => pty().writes.includes('BOT-HELD'))
+  await waitFor(() => pty().writes.at(-1) === '\r')
 })
