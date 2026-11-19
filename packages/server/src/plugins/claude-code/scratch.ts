@@ -5,7 +5,7 @@ import { SCRATCH_BRANCH, type CodeScratchUsage } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { env as gitEnv, gitHasAttrSource } from './git.js'
-import { secretDest } from './policy.js'
+import { secretDest } from './secretpaths.js'
 import { config, sessions } from './store.js'
 import { childEnv } from './term.js'
 
