@@ -34,6 +34,12 @@ let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
 const opts = { skip: gitOk ? false : 'git is not installed' }
 const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim()
+/** git for a test that races the session's own end-of-turn checkpoint on the same index: waits out its short index.lock. */
+const gw = (cwd: string, ...a: string[]): string => {
+  for (let n = 0; ; n++) {
+    try { return g(cwd, ...a) } catch (e) { if (n >= 40 || !/index\.lock/.test(String(e))) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100) }
+  }
+}
 const tmp = (p: string): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)))
 
 interface X {
@@ -78,7 +84,7 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
 }
 const hold = () => [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]]
 /** A stopped, idle scratch session (a start whose worker has ended), so it can be moved or deleted. */
-const settle = async (x: X, id: string): Promise<Rec> => { await stop(x.ctx, id); const s = x.rec(id); s.state = 'idle'; s.live = false; save(x.ctx, s, true); for (let n = 0; n < 50 && fs.existsSync(path.join(s.cwd, '.git', 'index.lock')); n++) await new Promise((r) => setTimeout(r, 100)); return x.rec(id) }
+const settle = async (x: X, id: string): Promise<Rec> => { await stop(x.ctx, id); const s = x.rec(id); s.state = 'idle'; s.live = false; save(x.ctx, s, true); for (let n = 0; n < 50 && fs.existsSync(path.join(gitDirOf(x.ctx, id), 'index.lock')); n++) await new Promise((r) => setTimeout(r, 100)); return x.rec(id) }
 
 t('create: a fresh git folder under the scratch root (outside the data root), its repository in a separate git dir, scratch branch, one commit, no remote, the session is marked scratch', hold, async (x) => {
   const id = await x.start()
@@ -197,7 +203,7 @@ t('checkpoints and the diff work in a scratch folder', hold, async (x) => {
 t('turn into project: moves the folder, approves it as a repo, re-points the session, keeps history and git working', hold, async (x) => {
   const id = await x.start()
   const s0 = await settle(x, id)
-  fs.writeFileSync(path.join(s0.cwd, 'sort.js'), 'x\n'); g(s0.cwd, 'add', '.'); g(s0.cwd, 'commit', '-q', '-m', 'add sort')
+  fs.writeFileSync(path.join(s0.cwd, 'sort.js'), 'x\n'); gw(s0.cwd, 'add', '.'); gw(s0.cwd, 'commit', '-q', '-m', 'add sort')
   s0.sdkSessionId = 'sdk-old'; save(x.ctx, s0, true)
   const old = s0.cwd
   const dest = path.join(tmp('cc-scr-dest-'), 'my-sorter')
@@ -362,7 +368,7 @@ t('turn into project into an EXISTING empty folder: a failing step puts the work
 t('turn into project when the worker already made a branch called main: its branch is left alone and the base takes the next free name', hold, async (x) => {
   const id = await x.start()
   const s = await settle(x, id)
-  fs.writeFileSync(path.join(s.cwd, 'f.txt'), 'x\n'); g(s.cwd, 'add', '.'); g(s.cwd, 'commit', '-q', '-m', 'work')
+  fs.writeFileSync(path.join(s.cwd, 'f.txt'), 'x\n'); gw(s.cwd, 'add', '.'); gw(s.cwd, 'commit', '-q', '-m', 'work')
   g(s.cwd, 'branch', 'main', 'HEAD~1'); const mainSha = g(s.cwd, 'rev-parse', 'main')
   const dest = path.join(tmp('cc-scr-main-'), 'p')
   const r = await x.http(`/sessions/${id}/scratch/project`, 'POST', { path: dest })
@@ -377,7 +383,7 @@ t('turn into project when the worker already made a branch called main: its bran
 t('turn into project across volumes: the copy path keeps the scratch folder until the repo is approved, then removes it; a failure removes only what the copy created', hold, async (x) => {
   const id = await x.start()
   const s = await settle(x, id)
-  fs.writeFileSync(path.join(s.cwd, 'sort.js'), 'x\n'); g(s.cwd, 'add', '.'); g(s.cwd, 'commit', '-q', '-m', 'add sort')
+  fs.writeFileSync(path.join(s.cwd, 'sort.js'), 'x\n'); gw(s.cwd, 'add', '.'); gw(s.cwd, 'commit', '-q', '-m', 'add sort')
   const exdev = (): never => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }) }
   const orig = fs.renameSync
   moveEnv.rename = exdev as never
