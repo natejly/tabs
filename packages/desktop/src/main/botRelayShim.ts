@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
 import { isPreviewNav } from '../shared/previewUrl'
-import { agentPreviews, cappedExpression } from './previewGuard'
+import { agentPreviews, boundedEval, cappedExpression } from './previewGuard'
 
 /** The slice of Electron's WebContents the shim uses. */
 export interface BotWc {
@@ -34,9 +34,9 @@ export interface ShimHost {
   sessionOf(agentId: string): unknown
   /** The renderer opens a Bot tab (background, not focused) and returns its webContents. */
   openTab(agentId: string, url: string): Promise<BotWc>
-  /** The renderer opens a Preview tab (loopback only) in the Bot's `preview-<agentId>` session and returns its webContents. */
+  /** The renderer opens a Preview tab (loopback only) in the Bot's `agentpreview:<agentId>` session and returns its webContents. */
   openPreview?(agentId: string, url: string): Promise<BotWc>
-  /** The Electron session of `preview-<agentId>`. */
+  /** The Electron session of `agentpreview:<agentId>`. */
   previewSessionOf?(agentId: string): unknown
   /** Whether this address is the Boathouse server itself, on any loopback spelling. */
   isAppUrl?(url: string): boolean
@@ -89,7 +89,7 @@ export const MAX_LOGS = 200
 export const MAX_LOG_CHARS = 400
 const oneLine = (v: unknown, n: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 
-interface Target { agentId: string; wc: BotWc; rect?: Rect; /** A tab of the owner's own session, driven under a grant. */ owner?: true; /** A Preview tab (partition preview-<agentId>, loopback only) the Bot opened. */ preview?: true }
+interface Target { agentId: string; wc: BotWc; rect?: Rect; /** A tab of the owner's own session, driven under a grant. */ owner?: true; /** A Preview tab (partition agentpreview:<agentId>, loopback only) the Bot opened. */ preview?: true }
 /** One owner tab handed to one Bot. The site is the registrable domain the tab was on at hand-over; every command and every navigation is held to it. */
 interface Grant { agentId: string; targetId: string; wc: BotWc; site: string; unlock(): void }
 const hostOf = (url: string): string => { try { const u = new URL(url); return u.protocol === 'http:' || u.protocol === 'https:' ? u.hostname.toLowerCase().replace(/\.$/, '') : '' } catch { return '' } }
@@ -193,7 +193,7 @@ export class BotShim {
   }
 
   private partitionOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && wc.session === this.host.sessionOf(agentId) }
-  /** A preview tab is this Bot's only while it sits in exactly `preview-<agentId>` and shows a loopback page (or none yet): a page that got anywhere else fails every command. */
+  /** A preview tab is this Bot's only while it sits in exactly `agentpreview:<agentId>` and shows a loopback page (or none yet): a page that got anywhere else fails every command. */
   private previewOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && !!this.host.previewSessionOf && wc.session === this.host.previewSessionOf(agentId) && isPreviewNav(wc.getURL()) }
   private tabOk(agentId: string, t: Target): boolean { return t.preview ? this.previewOk(agentId, t.wc) : this.partitionOk(agentId, t.wc) }
 
@@ -312,7 +312,6 @@ export class BotShim {
         return { targetId }
       }
       case 'Boathouse.openPreview': {
-        if (agentId === 'shared') throw new Error('Previews belong to a Bot') // partition preview-shared gets no strict filter and no dead proxy
         const parsed = parsePreviewUrl(typeof p.url === 'string' ? p.url : '')
         if (!parsed.ok) throw new Error(parsed.reason)
         // Boathouse's own server (the relay is on it), the renderer's dev server, and the ports the server says are internal (its per-session MCP hosts): never a dev server.
@@ -346,7 +345,7 @@ export class BotShim {
         if (typeof p.expression !== 'string' || !p.expression) throw new Error('evaluate needs an expression')
         if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3')
         let timer: ReturnType<typeof setTimeout> | undefined
-        try { return await Promise.race([t.wc.debugger.sendCommand('Runtime.evaluate', { expression: cappedExpression(p.expression.slice(0, 20_000)), returnByValue: true, awaitPromise: true, timeout: 5000 }), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('The script did not finish in 8 s')), 8000) })]) } finally { clearTimeout(timer) }
+        try { return boundedEval(await Promise.race([t.wc.debugger.sendCommand('Runtime.evaluate', { expression: cappedExpression(p.expression.slice(0, 20_000)), returnByValue: true, awaitPromise: true, timeout: 5000 }), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('The script did not finish in 8 s')), 8000) })])) } finally { clearTimeout(timer) }
       }
       case 'Target.getTargets': {
         const targetInfos = this.tabsOf(agentId).filter((t) => this.visible(agentId, t.targetId)).map((t) => ({ targetId: t.targetId, type: 'page', ...(this.targets.get(t.targetId)?.owner ? { owner: true } : {}), ...(this.targets.get(t.targetId)?.preview ? { preview: true } : {}), title: t.wc.getTitle(), url: t.wc.getURL(), attached: [...this.sids.values()].some((s) => s.targetId === t.targetId) }))

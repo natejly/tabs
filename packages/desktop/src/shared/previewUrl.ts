@@ -3,6 +3,12 @@
 import { isPreviewOrigin, parsePreviewUrl, PREVIEW_REFUSAL, type PreviewUrl } from '@boathouse/protocol'
 export { isPreviewOrigin, parsePreviewUrl, PREVIEW_REFUSAL, type PreviewUrl }
 
+/**
+ * The partition of a preview a Bot opened: its own, never the owner's `preview-<id>` (a page the owner already has open there could take what the agent's page hands it over BroadcastChannel or shared storage and send it out).
+ * The colon cannot occur in an owner partition (always `preview-` plus [A-Za-z0-9_-]) and the prefix is not `preview-`, so no Bot id makes the two names meet. In memory (no `persist:`).
+ */
+export const agentPartition = (agentId: string): string => `agentpreview:${agentId}`
+
 /** about:blank is what a webview shows before its first load. */
 export const isPreviewNav = (raw: string): boolean => raw === 'about:blank' || isPreviewOrigin(raw)
 

@@ -19,7 +19,7 @@ const SOFT = /^The owner is using this tab right now, so nothing was done/
 test.use({ keys: false, loopback: false })
 test.beforeEach(({}, info) => { for (const d of ['status of 404', 'status of 409']) info.annotations.push({ type: 'allow-console-error', description: d }) }) // the coding tab's git header asks for /git, which the fake engine's sessions do not serve
 
-let dev: Server, other: Server, port = 0, otherPort = 0
+let dev: Server, dev6: Server | undefined, other: Server, port = 0, port6 = 0, otherPort = 0 // dev6: the same app on [::1] (undefined when this machine cannot bind it)
 const hits: string[] = [] // every request that reached the "other" localhost service (a port nobody approved)
 let tcpIn = 0 // every TCP connection to it, whatever was spoken (a TURN server, a proxy tunnel, a WebSocket handshake)
 const udpIn: string[] = [] // every datagram to it (STUN, QUIC)
@@ -27,8 +27,8 @@ let proxy: TcpServer, udp: UdpSocket
 const proxied: string[] = [] // the first line of every connection that reached the session's proxy (in production nothing listens there)
 const LEAK = (n: string) => `leak-${n}-${Math.random().toString(36).slice(2, 8)}.invalid` // a reserved name: it can never resolve
 const wss = new WebSocketServer({ noServer: true })
-async function listenIn(srv: Server, from: number): Promise<number> {
-  for (let p = from; p < 5200; p++) { const ok = await new Promise<boolean>((r) => { srv.once('error', () => r(false)); srv.listen(p, '127.0.0.1', () => r(true)) }); if (ok) return p }
+async function listenIn(srv: Server, from: number, host = '127.0.0.1'): Promise<number> {
+  for (let p = from; p < 5200; p++) { const ok = await new Promise<boolean>((r) => { srv.once('error', () => r(false)); srv.listen(p, host, () => r(true)) }); if (ok) return p }
   throw new Error('no free fixture port in 5150-5199')
 }
 /** The pages of the network-layer test: every channel that can carry something off the machine, aimed at the ungranted local port and at a reserved name. Names come in the query. */
@@ -87,8 +87,11 @@ test.beforeAll(async () => {
   })
   dev.on('upgrade', (req, sock, head) => { if (req.url === '/ws') wss.handleUpgrade(req, sock, head, (w) => w.on('message', (m) => w.send(String(m)))); else sock.destroy() })
   port = await listenIn(dev, 5170 + Math.floor(Math.random() * 20))
+  dev6 = createServer(dev.listeners('request')[0] as never); dev6.on('upgrade', dev.listeners('upgrade')[0] as never)
+  port6 = await listenIn(dev6, 5120 + Math.floor(Math.random() * 20), '::1').catch(() => 0)
+  if (!port6) dev6 = undefined
 })
-test.afterAll(() => { dev.close(); other.close(); proxy.close(); udp.close(); wss.close() })
+test.afterAll(() => { dev6?.close(); dev.close(); other.close(); proxy.close(); udp.close(); wss.close() })
 
 type Env = { url: string; token: string; fakeScript: string; throwaway: string; app: import('@playwright/test').ElectronApplication }
 let before = ''
@@ -102,8 +105,8 @@ const call = async (env: Env, method: string, path: string, body?: unknown): Pro
   if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${await r.text()}`)
   return r.json()
 }
-/** The preview webview of this Bot (its own `preview-<id>` session), by webContents id. */
-const guestOf = (env: Env, botId: string, p = port) => env.app.evaluate(({ webContents, session }, [id, pp]) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session === session.fromPartition(`preview-${id}`) && w.getURL().includes(`:${pp}/`))?.id ?? null, [botId, p] as const)
+/** The preview webview of this Bot (its own `agentpreview:<id>` session, never the owner's `preview-<id>`), by webContents id. */
+const guestOf = (env: Env, botId: string, p = port) => env.app.evaluate(({ webContents, session }, [id, pp]) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session === session.fromPartition(`agentpreview:${id}`) && w.getURL().includes(`:${pp}/`))?.id ?? null, [botId, p] as const)
 const inGuest = <T,>(env: Env, id: number, js: string) => env.app.evaluate(({ webContents }, [i, code]) => webContents.fromId(i as number)!.executeJavaScript(code as string) as Promise<T>, [id, js] as const)
 const urlOf = (env: Env, id: number) => env.app.evaluate(({ webContents }, i) => webContents.fromId(i as number)?.getURL() ?? '', id)
 
@@ -181,12 +184,12 @@ test('a Bot asks to open a dev server (a card), drives it in a Preview tab the o
     const opened = (await b.outputs()).filter(Boolean).slice(-2)
     expect(opened[0], 'preview_open returned the tab and the page').toMatch(/^tabId t\d+\nDev app \//)
     const guest = (await guestOf(env, b.id))!
-    expect(guest, 'the preview is a webview in the Bot\'s preview-<id> session').toBeTruthy()
+    expect(guest, 'the preview is a webview in the Bot\'s agentpreview:<id> session').toBeTruthy()
     if ((await page.locator('.chat-stage[data-narrow]').count()) > 0 && (await page.locator('.cs-chat').isVisible())) await page.keyboard.press(`${MOD}+i`) // narrow: the Stage takes the window back
     const tab = page.locator('.bs-tab[data-kind="botweb"]').filter({ hasText: 'Dev app' }) // the refusals above left a blank web tab of its own
     await expect(tab).toHaveCount(1, { timeout: 20_000 })
     await tab.locator('.bs-body').click()
-    const view = page.locator('.bw-view[partition^="preview-"]')
+    const view = page.locator('.bw-view[partition^="agentpreview:"]')
     await expect(view).toBeVisible()
     await shot('preview-open')
 
@@ -298,17 +301,17 @@ test('a coding session opens a preview with one card and drives it; its tab belo
   await expect.poll(async () => ((await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).state), { timeout: 20_000 }).not.toBe('running')
 })
 
-test('network layer: an agent-driven preview reaches no other local service and no outside name, on a dead proxy that bypasses only the approved address; storage is gone when the last agent tab closes; evaluate is capped in the page', async ({ page, env }) => {
+test('network layer: an agent-driven preview reaches no other local service and no outside name, on a dead proxy that bypasses only the approved address; evaluate is capped in the page', async ({ page, env }) => {
   test.setTimeout(600_000)
   const b = await bot(page, env)
   const netlog = join(mkdtempSync(join(tmpdir(), 'pv-netlog-')), 'net.json')
   const stderr: string[] = []
   env.app.process().stderr?.on('data', (d: Buffer) => stderr.push(String(d)))
   const leaks = { web: LEAK('web'), probe: LEAK('probe'), dns: LEAK('dns') }
-  const resolveProxy = (u: string): Promise<string> => env.app.evaluate(({ session }, [id, url]) => session.fromPartition(`preview-${id}`).resolveProxy(url as string), [b.id, u] as const)
+  const resolveProxy = (u: string, prefix = 'agentpreview:'): Promise<string> => env.app.evaluate(({ session }, [id, url, prefix]) => session.fromPartition(`${prefix}${id}`).resolveProxy(url as string), [b.id, u, prefix] as const)
   /** The same session as the agent's preview, but a plain window: no webview guard, no WebRTC removal, only the session's own rules (webRequest and the proxy). Where the network layer alone is on show. */
   const probe = (url: string, ms: number) => env.app.evaluate(async ({ BrowserWindow, session }, [id, u, wait]) => {
-    const w = new BrowserWindow({ show: false, webPreferences: { session: session.fromPartition(`preview-${id}`), sandbox: true, contextIsolation: true } })
+    const w = new BrowserWindow({ show: false, webPreferences: { session: session.fromPartition(`agentpreview:${id}`), sandbox: true, contextIsolation: true } })
     w.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     await w.loadURL(u as string).catch(() => {})
     await new Promise((r) => setTimeout(r, wait as number))
@@ -360,25 +363,20 @@ test('network layer: an agent-driven preview reaches no other local service and 
     await probe(`${base}/dns?leak=${leaks.dns}`, 4000)
     expect(proxied, 'a dns-prefetch link is not a proxy request').toEqual([])
 
-    // 3. evaluate answers from the page with at most ~9000 chars; storage written while driven.
+    // 3. evaluate answers from the page with at most ~9000 chars; evaluate sees its own storage.
     const cap = await b.run('pv cap')
     const big = cap.find((o) => /^Script result/.test(o) && o.includes('xxxx'))!
     expect(big, JSON.stringify(cap).slice(0, 300)).toBeTruthy()
     expect(big.length, 'the 40 MB string was cut in the page').toBeLessThan(9300)
-    expect(cap.find((o) => o.includes('stashed-while-driven')), 'storage is writable while driven').toBeTruthy()
+    expect(cap.find((o) => o.includes('stashed-while-driven')), 'the page can use its own storage').toBeTruthy()
 
-    // 4. The last agent tab closes: the partition is emptied, then the proxy lifts.
+    // 4. The last agent tab closes: the partition stays strict on the dead proxy (it is the agent's own, nothing to hand back); the owner's Preview partition is another session and never was on it.
     put(env, { 'pv-close': { match: 'pv close', steps: [step({ action: 'tab_close', tabId: `t${guest}` })] } })
     await b.run('pv close')
-    await expect.poll(() => resolveProxy('https://example.com/'), { timeout: 20_000, message: 'the proxy lifts once the partition is empty' }).toBe('DIRECT')
-    const stash = await probe(`${base}/blank`, 300).then(() => env.app.evaluate(async ({ BrowserWindow, session }, [id, u]) => {
-      const w = new BrowserWindow({ show: false, webPreferences: { session: session.fromPartition(`preview-${id}`), sandbox: true } })
-      await w.loadURL(u as string)
-      const v = await w.webContents.executeJavaScript(`localStorage.getItem('k')`)
-      w.destroy()
-      return v as string | null
-    }, [b.id, `${base}/blank`] as const))
-    expect(stash, 'what the page stored while an agent drove it is gone for the next (owner-opened) Preview').toBeNull()
+    await sleep(1500)
+    expect(await guestOf(env, b.id), 'the preview is closed').toBeNull()
+    expect(await resolveProxy('https://example.com/'), 'the agent partition stays on the dead proxy with no tab open').toBe(`PROXY ${PREVIEW_PROXY}`)
+    expect(await resolveProxy('https://example.com/', 'preview-'), 'the owner Preview partition of the same Bot is untouched').toBe('DIRECT')
 
     // 5. What the net log says about names: nothing resolved a reserved name the page used while driven.
     await env.app.evaluate(({ netLog }) => netLog.stopLogging())
@@ -395,4 +393,76 @@ test('network layer: an agent-driven preview reaches no other local service and 
     await env.app.evaluate(({ netLog }) => netLog.stopLogging()).catch(() => {})
     rmSync(join(netlog, '..'), { recursive: true, force: true })
   }
+})
+
+/** The same page and the same network probes, opened under each other spelling of the approved address: the key the owner approves is the exact host:port, and the dead proxy bypasses exactly that spelling. */
+for (const spelling of ['localhost', '[::1]'] as const) {
+  test(`key spelling ${spelling}: approved and opened as ${spelling}:<port>, the page, fetch and WebSocket work; an unapproved port gets zero connections`, async ({ page, env }) => {
+    test.setTimeout(300_000)
+    test.skip(spelling === '[::1]' && !dev6, 'this machine cannot bind ::1')
+    const b = await bot(page, env)
+    const p = spelling === '[::1]' ? port6 : port, host = `${spelling}:${p}`
+    const leak = LEAK('spell')
+    const resolveProxy = (u: string): Promise<string> => env.app.evaluate(({ session }, [id, url]) => session.fromPartition(`agentpreview:${id}`).resolveProxy(url as string), [b.id, u] as const)
+    hits.length = 0; tcpIn = 0; udpIn.length = 0; proxied.length = 0
+    try {
+      put(env, { 'pv-spell': { match: 'pv spell', steps: [step({ action: 'preview_open', url: `http://${host}/net?leak=${leak}` })] } })
+      await page.reload(); await page.locator('.rail').waitFor()
+      await page.locator(`.rail [data-id="${b.id}"]`).first().click()
+      await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+      const out = await b.run('pv spell')
+      expect(out[0], `preview_open on ${host} opened the page: ${out[0]}`).toMatch(/^tabId t\d+\n/)
+      const guest = (await guestOf(env, b.id, p))!
+      expect(guest).toBeTruthy()
+      await sleep(7000)
+      expect(await urlOf(env, guest), 'the page is where it was opened').toContain(host)
+      const r = JSON.parse(await inGuest<string>(env, guest, 'JSON.stringify(window.__r)')) as Record<string, string>
+      test.info().annotations.push({ type: `results-${spelling}`, description: JSON.stringify(r) })
+      expect(r['selfFetch'], `same-origin fetch on ${host}`).toBe('echo-ok')
+      expect(r['selfXhr']).toBe('echo-ok')
+      expect(r['selfWs'], `WebSocket on ${host}`).toBe('hi')
+      for (const k of ['otherFetch', 'otherWs', 'leakFetch', 'leakWs']) expect(r[k], k).toMatch(/^ERR/)
+      expect({ tcpIn, udpIn, hits }, 'the unapproved port saw nothing').toEqual({ tcpIn: 0, udpIn: [], hits: [] })
+      expect(await resolveProxy(`http://${host}/`), 'the approved spelling is direct').toBe('DIRECT')
+      expect(await resolveProxy(`http://127.0.0.1:${otherPort}/`), 'another port goes to the dead proxy').toBe(`PROXY ${PREVIEW_PROXY}`)
+      expect(await resolveProxy(`http://${spelling === 'localhost' ? '127.0.0.1' : 'localhost'}:${p}/`), 'and the same port under another spelling').toBe(`PROXY ${PREVIEW_PROXY}`)
+    } finally { b.stop() }
+  })
+}
+
+test('own partition: an owner-opened Preview of the same origin does not share storage or BroadcastChannel with the agent preview', async ({ page, env }) => {
+  test.setTimeout(300_000)
+  const b = await bot(page, env)
+  const base = `http://127.0.0.1:${port}`
+  /** A window in the OWNER's partition for this Bot (preview-<id>, where Preview.tsx puts its webview), loaded on the fixture's origin. */
+  const ownerWin = (): Promise<number> => env.app.evaluate(async ({ BrowserWindow, session }, [id, u]) => {
+    const w = new BrowserWindow({ show: false, webPreferences: { session: session.fromPartition(`preview-${id}`), sandbox: true, contextIsolation: true } })
+    await w.loadURL(u as string)
+    return w.webContents.id
+  }, [b.id, `${base}/blank`] as const)
+  const kill = (id: number) => env.app.evaluate(({ BrowserWindow, webContents }, i) => { const w = BrowserWindow.fromWebContents(webContents.fromId(i as number)!); w?.destroy() }, id)
+  const wins: number[] = []
+  try {
+    put(env, { 'pv-own': { match: 'pv own', steps: [step({ action: 'preview_open', url: `${base}/blank` })] } })
+    await page.reload(); await page.locator('.rail').waitFor()
+    await page.locator(`.rail [data-id="${b.id}"]`).first().click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await b.run('pv own')
+    const guest = (await guestOf(env, b.id))!
+    expect(guest, 'the agent preview is up').toBeTruthy()
+    // Two owner Previews of the same Bot do share (the control: the channel and storage work in that partition).
+    const [a1, a2] = [await ownerWin(), await ownerWin()]; wins.push(a1, a2)
+    await inGuest(env, a1, `window.__got = []; const c = new BroadcastChannel('pv'); c.onmessage = (e) => window.__got.push(e.data); 1`)
+    await inGuest(env, a2, `new BroadcastChannel('pv').postMessage('from-owner-2'); localStorage.setItem('own', '1'); 1`)
+    await sleep(800)
+    expect(JSON.parse(await inGuest<string>(env, a1, 'JSON.stringify(window.__got)')), 'control: two owner Previews share a channel').toEqual(['from-owner-2'])
+    expect(await inGuest<string | null>(env, a1, `localStorage.getItem('own')`), 'and storage').toBe('1')
+    // The agent's page speaks on the same channel name and writes the same origin's storage: the owner Preview hears and sees nothing.
+    await inGuest(env, a1, `window.__got.length = 0; 1`)
+    await inGuest(env, guest, `new BroadcastChannel('pv').postMessage('from-agent'); localStorage.setItem('k', 'agent-secret'); 1`)
+    await sleep(800)
+    expect(JSON.parse(await inGuest<string>(env, a1, 'JSON.stringify(window.__got)')), 'the owner Preview got nothing from the agent page').toEqual([])
+    expect(await inGuest<string | null>(env, a1, `localStorage.getItem('k')`), 'and sees none of its storage').toBeNull()
+    expect(await inGuest<string | null>(env, guest, `localStorage.getItem('own')`), 'nor the other way round').toBeNull()
+  } finally { for (const w of wins) await kill(w).catch(() => {}); b.stop() }
 })
