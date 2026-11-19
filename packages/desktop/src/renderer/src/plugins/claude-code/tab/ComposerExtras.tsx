@@ -54,7 +54,7 @@ export function AttachStrip({ items, onRemove }: { items: Pending[]; onRemove(ke
         <li key={p.key} className="ct-att-chip" data-kind={p.ref?.kind} data-testid="ct-attach">
           {p.preview ? <img src={p.preview} alt="" className="ct-att-img" /> : <span className="ct-att-ico"><Icon name="file" size={14} /></span>}
           <span className="ct-att-name truncate" title={p.name}>{p.name}</span>
-          {p.busy ? <Spinner label="Uploading" /> : <button type="button" className="ct-att-x" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p.key)}><Icon name="x" size={12} /></button>}
+          {p.busy ? <Spinner label="Uploading" /> : <Button size="sm" variant="ghost" icon="x" className="ct-att-x" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p.key)} />}
         </li>
       ))}
     </ul>

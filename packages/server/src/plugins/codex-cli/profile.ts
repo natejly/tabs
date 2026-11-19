@@ -1,8 +1,8 @@
 import os from 'node:os'
 import path from 'node:path'
 import { envPaths } from '../../config.js'
-import { real } from '../claude-code/perms.js'
-import { HOME_SECRET_DIRS } from '../claude-code/policy.js'
+import { real } from '../claude-code/realpath.js'
+import { HOME_SECRET_DIRS } from '../claude-code/secretpaths.js'
 
 /**
  * The thread's file rules, a named Codex permission profile (`permissions: PROFILE` on thread/start, resume and fork). The old `sandbox: workspace-write` is NOT used:
