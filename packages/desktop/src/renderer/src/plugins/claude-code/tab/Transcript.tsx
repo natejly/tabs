@@ -31,10 +31,11 @@ function Tool({ r }: { r: ToolRow }) {
 
 /** Consecutive tool rows fold under one summary line once there are enough of them; the live (last) group and any with a failure stay open. */
 function Group({ tools, live }: { tools: ToolRow[]; live: boolean }) {
-  const failed = tools.some((t) => t.status === 'error')
+  const failures = tools.filter((t) => t.status === 'error').length
+  const failed = failures > 0
   return (
     <details className="ct-group" open={live || failed}>
-      <summary><Icon name="tool" size={14} /><span className="ct-group-sum truncate">{summarize(tools)}</span>{failed && <span className="ct-tool-st">1+ failed</span>}<Icon name="chevron" size={12} /></summary>
+      <summary><Icon name="tool" size={14} /><span className="ct-group-sum truncate">{summarize(tools)}</span>{failed && <span className="ct-tool-st">{failures} failed</span>}<Icon name="chevron" size={12} /></summary>
       <div className="ct-group-rows">{tools.map((t) => <Tool key={t.seq} r={t} />)}</div>
     </details>
   )
