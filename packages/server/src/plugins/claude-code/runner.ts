@@ -19,7 +19,7 @@ import { commandRefusal, markGoal, pinnedGoal, syncGoal } from './goal.js'
 import { engineFor, pickEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
-import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { phaseOf } from './phase.js'
 import { syncInbox } from './codeinbox.js'
@@ -359,7 +359,7 @@ const gone = (): string => `Git: couldn't be read (the folder is gone), so there
 export function evidenceOf(s: Rec): string {
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!execFileSync('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
+  try { dirty = !!execFileSync('git', [...NO_EXEC, '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
   return gitLine(dirty, commitsSince(s.cwd, s.startedAt ?? s.createdAt))
 }
 
@@ -367,7 +367,7 @@ export function evidenceOf(s: Rec): string {
 export async function evidenceOfAsync(s: Rec): Promise<string> {
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!(await promisify(execFile)('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
+  try { dirty = !!(await promisify(execFile)('git', [...NO_EXEC, '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
   return gitLine(dirty, await commitsSinceAsync(s.cwd, s.startedAt ?? s.createdAt))
 }
 
@@ -671,7 +671,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (!eng) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let text = beginTurn(s, first)
   const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
-  if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
+  if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!, s.engine)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)

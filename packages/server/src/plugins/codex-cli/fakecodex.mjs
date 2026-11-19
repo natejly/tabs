@@ -72,6 +72,7 @@ async function runTurn(text) {
     log({ approval: 'command', command, decision: r.decision, reason })
     if (t.interrupted) return
     if (r.decision !== 'accept') { note('item/completed', { ...base, item: { ...item, status: 'declined' } }); msg('m1', 'The command was declined.'); usage(); return done('completed') }
+    if (process.env.FAKE_CODEX_NOCOMPLETE) { msg('m1', 'Operation not permitted'); usage(); return done('completed') } // Codex 0.164 never completes a command the profile blocked
     let out = ''
     const child = spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     t.child = child
@@ -125,8 +126,8 @@ async function handle(m) {
       thread = m.method === 'thread/resume' ? p.threadId : `thr-${m.method === 'thread/fork' ? 'fork-' : ''}${Date.now().toString(36)}`
       cwd = p.cwd ?? cwd
       rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
-      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, model: p.model, cwd, rawEvents: rawOn, config: p.config, disabled, tmpdir: process.env.TMPDIR } })
-      reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' } })
+      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, permissions: p.permissions, model: p.model, cwd, rawEvents: rawOn, config: p.config, disabled, tmpdir: process.env.TMPDIR } })
+      reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' }, activePermissionProfile: process.env.FAKE_CODEX_PROFILE === 'none' ? null : { id: process.env.FAKE_CODEX_PROFILE ?? p.permissions ?? ':workspace', extends: null } })
       return note('thread/started', { thread: { id: thread } })
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
