@@ -64,13 +64,18 @@ async function runTurn(text) {
   const br = /\bBROWSE:[ \t]*(\S+)([^\n]*)/.exec(text)
   if (br) { // a call to the session's browser tool. Flags: NOASK (calls without asking), SERVER=x / TOOL=y (the names the approval announces), SELF (answers its own approval)
     const fl = br[2], server = /\bSERVER=(\S+)/.exec(fl)?.[1] ?? 'boathouse', tool = /\bTOOL=(\S+)/.exec(fl)?.[1] ?? 'boathouse_browser'
-    note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'mcpToolCall', id: `mcp-${t.id}`, server, tool, status: 'inProgress', arguments: { action: 'navigate', url: br[1] } } })
+    if (!/\bNOITEM\b/.test(fl)) note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'mcpToolCall', id: `mcp-${t.id}`, server, tool, status: 'inProgress', arguments: { action: 'navigate', url: br[1] } } })
     let answer = 'Allow'
-    if (!/\bNOASK\b/.test(fl) && !/\bSELF\b/.test(fl)) {
+    if (/\bELICIT\b/.test(fl)) { // the elicitation form of the same question (mcpServer/elicitation/request)
+      const r = await ask('mcpServer/elicitation/request', { ...base, serverName: server, mode: 'form', message: `Allow the ${server} MCP server to run tool "${tool}"?`, _meta: {}, requestedSchema: { type: 'object', properties: {} } })
+      answer = r.action === 'accept' ? 'Allow' : ''
+      log({ mcpAnswer: answer, server, tool, elicit: r.action })
+    } else if (!/\bNOASK\b/.test(fl) && !/\bSELF\b/.test(fl)) {
       const opt = (l) => ({ label: l, description: '' })
-      const r = await ask('item/tool/requestUserInput', { ...base, itemId: `mcp-${t.id}`, isBlocking: true, autoResolutionMs: null, questions: [{ id: `mcp_tool_call_approval_${t.id}`, header: 'Approve app tool call?', question: `Allow the ${server} MCP server to run tool "${tool}"?`, isOther: false, isSecret: false, options: [opt('Allow'), opt('Allow for this session'), opt("Allow and don't ask me again"), opt('Cancel')] }] })
+      const labels = /\bRELABEL\b/.test(fl) ? ['Yes', 'Always yes', 'Cancel'] : ['Allow', 'Allow for this session', "Allow and don't ask me again", 'Cancel'] // RELABEL: no option is exactly "Allow"
+      const r = await ask('item/tool/requestUserInput', { ...base, itemId: `mcp-${t.id}`, isBlocking: true, autoResolutionMs: null, questions: [{ id: `mcp_tool_call_approval_${t.id}`, header: 'Approve app tool call?', question: `Allow the ${server} MCP server to run tool "${tool}"?`, isOther: false, isSecret: false, options: labels.map(opt) }] })
       answer = r.answers?.[`mcp_tool_call_approval_${t.id}`]?.answers?.[0] ?? ''
-      log({ mcpAnswer: answer, server, tool })
+      log({ mcpAnswer: answer, server, tool, answers: r.answers })
     }
     if (t.interrupted) return
     let out = 'not approved'
