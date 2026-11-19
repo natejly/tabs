@@ -24,7 +24,7 @@ test('"nvm stop all" cancels the open plan on the card and the checkpoint; other
     const c = card(m, id)!.body.todos
     assert.deepEqual(c.map((t) => t.status), ['completed', 'cancelled', 'cancelled'])
     assert.equal(c[1]!.reason, 'Cancelled by the owner')
-    assert.deepEqual(loadCheckpoint(m.ctx.db, id)!.todos.map((t) => t.status), ['completed', 'cancelled', 'cancelled'])
+    assert.equal(loadCheckpoint(m.ctx.db, id), undefined, 'all steps closed, so the checkpoint is dropped')
     assert.equal(route(m, id, 'nvm stop all'), undefined, 'nothing open any more')
   } finally { m.cleanup() }
 })
