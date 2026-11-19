@@ -326,6 +326,46 @@ t('a queued (next) steer is not sent into the running turn: it goes out as a pla
   assert.deepEqual(x.reports, [], 'no finished report while a queued message is about to run')
 })
 
+t('a queued (next) message to an IDLE session starts a turn at once; nothing is held when no turn is running', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await idle(x, id)
+  const before = x.fakes[0]!.pushed.length
+  await steer(x.ctx, id, 'run this next', 'next')
+  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
+  assert.equal(x.get(id).state, 'running', 'a new turn began')
+  assert.equal((x.fakes[0]!.pushed[before]!.message.content as string).endsWith('run this next'), true)
+})
+
+const gateI = new Gate()
+t('an owner interrupt hands queued messages on as the next turn, but never after Stop all', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateI.promise }, { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  const before = x.fakes[0]!.pushed.length
+  await steer(x.ctx, id, 'after you stop', 'next')
+  assert.equal(x.fakes[0]!.pushed.length, before, 'held while the turn runs')
+  await interrupt(x.ctx, id)
+  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
+  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /after you stop$/)
+})
+
+t('a session that ends with messages still queued says so (they are not silently lost)', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  await steer(x.ctx, id, 'never delivered', 'next')
+  await stop(x.ctx, id)
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && /1 queued message not delivered/.test(e.text)))
+})
+
+const gateO = new Gate()
+t('an owner who took over an agent-started session keeps it open between turns', [[init(), { wait: gateO.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  liveRec(x.ctx, id)!.control = { holder: 'owner', since: 1 }
+  gateO.open() // the turn ends now
+  await idle(x, id)
+  assert.equal(x.get(id).live, true)
+  assert.equal(x.get(id).state, 'idle')
+})
+
 t('the logged message says who sent it: the owner by default, a Bot or the system relay only when they did', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'agent' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')

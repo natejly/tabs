@@ -98,7 +98,7 @@ export function discardNote(d: Pick<CodeCardData, 'dirty' | 'commitsAhead' | 'pu
 }
 
 /** The whole command is on the card (the shared rule, which the server enforces on the widget's approve action too). */
-export const detailShown = (w: Pick<CodeWaiting, 'detail' | 'detailCut' | 'toolName'>): boolean => wholeCommandShown(w)
+export const detailShown = (w: Pick<CodeWaiting, 'command' | 'detail' | 'detailCut' | 'toolName'>): boolean => wholeCommandShown(w)
 
 const LOG: CardModel['menu'][number] = { id: 'log', label: 'Log' }
 const lines = (s: string | undefined, k = 2): string | undefined => s?.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, k).join('\n') || undefined
@@ -122,7 +122,7 @@ export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel
       // Approve is offered only when the whole command is on the card: short, whole (the server did not cut it) and without hidden characters. Otherwise the session tab shows it in full.
       const whole = w?.kind === 'approval' && w.approvalId ? detailShown(w) : true
       const act: CardModel['actions'] = w?.kind === 'approval' && w.approvalId ? (whole ? [{ id: 'approve', label: 'Approve', primary: true }, { id: 'deny', label: 'Deny' }, { id: 'open', label: 'Open' }] : [{ id: 'open', label: 'Open', primary: true }, { id: 'deny', label: 'Deny' }]) : [{ id: 'answer', label: 'Answer', primary: true }, { id: 'open', label: 'Open' }]
-      const shown = visible(lines(w?.detail, whole ? 4 : 2) ?? '')
+      const shown = visible(lines(w?.command ?? w?.detail, whole ? 4 : 2) ?? '') // the command itself; the derived `In <dir>` and `Steps:` lines are the tab's
       return { ...b, ...(w ? { wait: { title: visible(lines(w.title, 1) ?? 'It is waiting for you'), ...(shown ? { detail: shown } : {}), ...(whole ? {} : { note: 'This command is long or has hidden characters. Open the session to read all of it before approving.' }) } } : {}), actions: act, menu: [LOG] }
     }
     case 'ready': {

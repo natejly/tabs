@@ -84,14 +84,15 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [hide, setHide] = useState(false)
   const [noControl, setNoControl] = useState(false)
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
-  useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false) }, [id])
+  useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); noEvents.current = false }, [id])
   const live = !!s?.live
   const lastState = s?.state
   const pulling = useRef(false)
+  const noEvents = useRef(false) // the events route answered 404: this session has none to read; polling it again would only repeat the error
   const idNow = useRef(id)
   idNow.current = id
   useEffect(() => { // pull every new page until one comes back short (a long transcript catches up in one go)
-    if (!s || pulling.current) return
+    if (!s || pulling.current || noEvents.current) return
     pulling.current = true
     const mine = id
     void (async () => {
@@ -108,7 +109,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       if (idNow.current !== mine || !got.length) return
       setEvents((e) => [...e, ...got])
       setQueued((q) => queueAfter(q, { turnsEnded: turns, live }))
-    })().catch(() => {}).finally(() => { pulling.current = false })
+    })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false })
   }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
   useEffect(() => { if (!live) setQueued(0) }, [live])
