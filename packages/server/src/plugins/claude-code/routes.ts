@@ -10,6 +10,7 @@ import { planRoutes } from './routes.plan.js'
 import { reviewRoutes } from './routes.review.js'
 import { scratchRoutes } from './routes.scratch.js'
 import { sessionRoutes } from './routes.sessions.js'
+import { ownerStartRoutes } from './ownerstart.js'
 import { termRoutes } from './termroutes.js'
 import { viewRoutes } from './viewroutes.js'
 import { outsideRoutes } from './outside.js'
@@ -20,6 +21,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   app.use('/api/claude-code/*', guard)
   viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
   sessionRoutes(app, ctx)
+  ownerStartRoutes(app, ctx)
   attachRoutes(app, ctx)
   importRoutes(app, ctx)
   checkpointRoutes(app, ctx)
