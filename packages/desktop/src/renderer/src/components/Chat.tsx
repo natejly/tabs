@@ -2,7 +2,8 @@ import type { AgentStatus, Entry, PlanItem } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
-import { cardInView, nearBottom, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
+import { nextFollow, wheelUp } from '../lib/followScroll'
+import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { emit, on } from '../lib/bus'
@@ -196,10 +197,12 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const pendingCard = () => Array.from(scroller.current?.querySelectorAll<HTMLElement>('.approval:not(.resolved)') ?? []).at(-1) ?? null
   const trackCard = () => { const c = pendingCard(); cardWasVisible.current = !!c && cardInView(c) }
   const seenScrollH = useRef(0) // scrollHeight when we last pinned or parked
+  const lastTop = useRef(0) // scrollTop at the previous scroll event: an upward move is the reader, never a pin
+  const onWheel = (e: React.WheelEvent) => { const el = scroller.current; if (el && wheelUp(e, el)) { atBottom.current = false; setShowJump(true) } } // before the scroll event, so a chunk that streams in between cannot re-pin
   const onScroll = () => {
     const el = scroller.current!
     if (landing.current && el.scrollHeight !== seenScrollH.current) return // a landed reply that just grew: this scroll is layout settling (content-visibility rows resizing), not the reader; the observer decides
-    atBottom.current = el.scrollTop !== parkedAt.current && nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current)
+    atBottom.current = el.scrollTop !== parkedAt.current && nextFollow({ following: atBottom.current, prevTop: lastTop.current, top: el.scrollTop, distance: el.scrollHeight - el.scrollTop - el.clientHeight }); lastTop.current = el.scrollTop; setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current)
     if (el.clientHeight === seenHeight.current) trackCard() // a scroll fired mid-shrink, before the observer, reflects the new layout, not the reader
   }
   const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
@@ -365,7 +368,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     <>
       {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
       <div className="transcript-wrap">
-      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
+      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} onWheel={onWheel} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
         <div className="transcript-col" ref={col}>
           {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">Show earlier messages</Button>}
