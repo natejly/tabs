@@ -19,6 +19,10 @@ export const CANARY_WAIT_MS = 2000
 export const START_CARD = "Boathouse asks you before each Cursor command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking. Allow this Cursor session?"
 export const HINT = "Boathouse asks the owner before each shell command and each file edit through a hook, so every shell call is a separate approval card: combine related checks into ONE shell command. Cursor's own sandbox is requested, but Boathouse cannot confirm it is on. Say in one line what you are about to do before you do it."
 const CAP = 20_000
+/** Boathouse's own browser server (browsermcp.ts names it) and the gate name prompts.ask lets through, only while this session's own host is live. */
+const BROWSER = 'boathouse'
+const BROWSER_TOOL = 'boathouse_browser'
+const MCP_TOOL = `mcp__${BROWSER}__${BROWSER_TOOL}`
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, any>) : {})
@@ -115,6 +119,9 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   let lastText = ''
   let pending = '' // assistant text of this run so far: flushed whole on a tool call or the result, never as fragments
   let opened: ((v: void) => void) | undefined
+  let oursOn = false // our `boathouse` browser server is in the agent's options (the worker says so once it started; else a server of that name is not ours)
+  const bs = options.mcpServers?.[BROWSER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
+  const ourUrl = bs?.url
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'cursor', content: [block], stop_reason: null, usage: {} } })
@@ -159,11 +166,33 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     granted.splice(i, 1)
     return true
   }
+  /**
+   * An MCP tool call has two hook events with the same tool_use_id. `preToolUse` names the tool only (`MCP:<tool>`, no server), `beforeMCPExecution` also names the server and its url.
+   * So the one decision is at the second: it is OUR browser only when our server is in the agent's options and the event names `boathouse` at our exact url, and then it is gated as the exact name
+   * the early allow in prompts.ask matches (the handler raises the owner's card). A tool named like ours at preToolUse passes there unasked, to be judged at the second event; every other MCP tool
+   * is asked at the first, under a `mcp__cursor__` name the policy never auto-allows, and the second event reuses that answer. Our name with another url or server is that normal card.
+   */
+  function mcpCalls(p: unknown): { id: string; calls: GateCall[] } | undefined {
+    const a = obj(p)
+    const ev = str(a.hook_event_name), tool = str(a.tool_name), id = str(a.tool_use_id)
+    const clean = (n: string): string => n.replace(/[^\w-]/g, '_').slice(0, 60) || 'tool'
+    if (ev === 'preToolUse' && tool.startsWith('MCP:')) {
+      const name = tool.slice(4)
+      if (oursOn && name === BROWSER_TOOL) return { id, calls: [] }
+      return { id, calls: [{ toolName: `mcp__cursor__${clean(name)}`, input: obj(a.tool_input) }] }
+    }
+    if (ev !== 'beforeMCPExecution') return undefined
+    let input: Record<string, unknown> = {}
+    try { input = typeof a.tool_input === 'string' ? obj(JSON.parse(a.tool_input)) : obj(a.tool_input) } catch { /* the card shows no input */ }
+    const ours = oursOn && !!ourUrl && str(a.mcp_server_name) === BROWSER && tool === BROWSER_TOOL && (str(a.mcp_server_url) || str(a.url)) === ourUrl
+    return { id, calls: [{ toolName: ours ? MCP_TOOL : `mcp__cursor__${clean(tool)}`, input }] }
+  }
+
   /** A hook request from the worker's Cursor: gate every call it makes; all must be allowed. */
   async function decide(payload: unknown, signal: AbortSignal): Promise<{ allow: true } | { allow: false; message: string }> {
     if (closed) return { allow: false, message: 'The session has ended' }
     if (tampered()) return { allow: false, message: 'Boathouse stopped this session.' }
-    const { id, calls, deny } = hookCalls(cwd, payload)
+    const { id, calls, deny } = { deny: undefined as string | undefined, ...(mcpCalls(payload) ?? hookCalls(cwd, payload)) }
     if (deny) return { allow: false, message: deny }
     const key = JSON.stringify(calls)
     if (id && decided.get(id) === key) return { allow: true }
@@ -211,7 +240,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
 
   function onEvent(m: Record<string, any>): void {
     switch (m.ev) {
-      case 'ready': tid = str(m.agentId); opened?.(); opened = undefined; break
+      case 'ready': tid = str(m.agentId); oursOn = m.mcp === true; opened?.(); opened = undefined; break
       case 'msg': onStream(obj(m.m)); break
       case 'log': if (str(m.text)) options.stderr?.(str(m.text)); break
       case 'result': {
@@ -262,7 +291,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     worker.onLine((l) => { const m = parseLine(l); if (m) onEvent(m) }) // a line that is not an event is ignored
     const ready = new Promise<void>((r) => { opened = r })
     const want = options.model ?? ctx.agents.get(rec.agentId)?.model
-    worker.write({ op: 'open', cwd, ...(options.resume ? { resume: options.resume } : {}), ...(want ? { model: String(want).replace(/^cursor:/, '') } : {}) })
+    worker.write({ op: 'open', cwd, ...(bs?.url ? { mcp: { url: bs.url, headers: Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_x, n: string) => options.env?.[n] ?? '')])) } } : {}), ...(options.resume ? { resume: options.resume } : {}), ...(want ? { model: String(want).replace(/^cursor:/, '') } : {}) })
     await ready
     if (closed) return
     msg({ type: 'system', subtype: 'init', model: rec.model ?? 'cursor', cwd, tools: [], mcp_servers: [], apiKeySource: 'none', permissionMode: 'default' })
