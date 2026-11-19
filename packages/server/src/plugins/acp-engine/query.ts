@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { childEnv } from '../claude-code/term.js'
 import type { Rec } from '../claude-code/store.js'
+import { toAcpPrompt } from '../claude-code/attachmap.js'
 import { Chan } from '../opencode/query.js'
 import { findBinaryAsync, forgetPid, NOT_INSTALLED, pickAgent, readAgents, rememberPid } from './agents.js'
 import { afterTheFact } from '../claude-code/engines.js'
@@ -212,7 +213,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     }
   }
 
-  async function runTurn(body: string): Promise<void> {
+  async function runTurn(blocks: unknown[]): Promise<void> {
     turnAt = Date.now()
     interrupting = false
     turnChars = 0
@@ -220,7 +221,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     approved.clear() // an approval is for this turn's call: a repeat of the same id later asks again
     tools.clear()
     try {
-      const r = await rpc!.request<{ stopReason?: string; usage?: Record<string, number> }>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: body }] }, 0)
+      const r = await rpc!.request<{ stopReason?: string; usage?: Record<string, number> }>('session/prompt', { sessionId: sid, prompt: blocks }, 0)
       const u = r.usage
       if (u) rec.tokens = { input: u.inputTokens ?? 0, output: u.outputTokens ?? 0, cacheRead: u.cachedReadTokens ?? 0, cacheWrite: u.cachedWriteTokens ?? 0 }
       switch (r.stopReason) {
@@ -266,7 +267,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     msg({ type: 'system', subtype: 'init', model: label, cwd, tools: [], mcp_servers: [], apiKeySource: 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return
-      prompting = runTurn(text(m.message.content)) // one prompt at a time (ACP agents refuse a second): the iterator queues the rest
+      prompting = runTurn(toAcpPrompt(m.message.content, !!caps.promptCapabilities?.image)) // one prompt at a time (ACP agents refuse a second): the iterator queues the rest
       await prompting
       prompting = undefined
     }

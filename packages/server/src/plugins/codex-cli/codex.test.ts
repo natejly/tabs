@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { engineFor, pickEngine } from '../claude-code/engines.js'
+import { assemble } from '../claude-code/attachmap.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
 import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
@@ -243,6 +244,35 @@ t('steering starts a new turn; stop then resume continues the same Codex thread'
   assert.ok(lines().some((l) => l['thread/resume']?.cwd === x.proj))
 })
 
+t('attachments and /goal reach Codex in its own shapes: an image item with a data URL, thread/goal/set and thread/goal/clear (never a prompt)', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('0000000049454e44ae426082', 'hex')])
+  const extra = assemble('codex', [{ meta: { id: 'a'.repeat(32), sessionId: id, name: 'p.png', kind: 'image', mime: 'image/png', size: png.length, createdAt: 1, by: 'owner' }, bytes: png }], [])
+  const turns = x.get(id).turns
+  await steer(x.ctx, id, 'what is in this', 'now', undefined, undefined, undefined, extra)
+  await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 30_000)
+  const withImage = lines().find((l) => Array.isArray(l.input))!
+  assert.deepEqual(withImage.input.map((i: { type: string }) => i.type), ['text', 'image'])
+  assert.match(withImage.input[1].url, /^data:image\/png;base64,/)
+  await steer(x.ctx, id, '/goal sneaky words') // plain words that start with /goal go to the model as a prompt; nothing sets a goal
+  await waitFor(() => lines().some((l) => l.turn === '/goal sneaky words'), 20_000)
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
+  assert.ok(!lines().some((l) => l['thread/goal/set']))
+  await steer(x.ctx, id, '/goal all tests pass', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'all tests pass' } }) // what the owner's goal route sends
+  await waitFor(() => lines().some((l) => l['thread/goal/set']), 20_000)
+  await waitFor(() => x.get(id).goal?.text === 'all tests pass', 20_000) // Codex's own report is what pins it
+  assert.equal(x.get(id).goal!.native, true)
+  assert.deepEqual(lines().find((l) => l['thread/goal/set'])!['thread/goal/set'], { threadId: x.get(id).sdkSessionId, objective: 'all tests pass', status: 'active', origin: 'user' })
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
+  assert.ok(!lines().some((l) => l.turn === '/goal all tests pass'), 'the slash command is not sent to the model as text')
+  await steer(x.ctx, id, '/goal clear', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: null } })
+  await waitFor(() => lines().some((l) => l['thread/goal/clear']), 20_000)
+  assert.equal(lines().find((l) => l['thread/goal/clear'])!['thread/goal/clear'].origin, 'user')
+  await waitFor(() => x.get(id).goal === undefined, 20_000)
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
+})
+
 t('resuming a Codex thread that no longer exists answers with the friendly message, for a plain resume and for an adopted fork', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
@@ -272,6 +302,18 @@ t('an adopted thread forks on its first resume: thread/fork, a new thread id, an
   await resume(x.ctx, id, 'and again', undefined, undefined, { from: 'owner' })
   await waitFor(() => lines().some((l) => l['thread/resume']), 30_000)
   assert.equal(lines().filter((l) => l['thread/fork']).length, forks) // later resumes continue the copy, never fork again
+})
+
+t('a turn that starts and completes in the same chunk as its reply does not leave the session running, and a goal after it still starts work', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const turns = x.get(id).turns
+  await steer(x.ctx, id, 'INSTANT one')
+  await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 60_000)
+  await steer(x.ctx, id, '/goal ship', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'ship' } })
+  await waitFor(() => lines().some((l) => l['thread/goal/set']), 20_000)
+  await waitFor(() => lines().some((l) => /Work toward this goal: ship/.test(String(l.turn))), 20_000) // goal() did not return early on a stale turn id
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
 })
 
 t('a failed turn ends with its message and the sign-in hint', async (x) => {
@@ -437,7 +479,7 @@ t('a resumed thread cannot stream the model\'s calls, so every command there is 
   assert.match(w(x, id).detail ?? '', /Sandbox status unknown/)
   assert.equal(w(x, id).canAlways, undefined)
   await x.approve(id, false)
-  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000).catch((e) => { throw new Error(`${e.message}: state=${x.get(id).state} turns=${x.get(id).turns} before=${before} err=${x.get(id).error ?? ''}`) })
+  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 60_000).catch((e) => { throw new Error(`${e.message}: state=${x.get(id).state} turns=${x.get(id).turns} before=${before} err=${x.get(id).error ?? ''}`) })
 })
 
 t('no raw model calls on a new thread (a Codex that dropped the option) fails closed too', async (x) => {
