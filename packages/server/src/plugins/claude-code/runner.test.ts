@@ -326,6 +326,16 @@ t('a queued (next) steer is not sent into the running turn: it goes out as a pla
   assert.deepEqual(x.reports, [], 'no finished report while a queued message is about to run')
 })
 
+t('the logged message says who sent it: the owner by default, a Bot or the system relay only when they did', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  await steer(x.ctx, id, 'from the owner')
+  await steer(x.ctx, id, 'from a bot', 'now', undefined, undefined, { from: 'bot', botId: 'b1' })
+  await steer(x.ctx, id, 'from the relay', 'now', undefined, undefined, { from: 'system' })
+  const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot|Relay)/.test(e.text)) as Extract<ReturnType<typeof events>[number], { kind: 'note' }>[]
+  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Owner: from the owner', 'owner', undefined], ['Bot: from a bot', 'bot', 'b1'], ['Relay: from the relay', 'system', undefined]])
+})
+
 t('steer pushes a user message with priority; steering an idle session runs it again', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start()
   await idle(x, id)

@@ -229,9 +229,13 @@ const PM_ARGFLAGS = new Set(['--filter', '-F', '-C', '--dir', '--prefix', '--cwd
 const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
 const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
 const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
-const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|GH_HOST|GH_REPO|GH_ENTERPRISE_TOKEN|GITLAB_HOST|GL_HOST|GITLAB_URI|GITLAB_TOKEN|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|ZDOTDIR|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
+const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|GH_HOST|GH_REPO|GH_ENTERPRISE_TOKEN|GITLAB_HOST|GL_HOST|GITLAB_URI|GITLAB_TOKEN|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|ZDOTDIR|PS4|SHELLOPTS|BASHOPTS|PROMPT_COMMAND|FPATH|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
 /** Builtins that assign a shell variable from their operands (printf -v is handled on its own). */
 const ASSIGN_BUILTINS = new Set(['declare', 'typeset', 'local', 'readonly', 'read', 'mapfile', 'readarray', 'getopts', 'let'])
+/** The only variables allowed in front of a shell: none of them changes which code a shell runs. */
+const SAFE_SHELL_ENV = /^(LANG|LC_\w+|TERM|NO_COLOR|CI|FORCE_COLOR)=/
+/** zsh glob qualifiers that run a command: `*(e:'id':)`, `*(+fn)`, `*(Ne:..:)`. */
+const ZSH_QUALIFIER = /\([A-Za-z^#./@*%=,]*(?:e[^\w\s)]|\+[A-Za-z_])/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const name0 = (a: string[]): string => path.basename(a[0] ?? '')
 const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout'])
@@ -360,9 +364,16 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) envs.push(a.shift()!)
   for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
     a.shift()
-    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) { const x = a.shift()!; if (/^\w+=/.test(x)) envs.push(x) }
+    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) {
+      const x = a.shift()!
+      if (w === 'env' && (/^-[a-zA-Z]*[SPCu]/.test(x) || /^--(split-string|chdir|unset|path)\b/.test(x))) return Q('env -S/-P/-C/-u runs another command, changes the lookup path or directory, or hides a variable') // `env -S'cat x'` is a whole command line in one word
+      if (/^\w+=/.test(x)) envs.push(x)
+    }
   }
   if (envs.some((x) => BAD_ENV.test(x))) return Q('sets an environment variable that can run code')
+  if (envs.some((x) => /\$\(|`|\$\{/.test(x))) return Q('an environment variable value that runs a command or expands a variable')
+  if (SHELLS.has(path.basename(a[0] ?? '')) && envs.some((x) => !SAFE_SHELL_ENV.test(x))) return Q('a variable in front of a shell can change what the shell runs (PS4, SHELLOPTS, FPATH, ...)')
+  if (a.some((x) => ZSH_QUALIFIER.test(x))) return Q('a zsh glob qualifier ((e:...:) or (+fn)) runs code')
   if (!a.length) return A('no command')
   if (name0(a) === 'export' || ((name0(a) === 'declare' || name0(a) === 'typeset') && a.slice(1).some((x) => /^-[a-zA-Z]*x/.test(x)))) { // `export PATH=.`, `declare -x GH_HOST=x`: the same variables, set for the rest of the shell
     if (a.slice(1).some((x) => !x.startsWith('-') && BAD_ENV.test(`${x.split('=')[0]}=`))) return Q('exports an environment variable that can run code or redirect a CLI')
@@ -393,6 +404,7 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (isDestructive(a.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' '))) return Q('destructive command')
   if (SHELLS.has(name)) {
     const k = args.findIndex((x) => /^-[a-zA-Z]*c$/.test(x))
+    if (k >= 0 && (!args.slice(0, k + 1).every((x) => /^[-+][a-zA-Z]+$/.test(x)) || args.length > k + 2)) return Q('a shell -c with a long option, an option that takes a file or value, or words after the script (they become $0 and $1)')
     return k >= 0 && args[k + 1] ? worst(commandRules(i, args[k + 1]!)) : G('runs a shell script')
   }
   const fr = forgeRule(name, args) // glab, tea and `az repos pr show|list`; everything else az does still asks below
@@ -470,6 +482,8 @@ function commandRules(i: PolicyInput, cmd: string): R[] {
   const out: R[] = []
   const flat = flatten(cmd)
   if (TOKEN.test(flat)) out.push(Q('contains a token or secret'))
+  if (/(^|[\s;&|(])[A-Za-z_]\w*=[^;&|]*?(\$\(|`|\$\{)/.test(flat)) out.push(Q('an environment variable value that runs a command or expands a variable')) // the parser lifts `$(...)` out as its own command, so the assignment is read from the raw text
+  if (ZSH_QUALIFIER.test(flat)) out.push(Q('a zsh glob qualifier ((e:...:) or (+fn)) runs code')) // the shell parser splits `*(e:'id':)` at the paren, so the raw text is checked too
   let away = false // a cd left the worktree: later relative paths no longer resolve against cwd
   let dir: string | undefined = i.cwd // where relative paths resolve now; undefined = a cd we cannot follow
   for (const argv of parse(flat)) {
