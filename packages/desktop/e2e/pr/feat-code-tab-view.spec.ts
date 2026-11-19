@@ -10,7 +10,7 @@ const DIFF = [
   { path: 'README.md', status: 'D', patch: '@@ -1,3 +0,0 @@\n-# old\n-\n-notes\n' },
 ]
 
-async function boot(page: any, env: any, o: { empty?: boolean; waiting?: boolean; holder?: 'owner' | 'bot'; live?: boolean }) {
+async function boot(page: any, env: any, o: { dev?: boolean; empty?: boolean; waiting?: boolean; holder?: 'owner' | 'bot'; live?: boolean }) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
   await page.addInitScript(({ agentId, sessionId, o, DIFF }: any) => {
@@ -57,6 +57,7 @@ async function boot(page: any, env: any, o: { empty?: boolean; waiting?: boolean
       return orig(input, init)
     }
   }, { agentId: env.throwaway, sessionId, o, DIFF })
+  if (o.dev) await page.evaluate(() => (window as any).desktop.setDevMode(true)) // the Terminal view is Dev mode only
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
@@ -106,7 +107,7 @@ test('panels: empty', async ({ page, env }, info) => {
 test('panels: diff and terminal beside the tab, chat card', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
-  const { tab } = await boot(page, env, { holder: 'owner' })
+  const { tab } = await boot(page, env, { holder: 'owner', dev: true })
   await expect(tab.locator('.ct-scroll')).toContainText('Added', { timeout: 15_000 })
   await tab.getByRole('button', { name: 'Diff', exact: true }).click()
   await expect(page.getByTestId('code-view-diff')).toContainText('src/greeting.ts', { timeout: 10_000 })
