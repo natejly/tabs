@@ -171,3 +171,26 @@ test('chatprefs: effort is a turn-only field: a Bot patch cannot store it', asyn
     assert.equal(got.name, 'Renamed'); assert.equal(got.effort, undefined)
   } finally { cleanup() }
 })
+
+test('chatprefs: removing a provider key drops the pick right away, with no Settings change', async () => {
+  const saved = { fake: process.env.BOATHOUSE_FAKE_PROVIDER, fw: process.env.FIREWORKS_API_KEY }
+  process.env.BOATHOUSE_FAKE_PROVIDER = '1' // the provider list is the offline fake: no network
+  process.env.FIREWORKS_API_KEY = '' // nothing leaks in from a parent .env
+  const { ctx, app, cleanup } = setup()
+  try {
+    const { storeKey } = await import('./providers/keys.js')
+    storeKey(ctx, 'fireworks', 'fw-test-key-123456789')
+    const a = ctx.agents.ensureMain()
+    const url = `/api/agents/${a.id}/chatprefs`
+    assert.equal((await app.request(url, { method: 'PUT', headers: H, body: JSON.stringify({ model: 'fireworks:fake-model-01' }) })).status, 200)
+    const { agentForTurn } = await import('./turnhooks.js')
+    const model = () => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model
+    assert.equal(model(), 'fireworks:fake-model-01')
+    assert.equal((await app.request('/api/providers/fireworks', { method: 'DELETE', headers: H })).status, 200)
+    await waitFor(() => model() !== 'fireworks:fake-model-01')
+    assert.equal(((await (await app.request(url, { headers: H })).json()) as ChatPrefsView).usable, false)
+  } finally {
+    cleanup()
+    for (const [k, v] of [['BOATHOUSE_FAKE_PROVIDER', saved.fake], ['FIREWORKS_API_KEY', saved.fw]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  }
+})

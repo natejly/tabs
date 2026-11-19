@@ -3,7 +3,7 @@ import type { Agent, ChatPrefs, ChatPrefsView } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { onProvidersChanged, usableModels } from '../../providers/keys.js'
-import { CtxWeakMap } from '../../rawctx.js'
+import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 
@@ -101,7 +101,7 @@ const plugin: PluginManifest = {
   turnAgent: (ctx, agent, session) => withPrefs(ctx, agent, session),
   onRequest: (ctx, { agentId, sessionId }) => notifyDead(ctx, agentId, sessionId),
   start(ctx) {
-    const off = onProvidersChanged((c) => { if (c === ctx) invalidate(ctx) })
+    const off = onProvidersChanged((c) => { if (rawCtx(c) === rawCtx(ctx)) invalidate(ctx) }) // each plugin holds its own ctx wrapper
     const sub = ctx.hub.subscribe((ch) => { if (ch === 'settings') invalidate(ctx) })
     return () => { off(); sub() }
   },
