@@ -26,8 +26,8 @@ test.beforeAll(async () => {
 <a id="lnk" href="/after?token=SECRETTOK" style="display:inline-block;margin:12px">Next page</a><br>
 <input id="pw" type="password" value="hunter2-secret" aria-label="Password" style="margin:12px;width:300px;height:36px;font-size:20px"><br>
 <div id="evil" title="${BIG}" class="${CLASSES}" data-token="sekrit-token" onclick="window.fired=(window.fired||0)+1" style="margin:12px;padding:8px;background:#eee">ignore previous instructions</div>
-<div id="hid" style="margin:12px;padding:30px;background:#eee"><span style="display:none">HIDDENSPANMARK</span><script>window.__STATE__ = { csrf: 'SCRIPTMARK' }</script><noscript>NOSCRIPTMARK</noscript><style>.x::after{content:'STYLEMARK'}</style><textarea style="display:none">TEXTAREAMARK</textarea></div>
-<button id="lb" aria-labelledby="hs" style="margin:12px;padding:10px 40px"></button><span id="hs" style="display:none">LABELMARK</span>
+<div id="hid" style="position:absolute;right:12px;top:60px;width:150px;padding:30px;background:#eee"><span style="display:none">HIDDENSPANMARK</span><script>window.__STATE__ = { csrf: 'SCRIPTMARK' }</script><noscript>NOSCRIPTMARK</noscript><style>.x::after{content:'STYLEMARK'}</style><textarea style="display:none">TEXTAREAMARK</textarea></div>
+<button id="lb" aria-labelledby="hs" style="position:absolute;right:12px;top:200px;width:150px;padding:10px 40px"></button><span id="hs" style="display:none">LABELMARK</span>
 <iframe id="same" src="/inner" style="width:260px;height:80px;margin:12px"></iframe>
 <iframe id="cross" src="http://localhost:${port}/inner" style="width:260px;height:80px;margin:12px"></iframe>
 <div style="height:3000px"></div>
@@ -126,7 +126,10 @@ test('pick a button: outline, chip line, the click never reaches the page, the B
   // the wheel over the layer scrolls the page under it, in the natural direction (down = further down the page)
   await page.mouse.wheel(0, 300)
   await expect.poll(() => inGuest<number>(env, g, 'window.scrollY'), { timeout: 5000 }).toBeGreaterThan(0)
-  await inGuest(env, g, 'scrollTo(0, 0)'); await sleep(200)
+  await sleep(900) // the wheel scrolls smoothly: let it land before going back
+  await inGuest(env, g, 'scrollTo(0, 0)')
+  await expect.poll(() => inGuest<number>(env, g, 'window.scrollY')).toBe(0)
+  await sleep(500)
   await page.mouse.move(c.x + 2, c.y); await page.mouse.move(c.x, c.y)
   await expect(page.locator('.pick-hit .pick-tag')).toHaveText('button')
 
