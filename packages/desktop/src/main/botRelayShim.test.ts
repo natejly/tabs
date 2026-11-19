@@ -408,3 +408,13 @@ test('resize and appearance are undone when the owner takes the tab and when the
   await t.shim.handle({ agentId: A, method: 'Boathouse.releaseAll' }) // the run ended
   assert.equal(clears(), 2)
 })
+
+test('releaseAll revokes the grants at once even when a tab never answers the view reset', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 0, mobile: false })
+  ;(t.w as any).debugger.sendCommand = () => new Promise(() => {}) // a hung renderer
+  let revoked = false
+  ;(t.shim as any).revokeAgent = () => { revoked = true; return 2 }
+  const r = await Promise.race([t.shim.handle({ agentId: A, method: 'Boathouse.releaseAll' }), new Promise((res) => setTimeout(() => res('hung'), 1000))])
+  assert.deepEqual(r, { released: 2 }); assert.equal(revoked, true)
+})

@@ -28,7 +28,7 @@ export function stage(c: ToolCtx, f: BotFile): string {
   if (bytes.length > MAX_UPLOAD) throw new Error(`${f.name} is larger than ${MAX_UPLOAD / 1_048_576} MB, too big to upload.`)
   const root = join(c.ctx.cfg.dataRoot, 'boathouse-browser', 'uploads', c.t.agent.id)
   mkdirSync(root, { recursive: true, mode: 0o700 })
-  for (const d of readdirSync(root)) { try { if (Date.now() - statSync(join(root, d)).mtimeMs > KEEP_MS) rmSync(join(root, d), { recursive: true, force: true }) } catch { /* gone */ } }
+  pruneUploads(c.ctx.cfg.dataRoot, c.t.agent.id)
   const dir = join(root, randomBytes(8).toString('hex'))
   mkdirSync(dir, { mode: 0o700 })
   const file = join(dir, f.name.replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'file')
@@ -36,7 +36,13 @@ export function stage(c: ToolCtx, f: BotFile): string {
   return file
 }
 
-/** Deletes staged upload copies: one Bot's (its turn ended, it was stopped or deleted) or everyone's (server start). The page may still need a path it was given only until then. */
+/** Deletes one Bot's staged copies older than an hour; a fresh one may still be waiting for its form submit (this turn's or a side turn's). */
+export function pruneUploads(dataRoot: string, agentId: string): void {
+  const root = join(dataRoot, 'boathouse-browser', 'uploads', agentId)
+  try { for (const d of readdirSync(root)) { try { if (Date.now() - statSync(join(root, d)).mtimeMs > KEEP_MS) rmSync(join(root, d), { recursive: true, force: true }) } catch { /* gone */ } } } catch { /* nothing staged */ }
+}
+
+/** Deletes staged upload copies: one Bot's (it was stopped or deleted) or everyone's (server start). The page may still need a path it was given only until then. */
 export function sweepUploads(dataRoot: string, agentId?: string): void {
   try { rmSync(join(dataRoot, 'boathouse-browser', 'uploads', ...(agentId ? [agentId] : [])), { recursive: true, force: true }) } catch { /* nothing staged */ }
 }

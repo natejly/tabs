@@ -13,7 +13,7 @@ import { disposePeek, peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
 import { askPermission, PermissionBody } from './permission.js'
 import { tabContext } from './tabcontext.js'
-import { sweepUploads } from './upload.js'
+import { pruneUploads, sweepUploads } from './upload.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
@@ -42,8 +42,8 @@ const boathouseBrowser: PluginManifest = {
   // One short line per turn: the Bot's own tabs and the owner's open tabs (titles and hosts only).
   context: (ctx, agent) => tabContext(ctx, agent.id),
   // A turn ending ends every tab the owner handed over for it; a tab taken back, closed or moved off the site is forgotten by the session.
-  // It also puts the Bot's tabs back to the owner's own size and colour scheme (main), and drops the file copies it staged for uploads.
-  turnDone: (ctx, e) => { sweepUploads(ctx.cfg.dataRoot, e.agentId); if (relayOf(ctx).connected()) void relayOf(ctx).call(e.agentId, 'Boathouse.releaseAll').catch(() => {}) },
+  // It also puts the Bot's tabs back to the owner's own size and colour scheme (main), and drops its upload copies older than an hour (a fresh one may still wait for a form submit).
+  turnDone: (ctx, e) => { pruneUploads(ctx.cfg.dataRoot, e.agentId); if (relayOf(ctx).connected()) void relayOf(ctx).call(e.agentId, 'Boathouse.releaseAll').catch(() => {}) },
   start(ctx) {
     sweepUploads(ctx.cfg.dataRoot) // copies staged before a restart
     relayOf(ctx).onOwnerInput = (agentId, targetId) => {
@@ -94,7 +94,7 @@ const boathouseBrowser: PluginManifest = {
       if (on) {
         take(ctx, id, at)
         const tab = (await B.tabOf(s, at)).targetId
-        if (s.l.desktop) await relayOf(ctx).call(id, 'Boathouse.resetView', { targetId: tab }).catch(() => undefined) // the owner takes it at its own size and colours, not the Bot's resize
+        if (s.l.desktop) void relayOf(ctx).call(id, 'Boathouse.resetView', { targetId: tab }).catch(() => undefined) // the owner takes it at its own size and colours, not the Bot's resize
         await B.bringToFront(s, tab)
       } else handBack(ctx, id, note, at)
       ctx.audit.log('browser_control', id, { agentId: id, on })
