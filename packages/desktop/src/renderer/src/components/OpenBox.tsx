@@ -9,6 +9,7 @@ import { boxModel, groupJump, modeOf, pagesOf, type BoxAct, type BoxComputer, ty
 import { boxExists } from '../lib/stagePanes'
 import { computerItem, openItem, stageDispatch, useStage } from '../lib/stage'
 import { useCommands } from '../lib/useCommands'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { terminalsApi } from '../plugins/coding/api'
 import { navigateWeb, newWebTab, webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
@@ -90,9 +91,10 @@ export function OpenBox() {
     ]
     return { screens: boxUp ? [{ botId: owner.id, name: owner.name, state: 'running' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxUp])
-  const repo = useMemo(() => computer?.sessions.filter((s) => !s.terminal && s.repo).sort((a, b) => b.startedAt - a.startedAt)[0]?.repo, [computer])
+  const codingOn = useDesktopPlugins().enabled.includes('coding') // the same test as the Sessions pin in the top rail
+  const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
   const cmds = useCommands(open && text.startsWith('>'), text.slice(1).trim())
-  const model = useMemo(() => boxModel(text, { commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, repo, engine: settings.searchEngine, fileMode }), [text, sites, home, pages, files, computer, repo, settings.searchEngine, fileMode, cmds.commands])
+  const model = useMemo(() => boxModel(text, { commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, coding, engine: settings.searchEngine, fileMode }), [text, sites, home, pages, files, computer, coding, settings.searchEngine, fileMode, cmds.commands])
   const { all } = model
   useEffect(() => setIdx(0), [text, fileMode])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])

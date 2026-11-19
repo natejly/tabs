@@ -97,8 +97,9 @@ test('typeahead filters every group: by title, by type word; order is Go, Files,
 })
 
 test('New coding session opens the Sessions composer and starts nothing', () => {
-  const a = boxModel('', src({ repo: 'trip-planner' })).actions.find((r) => r.id === 'newcode')!
+  const a = boxModel('', src()).actions.find((r) => r.id === 'newcode')!
   assert.deepEqual(a.act, { do: 'compose' })
+  assert.equal(boxModel('', src({ coding: false })).actions.some((r) => r.id === 'newcode'), false) // coding off: no Sessions panel to open
 })
 
 test('↵ opens, ⇧↵ opens beside, ⌥↵ in the background', () => {
