@@ -7,6 +7,8 @@ import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie, type PageLog } from './botRelayShim'
 import type { IpcHandle } from './ipc'
+import { join } from 'node:path'
+import { dataRoot } from './paths'
 import { serverToken, serverUrl } from './server'
 import { lifecycle } from './state'
 
@@ -63,6 +65,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       e.on('input-event', h)
       return () => { try { e.removeListener('input-event', h) } catch { /* destroyed */ } }
     },
+    uploadsDir: (agentId) => join(dataRoot(), 'boathouse-browser', 'uploads', agentId),
     watchPage(wc, cb) {
       const e = wc as unknown as Electron.WebContents
       // Electron 45 passes one event carrying level, message, lineNumber and sourceId; older ones passed them as arguments.

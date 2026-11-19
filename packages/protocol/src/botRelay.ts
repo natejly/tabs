@@ -25,7 +25,7 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'DOM.setFileInputFiles', 'Page.handleJavaScriptDialog', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia',
   'Boathouse.reveal',
   // Page state main keeps for a Bot's tab: console and failed loads (drained), pending dialog and loading. Never a CDP call into the page, so a blocking alert() cannot hang them.
-  'Boathouse.console', 'Boathouse.status',
+  'Boathouse.console', 'Boathouse.status', 'Boathouse.resetView',
   // Owner tabs (see OWNER_TAB_METHODS): list what the owner has open (title and address only), take a tab the owner handed over, give it back, open a page in an owner tab, drop every grant of this Bot.
   'Boathouse.ownerTabs', 'Boathouse.takeTab', 'Boathouse.giveTab', 'Boathouse.openOwner', 'Boathouse.releaseAll',
 ])
@@ -45,6 +45,15 @@ export function ownerTabDenied(method: string, params: Record<string, unknown> =
     const src = `${typeof params.expression === 'string' ? params.expression : ''}\n${typeof params.functionDeclaration === 'string' ? params.functionDeclaration : ''}`
     if (STORAGE_JS.test(src)) return 'Reading cookies or storage is not available on your tab'
   }
+  return null
+}
+/** The only editor commands a key event may carry. paste reads the owner's system clipboard with no permission check; copy and cut write page-chosen text to it. */
+export const KEY_COMMANDS: ReadonlySet<string> = new Set(['selectAll', 'undo', 'redo'])
+/** Why an `Input.dispatchKeyEvent` is refused for its `commands`, or null. Any tab, Bot's own or the owner's. */
+export function keyCommandsDenied(params: Record<string, unknown> = {}): string | null {
+  const c = params.commands
+  if (c === undefined) return null
+  if (!Array.isArray(c) || c.some((x) => typeof x !== 'string' || !KEY_COMMANDS.has(x))) return 'That key command is not available: a Bot never pastes, copies or cuts'
   return null
 }
 /** Methods that move a page to an address: the relay runs the SSRF check on their url. */
