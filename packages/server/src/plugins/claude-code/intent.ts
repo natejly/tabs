@@ -16,6 +16,7 @@ const acpWord = (w: string): string | undefined => ACP_WORDS.find(([re]) => re.t
 
 const mapEngine = (w: string): CodeEngineId | undefined =>
   has(w, /\bcodex\b|\bopenai\b|\bchatgpt\b|\bgpt\b/) ? 'codex'
+  : has(w, /\bcursor\b/) ? 'cursor'
   : has(w, /\bopen ?code\b/) ? 'opencode'
   : has(w, /\bclaude\b|\banthropic\b|^cc$/) ? 'claude-code'
   : undefined
