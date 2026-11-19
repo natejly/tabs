@@ -6,6 +6,7 @@ import { checkpointRoutes } from './routes.checkpoints.js'
 import { profileRoutes } from './routes.profiles.js'
 import { importRoutes } from './routes.import.js'
 import { planRoutes } from './routes.plan.js'
+import { reviewRoutes } from './routes.review.js'
 import { scratchRoutes } from './routes.scratch.js'
 import { sessionRoutes } from './routes.sessions.js'
 import { ownerStartRoutes } from './ownerstart.js'
@@ -25,6 +26,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   planRoutes(app, ctx)
   profileRoutes(app, ctx)
   gitRoutes(app, ctx)
+  reviewRoutes(app, ctx)
   scratchRoutes(app, ctx)
   termRoutes(app, ctx)
 }
