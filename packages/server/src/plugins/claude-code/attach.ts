@@ -9,6 +9,7 @@ import { cleanName } from '../../uploads/detect.js'
 import { assertRoom, readBlob } from '../../uploads/blobs.js'
 import { attachments as chatAttachments } from '../files/attach.js'
 import { git } from './git.js'
+import { secretReason } from './worktreefiles.js'
 
 /**
  * Files a coding session's composer attaches, and the worktree files an @mention reads. Everything here is a trust boundary: a file is what its BYTES say (never its name or
@@ -186,8 +187,8 @@ const SECRET = [
   /(^|\/)\.env([./_-].*)?$/i, /(^|\/)\.envrc$/i, /\.(pem|key|p12|pfx|p8|keystore|jks|kdbx|ppk|asc|gpg|secret|secrets|tfvars|tfstate)(\.[\w-]+)?$/i, /(^|\/)(id_(rsa|dsa|ecdsa|ed25519)|\.netrc|_netrc|\.npmrc|\.yarnrc\.yml|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|\.dockercfg|\.vault_pass|\.vault-token|kubeconfig|master\.key)([./_-].*)?$/i,
   /(^|\/)(credentials?|secrets?|service[-_]?account[^/]*|client_secret[^/]*|firebase-adminsdk[^/]*|tokens?|auth[-_]?tokens?)(\.[a-z0-9]+)?$/i, /(^|\/)\.(git|ssh|aws|gnupg|kube|docker|boathouse|grokbot-clone|terraform|git-crypt)(\/|$)/i, /(^|\/)secrets?\//i,
 ]
-/** One secret-name test for the picker and the reader. Folded to NFKC first, so a fullwidth `．env` is `.env`. (When #1073's worktree files filter lands on build, the two should share this one.) */
-export const isSecretPath = (rel: string): boolean => { const p = rel.normalize('NFKC').replace(/\\/g, '/'); return SECRET.some((r) => r.test(p)) }
+/** One secret-name test for the picker and the reader. Folded to NFKC first, so a fullwidth `．env` is `.env`. Also everything the Files view hides (worktreefiles.ts), so the two filters can only disagree toward hiding more. */
+export const isSecretPath = (rel: string): boolean => { const p = rel.normalize('NFKC').replace(/\\/g, '/'); return SECRET.some((r) => r.test(p)) || secretReason(p) !== undefined }
 
 let cache: { cwd: string; at: number; files: string[]; set: Set<string> } | undefined
 /** The worktree's tracked and new files (never ignored), minus secrets. Cached five seconds; `fresh` re-reads. */

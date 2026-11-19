@@ -124,12 +124,12 @@ t('a phone uploads and sends within the same caps; a side-panel device and a str
   for (const [m, p] of [['POST', 'attachments'], ['GET', 'attachments/abc'], ['DELETE', 'attachments/abc'], ['PUT', 'goal']] as const) assert.equal((await x.http(`/sessions/${s.id}/${p}`, m, m === 'PUT' ? { text: 'x' } : undefined, 'mac-tok')).status, 403, `${m} ${p} by a side-panel device`)
   assert.equal((await x.up(s.id, PNG, 'p.png', 'mac-tok')).status, 403)
   assert.equal((await x.up(s.id, PNG, 'p.png', 'wrong')).status, 401)
-  assert.equal((await x.http(`/sessions/${s.id}/files?q=a`, 'GET', undefined, 'phone-tok')).status, 403, 'the file list is the owner at the Mac')
+  assert.equal((await x.http(`/sessions/${s.id}/mentions?q=a`, 'GET', undefined, 'phone-tok')).status, 403, 'the file list is the owner at the Mac')
 })
 
 t('@file: the picker lists worktree files without secrets; a send reads the named file, and refuses a secret, a traversal and an absolute path', async (x) => {
   const s = await owned(x)
-  const list = await (await x.http(`/sessions/${s.id}/files?q=`)).json() as { files: string[] }
+  const list = await (await x.http(`/sessions/${s.id}/mentions?q=`)).json() as { files: string[] }
   assert.ok(list.files.includes('a.ts')); assert.ok(!list.files.some((f) => /\.env/i.test(f)))
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'see @a.ts', files: ['a.ts'] })).status, 200)
   assert.match((x.fakes[0]!.pushed.at(-1)!.message.content as string), /<file path="a.ts">\nexport const a = 1\n\n<\/file>/)

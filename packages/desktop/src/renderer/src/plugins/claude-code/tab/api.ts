@@ -20,6 +20,6 @@ export const tabApi = {
   unattach: (id: string, aid: string) => req<{ ok: true }>('DELETE', `${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`),
   /** Blob for a thumbnail. */
   attachment: async (id: string, aid: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`))).blob(),
-  files: (id: string, q: string) => req<{ files: string[] }>('GET', `${B}/${encodeURIComponent(id)}/files?q=${encodeURIComponent(q)}`),
+  files: (id: string, q: string) => req<{ files: string[] }>('GET', `${B}/${encodeURIComponent(id)}/mentions?q=${encodeURIComponent(q)}`),
   goal: (id: string, text: string | null) => req<{ goal: CodeGoal | null }>('PUT', `${B}/${encodeURIComponent(id)}/goal`, { text }),
 }

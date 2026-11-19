@@ -67,7 +67,7 @@ export function attachRoutes(app: Hono, ctx: Ctx): void {
     remove(ctx, get(c.req.param('id')).id, c.req.param('aid'))
     return c.json({ ok: true })
   })
-  app.get(`${B}/files`, async (c) => {
+  app.get(`${B}/mentions`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = get(c.req.param('id'))
     return c.json({ files: await listFiles(s.cwd, (c.req.query('q') ?? '').slice(0, 200)).catch(() => []) })
