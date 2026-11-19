@@ -8,7 +8,9 @@ export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string
 export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 'link'; size?: number; ignored?: boolean; blocked?: boolean }
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
 export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string }
-export interface Scripts { pm: string; scripts: { name: string; command: string }[] }
+export interface ScriptInfo { name: string; command: string; pre?: string; post?: string }
+/** `pmPath` is the package manager's absolute path outside the worktree (null with `pmError` when there is none); `changed` lists package-manager files that differ from the session's base. */
+export interface Scripts { pm: string; pmPath: string | null; pmError?: string; scripts: ScriptInfo[]; baseKnown: boolean; changed: string[] }
 export interface TermPage { text: string; next: number; reset: boolean; source: 'pty' | 'log' }
 
 /** The Terminal and Files views' routes. All owner-only on the server (a phone gets 403). */
@@ -17,7 +19,7 @@ export const viewApi = {
   files: (id: string, path: string, ignored: boolean) => req<Listing>('GET', `${at(id)}/files?path=${encodeURIComponent(path)}${ignored ? '&ignored=1' : ''}`),
   file: (id: string, path: string) => req<Preview>('GET', `${at(id)}/file?path=${encodeURIComponent(path)}`),
   shells: (id: string) => req<ShellInfo[]>('GET', `${at(id)}/shells`),
-  startShell: (id: string, body: { script?: string; cols?: number; rows?: number } = {}) => req<ShellInfo>('POST', `${at(id)}/shells`, body),
+  startShell: (id: string, body: { script?: string; /** The script body the owner confirmed; the server refuses the run when package.json says something else now. */ command?: string; cols?: number; rows?: number } = {}) => req<ShellInfo>('POST', `${at(id)}/shells`, body),
   closeShell: (id: string, sid: string) => req<{ ok: true }>('DELETE', `${at(id)}/shells/${encodeURIComponent(sid)}`),
   shellTerm: (id: string, sid: string, after = 0) => req<TermPage>('GET', `${at(id)}/shells/${encodeURIComponent(sid)}/term?after=${after}`),
   /** The live socket of an owner terminal. The token travels as a subprotocol, never in the URL. */

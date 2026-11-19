@@ -4,6 +4,9 @@ import { expect, test } from '../fixtures'
 test('code tab: a hung pty socket falls back to polling once per page, and closing the tab stops it', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only; the page reads it at load
+  await page.reload()
+  await page.locator('.rail').waitFor()
   await page.evaluate(({ agentId, sessionId }) => {
     window.WebSocket = class { onerror?: () => void; onopen?: () => void; constructor() { /* never opens, never errors */ } close() {} } as never
     const w = window as unknown as { __polls: number }
@@ -29,7 +32,6 @@ test('code tab: a hung pty socket falls back to polling once per page, and closi
       return orig(input, init)
     }
   }, { agentId: env.throwaway, sessionId })
-  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await page.locator('.wg').filter({ hasText: 'refactor' }).getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.getByTestId('code-session')).toBeVisible()

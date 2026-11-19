@@ -9,12 +9,13 @@ import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
-import { sessions } from './store.js'
-import { shellGet, shellKill, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
-import { FileRefused, listDir, projectScripts, readFile, SCRIPT_NAME } from './worktreefiles.js'
+import { repoOf, sessions } from './store.js'
+import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
+import { changedPmFiles, FileRefused, listDir, projectScripts, readFile, resolvePm, SCRIPT_NAME } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
-const Start = z.object({ script: z.string().max(80).optional() }).merge(Size.partial())
+/** A script run names the script AND the body the owner confirmed: if package.json changed since, the run is refused. */
+const Start = z.object({ script: z.string().max(80).optional(), command: z.string().max(2000).optional() }).merge(Size.partial())
 const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(65536) }), z.object({ t: z.literal('resize') }).merge(Size)])
 
 const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null })
@@ -41,7 +42,19 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     }
   }
   const base = '/api/claude-code/sessions/:id'
-  app.get(`${base}/scripts`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(projectScripts(confine(wt(c.req.param('id')).cwd))) })
+  // A deleted session's terminals go with it (viewRoutes is registered before sessionRoutes so this wraps the delete handler).
+  app.use(base, async (c, next) => { await next(); if (c.req.method === 'DELETE' && c.res.status === 200) shellKillSession(ctx, c.req.param('id')) })
+  /** Scripts for the confirm sheet: the exact command, bodies with pre/post hooks, the package manager's absolute path (or why there is none), and which package-manager files the agent changed since the session's base. */
+  app.get(`${base}/scripts`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'))
+    const found = projectScripts(confine(s.cwd))
+    let pmPath: string | null = null, pmError: string | undefined
+    try { pmPath = resolvePm(found.pm, s.cwd) } catch (e) { pmError = e instanceof FileRefused ? e.message : 'Could not find the package manager' }
+    const baseRef = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    const diff = await changedPmFiles(confine(s.cwd), baseRef)
+    return c.json({ ...found, pmPath, ...(pmError ? { pmError } : {}), baseKnown: diff.known, changed: diff.changed })
+  })
   app.get(`${base}/files`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = wt(c.req.param('id'))
@@ -55,11 +68,14 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const p = Start.safeParse(await c.req.json().catch(() => ({})))
     if (!p.success) throw new HttpError(400, 'Bad request')
     const s = wt(c.req.param('id'))
-    let script: { pm: string; name: string } | undefined
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Boathouse is stopped. Resume in Settings.')
+    let script: { pm: string; name: string; pmPath: string } | undefined
     if (p.data.script !== undefined) {
       const found = projectScripts(confine(s.cwd))
-      if (!SCRIPT_NAME.test(p.data.script) || !found.scripts.some((x) => x.name === p.data.script)) throw new HttpError(400, 'That script is not in package.json')
-      script = { pm: found.pm, name: p.data.script }
+      const hit = found.scripts.find((x) => x.name === p.data.script)
+      if (!SCRIPT_NAME.test(p.data.script) || !hit) throw new HttpError(400, 'That script is not in package.json')
+      if (p.data.command !== hit.command) throw new HttpError(409, 'The script changed since you looked at it. Review it again.')
+      script = { pm: found.pm, name: p.data.script, pmPath: refuse(() => resolvePm(found.pm, s.cwd)) }
     }
     const sh = refuse(() => shellStart(ctx, { sessionId: s.id, cwd: s.cwd, script, cols: p.data.cols, rows: p.data.rows, exists }))
     return c.json(pubShell(sh), 201)
@@ -95,6 +111,8 @@ export function shellUpgrades(ctx: Ctx) {
       if (principal.kind !== 'owner') return refuse(403, 'Forbidden') // the owner's shell: a phone cannot even watch
       const origin = req.headers.origin
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
+      if (ctx.plugins.isOff('claude-code')) return refuse(404, 'Not Found') // Claude Code is off
+      if (ctx.settings.get().halted) return refuse(409, 'Conflict') // Stop all
       const sh = shellGet(ctx, decodeURIComponent(m[1]!), decodeURIComponent(m[2]!))
       if (!sh) return refuse(404, 'Not Found')
       wss.handleUpgrade(req, socket, head, (ws) => {
@@ -108,10 +126,13 @@ export function shellUpgrades(ctx: Ctx) {
         const sub = (chunk: string) => { if (chunk) { pending += chunk; timer ??= setTimeout(flush, 16) } }
         sh.subs.add(sub)
         let alive = shellLive(sh)
-        const poll = setInterval(() => { if (alive && !shellLive(sh)) { alive = false; flush(); send({ t: 'exit', code: sh.exitCode ?? null }) } }, 300)
+        const poll = setInterval(() => {
+          if (ctx.plugins.isOff('claude-code') || ctx.settings.get().halted) return void ws.close(4403, 'stopped') // turned off or Stop all while open
+          if (alive && !shellLive(sh)) { alive = false; flush(); send({ t: 'exit', code: sh.exitCode ?? null }) }
+        }, 300)
         if (!alive) send({ t: 'exit', code: sh.exitCode ?? null })
         ws.on('message', (raw) => {
-          if (!shellLive(sh)) return
+          if (!shellLive(sh) || ctx.plugins.isOff('claude-code') || ctx.settings.get().halted) return
           let j: unknown
           try { j = JSON.parse(String(raw)) } catch { return }
           const p = Msg.safeParse(j)
