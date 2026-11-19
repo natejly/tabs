@@ -258,6 +258,8 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
       B.touch(s, on)
       const epoch = epochOf(ctx, id, on)
       const meta = { ...input }
+      /** The owner may have started using the tab since the first check (relay round trips in between): ask again right before anything is dispatched. */
+      const again = (): string | undefined => (softHeld(ctx, id, on) ? SOFT : undefined)
       switch (act) {
         case 'handoff': return await handoff(ctx, s, id, args, c.signal)
         case 'tabs_list': {
@@ -294,7 +296,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const all = (await B.pages(s)).filter((p) => !p.owner)
           let closed = ''
           if (all.length >= B.MAX_TABS) {
-            const victim = all.filter((p) => p.targetId !== s.current && !blocks(ctx, id, p.targetId)).sort((a, b) => (s.touched?.get(a.targetId) ?? 0) - (s.touched?.get(b.targetId) ?? 0))[0]
+            const victim = all.filter((p) => p.targetId !== s.current && !blocks(ctx, id, p.targetId) && !softHeld(ctx, id, p.targetId)).sort((a, b) => (s.touched?.get(a.targetId) ?? 0) - (s.touched?.get(b.targetId) ?? 0))[0]
             if (!victim) return `You already have ${B.MAX_TABS} tabs open and none can be closed right now. Close one with tab_close.`
             await s.cdp.send('Target.closeTarget', { targetId: victim.targetId })
             release(ctx, victim.targetId); s.sids.delete(victim.targetId); if (s.snap?.targetId === victim.targetId) s.snap = undefined
@@ -330,6 +332,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
       if (NEEDS_PAGE.has(act) && isBlank(t.url)) return BLANK // opened by tabOf when the Bot had no tab: say so instead of failing
       switch (act) {
         case 'navigate': {
+          { const w = again(); if (w) return w }
           const err = await B.go(s, t.targetId, String(_url))
           s.snap = undefined
           if (err) return `The page could not be loaded (${err}). Private, local and cloud-metadata addresses are refused.`
@@ -352,13 +355,15 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const r = B.refOf(s, epoch, args.snapshotId, typeof args.ref === 'string' ? args.ref : undefined, t.targetId)
           if (act === 'type') {
             const text = str(args.text, 'text')
+            { const w = again(); if (w) return w }
             await B.typeInto(s, r.targetId, r.backend, text, args.append === true)
             return `Typed ${text.length} characters into [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}).` // count only: the text is never repeated
           }
+          { const w = again(); if (w) return w }
           await B.click(s, r.targetId, r.backend)
           break
         }
-        case 'key': await B.pressKey(s, t.targetId, str(args.keys, 'keys')); break
+        case 'key': { const w = again(); if (w) return w; await B.pressKey(s, t.targetId, str(args.keys, 'keys')); break }
       }
       // click and key can navigate: the old refs are void until the next read_page.
       s.snap = undefined

@@ -3,6 +3,8 @@ import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { OWNER_HOLD_MS } from '@boathouse/protocol'
 import { controlFor, epochOf, ownerInput, softHeld, take } from './control.js'
+import boathouseBrowser from './index.js'
+import { relayOf } from './relay.js'
 import * as B from './session.js'
 import { ACTIONS, browserTool, prepareBrowser } from './tool.js'
 
@@ -132,4 +134,48 @@ test('read_page lists a password field by name only: Chromium masks its AX value
   const els = B.elementsOf(nodes)
   assert.equal(els[0]!.value, '\u2022\u2022\u2022\u2022', 'what the page exposes is already the mask')
   assert.equal(els[1]!.value, undefined)
+})
+
+test('soft hold: tab_new at the tab cap never closes the tab the owner is using', async () => {
+  const { ctx } = setup()
+  controlFor(ctx).now = () => 1_000
+  const s = B.browsersOf(ctx).sessions.get(bot)!
+  const tabs = Array.from({ length: B.MAX_TABS }, (_, i) => ({ targetId: `x${i}`, type: 'page', url: `https://allowed.example/${i}`, title: `T${i}` }))
+  const send = s.cdp.send.bind(s.cdp)
+  const closed: string[] = []
+  ;(s.cdp as any).send = async (m: string, p: any, sid?: string) => (m === 'Target.closeTarget' ? (closed.push(p.targetId), {}) : m === 'Target.getTargets' ? { targetInfos: tabs } : m === 'Target.createTarget' ? { targetId: 'new' } : send(m, p, sid))
+  s.current = 'x5'
+  s.touched = new Map(tabs.map((t, i) => [t.targetId, i])) // x0 is the least recently used
+  ownerInput(ctx, bot, 'x0') // the owner is typing in it
+  await runner(ctx)({ action: 'tab_new' })
+  assert.equal(closed.length, 1)
+  assert.equal(closed.at(-1), 'x1', 'x0 is the owner\'s tab: the next least recently used goes instead')
+})
+
+test('soft hold: owner input between the first check and the dispatch refuses the act, and nothing is dispatched', async () => {
+  for (const act of [{ action: 'click', snapshotId: 'snapA', ref: 'e1' }, { action: 'type', snapshotId: 'snapA', ref: 'e1', text: 'x' }, { action: 'key', keys: 'Enter' }, { action: 'navigate', url: 'https://allowed.example/', _url: 'https://allowed.example/' }]) {
+    const { ctx, calls } = setup()
+    controlFor(ctx).now = () => 1_000
+    const s = B.browsersOf(ctx).sessions.get(bot)!
+    const send = s.cdp.send.bind(s.cdp)
+    let hit = false
+    ;(s.cdp as any).send = async (m: string, p: any, sid?: string) => { if (m === 'Target.getTargets' && !hit) { hit = true; ownerInput(ctx, bot, 'tA') } return send(m, p, sid) } // the owner starts typing during the relay round trips
+    const out = String(await runner(ctx)(act))
+    assert.match(out, /^The owner is using this tab right now/, String(act.action))
+    assert.equal(calls.some((x) => /^(Input|Page\.navigate|DOM\.focus)/.test(x.method)), false, `${act.action} dispatched nothing`)
+  }
+})
+
+test('soft hold: owner input keeps the Bot\'s browser from the idle sweep and the cap', async () => {
+  const { ctx } = setup()
+  boathouseBrowser.start!(ctx)
+  const s = B.browsersOf(ctx).sessions.get(bot)!
+  s.lastUsed = Date.now() - 3_600_000
+  relayOf(ctx).onOwnerInput!(bot, 'tA')
+  assert.ok(Date.now() - s.lastUsed < 1000, 'lastUsed is now')
+  B.browsersOf(ctx).sweep(900_000, () => false)
+  assert.equal(B.browsersOf(ctx).sessions.has(bot), true, 'the sweep left it')
+  s.lastUsed = Date.now() - 3_600_000
+  B.browsersOf(ctx).sweep(900_000, () => false)
+  assert.equal(B.browsersOf(ctx).sessions.has(bot), false, 'control: without owner input it is swept')
 })
