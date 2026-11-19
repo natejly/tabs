@@ -11,7 +11,7 @@ export function ShortcutsHelp({ open, setOpen, mac, have, anchor }: { open: bool
     <>
       {!anchor && <Tip label="Keyboard shortcuts"><Button ref={own} size="sm" variant={open ? 'secondary' : 'ghost'} icon="key" aria-label="Keyboard shortcuts" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)} /></Tip>}
       {open && (
-        <Popover anchor={btn} onClose={() => setOpen(false)} side="bottom" align="end" role="dialog" label="Keyboard shortcuts" className="ct-keys">
+        <Popover anchor={btn} onClose={() => { setOpen(false); setTimeout(() => btn.current?.focus(), 0) }} side="bottom" align="end" role="dialog" label="Keyboard shortcuts" className="ct-keys">
           <h4 className="ct-keys-h">Keyboard shortcuts</h4>
           <dl className="ct-keys-l" data-testid="ct-keys">
             {CODE_KEYS.filter((k) => have(k.id)).map((k) => <div key={k.id}><dt>{k.label}</dt><dd><kbd>{k.keys(mac)}</kbd></dd></div>)}

@@ -239,7 +239,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             {!narrow && typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
             <ShortcutsHelp open={keysOpen} setOpen={setKeysOpen} mac={mac} have={(id) => (id === 'diff' || id === 'terminal' || id === 'files' ? hasView(id) : true)} anchor={narrow ? moreRef : undefined} />
             {!narrow && <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>}
-            {narrow && <MenuTrigger label="More actions" align="end" items={moreItems}>{(p) => <Button {...p} ref={(el) => { (p.ref as { current: HTMLButtonElement | null }).current = el; moreRef.current = el }} size="sm" variant="ghost" icon="moreH" aria-label="More actions" />}</MenuTrigger>}
+            {narrow && <MenuTrigger label="More actions" align="end" items={moreItems}>{(p) => <Button {...p} ref={(el) => { (p.ref as { current: HTMLButtonElement | null }).current = el; moreRef.current = el }} variant="ghost" icon="moreH" tip="More" aria-label="More actions" />}</MenuTrigger>}
           </span>
         </div>
       </header>
