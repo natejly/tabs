@@ -82,6 +82,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/claude-code/config': 'owner',
   'POST /api/claude-code/repos': 'owner',
   'POST /api/claude-code/sessions': 'owner',
+  'PATCH /api/claude-code/sessions/:id/mode': 'owner',
   'POST /api/claude-code/sessions/:id/discard': 'owner',
   'POST /api/claude-code/import/adopt': 'owner',
   'POST /api/claude-code/sessions/:id/pin': 'owner',

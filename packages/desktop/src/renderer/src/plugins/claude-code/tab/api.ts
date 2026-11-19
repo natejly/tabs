@@ -1,4 +1,4 @@
-import type { EntryBody, CodeEvent, CodeBotsRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeOwnerSendRes } from '@boathouse/protocol'
+import type { EntryBody, CodeEvent, CodeBotsRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeOwnerSendRes, PermissionStep } from '@boathouse/protocol'
 import { req } from '../../../api'
 
 const B = '/api/claude-code/sessions'
@@ -14,5 +14,7 @@ export const tabApi = {
   plan: (id: string, b: CodePlanAnswerReq) => req<CodePlanAnswerRes>('POST', `${B}/${encodeURIComponent(id)}/plan`, b),
   question: (id: string) => req<CodeQuestionCard | null>('GET', `${B}/${encodeURIComponent(id)}/question`),
   answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
+  /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
+  setMode: (id: string, mode: PermissionStep) => req<{ startMode: PermissionStep }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
   send: (id: string, text: string, steer: boolean) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}) }),
 }
