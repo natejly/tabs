@@ -26,7 +26,7 @@ function SignIn({ onDone }: { onDone(): void }) {
       {waiting && login.url && (
         <div className="stack gap-2" role="group" aria-label="Cursor sign-in">
           <span>Open <ExtLink href={login.url}>{new URL(login.url).host}</ExtLink> and sign in to Cursor.</span>
-          <div className="row gap"><span className="hint grow">Waiting for you to finish. Cursor keeps the login itself; Boathouse never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
+          <div className="row gap"><span className="hint grow">Waiting for you to finish. Cursor keeps the login itself; Tabs never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
         </div>
       )}
       {login.phase === 'failed' && <p className="error-text" role="alert">{login.error}</p>}
@@ -51,8 +51,8 @@ export function CursorCard() {
   const b = st ? badge(st) : null
   return (
     <div className="card stack gap-2" role="group" aria-label="Cursor" data-setting="models.cursor">
-      <div className="row gap"><strong className="grow">Cursor</strong><span className="badge" title="Not yet confirmed against a live Cursor session.">Preview</span>{st && <span className="badge" title="Boathouse asks before each command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it.">{AGENT_DECIDES_CHIP}</span>}{b && <span className={`badge ${b.cls}`.trim()}>{b.text}</span>}</div>
-      <p className="hint">Runs coding sessions with your own Cursor sign-in, through Cursor's SDK. Boathouse asks before each command and edit through a hook and starts every session with a card, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking; Boathouse stops the session if it notices. Cursor's own sandbox is requested but cannot be confirmed. Only runs chats you are in, and not sessions that read outside content. Pick it as a coding engine above, in a Bot's settings, or say "use Cursor for this".</p>
+      <div className="row gap"><strong className="grow">Cursor</strong><span className="badge" title="Not yet confirmed against a live Cursor session.">Preview</span>{st && <span className="badge" title="Tabs asks before each command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it.">{AGENT_DECIDES_CHIP}</span>}{b && <span className={`badge ${b.cls}`.trim()}>{b.text}</span>}</div>
+      <p className="hint">Runs coding sessions with your own Cursor sign-in, through Cursor's SDK. Tabs asks before each command and edit through a hook and starts every session with a card, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking; Tabs stops the session if it notices. Cursor's own sandbox is requested but cannot be confirmed. Only runs chats you are in, and not sessions that read outside content. Pick it as a coding engine above, in a Bot's settings, or say "use Cursor for this".</p>
       {!st && !note && <Skeleton lines={1} />}
       {st && st.state !== 'ready' && st.state !== 'signed_out' && st.hint && <p className="hint" role="alert">{st.hint}</p>}
       {st?.state === 'signed_out' && <><p className="hint">{st.hint}</p><SignIn onDone={() => void check(true)} /></>}

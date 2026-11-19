@@ -78,7 +78,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
     void act(() => api.disconnectApp(row.id), row.kind === 'mcp' ? onBack : () => setConfirming(false))
   }
   const lbl = connectLabels[row.id]
-  const what = row.kind === 'mcp' ? `Removes ${row.name} and everything Boathouse saved from it.` : lbl?.disconnectWhat ?? `Signs out of ${row.name} and deletes what Boathouse saved from it (memories, documents).`
+  const what = row.kind === 'mcp' ? `Removes ${row.name} and everything Tabs saved from it.` : lbl?.disconnectWhat ?? `Signs out of ${row.name} and deletes what Tabs saved from it (memories, documents).`
   const connected = row.state === 'ready' || row.state === 'needs_review'
   const managed = row.source ?? (row.id.startsWith('pkg:') ? row.id : undefined) // owned by a plugin package
   const moved = MOVED_APP_VIEWS[row.id]

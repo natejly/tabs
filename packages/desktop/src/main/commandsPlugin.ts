@@ -70,7 +70,7 @@ export function commandsMainPlugin(d: { handle: IpcHandle; getWindow: () => Brow
       show: (text, ms) => {
         if (notchFlash(text, ms ?? RESULT_MS)) return
         // No pill: a silent notification, for result lines only (a held-key "Listening" has ms set).
-        if (ms === undefined && Notification.isSupported()) nativeNote({ title: 'Boathouse', body: text, silent: true }).show()
+        if (ms === undefined && Notification.isSupported()) nativeNote({ title: 'Tabs', body: text, silent: true }).show()
       },
       clearShow: () => { notchFlash('', 0) },
       locked: () => screenLocked || suspended,

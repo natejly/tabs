@@ -315,7 +315,7 @@ export class BotShim {
         const parsed = parsePreviewUrl(typeof p.url === 'string' ? p.url : '')
         if (!parsed.ok) throw new Error(parsed.reason)
         // Boathouse's own server (the relay is on it), the renderer's dev server, and the ports the server says are internal (its per-session MCP hosts): never a dev server.
-        if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(Number(new URL(parsed.url).port || 80)))) throw new Error('That is Boathouse itself, not a dev server')
+        if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(Number(new URL(parsed.url).port || 80)))) throw new Error('That is Tabs itself, not a dev server')
         if (!this.host.openPreview || !this.host.previewSessionOf) throw new Error('Previews are not available')
         const key = previewKey(parsed.url)!
         const t = typeof p.targetId === 'string' ? this.own(agentId, p.targetId) : undefined

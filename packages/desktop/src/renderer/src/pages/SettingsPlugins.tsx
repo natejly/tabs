@@ -79,7 +79,7 @@ export function PluginAdmin({ r, onBack, reload, onStage }: { r: AppRow; onBack(
           <h3 className="sec-title">Source</h3>
           <div className="card stack gap">
             <span>Installed {formatRelative(r.package.installedAt, Date.now())} from {originLabel(r.package.origin)}{r.package.origin.kind === 'url' ? <> (<span className="mono pre-wrap">{r.package.origin.value}</span>)</> : null}.</span>
-            <span className="row gap wrap"><span className={`badge ${r.package.signed ? 'ok' : 'warn'}`}>{r.package.signed ? 'Signed by Boathouse' : 'Unsigned'}</span></span>
+            <span className="row gap wrap"><span className={`badge ${r.package.signed ? 'ok' : 'warn'}`}>{r.package.signed ? 'Signed by Tabs' : 'Unsigned'}</span></span>
             <Hash value={r.package.sha256} />
           </div>
         </section>

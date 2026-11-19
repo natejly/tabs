@@ -6,7 +6,7 @@ import { formatRelative } from '../../lib/format'
 export const WARNING =
   'These sites will treat the Bot as you. It can read mail, post, buy and change settings on anything you import. Only choose sites you would let it use.'
 export const KEYCHAIN =
-  'macOS will ask to let Boathouse read "Chrome Safe Storage". That is Chrome\'s key, and it is how your logins are unlocked on this Mac. Click Allow. Boathouse uses it once, only for the sites you chose, and does not keep it.'
+  'macOS will ask to let Tabs read "Chrome Safe Storage". That is Chrome\'s key, and it is how your logins are unlocked on this Mac. Click Allow. Tabs uses it once, only for the sites you chose, and does not keep it.'
 export const ONLY_COOKIES = 'Only cookies are copied: no passwords, history, autofill or other data. Cookie values are never shown, logged or sent to the AI model. Revoke removes them from the Bot\'s computer.'
 export const SCREEN_ASKS = 'While a Bot has imported logins, everything it does on its screen and every shell command it runs asks you first. You can turn that off per Bot in its settings.'
 

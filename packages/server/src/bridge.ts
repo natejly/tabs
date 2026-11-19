@@ -161,7 +161,7 @@ export class Bridge {
     frame: RequestFrame,
     o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number; /** Run on this machine; offline = reject (the caller decides on a fallback). */ machineId?: string },
   ): Promise<ResponseFrame> {
-    if (this.opts.halted?.()) return Promise.reject(new Error('Boathouse is stopped. Resume in Settings.'))
+    if (this.opts.halted?.()) return Promise.reject(new Error('Tabs is stopped. Resume in Settings.'))
     const machine = this.connectedMachine(o.machineId)
     if (o.machineId && machine?.machineId !== o.machineId) return Promise.reject(new Error(OFFLINE_MESSAGE))
     if (!machine)

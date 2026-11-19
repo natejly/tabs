@@ -16,7 +16,7 @@ export interface CodeEngine {
   describe?(ctx: Ctx, model?: string): { name: string; runs: string } | undefined
   /** Turns only run when the owner started them (an agent's own sign-in may be a subscription). Checked again for every later message to the session. */
   attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
-  /** false = the worker's sandbox cannot commit or push (Codex: .git read-only, no network), so a finish is done by Boathouse itself (shipself.ts). Absent = true. */
+  /** false = the worker's sandbox cannot commit or push (Codex: .git read-only, no network), so a finish is done by Tabs itself (shipself.ts). Absent = true. */
   shipsItself?: boolean
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
   enforcesAsk: boolean

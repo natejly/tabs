@@ -34,14 +34,14 @@ const localSelfSigned = env.BOATHOUSE_LOCAL_SIGN === '1' && env.CSC_NAME === 'Gr
 
 export default {
   appId: 'com.natejly.boathouse',
-  productName: 'Boathouse',
+  productName: 'Tabs',
   directories: { output: 'release', buildResources: 'build' },
   files: ['out/**', 'build/icon.png', 'build/tray*Template*.png', 'package.json'],
   // .stage/ is assembled by scripts/package.mjs: server/ daemon/ (bundles + native modules), docs/. Future compiled helpers
   // (Swift meetings/speech) go to .stage/bin/; they are signed with the same identity as the app (see scripts/package.mjs).
   extraResources: [{ from: '../../.stage', to: '.', filter: ['**/*'] }],
   asar: true,
-  protocols: [{ name: 'Boathouse', schemes: ['boathouse', 'grokbot-clone'] }],
+  protocols: [{ name: 'Tabs', schemes: ['boathouse', 'grokbot-clone'] }],
   afterPack: 'build/afterPack.mjs',
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'zip', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],
@@ -55,13 +55,13 @@ export default {
     binaries,
     notarize,
     extendInfo: {
-      NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase, and for a website in a Browser tab when you allow it.',
-      NSLocationUsageDescription: 'Boathouse shares your location only when you allow a website in a Browser tab to use it.',
-      NSLocationWhenInUseUsageDescription: 'Boathouse shares your location only when you allow a website in a Browser tab to use it.',
-      NSCameraUsageDescription: 'Boathouse uses the camera only when you allow a website in a Browser tab to use it.',
-      NSSpeechRecognitionUsageDescription: 'Boathouse uses on-device speech recognition to notice the wake phrase Hey Boathouse. That audio stays on this Mac.',
-      NSScreenCaptureUsageDescription: 'Boathouse captures the screen and system audio to record and summarize meetings.',
-      NSAppleEventsUsageDescription: 'Boathouse controls Messages to read and send iMessages on your behalf.',
+      NSMicrophoneUsageDescription: 'Tabs uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase, and for a website in a Browser tab when you allow it.',
+      NSLocationUsageDescription: 'Tabs shares your location only when you allow a website in a Browser tab to use it.',
+      NSLocationWhenInUseUsageDescription: 'Tabs shares your location only when you allow a website in a Browser tab to use it.',
+      NSCameraUsageDescription: 'Tabs uses the camera only when you allow a website in a Browser tab to use it.',
+      NSSpeechRecognitionUsageDescription: 'Tabs uses on-device speech recognition to notice the wake phrase Hey Boathouse. That audio stays on this Mac.',
+      NSScreenCaptureUsageDescription: 'Tabs captures the screen and system audio to record and summarize meetings.',
+      NSAppleEventsUsageDescription: 'Tabs controls Messages to read and send iMessages on your behalf.',
     },
   },
   // Update feed: electron-builder writes latest-mac.yml (or beta-mac.yml when the app version has a -beta.N suffix; the channel comes from the version) next to the zip. The zip target above is required by electron-updater's MacUpdater.

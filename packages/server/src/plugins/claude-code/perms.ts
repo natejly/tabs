@@ -51,13 +51,13 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
 /** What the owner reads on a card: the exact command (each `;`/`&&`/pipe step on its own line when there are several) and where it runs. Display only, no policy. */
 export function cardDetail(cwd: string, toolName: string, i: Record<string, unknown>): string {
   const d = detailOf(toolName, i)
-  if (toolName !== 'Bash') return outsideSandbox(i) ? `Codex wants to change a file outside its allowed folders, or inside .git: this runs with full access to your files, including the folders Boathouse normally blocks. Deny to make it retry inside.\n${d}` : d
+  if (toolName !== 'Bash') return outsideSandbox(i) ? `Codex wants to change a file outside its allowed folders, or inside .git: this runs with full access to your files, including the folders Tabs normally blocks. Deny to make it retry inside.\n${d}` : d
   const segs = steps(d)
   const out = outsideSandbox(i)
   const stepsText = segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''
   if (!out) return `In ${cwd}\n${d}${stepsText}`
   // The session card shows the first two lines: one warning line, then the exact command. Never more text above the command.
-  const warn = out === 'asked' ? 'Codex asked to run this OUTSIDE its sandbox: it runs with full access to your files and the network, including the folders Boathouse normally blocks. Deny to make it retry inside.' : 'Sandbox status unknown (Boathouse cannot see this session\'s requests): it may run outside the sandbox with full access to your files and the network, including the folders Boathouse normally blocks.'
+  const warn = out === 'asked' ? 'Codex asked to run this OUTSIDE its sandbox: it runs with full access to your files and the network, including the folders Tabs normally blocks. Deny to make it retry inside.' : 'Sandbox status unknown (Tabs cannot see this session\'s requests): it may run outside the sandbox with full access to your files and the network, including the folders Tabs normally blocks.'
   return `${warn}\n${d}\nIn ${cwd}\nWhy Codex says it needs this: ${str(i.description).trim() || 'no reason given'}${stepsText}`
 }
 

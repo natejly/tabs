@@ -28,7 +28,7 @@ export function scratchRootProblem(dataRoot: string, p: unknown): string | undef
   const home = real(os.homedir())
   if (ok === path.parse(ok).root || ok === home) return 'Pick a folder inside your home folder, not the top of it'
   if (ok.split(path.sep).includes('.git')) return 'Not inside a .git folder'
-  if (under(ok.toLowerCase(), real(dataRoot).toLowerCase()) || under(abs.toLowerCase(), dataRoot.toLowerCase())) return "Not inside Boathouse's own data folder"
+  if (under(ok.toLowerCase(), real(dataRoot).toLowerCase()) || under(abs.toLowerCase(), dataRoot.toLowerCase())) return "Not inside Tabs's own data folder"
   const secret = secretDest(dataRoot, ok)
   if (secret) return `Not inside a folder of secrets or credentials (${secret})`
   return undefined
@@ -108,11 +108,11 @@ export async function makeScratch(ctx: Ctx, id: string): Promise<{ cwd: string; 
   fs.mkdirSync(cwd, { mode: 0o700 }) // throws if it exists: one folder per session, never reused
   try {
     await g(cwd, ['init', '-q', '--template=', '-b', SCRATCH_BRANCH, `--separate-git-dir=${gd}`])
-    const ident = { GIT_AUTHOR_NAME: 'Boathouse', GIT_AUTHOR_EMAIL: 'scratch@boathouse.local', GIT_COMMITTER_NAME: 'Boathouse', GIT_COMMITTER_EMAIL: 'scratch@boathouse.local' }
+    const ident = { GIT_AUTHOR_NAME: 'Tabs', GIT_AUTHOR_EMAIL: 'scratch@boathouse.local', GIT_COMMITTER_NAME: 'Tabs', GIT_COMMITTER_EMAIL: 'scratch@boathouse.local' }
     await g(cwd, ['commit', '-q', '--allow-empty', '-m', 'Scratch start'], ident)
     // The worker's own commits need an identity: the owner's global one when they have one, else a plain local one.
     const has = await gitEnv.execFile('git', ['config', '--get', 'user.email'], { cwd, timeout: 5000, maxBuffer: 4096, env: { ...childEnv(), GIT_CONFIG_NOSYSTEM: '0' } as NodeJS.ProcessEnv }).then((r) => !!String(r.stdout).trim(), () => false)
-    if (!has) { await g(cwd, ['config', 'user.name', 'Boathouse Scratch']); await g(cwd, ['config', 'user.email', 'scratch@boathouse.local']) }
+    if (!has) { await g(cwd, ['config', 'user.name', 'Tabs Scratch']); await g(cwd, ['config', 'user.email', 'scratch@boathouse.local']) }
     return { cwd, baseSha: await g(cwd, ['rev-parse', 'HEAD']) }
   } catch (e) {
     removeScratchDir(ctx, cwd)

@@ -58,9 +58,9 @@ function unsafe(ctx: Ctx, cwd: string, files: CodeGitView['changed']): string | 
     if (scrub(ctx, t) !== t) content.push(f.path)
   }
   const list = (a: string[]): string => a.slice(0, 20).join(', ')
-  if (names.length) return `${names.length} file${names.length === 1 ? ' looks' : 's look'} like secrets and Boathouse never commits those automatically: ${list(names)}`
+  if (names.length) return `${names.length} file${names.length === 1 ? ' looks' : 's look'} like secrets and Tabs never commits those automatically: ${list(names)}`
   if (content.length) return `${content.length} file${content.length === 1 ? ' contains' : 's contain'} text that looks like a key, token or password: ${list(content)}`
-  if (nested.length) return `${list(nested)} is a nested git repository, which Boathouse does not commit automatically`
+  if (nested.length) return `${list(nested)} is a nested git repository, which Tabs does not commit automatically`
   if (big.length) return `${list(big)} is over ${MAX_FILE / 1024 / 1024} MB, too large to commit automatically`
   return undefined
 }
@@ -94,12 +94,12 @@ async function steps(ctx: Ctx, id: string, o: { approved: boolean; botId: string
   const gate = view.can.commit && view.dirty ? view.can.commit : undefined
   if (gate) return stop(gate)
   if (view.dirty) {
-    if (!ownWorktree(s, repoOf(ctx, s.repoId)?.path)) return stop('this is not a task worktree Boathouse made, so the folder may hold the owner\'s own work. Nothing was committed or pushed. Commit from the Git tab')
+    if (!ownWorktree(s, repoOf(ctx, s.repoId)?.path)) return stop('this is not a task worktree Tabs made, so the folder may hold the owner\'s own work. Nothing was committed or pushed. Commit from the Git tab')
     const bad = unsafe(ctx, s.cwd, view.changed)
     if (bad) return stop(`${bad}. Nothing was committed or pushed. The owner can review and commit from the Git tab.`) // the owner reads this on the session card
     const m = await suggestMessage(ctx, s, view)
     if (busyNow(cur(ctx, id)!)) return stop('the session started working again, so a commit could catch half-written files. Nothing was committed')
-    done.push(await doCommit(ctx, s, view, ship, view.changed, m.message, 'Boathouse'))
+    done.push(await doCommit(ctx, s, view, ship, view.changed, m.message, 'Tabs'))
     audit('commit', view.branch)
     ;({ view, ship } = await gitView(ctx, cur(ctx, id)!)); view = noHooks(view)
   }
@@ -119,7 +119,7 @@ async function steps(ctx: Ctx, id: string, o: { approved: boolean; botId: string
     if (patch === undefined || nameZ === undefined) return stop('the branch\'s commits could not be read to check them for secrets. Nothing was pushed')
     const bad = unsafeCommitted(ctx, patch, nameZ.split('\0').filter(Boolean))
     if (bad) return stop(`${bad}. Nothing was pushed. The owner can review the commits and push from the Git tab.`)
-    done.push(await doPush(ctx, cur(ctx, id)!, view, ship, 'Boathouse'))
+    done.push(await doPush(ctx, cur(ctx, id)!, view, ship, 'Tabs'))
     audit('push', view.branch)
     ;({ view, ship } = await gitView(ctx, cur(ctx, id)!)); view = noHooks(view)
   }
@@ -129,8 +129,8 @@ async function steps(ctx: Ctx, id: string, o: { approved: boolean; botId: string
   const clean = (t: string): string => t.replace(/[\r\n]+/g, ' ').trim().replace(/^[-@\s]+/, '')
   const subject = clean(await og(fresh.cwd, ['log', '-n', '1', '--format=%s']).catch(() => '')) || clean(fresh.title) || view.branch || 'Update'
   const said = scrub(ctx, fresh.lastText ?? '').trim().slice(0, 3000)
-  const body = scrub(ctx, `Opened by Boathouse for the coding session "${fresh.title.replace(/[\r\n]+/g, ' ').slice(0, 100)}".${said ? `\n\nThe worker's own summary (not checked by Boathouse):\n\n${said}` : ''}`)
-  done.push(await doPr(ctx, fresh, view, ship, { title: subject.slice(0, 300), body }, 'Boathouse'))
+  const body = scrub(ctx, `Opened by Tabs for the coding session "${fresh.title.replace(/[\r\n]+/g, ' ').slice(0, 100)}".${said ? `\n\nThe worker's own summary (not checked by Tabs):\n\n${said}` : ''}`)
+  done.push(await doPr(ctx, fresh, view, ship, { title: subject.slice(0, 300), body }, 'Tabs'))
   audit('pr', view.branch)
   return done.join(' ')
 }

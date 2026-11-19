@@ -75,7 +75,7 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
           {test && <span className={`badge ${test.ok ? 'ok' : 'bad'}`} role="status">{test.text}</span>}
         </li>
       </ol>
-      <p className="hint">ntfy topics are not private channels: anyone who guesses the topic can read it, and messages are not end-to-end encrypted. Boathouse sends short headlines only.</p>
+      <p className="hint">ntfy topics are not private channels: anyone who guesses the topic can read it, and messages are not end-to-end encrypted. Tabs sends short headlines only.</p>
     </section>
   )
 }

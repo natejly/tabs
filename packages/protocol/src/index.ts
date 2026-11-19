@@ -29,13 +29,13 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   host_shell: 'Run a command on your local computer',
   host_read: 'Read files on your local computer',
   host_write: 'Write files on your local computer',
-  box_shell: "Run a command on Boathouse's computer",
+  box_shell: "Run a command on Tabs's computer",
   automation_write: 'Create or change a routine',
   subagent: 'Start a helper',
-  outbound: 'Send or share something outside Boathouse',
+  outbound: 'Send or share something outside Tabs',
   writes: 'Use a connected app',
   computer: "Operate the Bot's screen",
-  browser: 'Use the Boathouse browser',
+  browser: 'Use the Tabs browser',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
@@ -106,13 +106,13 @@ export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code':
 /** What a session's engine is called in copy; a record from before OpenCode has no engine. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 /** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
-export interface OpenCodeStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** "Always allow" answers saved inside OpenCode: they skip its ask rules, so Boathouse refuses to run next to them until the owner clears them. */ saved?: number; /** The global default engine for new sessions. */ defaultEngine: CodeEngineId; enabled: boolean; /** "Use OpenCode models for Bots": a Bot's own chat turns may run on `opencode:` models. Off by default. */ botModels: boolean; /** The models OpenCode can run right now (empty unless `ready`). Ids are `opencode:<provider>/<model>`. */ models: { id: string; label: string }[] }
+export interface OpenCodeStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** "Always allow" answers saved inside OpenCode: they skip its ask rules, so Tabs refuses to run next to them until the owner clears them. */ saved?: number; /** The global default engine for new sessions. */ defaultEngine: CodeEngineId; enabled: boolean; /** "Use OpenCode models for Bots": a Bot's own chat turns may run on `opencode:` models. Off by default. */ botModels: boolean; /** The models OpenCode can run right now (empty unless `ready`). Ids are `opencode:<provider>/<model>`. */ models: { id: string; label: string }[] }
 /** One configured "Other agent" as the Settings card sees it. `command` is display text (a preset's template or the custom line). */
 export interface AcpAgentView { id: string; preset?: string; name: string; /** The owner's own display name; `name` is what to show (this, else the preset's label or the command). */ displayName?: string; enabled: boolean; command: string; installed: boolean; path?: string }
 export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string }[] }
 /** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Boathouse never runs it. */
 export interface AcpRegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; install: string; installed: boolean }
-export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Boathouse connects natively). */ note?: string }
+export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
 /** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
 export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; enabled: boolean }
 /** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */

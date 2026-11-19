@@ -103,7 +103,7 @@ t('duplicate guard: alive -> 409, runner resume never called, entry marked runni
   assert.equal(stateOf(ctx).j.get(e.id)?.status, 'running')
 })
 
-t('resume refuses a journal id whose session is not in the Boathouse store', async ({ ctx, agentId }) => {
+t('resume refuses a journal id whose session is not in the Tabs store', async ({ ctx, agentId }) => {
   let called = 0
   senv.resumeSession = (async () => { called++; return undefined }) as typeof senv.resumeSession
   const id = 'claude-code:foreign'
@@ -121,7 +121,7 @@ t('dead claude-code session resumes through the runner with the worktree as an e
   senv.resumeSession = (async (...a: unknown[]) => { seen.push(a); return undefined }) as typeof senv.resumeSession
   const r = await resumeEntry(ctx, stateOf(ctx).j, e.id)
   assert.equal(r.status, 'resumed')
-  assert.match(String(seen[0]![2]), /^Boathouse restarted while you were working\. cd into .+ and continue where you left off\.$/)
+  assert.match(String(seen[0]![2]), /^Tabs restarted while you were working\. cd into .+ and continue where you left off\.$/)
   assert.deepEqual(seen[0]![4], [root])
 })
 

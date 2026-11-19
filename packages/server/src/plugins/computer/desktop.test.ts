@@ -429,7 +429,7 @@ test('screenshot: attaches the PNG; a Screen Recording denial is a clear note; t
       const out = await desktopTool.run({ action: 'snapshot', app: 'Mail', screenshot: true, deviceId: 'm1' }, c) as string
       assert.match(out, /Mail: full tree/)
       if (mode === 'ok') { assert.match(out, /Screenshot attached/); assert.deepEqual(attached, [{ mediaType: 'image/png', dataBase64: png }]) }
-      if (mode === 'denied') { assert.match(out, /Screen Recording is off for Boathouse/); assert.equal(attached.length, 0) }
+      if (mode === 'denied') { assert.match(out, /Screen Recording is off for Tabs/); assert.equal(attached.length, 0) }
       if (mode === 'huge') { assert.match(out, /over 5 MB/); assert.equal(attached.length, 0) }
       assert.deepEqual(desktopFrames(s).map((f) => f.op), ['snapshot', 'screenshot'])
     } finally { s.cleanup() }

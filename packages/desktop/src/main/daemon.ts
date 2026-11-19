@@ -41,7 +41,7 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
   const credential = await mintCredential(id, hostname())
   writeSupervisor()
   const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id }
-  const env = { ...scrubEnv(process.env), BOATHOUSE_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: app.getName(), BOATHOUSE_DATA_ROOT: dataRoot() }
+  const env = { ...scrubEnv(process.env), BOATHOUSE_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: 'Tabs', BOATHOUSE_DATA_ROOT: dataRoot() }
   if (app.isPackaged) {
     const child = forkPackaged('daemon', ['--supervised'], env)
     current = child

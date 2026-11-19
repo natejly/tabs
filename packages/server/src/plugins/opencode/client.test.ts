@@ -57,7 +57,7 @@ const after_ = (r: TurnRequest, msg: { content: unknown }, ...res: Msg[]): TurnR
 
 // ---- pure ----
 
-test('the client and the MCP host import nothing that can run a Boathouse tool', () => {
+test('the client and the MCP host import nothing that can run a Tabs tool', () => {
   const here = path.dirname(new URL(import.meta.url).pathname)
   for (const f of [path.join(here, 'client.ts'), path.join(here, '..', 'claude-plan', 'mcphost.ts')]) {
     const src = fs.readFileSync(f, 'utf8')
@@ -101,7 +101,7 @@ test('parseJson: a fenced or wrapped object is read; missing required keys or no
 
 // ---- real OpenCode, fake model ----
 
-test('a plain text turn: the system prompt reaches the model, the model sees only Boathouse tools, text streams, tokens are counted', real, async () => {
+test('a plain text turn: the system prompt reaches the model, the model sees only Tabs tools, text streams, tokens are counted', real, async () => {
   const c = mk()
   const { seen, h } = handlers()
   const n = fake.requests.length

@@ -71,8 +71,8 @@ test('preview_open refuses everything that is not a loopback dev server, before 
   const { prep } = setup()
   for (const u of ['https://example.com', 'http://example.com:3000', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://127.0.0.1.evil.com/', 'http://0x08080808/', 'http://134744072/', 'http://10.0.0.5:3000/', 'http://169.254.169.254/', 'https://localhost:3000/', 'file:///etc/passwd', 'ftp://localhost/', 'http://foo.localhost:3000/', 'http://127-0-0-1.nip.io:3000/']) await assert.rejects(prep({ action: 'preview_open', url: u }), /Preview only opens servers on this Mac/, u)
   await assert.rejects(prep({ action: 'preview_open' }), /Name the dev server/)
-  for (const u of ['http://127.0.0.1:4777/', 'http://localhost:4777/', 'http://[::1]:4777/x', 'http://0.0.0.0:4777/']) await assert.rejects(prep({ action: 'preview_open', url: u }), /Boathouse itself/, u)
-  await assert.rejects(prep({ action: 'preview_open', port: 4777 }), /Boathouse itself/)
+  for (const u of ['http://127.0.0.1:4777/', 'http://localhost:4777/', 'http://[::1]:4777/x', 'http://0.0.0.0:4777/']) await assert.rejects(prep({ action: 'preview_open', url: u }), /Tabs itself/, u)
+  await assert.rejects(prep({ action: 'preview_open', port: 4777 }), /Tabs itself/)
   // a number that really is loopback is judged as that host
   assert.equal(((await prep({ action: 'preview_open', url: 'http://2130706433:3000/' }))._site), '127.0.0.1:3000')
   assert.equal(((await prep({ action: 'preview_open', port: 3000 }))._site), 'localhost:3000')
@@ -113,7 +113,7 @@ test('preview_open runs: opens the tab through the relay, returns its id and pag
   const { run, relayCalls, s, tabs } = setup({ tabs: [web()] })
   const out = await run({ action: 'preview_open', port: 3000 }, { _sensitive: undefined })
   assert.match(out, /^tabId t100\n/)
-  assert.deepEqual(relayCalls.find((x) => x.method === 'Boathouse.openPreview')!.params, { url: 'http://localhost:3000/', internal: [4777] }, 'the call tells main which ports are Boathouse\'s own')
+  assert.deepEqual(relayCalls.find((x) => x.method === 'Boathouse.openPreview')!.params, { url: 'http://localhost:3000/', internal: [4777] }, 'the call tells main which ports are Tabs\'s own')
   assert.equal(s.current, 't100')
   relayCalls.length = 0
   await run({ action: 'preview_open', url: 'http://localhost:3001/' })
@@ -266,12 +266,12 @@ test('preview_open on a preview tab the owner holds with Take over is refused as
   assert.equal(relayCalls.some((x) => x.method === 'Boathouse.openPreview'), false, 'nothing reached the desktop')
 })
 
-test('preview_open refuses Boathouse\'s own port and the port of a live browser MCP host (a coding session\'s), in prepare', async () => {
+test('preview_open refuses Tabs\'s own port and the port of a live browser MCP host (a coding session\'s), in prepare', async () => {
   const { prep } = setup()
   const host = await startMcpHost({ list: () => [], call: async () => ({ content: [] }) })
   try {
-    for (const u of [`http://127.0.0.1:${host.port}/`, `http://localhost:${host.port}/mcp`, `http://[::1]:${host.port}/`]) await assert.rejects(prep({ action: 'preview_open', url: u }), /Boathouse itself/, u)
-    await assert.rejects(prep({ action: 'preview_open', port: host.port }), /Boathouse itself/)
+    for (const u of [`http://127.0.0.1:${host.port}/`, `http://localhost:${host.port}/mcp`, `http://[::1]:${host.port}/`]) await assert.rejects(prep({ action: 'preview_open', url: u }), /Tabs itself/, u)
+    await assert.rejects(prep({ action: 'preview_open', port: host.port }), /Tabs itself/)
   } finally { host.close() }
   assert.equal((await prep({ action: 'preview_open', port: host.port }))._site, `localhost:${host.port}`, 'once the host is closed the port is an ordinary one again')
 })

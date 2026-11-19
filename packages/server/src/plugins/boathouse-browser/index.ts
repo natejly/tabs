@@ -19,7 +19,7 @@ const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
 
 const boathouseBrowser: PluginManifest = {
-  id: B.ID, name: 'Boathouse browser', icon: 'globe', version: '1.0.0',
+  id: B.ID, name: 'Tabs browser', icon: 'globe', version: '1.0.0',
   description: "The Bot's own browser: tabs in this app that you can watch and take over, with their own cookies.",
   capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'gate'],
   tools: [browserTool], hot: [], outbound: [],
@@ -28,7 +28,7 @@ const boathouseBrowser: PluginManifest = {
   guide: "boathouse_browser browses in your own tabs inside the app, with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). On a sign-in wall call handoff; do not type credentials.",
   untrusted: [NAME],
   status: ready,
-  provides: [{ slot: 'browser', id: 'host', label: "Boathouse browser (this Mac's Chrome, own profile)", impl: B.hostBrowser, status: ready }],
+  provides: [{ slot: 'browser', id: 'host', label: "Tabs browser (this Mac's Chrome, own profile)", impl: B.hostBrowser, status: ready }],
   settings: { fields: [
     { key: 'window', kind: 'select', label: 'Browser window', desc: 'Visible lets you watch and take over. Hidden runs in the background and cannot hand over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
     { key: 'backend', kind: 'select', label: 'Where it runs', desc: "Automatic opens the Bot's pages as tabs in this app while it is open, and uses a hidden Chromium otherwise.", options: [{ value: 'auto', label: 'Automatic' }, { value: 'headless', label: 'Hidden Chromium only' }], default: 'auto' },

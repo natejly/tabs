@@ -146,7 +146,7 @@ test('same CFBundleVersion but different code still updates (cdhash)', async () 
   } finally { r.cleanup() }
 })
 
-test('when Boathouse is Developer ID signed, a source that fails the derived requirement is refused and nothing is installed or launched', async () => {
+test('when Tabs is Developer ID signed, a source that fails the derived requirement is refused and nothing is installed or launched', async () => {
   const r = rig({ hostDr: DEV_ID_DR })
   try {
     r.st.badRequirement = true
@@ -364,7 +364,7 @@ test('unsigned and tampered why codes; tampered forces a reinstall on the next r
   try {
     const cua = r.cua()
     r.st.runReply = { ok: false, why: 'unsigned' }
-    assert.deepEqual(await cua.request(['click', '@s1:e1'], live()), { ok: false, message: 'Boathouse Computer Use only runs from a signed Boathouse build (see docs/shipping.md).' })
+    assert.deepEqual(await cua.request(['click', '@s1:e1'], live()), { ok: false, message: 'Boathouse Computer Use only runs from a signed Tabs build (see docs/shipping.md).' })
     assert.equal(r.st.dittos, 1)
     assert.ok(r.st.calls.some((c) => c.startsWith('ditto --noqtn ')))
     r.st.runReply = { ok: false, why: 'tampered' }

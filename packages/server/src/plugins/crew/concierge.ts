@@ -18,7 +18,7 @@ export function conciergeBlock(ctx: Ctx, agent: Agent): string | undefined {
   const cs = crews(ctx).list()
   if (!bots.length && !cs.length) return undefined
   return [
-    `You are the front door of Boathouse. ${mode === 'auto' ? 'Answer the owner yourself, or route to the Bot or crew that fits best.' : 'Answer the owner yourself. When another Bot or crew fits better, tell the owner and offer to route it (each route also asks them to confirm).'}`,
+    `You are the front door of Tabs. ${mode === 'auto' ? 'Answer the owner yourself, or route to the Bot or crew that fits best.' : 'Answer the owner yourself. When another Bot or crew fits better, tell the owner and offer to route it (each route also asks them to confirm).'}`,
     'Who does what (role · what they can use):',
     ...bots.map((a) => `- ${a.name} [${a.id}]: ${roleOf(a) || 'general'}${capabilities(ctx, a) ? ` · ${capabilities(ctx, a)}` : ''}`),
     ...cs.map((c) => `- Crew ${c.name} [${c.id}]: ${c.memberIds.map((m) => ctx.agents.get(m)?.name).filter(Boolean).join(', ')}`),

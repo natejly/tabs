@@ -32,7 +32,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   const wcOf = new Map<string, BotWc>()
   const ses = (agentId: string) => session.fromPartition(botPartition(agentId))
   const previewSes = (agentId: string) => { botPartition(agentId); return session.fromPartition(agentPartition(agentId)) } // botPartition only validates the id
-  const win = (): BrowserWindow => { const w = deps.getWindow(); if (!w || w.isDestroyed()) throw new Error('Boathouse is not open'); return w }
+  const win = (): BrowserWindow => { const w = deps.getWindow(); if (!w || w.isDestroyed()) throw new Error('Tabs is not open'); return w }
 
   // Failed loads: one listener pair per Bot session (a webRequest slot holds one), routed to the tab that made the request.
   const failTo = new Map<number, (e: PageLog) => void>()

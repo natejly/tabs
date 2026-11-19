@@ -160,7 +160,7 @@ test('3. taint: an untrusted read followed by an outbound tool raises the card o
 
 // 4 ------------------------------------------------------------------------------------------------------------------------------
 
-test('4. the permission prompt tool denies non-Boathouse and unlisted tools, allows listed ones, never widens permissions; a same-named Boathouse tool is dropped', async () => {
+test('4. the permission prompt tool denies non-Tabs and unlisted tools, allows listed ones, never widens permissions; a same-named Tabs tool is dropped', async () => {
   const prompts = [
     { tool_name: 'mcp__boathouse__peek', input: { x: 1 } },
     { tool_name: 'Bash', input: { command: 'ls' } },

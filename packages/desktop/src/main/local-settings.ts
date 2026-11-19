@@ -111,7 +111,7 @@ export function setDictation(patch: unknown, apply: (next: DictationPrefs) => { 
   if ('error' in v) return { ok: false, error: v.error }
   const next = { ...getDictation(), ...v.patch }
   const voice = getVoice()
-  if (next.on && shortcutClash(next.shortcut, [voice.shortcut, voice.pttShortcut, ...Object.values(getOverlay()).filter((x): x is string => typeof x === 'string')])) return { ok: false, error: 'That shortcut is already used by another Boathouse action' }
+  if (next.on && shortcutClash(next.shortcut, [voice.shortcut, voice.pttShortcut, ...Object.values(getOverlay()).filter((x): x is string => typeof x === 'string')])) return { ok: false, error: 'That shortcut is already used by another Tabs action' }
   const r = apply(next)
   if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
   write({ ...read(), dictation: next })

@@ -16,7 +16,7 @@ export { killGroup }
  */
 export const TEST_SDK = 'BOATHOUSE_CURSOR_SDK'
 export const TEST_HOME = 'BOATHOUSE_CURSOR_HOME'
-export const NOT_INSTALLED = 'Cursor is not installed: Boathouse could not load the Cursor SDK. Update or reinstall Boathouse, and make sure Node 22.13 or newer is installed.'
+export const NOT_INSTALLED = 'Cursor is not installed: Tabs could not load the Cursor SDK. Update or reinstall Tabs, and make sure Node 22.13 or newer is installed.'
 export const SIGNED_OUT = "Cursor isn't signed in. Open Settings, Models, Cursor and choose Sign in with Cursor."
 /** Source runs use the file beside this one; the packaged app has it at Resources/server/cursor-worker.mjs (scripts/cursor-stage.mjs), where `@cursor/sdk` sits in Resources/server/node_modules. */
 const WORKER = process.env.BOATHOUSE_RESOURCES ? resourcePath('server', 'cursor-worker.mjs') : path.join(import.meta.dirname, 'worker.mjs')

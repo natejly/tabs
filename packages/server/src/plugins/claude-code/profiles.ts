@@ -28,7 +28,7 @@ export function ensureDir(ctx: Ctx, p: StoredProfile): string {
   const dir = profileDir(ctx, p)
   const root = profilesRoot(ctx)
   for (const d of [root, path.dirname(dir), dir]) { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.chmodSync(d, 0o700) }
-  if (fs.lstatSync(dir).isSymbolicLink() || real(dir) !== path.join(real(root), p.engine, p.id)) throw new HttpError(409, `The ${p.name} account folder is not where Boathouse put it. Remove the account and add it again.`)
+  if (fs.lstatSync(dir).isSymbolicLink() || real(dir) !== path.join(real(root), p.engine, p.id)) throw new HttpError(409, `The ${p.name} account folder is not where Tabs put it. Remove the account and add it again.`)
   return dir
 }
 
@@ -124,7 +124,7 @@ export function removeProfile(ctx: Ctx, id: string): { removed: EngineProfile } 
   const dir = profileDir(ctx, s)
   try {
     const st = fs.lstatSync(dir)
-    if (st.isSymbolicLink() || real(dir) !== path.join(real(profilesRoot(ctx)), s.engine, s.id)) throw new HttpError(409, 'The account folder is not where Boathouse put it, so it was left alone. Remove it by hand.')
+    if (st.isSymbolicLink() || real(dir) !== path.join(real(profilesRoot(ctx)), s.engine, s.id)) throw new HttpError(409, 'The account folder is not where Tabs put it, so it was left alone. Remove it by hand.')
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   } catch (e) { if (e instanceof HttpError) throw e; if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new HttpError(500, 'The account folder could not be deleted') }
   coll(ctx).del(id)

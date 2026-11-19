@@ -114,7 +114,7 @@ export function MeetingsSettings() {
       )}
       <Field label="Microphone">{dev(mic, setMic, 'meetings.micDevice', 'Default microphone')}</Field>
       <Field label="System audio device">{dev(sys, setSys, 'meetings.systemDevice', 'None')}</Field>
-      <p className="hint desc">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Boathouse installs nothing.</p>
+      <p className="hint desc">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Tabs installs nothing.</p>
       <div className="field">
         <div className="row gap-3">
           <div className="grow stack">

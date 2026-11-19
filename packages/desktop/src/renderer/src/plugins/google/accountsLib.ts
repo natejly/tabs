@@ -50,5 +50,5 @@ export const botsUsing = (botIds: string[], prefs: Record<string, { allowed: str
 
 /** Header button labels per app id (the generic Connect/Disconnect become account-aware for Google). */
 export const connectLabels: Record<string, { connect: string; disconnect: string; disconnectWhat: string }> = {
-  google: { connect: 'Add account', disconnect: 'Remove all accounts', disconnectWhat: 'Revokes Boathouse\'s access to every Google account and deletes their queued emails, drafts and Gmail watch positions.' },
+  google: { connect: 'Add account', disconnect: 'Remove all accounts', disconnectWhat: 'Revokes Tabs\'s access to every Google account and deletes their queued emails, drafts and Gmail watch positions.' },
 }

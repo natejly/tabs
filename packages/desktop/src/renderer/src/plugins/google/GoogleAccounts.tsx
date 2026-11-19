@@ -102,10 +102,10 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconn
           {() => <div className="stack" role="group" aria-label={`Bots that may use ${a.email}`}>{bots.map((b) => <Checkbox key={b.id} checked={botIds.includes(b.id)} onChange={(v) => onBots(v ? [...botIds, b.id] : botIds.filter((x) => x !== b.id))} label={<>{b.name}</>} />)}</div>}
         </Field>
       </div>
-      <p className="hint desc gacct-fields">Read+draft cannot send; Google's grant still allows sending, Boathouse blocks it. Lowering a level stops Boathouse using it at once, but Google keeps the broader grant until you remove the account or sign in again.</p>
+      <p className="hint desc gacct-fields">Read+draft cannot send; Google's grant still allows sending, Tabs blocks it. Lowering a level stops Tabs using it at once, but Google keeps the broader grant until you remove the account or sign in again.</p>
       {!a.invalid && <CalendarList accountId={a.id} />}
       {a.invalid && <p className="hint desc gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
-      {confirming && <p className="hint gacct-fields" role="status">Removing {a.email} revokes Boathouse's access (the token) and deletes its drafts, held and queued emails and Gmail watch position. Press Confirm remove to go ahead.</p>}
+      {confirming && <p className="hint gacct-fields" role="status">Removing {a.email} revokes Tabs's access (the token) and deletes its drafts, held and queued emails and Gmail watch position. Press Confirm remove to go ahead.</p>}
     </li>
   )
 }
@@ -129,7 +129,7 @@ function ClientSection({ info, onSaved }: { info: GoogleClientInfo | null; onSav
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {info === null ? <Spinner label="Loading…" /> : form ? (
         <>
-          {!info.configured && <p className="hint">Boathouse signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs &amp; Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.</p>}
+          {!info.configured && <p className="hint">Tabs signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs &amp; Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.</p>}
           <Field label="Client ID">{(id) => <input id={id} className="input" value={clientId} placeholder="123-abc.apps.googleusercontent.com" autoComplete="off" spellCheck={false} onChange={(e) => setClientId(e.target.value)} />}</Field>
           <Field label="Client secret">{(id) => <input id={id} className="input" type="password" value={secret} autoComplete="off" onChange={(e) => setSecret(e.target.value)} />}</Field>
           <div className="row gap">

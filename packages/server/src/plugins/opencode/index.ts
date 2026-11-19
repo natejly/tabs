@@ -16,7 +16,7 @@ import { clearSavedApprovals, defaultEngine, openCodeConfig, openCodeProvider, o
 registerEngine({
   id: 'opencode',
   enforcesAsk: true,
-  hint: 'Boathouse asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several, and prefer the read, glob and grep tools for files inside the working directory.',
+  hint: 'Tabs asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several, and prefer the read, glob and grep tools for files inside the working directory.',
   admit(ctx) {
     if (ctx.plugins.isOff('opencode')) throw new HttpError(409, 'OpenCode is off. Turn it on from the Plugins page, or change the coding engine.')
     if (!resolveOpenCode()) throw new HttpError(409, NOT_INSTALLED)
@@ -37,7 +37,7 @@ const openCode: PluginManifest = {
   name: 'OpenCode',
   icon: 'code',
   version: '1.0.0',
-  description: 'Run coding sessions on the OpenCode CLI, with Boathouse approvals',
+  description: 'Run coding sessions on the OpenCode CLI, with Tabs approvals',
   tools: [],
   hot: [],
   outbound: [],

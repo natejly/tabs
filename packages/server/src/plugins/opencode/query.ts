@@ -122,7 +122,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
         if (st === 'failed' || closed) return false
         await sleep(150)
       }
-    } catch (e) { options.stderr?.(`OpenCode: Boathouse's browser was not added (${errMsg(e)})\n`) }
+    } catch (e) { options.stderr?.(`OpenCode: Tabs's browser was not added (${errMsg(e)})\n`) }
     return false
   }
 
@@ -130,7 +130,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     if (!api || answered.has(a.id)) return
     answered.add(a.id)
     const reply = (decision: 'once' | 'reject', message?: string): Promise<unknown> => api!.post(`/api/session/${a.sessionID}/permission/${a.id}/reply`, { decision, ...(message ? { message } : {}) }).catch(() => undefined) // gone (interrupted, closed): nothing to answer
-    if (a.sessionID !== sid) return void (await reply('reject', 'Boathouse does not run this session.')) // a child session we never asked for: never allowed
+    if (a.sessionID !== sid) return void (await reply('reject', 'Tabs does not run this session.')) // a child session we never asked for: never allowed
     const callId = a.source?.id
     const g = named(toGateCall(cwd, a, callId ? calls.get(callId) : undefined))
     const key = JSON.stringify(g)
@@ -138,11 +138,11 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     const ctl = new AbortController()
     asks.set(a.id, ctl)
     let verdict: { behavior: 'allow' } | { behavior: 'deny'; message: string }
-    try { verdict = (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: callId ?? a.id, suggestions: [] } as never)) as typeof verdict } catch (e) { verdict = { behavior: 'deny', message: `Boathouse could not decide: ${errMsg(e)}` } }
+    try { verdict = (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: callId ?? a.id, suggestions: [] } as never)) as typeof verdict } catch (e) { verdict = { behavior: 'deny', message: `Tabs could not decide: ${errMsg(e)}` } }
     asks.delete(a.id)
     if (closed) return
     if (verdict.behavior === 'allow') { if (callId) approved.set(callId, key); await reply('once') }
-    else await reply('reject', (verdict as { message?: string }).message || 'Denied by Boathouse.') // with a message the run goes on and the model reads why
+    else await reply('reject', (verdict as { message?: string }).message || 'Denied by Tabs.') // with a message the run goes on and the model reads why
   }
 
   function onEvent(ev: OcEvent): void {
@@ -202,7 +202,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     void server.exited.then((code) => fail(new Error(`OpenCode exited unexpectedly (status ${code})`)))
     api = ocApi(server.url, server.password)
     const info = await api.get<{ version?: string }>('/api/info')
-    if (!/^2\./.test(info.version ?? '')) throw new Error(`Boathouse needs OpenCode 2.x (this is ${info.version ?? 'unknown'}). Run \`opencode upgrade\`.`)
+    if (!/^2\./.test(info.version ?? '')) throw new Error(`Tabs needs OpenCode 2.x (this is ${info.version ?? 'unknown'}). Run \`opencode upgrade\`.`)
     let up!: () => void
     const connected = new Promise<void>((r) => (up = r))
     void pumpEvents(up)
@@ -212,7 +212,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     if (!(await connectedProviders(api, cwd)).length) throw new Error(SIGNED_OUT)
     // "Always allow" answers saved in OpenCode skip the ask rules, so they would skip us: refuse to run next to any.
     const saved = (await api.get<unknown[]>('/api/permission/saved', cwd)) ?? []
-    if (saved.length) throw new Error(`OpenCode has ${saved.length} saved "always allow" approval${saved.length > 1 ? 's' : ''} for this folder. They would bypass Boathouse's approvals, so the session did not start. Clear them in Settings > Models > OpenCode, then Resume.`)
+    if (saved.length) throw new Error(`OpenCode has ${saved.length} saved "always allow" approval${saved.length > 1 ? 's' : ''} for this folder. They would bypass Tabs's approvals, so the session did not start. Clear them in Settings > Models > OpenCode, then Resume.`)
 
     const models = (await api.get<{ providerID: string; id: string; enabled?: boolean }[]>('/api/model', cwd)) ?? []
     const dflt = await api.get<{ providerID: string; id: string } | null>('/api/model/default', cwd).catch(() => null)
@@ -225,7 +225,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     if (options.resume) {
       const s = await api.get<{ id: string; permissions?: { action: string; resource: string; effect: string }[] }>(`/api/session/${options.resume}`, cwd).catch((e) => { throw e instanceof OcError && e.status === 404 ? new Error('That OpenCode session no longer exists in OpenCode. Start a new session.') : e })
       const p = s.permissions ?? []
-      if (p[0]?.action !== '*' || p[0]?.effect !== 'ask' || !p.some((r) => r.action === 'execute' && r.effect === 'deny')) throw new Error('That OpenCode session was not created by Boathouse (its permission rules differ), so it cannot be resumed here.')
+      if (p[0]?.action !== '*' || p[0]?.effect !== 'ask' || !p.some((r) => r.action === 'execute' && r.effect === 'deny')) throw new Error('That OpenCode session was not created by Tabs (its permission rules differ), so it cannot be resumed here.')
       sid = s.id
     } else {
       const s = await api.post<{ id: string }>('/api/session', { title: rec.title.slice(0, 80), location: { directory: cwd }, model: { providerID: pick.ref.providerID, id: pick.ref.id }, permissions: sessionRules(options.disallowedTools) })

@@ -69,7 +69,7 @@ export function resolveGap(ctx: Ctx, id: string, resolved = true): GapRec | unde
   return g
 }
 
-const HEADER = 'The Boathouse app (an AI assistant app) hit the limits below while doing what its owner asked. Work out how to fix or extend the app so each of these works. Each section is one capability gap: what was wanted, what was tried, why it failed, and a suggested fix.\n\n'
+const HEADER = 'The Tabs app (an AI assistant app) hit the limits below while doing what its owner asked. Work out how to fix or extend the app so each of these works. Each section is one capability gap: what was wanted, what was tried, why it failed, and a suggested fix.\n\n'
 /** All open gaps as one prompt for a coding agent. */
 export function exportPrompt(ctx: Ctx): string {
   const open = gaps(ctx).filter(isOpen)

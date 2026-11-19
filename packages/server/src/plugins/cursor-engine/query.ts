@@ -13,11 +13,11 @@ import { HOOK, NOT_INSTALLED, parseLine, realHome, resolveNode, resolveSdk, SIGN
 import { homeFingerprint, hookCalls, prepareHome, startHookServer, type GateCall, type HookServer } from './hooks.js'
 
 export const ATTENDED_ONLY = 'Cursor runs on your own Cursor sign-in, so it only runs chats you are in. Pick another coding engine for background work.'
-export const TAINTED = 'This session read content from outside (a web page, a file or a message), and Boathouse cannot prove it can make Cursor ask before its commands run, so Cursor will not run it. Use another coding engine for this.'
+export const TAINTED = 'This session read content from outside (a web page, a file or a message), and Tabs cannot prove it can make Cursor ask before its commands run, so Cursor will not run it. Use another coding engine for this.'
 /** How long a tool event may be seen before its hook ask: the SDK may announce a tool first. Past this with no matching allowed ask, the gate is not in the path. */
 export const CANARY_WAIT_MS = 2000
-export const START_CARD = "Boathouse asks you before each Cursor command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking. Allow this Cursor session?"
-export const HINT = "Boathouse asks the owner before each shell command and each file edit through a hook, so every shell call is a separate approval card: combine related checks into ONE shell command. Cursor's own sandbox is requested, but Boathouse cannot confirm it is on. Say in one line what you are about to do before you do it."
+export const START_CARD = "Tabs asks you before each Cursor command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking. Allow this Cursor session?"
+export const HINT = "Tabs asks the owner before each shell command and each file edit through a hook, so every shell call is a separate approval card: combine related checks into ONE shell command. Cursor's own sandbox is requested, but Tabs cannot confirm it is on. Say in one line what you are about to do before you do it."
 const CAP = 20_000
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -132,7 +132,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   /** The backup stops the session at once: kill the worker's process group now (no polite cancel), and end the session with what may already have happened. */
   function trip(why: string): void {
     if (closed) return
-    const m = `Stopped: Cursor started ${why}. Boathouse killed it as soon as it noticed, but the command or edit may already have run. Check the folder and git status.`
+    const m = `Stopped: Cursor started ${why}. Tabs killed it as soon as it noticed, but the command or edit may already have run. Check the folder and git status.`
     options.stderr?.(`${m}\n`)
     fail(new Error(m))
   }
@@ -162,7 +162,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   /** A hook request from the worker's Cursor: gate every call it makes; all must be allowed. */
   async function decide(payload: unknown, signal: AbortSignal): Promise<{ allow: true } | { allow: false; message: string }> {
     if (closed) return { allow: false, message: 'The session has ended' }
-    if (tampered()) return { allow: false, message: 'Boathouse stopped this session.' }
+    if (tampered()) return { allow: false, message: 'Tabs stopped this session.' }
     const { id, calls, deny } = hookCalls(cwd, payload)
     if (deny) return { allow: false, message: deny }
     const key = JSON.stringify(calls)
@@ -171,7 +171,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
       // A tool announced before its ask and then refused never runs: it is not a canary hit.
       const w = id ? waiting.get(id) : undefined
       if (w) { clearTimeout(w.timer); waiting.delete(id) }
-      return { allow: false, message: 'The owner did not allow this in Boathouse.' }
+      return { allow: false, message: 'The owner did not allow this in Tabs.' }
     }
     if (closed || tampered()) return { allow: false, message: 'The session has ended' }
     if (id) decided.set(id, key)
@@ -198,7 +198,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
         seen.add(id)
         flush()
         // The canary: a command or edit with no allowed ask means the gate is not in the path. The SDK may announce a tool just before its hook runs, so wait briefly for the ask; none by then kills the worker.
-        if (MUTATING.has(t.name) && !claim(id, t)) waiting.set(id, { t, timer: setTimeout(() => { waiting.delete(id); trip('a command or edit that Boathouse\'s approval hook never allowed (the gate is not active)') }, deps.canaryMs) })
+        if (MUTATING.has(t.name) && !claim(id, t)) waiting.set(id, { t, timer: setTimeout(() => { waiting.delete(id); trip('a command or edit that Tabs\'s approval hook never allowed (the gate is not active)') }, deps.canaryMs) })
         assistant({ type: 'tool_use', id, ...t })
       }
       if (m.status === 'completed' || m.status === 'error') {
