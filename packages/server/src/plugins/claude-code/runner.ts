@@ -1124,7 +1124,7 @@ export async function watch(ctx: Ctx): Promise<void> {
   const ls = [...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting')
   if (!ls.length) return
   const c = config(ctx)
-  const agents = ls.some((l) => l.rec.sdkSessionId && !engineFor(l.rec)) ? await watchEnv.agents(ctx) : undefined // `claude agents` and Claude transcripts know nothing of another engine's sessions
+  const agents = ls.some((l) => l.rec.sdkSessionId && !engineFor(l.rec)) ? await watchEnv.agents(ctx, [...new Set(ls.filter((l) => !engineFor(l.rec)).map((l) => { try { return profileEnv(ctx, l.rec)?.CLAUDE_CONFIG_DIR } catch { return undefined } }))]) : undefined // `claude agents` and Claude transcripts know nothing of another engine's sessions
   for (const l of ls) {
     try {
       const s = l.rec

@@ -93,7 +93,7 @@ function Group({ engine, list, reload }: { engine: ProfileEngine; list: EnginePr
   const add = async () => {
     setErr(null)
     const n = name.trim().toLowerCase().replace(/\s+/g, ' ') // the server checks the same; saying it here avoids a failed request
-    if (/^(default|normal|main|usual|regular)$/.test(n)) return setErr(`"${name.trim()}" is reserved for the CLI's own sign-in`)
+    if (/^(default|normal|main|usual|regular|claude|claude code|codex|cursor|opencode)$/.test(n)) return setErr(`"${name.trim()}" is reserved for the CLI's own sign-in`)
     if (list.some((p) => p.name.toLowerCase() === n)) return setErr(`There is already a ${CODE_ENGINE_LABELS[engine]} account called "${name.trim()}"`)
     try { await profilesApi.add(engine, name); setName(''); reload() } catch (e) { setErr(errText(e)) }
   }

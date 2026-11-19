@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { kvGet } from '../../db.js'
 import { pidAlive } from '../../jobs.js'
+import { claudeConfigDirs, claudeConfigRoot } from '../claude-code/profiles.js'
 import { sessions } from '../claude-code/store.js'
 import { liveRec, livePid } from '../claude-code/runner.js'
 import { agentStates } from '../claude-code/watch.js'
@@ -18,10 +19,10 @@ export const env = {
   now: (): number => Date.now(),
   alive: (pid: number): boolean => pidAlive(pid),
   /** Session ids `claude agents --json` lists; undefined = could not ask (unknown, never "dead"). */
-  agents: (ctx: Ctx): Promise<Set<string> | undefined> => agentStates(ctx).then((m) => m && new Set(m.keys())),
+  agents: (ctx: Ctx): Promise<Set<string> | undefined> => agentStates(ctx, claudeConfigDirs(ctx)).then((m) => m && new Set(m.keys())),
   /** mtime of `~/.claude/projects/*\/<sessionId>.jsonl` (any project folder: the slug rule is Claude's, not ours). */
-  transcriptMtime(sessionId: string): number | undefined {
-    const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')
+  transcriptMtime(sessionId: string, configRoot?: string): number | undefined { // configRoot: the session's own account folder
+    const root = path.join(configRoot ?? (process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')), 'projects')
     try {
       for (const d of fs.readdirSync(root)) {
         try { return fs.statSync(path.join(root, d, `${sessionId}.jsonl`)).mtimeMs } catch { /* not in this folder */ }
@@ -40,7 +41,8 @@ export async function ccAlive(ctx: Ctx, e: JEntry, agents?: Set<string> | undefi
   if (sid && known?.has(sid)) return true
   const pid = Number(e.data.pid) || (rec ? livePid(ctx, rec) : undefined)
   if (pid && env.alive(pid)) return true
-  const m = sid ? env.transcriptMtime(sid) : undefined
+  const r = rec ? sessions(ctx).get(rec) : undefined
+  const m = sid ? env.transcriptMtime(sid, r ? claudeConfigRoot(ctx, r, os.homedir()) : undefined) : undefined
   return m !== undefined && env.now() - m < FRESH_MS
 }
 
