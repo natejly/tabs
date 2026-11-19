@@ -74,6 +74,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/chromeimport/web-share': 'owner',
   'POST /api/chromeimport/web-take': 'owner',
   'PUT /api/claude-code/config': 'owner',
+  'POST /api/claude-code/outside-agents': 'owner',
+  'PATCH /api/claude-code/outside-agents/:id': 'owner',
+  'DELETE /api/claude-code/outside-agents/:id': 'owner',
   'POST /api/claude-code/repos': 'owner',
   'POST /api/claude-code/sessions/:id/discard': 'owner',
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
@@ -301,6 +304,8 @@ const CLASS: Record<string, Class> = {
   'POST /capture': 'public',
   'POST /claude-code-hook/:id': 'public',
   'POST /hooks/:id': 'public',
+  'POST /mcp': 'public', // outside agents: own token, loopback peer, no Origin, Host checked (claude-code/outside.ts)
+  'DELETE /mcp': 'public',
   'POST /pair/complete': 'public',
   'POST /uc/hello': 'public',
   'POST /uc/poll': 'public',
