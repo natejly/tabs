@@ -46,7 +46,7 @@ test('adopt: a stopped record that resumes by the native id, in the repo, tainte
     assert.equal(s.sdkSessionId, ID1); assert.equal(s.state, 'stopped'); assert.equal(s.live, false); assert.equal(s.cwd, repo); assert.equal(s.origin, 'user')
     assert.equal(s.source, 'agent') // imported content never makes the record "started by the user"
     assert.equal(s.forkOnResume, true); assert.deepEqual(s.importedFrom, { engine: 'claude-code', id: ID1 })
-    assert.equal(s.control?.holder, 'owner') // the owner's alone: a Bot that did not start it cannot message it
+    assert.deepEqual(s.bots, []) // owner only: no Bot takes part until the owner hands it over
     assert.equal(s.title, 'Fix the flaky test'); assert.equal(s.tainted, true); assert.deepEqual(s.taintSources, ['import']); assert.equal(s.madeWt, '') // never ours to prune
     assert.equal(s.phase, 'stopped'); assert.equal(s.engine, undefined)
     const ev = events(ctx, s.id)
