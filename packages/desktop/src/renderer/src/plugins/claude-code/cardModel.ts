@@ -98,7 +98,7 @@ export function discardNote(d: Pick<CodeCardData, 'dirty' | 'commitsAhead' | 'pu
 }
 
 /** The whole command is on the card (the shared rule, which the server enforces on the widget's approve action too). */
-export const detailShown = (w: Pick<CodeWaiting, 'detail' | 'detailCut'>): boolean => wholeCommandShown(w)
+export const detailShown = (w: Pick<CodeWaiting, 'detail' | 'detailCut' | 'toolName'>): boolean => wholeCommandShown(w)
 
 const LOG: CardModel['menu'][number] = { id: 'log', label: 'Log' }
 const lines = (s: string | undefined, k = 2): string | undefined => s?.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, k).join('\n') || undefined

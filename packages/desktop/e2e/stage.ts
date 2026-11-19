@@ -42,9 +42,11 @@ export async function showChat(page: Page): Promise<void> {
 export async function gotoUrl(page: Page, url: string): Promise<void> {
   const ntp = page.getByTestId('newtab').getByRole('combobox') // ⌘T opens the New tab page: its field is the address
   await ntp.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {})
-  const field = (await ntp.isVisible().catch(() => false)) ? ntp : page.locator('.stage-item[data-kind="web"]:not(.kept)').getByTestId('omnibox').getByRole('textbox')
+  const onNtp = await ntp.isVisible().catch(() => false)
+  const field = onNtp ? ntp : page.locator('.stage-item[data-kind="web"]:not(.kept)').getByTestId('omnibox').getByRole('textbox')
   await field.fill(url)
-  await field.press('Delete') // drop the inline completion history offers (an earlier page of the same site)
+  // The New tab field has inline completion from history: Delete drops it. The toolbar's address bar has none, and it selects all on focus a frame after fill(), so Delete there would wipe what was just typed (no navigation).
+  if (onNtp) await field.press('Delete')
   await field.press('Enter')
 }
 
