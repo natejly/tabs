@@ -214,8 +214,9 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return (audit(ctx, rec, toolName, 'deny', 'rule', rule.why), { behavior: 'deny', message: `Auto-denied: ${rule.why}` })
   }
   if (!risky && shipAllowed(rec, toolName, input)) return (note(ctx, rec, `Approved at start: ${said()}`), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
-  const ck = callKey(toolName, input)
-  if (rec.once?.includes(ck)) { // the owner approved this exact call on the post-restart resume card
+  const { _outsideSandbox: _m, ...unmarked } = input
+  const ck = callKey(toolName, unmarked) // the sandbox marker is not part of the key: a resumed thread re-asks the same command with a different one
+  if (!outside && rec.once?.includes(ck)) { // a marked call never rides an earlier approval: it is asked every time // the owner approved this exact call on the post-restart resume card
     rec.once = rec.once.filter((k) => k !== ck)
     save(ctx, rec)
     return allow('owner', 'approved on the resume card')
@@ -370,6 +371,13 @@ export const questionsWidget: WidgetType = {
   },
 }
 
+/** The resume card's question (300 chars max): a shell command is shown exactly (detail line 2, after the warning or the folder), with a visible marker when it is cut. */
+export function resumeQuestion(w: { title: string; toolName?: string; detail?: string }): string {
+  const lines = (w.detail ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+  const body = w.toolName === 'Bash' && lines.length > 1 ? lines[1]! : `${w.title}${w.detail ? `: ${w.detail}` : ''}`
+  return body.length <= 300 ? body : `${body.slice(0, 235)} … [command cut: ${body.length - 235} more characters, see the session]`.slice(0, 300)
+}
+
 /** Boot: a session that was waiting on an approval card gets a resume card (the in-memory waiter died with the process). Question and resume cards are durable as they are. */
 export function restoreWaiting(ctx: Ctx, rec: Rec): void {
   const w = rec.waiting
@@ -381,7 +389,7 @@ export function restoreWaiting(ctx: Ctx, rec: Rec): void {
   try {
     const data: QData = {
       title: `Before Boathouse restarted, ${w.title.replace(/^Claude Code: /, '')} was waiting for you`.slice(0, 200), sessionId: rec.id,
-      questions: [{ id: 'decision', question: `${w.title}${w.detail ? `: ${w.detail}` : ''}`.slice(0, 300), options: [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
+      questions: [{ id: 'decision', question: resumeQuestion(w), options: [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
       resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, ''), ...(w.key ? { key: w.key } : {}) },
     }
     const e = ctx.tx.add(a.id, a.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}. Approve to continue, or deny.`.slice(0, 600), state: 'active' })
