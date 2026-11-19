@@ -1,8 +1,9 @@
+import crypto from 'node:crypto'
 import { CODE_PLAN_MAX, type CodePlanAnswerReq, type CodePlanAnswerRes } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError } from '../../util.js'
-import { liveRec, resume, steer } from './runner.js'
+import { ownerSend } from './runner.js'
 import type { Rec } from './store.js'
 
 /**
@@ -17,10 +18,20 @@ import type { Rec } from './store.js'
  * mode and does nothing; a Codex plan simply waits for the next message. Nothing is ever accepted by silence.
  */
 
+const CUT = '\n\n[plan cut]'
+/** The text of the session's latest recorded plan event (a plan that does not wait is only in the event log). */
+function lastPlanEvent(ctx: Ctx, sessionId: string): string | undefined {
+  const rows = ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? ORDER BY seq DESC LIMIT 300').all(sessionId) as { data: string }[]
+  for (const r of rows) {
+    try { const e = JSON.parse(r.data) as { kind?: string; name?: string; input?: { plan?: unknown } }; if (e.kind === 'tool_use' && e.name === 'ExitPlanMode' && typeof e.input?.plan === 'string') return e.input.plan } catch { /* skip */ }
+  }
+  return undefined
+}
+
 /** What an event keeps of a tool call's input. Plans and todo lists keep their shape (a cut one would be a string, and the tab reads fields); anything else over 2 KB is cut. */
 export function capEventInput(name: string, input: unknown): unknown {
   const i = input && typeof input === 'object' ? (input as Record<string, unknown>) : undefined
-  if (i && name === 'ExitPlanMode' && typeof i.plan === 'string') return { plan: i.plan.length > CODE_PLAN_MAX ? `${i.plan.slice(0, CODE_PLAN_MAX)}\n\n[plan cut]` : i.plan }
+  if (i && name === 'ExitPlanMode' && typeof i.plan === 'string') return { plan: i.plan.length > CODE_PLAN_MAX ? `${i.plan.slice(0, CODE_PLAN_MAX)}${CUT}` : i.plan }
   if (i && name === 'TodoWrite' && Array.isArray(i.todos)) return { todos: i.todos.slice(0, 50).map((t) => { const x = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>; return { content: String(x.content ?? '').slice(0, 200), status: String(x.status ?? 'pending').slice(0, 20), ...(typeof x.activeForm === 'string' ? { activeForm: x.activeForm.slice(0, 200) } : {}) } }) }
   const j = JSON.stringify(input) ?? ''
   return j.length <= 2048 ? input : `${j.slice(0, 2048)}...`
@@ -64,6 +75,12 @@ export const subWords = (s: { name?: string }): string => (s.name ? `subagent "$
 const reasons = new Map<string, string>()
 export const takeReason = (approvalId: string): string | undefined => { const r = reasons.get(approvalId); reasons.delete(approvalId); return r }
 
+/** approvalId -> the whole plan a waiting ask holds (the card may show less of it), so an Accept can be checked against what the owner saw. */
+const planInputs = new Map<string, string>()
+export const holdPlan = (approvalId: string, plan: string): void => void planInputs.set(approvalId, plan)
+export const dropPlan = (approvalId: string): void => void planInputs.delete(approvalId)
+export const sha256 = (s: string): string => crypto.createHash('sha256').update(s).digest('hex')
+
 /** approvalId -> the owner's edited plan, read once by prompts.ask when the gate says approved. The gate's settle takes no edits (gatectx.ts), so the plugin applies the edit to the call itself. */
 const edits = new Map<string, string>()
 export const takeEdit = (approvalId: string): string | undefined => { const r = edits.get(approvalId); edits.delete(approvalId); return r }
@@ -89,21 +106,28 @@ export async function answerPlan(ctx: Ctx, rec: Rec, b: CodePlanAnswerReq): Prom
       if (plan.length > CODE_PLAN_MAX) throw new HttpError(400, `The plan is longer than ${CODE_PLAN_MAX.toLocaleString('en-US')} characters`)
     }
     if (plan !== undefined) edits.set(id, plan)
+    if (plan === undefined) { // a plain Accept approves the plan as it is: it must be the text the owner saw, and all of it
+      const whole = planInputs.get(id)
+      if (whole === undefined) throw new HttpError(409, 'That plan can no longer be checked. Look at it again.')
+      if (whole.length > CODE_PLAN_MAX) throw new HttpError(409, `This plan is longer than the ${CODE_PLAN_MAX.toLocaleString('en-US')} characters the tab shows. Edit it to the part you read, then accept.`)
+      if (b.textHash !== sha256(whole)) throw new HttpError(409, 'The plan shown is not the plan being accepted. Look at it again.')
+    }
     const done = ctx.gate.settle(id, 'allow-once')
     if (!done) { edits.delete(id); throw new HttpError(409, 'That plan was already answered') }
     return { ok: true, how: 'gate' }
   }
   if (b.approvalId) throw new HttpError(409, 'That plan was already answered')
   if (b.decision === 'accept' && plan !== undefined && (!plan || plan.length > CODE_PLAN_MAX)) throw new HttpError(400, plan ? 'The plan is too long' : 'The plan is empty')
+  if (b.decision === 'accept' && plan === undefined) { // a plain Accept approves the proposed plan whole: the one the owner saw, and not a cut one
+    const seen = lastPlanEvent(ctx, rec.id)
+    if (seen === undefined) throw new HttpError(409, 'There is no plan to accept.')
+    if (seen.endsWith(CUT)) throw new HttpError(409, `This plan is longer than the ${CODE_PLAN_MAX.toLocaleString('en-US')} characters the tab shows. Edit it to the part you read, then accept.`)
+    if (b.textHash !== sha256(seen)) throw new HttpError(409, 'The plan shown is not the plan being accepted. Look at it again.')
+  }
   const text = b.decision === 'reject'
     ? `The owner rejected your plan${reason ? `: ${reason}` : ''}. Revise it and propose a new one. Do not start implementing yet.`
     : plan !== undefined ? `The owner edited your plan and accepted it. Implement this version:\n\n${plan}` : 'The owner accepted your plan. Implement it now.'
-  if (!liveRec(ctx, rec.id)) { // not running: the answer wakes it
-    const r = await resume(ctx, rec.id, text)
-    if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Answer again once memory is free.`)
-    return { ok: true, how: 'message', queued: false }
-  }
-  const busy = rec.state === 'running' || rec.state === 'waiting'
-  await steer(ctx, rec.id, text, 'next') // queued behind a running turn, sent at once when idle
-  return { ok: true, how: 'message', queued: busy }
+  if (rec.state === 'stopped' || rec.state === 'failed' || rec.discardedAt) throw new HttpError(409, 'This session has ended, so there is nobody to answer.')
+  const r = await ownerSend(ctx, rec.id, text, false) // the same owner check and queueing as the owner's own message
+  return { ok: true, how: 'message', queued: r.queued }
 }

@@ -10,10 +10,12 @@ import { PlainMarkdown } from './PlainMarkdown'
 import './plan.css'
 
 const LABEL: Record<PlanRow['status'], { text: string; tone?: 'ok' | 'bad' | 'warn' | 'info' }> = {
-  pending: { text: 'Needs you', tone: 'warn' }, proposed: { text: 'Proposed', tone: 'warn' }, accepted: { text: 'Accepted', tone: 'ok' },
+  pending: { text: 'Needs you', tone: 'warn' }, unanswered: { text: 'Not answered' }, proposed: { text: 'Proposed', tone: 'warn' }, accepted: { text: 'Accepted', tone: 'ok' },
   rejected: { text: 'Rejected', tone: 'bad' }, answered: { text: 'Answered' }, shown: { text: 'Plan' },
 }
 const LONG = 1400
+const CUT = '\n\n[plan cut]' // the server's marker on a plan it kept only the first 20,000 characters of
+const sha256 = async (s: string): Promise<string> => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 /**
  * A proposed plan (ProposedPlanCard): the plan as plain Markdown (no links, images or fetches; hidden and bidi characters shown as marks), collapsed to a
@@ -21,7 +23,7 @@ const LONG = 1400
  * Any other plan (Codex) is answered with a message to the session. Only the owner answers.
  */
 export function PlanCard({ s, row, text, askId, onDone }: { s: CodeSession; row?: PlanRow; text: string; askId?: string; onDone(): void }) {
-  const status: PlanRow['status'] = askId ? 'pending' : row?.status ?? 'shown'
+  const status: PlanRow['status'] = askId ? 'pending' : row?.status === 'pending' ? 'unanswered' : row?.status ?? 'shown' // a pending row nobody waits on (stopped, restarted) is not answered
   const open = status === 'pending' || status === 'proposed'
   const [full, setFull] = useState(false)
   const [mode, setMode] = useState<'read' | 'edit' | 'reject'>('read')
@@ -30,11 +32,12 @@ export function PlanCard({ s, row, text, askId, onDone }: { s: CodeSession; row?
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const canAnswer = open // the owner always answers, in the tab or in chat; a Bot never answers its own session's plan
+  const cut = text.endsWith(CUT) // only part of the plan is here: it can be accepted only by editing the part that was read
   const shown = visible(capped(text))
   const long = shown.length >= LONG
   const answer = async (decision: 'accept' | 'reject', plan?: string) => {
     setBusy(true); setErr(null)
-    try { await tabApi.plan(s.id, { decision, ...(askId ? { approvalId: askId } : {}), ...(plan !== undefined ? { plan } : {}), ...(decision === 'reject' && reason.trim() ? { reason: reason.trim() } : {}) }); setMode('read'); onDone() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+    try { await tabApi.plan(s.id, { decision, ...(askId ? { approvalId: askId } : {}), ...(decision === 'accept' && plan === undefined ? { textHash: await sha256(text) } : {}), ...(plan !== undefined ? { plan } : {}), ...(decision === 'reject' && reason.trim() ? { reason: reason.trim() } : {}) }); setMode('read'); onDone() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const lab = LABEL[status]
   return (
@@ -53,11 +56,12 @@ export function PlanCard({ s, row, text, askId, onDone }: { s: CodeSession; row?
       )}
       {mode === 'read' && long && <div className="ct-plan-more"><Button size="sm" variant="ghost" aria-expanded={full} onClick={() => setFull(!full)}>{full ? 'Collapse plan' : 'Expand plan'}</Button></div>}
       {mode === 'reject' && <input className="ct-plan-reason" aria-label="Why reject the plan (optional)" placeholder="Why? (optional)" maxLength={500} value={reason} autoFocus onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void answer('reject') } }} />}
+      {open && cut && mode === 'read' && <p className="hint">This plan is longer than the tab shows. Edit it to the part you read, then accept.</p>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {canAnswer && (
         <div className="ct-plan-actions">
           {mode === 'read' && <>
-            <Button size="sm" variant="primary" disabled={busy} onClick={() => void answer('accept')}>Accept</Button>
+            <Button size="sm" variant="primary" disabled={busy || cut} onClick={() => void answer('accept')}>Accept</Button>
             <Button size="sm" disabled={busy} onClick={() => { setDraft(shown); setMode('edit') }}>Edit</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('reject')}>Reject</Button>
           </>}

@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { createHash } from 'node:crypto'
 import { showChat } from '../stage'
 
 // The coding tab's plan card, todo checklist, question card and subagent labels, in a STUBBED session (events, asks) so every answer path can be read back from the
@@ -7,7 +8,7 @@ const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-sh
 const PLAN = '## Add the greeting helper\n\n1. Add `greet()` to `src/greeting.ts`\n2. Cover it with a test\n3. Run `pnpm test`\n\nRisky bits: none. See [the docs](https://evil.example/leak?d=secret) and ![x](https://evil.example/pixel.png). Run rm‮ -rf'
 const LONG = `${PLAN}\n\n${Array.from({ length: 24 }, (_, i) => `- extra step ${i + 1}: read the module, then adjust it carefully`).join('\n')}`
 
-interface Opts { ask?: 'plan' | 'longplan' | 'shortplan' | 'question' | 'subagent' | 'none'; engine?: 'claude-code' | 'codex' | 'acp'; holder?: 'owner' | 'bot'; codexPlan?: boolean; todos?: boolean }
+interface Opts { ask?: 'plan' | 'longplan' | 'shortplan' | 'cutplan' | 'question' | 'subagent' | 'none'; engine?: 'claude-code' | 'codex' | 'acp'; holder?: 'owner' | 'bot'; codexPlan?: boolean; strayPlan?: boolean; todos?: boolean }
 
 async function boot(page: any, env: any, o: Opts) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
@@ -21,8 +22,8 @@ async function boot(page: any, env: any, o: Opts) {
     const fetched: string[] = ((window as any).__fetched = [])
     let answered = false
     const ask = o.ask ?? 'none'
-    const isPlan = ['plan', 'longplan', 'shortplan'].includes(ask)
-    const plan = ask === 'longplan' ? LONG : ask === 'shortplan' ? '1. Add greet()\n2. Test it' : PLAN
+    const isPlan = ['plan', 'longplan', 'shortplan', 'cutplan'].includes(ask)
+    const plan = ask === 'longplan' ? LONG : ask === 'shortplan' ? '1. Add greet()\n2. Test it' : ask === 'cutplan' ? `${'1. a harmless step\n'.repeat(1100)}\n\n[plan cut]` : PLAN
     const base: any[] = [
       { kind: 'text', text: 'I read the module. Here is what I plan to do.' },
       ...(o.todos !== false ? [{ kind: 'tool_use', id: 'td1', name: 'TodoWrite', input: { todos: [{ content: 'Read the greeting module', status: 'completed', activeForm: 'Reading the module' }, { content: 'Write the helper', status: 'in_progress', activeForm: 'Writing the helper' }, { content: 'Cover it with a test', status: 'pending', activeForm: 'Writing the test' }, { content: 'Run the tests', status: 'pending', activeForm: 'Running the tests' }] } }] : []),
@@ -30,10 +31,11 @@ async function boot(page: any, env: any, o: Opts) {
       { kind: 'tool_use', id: 'sb1', name: 'Bash', agent: 'code-reviewer', input: { command: 'git diff --stat' } },
       { kind: 'tool_result', toolUseId: 'sb1', tail: ' src/greeting.ts | 4 ++--', isError: false },
     ]
+    const stray = o.strayPlan ? [{ kind: 'tool_use', id: 'pl0', name: 'ExitPlanMode', input: { plan: 'An old plan nobody answered' } }, { kind: 'status', state: 'running' }] : []
     const planEv: any[] = isPlan ? [{ kind: 'tool_use', id: 'pl1', name: 'ExitPlanMode', input: { plan } }, ...(answered ? [{ kind: 'tool_result', toolUseId: 'pl1', tail: 'ok', isError: false }] : [])]
       : o.codexPlan ? [{ kind: 'tool_use', id: 'pl1', name: 'ExitPlanMode', input: { plan: PLAN } }, { kind: 'tool_result', toolUseId: 'pl1', tail: 'Plan proposed. Waiting for the owner.', isError: false }] : []
-    const events = () => [...base, ...(isPlan ? [{ kind: 'tool_use', id: 'pl1', name: 'ExitPlanMode', input: { plan } }, ...(answered ? [{ kind: 'tool_result', toolUseId: 'pl1', tail: 'ok', isError: false }] : [])] : planEv)].map((e: any, i: number) => ({ seq: i + 1, at: t(100 - i), ...e }))
-    const waiting = () => answered ? undefined : isPlan ? { kind: 'approval', approvalId: 'a-plan', title: 'Claude Code: approve plan', toolName: 'ExitPlanMode', command: plan.slice(0, 1000), detail: plan.slice(0, 1000) }
+    const events = () => [...base, ...stray, ...(isPlan ? [{ kind: 'tool_use', id: 'pl1', name: 'ExitPlanMode', input: { plan } }, ...(answered ? [{ kind: 'tool_result', toolUseId: 'pl1', tail: 'ok', isError: false }] : [])] : planEv)].map((e: any, i: number) => ({ seq: i + 1, at: t(100 - i), ...e }))
+    const waiting = () => answered ? undefined : isPlan ? { kind: 'approval', approvalId: 'a-plan', toolUseId: 'pl1', title: 'Claude Code: approve plan', toolName: 'ExitPlanMode', command: plan.slice(0, 1000), detail: plan.slice(0, 1000) }
       : ask === 'subagent' ? { kind: 'approval', approvalId: 'a-sub', title: 'Claude Code (subagent "code-reviewer"): Bash', toolName: 'Bash', detail: 'In /repo\ngit push origin main', command: 'git push origin main' }
       : ask === 'question' ? { kind: 'question', entryId: 'q-entry', title: 'Claude Code: Database' } : undefined
     const session = () => ({
@@ -72,7 +74,8 @@ const shot = (page: any, name: string, info: any) => page.screenshot({ path: `${
 const posts = (page: any) => page.evaluate(() => (window as any).__posts)
 const NOISE = { type: 'allow-console-error', description: 'status of 404' }
 
-test('plan card: needs you, Accept sends the ask id; hostile text is plain, marked and never fetched', async ({ page, env }, info) => {
+const sha = (t: string) => createHash('sha256').update(t).digest('hex')
+test('plan card: needs you, Accept sends the ask id and the hash of the text shown; hostile text is plain, marked and never fetched', async ({ page, env }, info) => {
   test.setTimeout(90_000); info.annotations.push(NOISE)
   const { tab } = await boot(page, env, { ask: 'plan', holder: 'bot' })
   const plan = tab.getByTestId('ct-plan')
@@ -85,7 +88,7 @@ test('plan card: needs you, Accept sends the ask id; hostile text is plain, mark
   await shot(page, 'plan-needs-you', info)
   expect(await page.evaluate(() => (window as any).__fetched)).toEqual([]) // nothing was requested from the plan's links or image
   await plan.getByRole('button', { name: 'Accept', exact: true }).click()
-  await expect.poll(() => posts(page)).toEqual([{ path: 'plan', body: { decision: 'accept', approvalId: 'a-plan' } }])
+  await expect.poll(() => posts(page)).toEqual([{ path: 'plan', body: { decision: 'accept', approvalId: 'a-plan', textHash: sha(PLAN) } }])
   await expect(tab.getByTestId('ct-plan')).toHaveAttribute('data-status', 'accepted', { timeout: 10_000 })
   await shot(page, 'plan-accepted', info)
 })
@@ -172,7 +175,7 @@ test('codex plan: Accept sends a message to the session', async ({ page, env }, 
   await expect(plan).toHaveAttribute('data-status', 'proposed', { timeout: 15_000 })
   await shot(page, 'codex-plan', info)
   await plan.getByRole('button', { name: 'Accept', exact: true }).click()
-  await expect.poll(() => posts(page)).toEqual([{ path: 'plan', body: { decision: 'accept' } }])
+  await expect.poll(() => posts(page)).toEqual([{ path: 'plan', body: { decision: 'accept', textHash: sha(PLAN) } }])
 })
 test('codex plan: the owner answers it whoever started the session', async ({ page, env }, info) => {
   test.setTimeout(90_000); info.annotations.push(NOISE)
@@ -210,4 +213,26 @@ test('chat: a short plan is a compact card with Accept and Reject', async ({ pag
   await expect(card.getByRole('button', { name: 'Reject' })).toBeVisible()
   await page.waitForTimeout(400)
   await shot(page, 'chat-plan-card', info)
+})
+
+test('plan card: a plan the server cut cannot be accepted as it is, only edited', async ({ page, env }, info) => {
+  test.setTimeout(90_000); info.annotations.push(NOISE)
+  const { tab } = await boot(page, env, { ask: 'cutplan', holder: 'owner' })
+  const plan = tab.getByTestId('ct-plan')
+  await expect(plan).toBeVisible({ timeout: 15_000 })
+  await expect(plan.getByRole('button', { name: 'Accept', exact: true })).toBeDisabled()
+  await expect(plan).toContainText('Edit it to the part you read')
+  await plan.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(plan.getByRole('button', { name: 'Accept edited plan' })).toBeEnabled()
+  await shot(page, 'plan-cut', info)
+})
+
+test('transcript: a plan nobody waits on stays, marked not answered', async ({ page, env }, info) => {
+  test.setTimeout(90_000); info.annotations.push(NOISE)
+  const { tab } = await boot(page, env, { strayPlan: true, holder: 'owner' })
+  const plan = tab.getByTestId('ct-plan')
+  await expect(plan).toHaveAttribute('data-status', 'unanswered', { timeout: 15_000 })
+  await expect(plan).toContainText('An old plan nobody answered')
+  await expect(plan.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0)
+  await shot(page, 'plan-unanswered', info)
 })

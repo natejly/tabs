@@ -17,7 +17,7 @@ import { usd } from '../text'
 import { tabApi } from './api'
 import { CodeComposer } from './Composer'
 import { headerActions, secondaryViews } from './index'
-import { approvalView, controlView, lastPlanText, needsYou, phaseOf, planAskId, queueAfter, routeMissing, todosOf } from './model'
+import { approvalView, controlView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, routeMissing, todosOf } from './model'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
@@ -187,11 +187,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript events={events} hideTools={hide} botName={botName} session={s} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
+      <Transcript events={events} hideTools={hide} botName={botName} session={s} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
       {s.error && <Banner kind="error">{s.error}</Banner>}
       {needsYou(s) && w && (
         <div className="ct-ask">
-          {planAsk ? <LivePlan s={s} askId={planAsk} text={lastPlanText(events)} onDone={afterAnswer} />
+          {planAsk ? <LivePlan s={s} askId={planAsk} text={planTextFor(events, w.toolUseId)} onDone={afterAnswer} />
             : w.kind === 'approval' && w.approvalId ? <InlineApproval s={s} />
             : (w.kind === 'question' || w.kind === 'resume') && w.entryId ? <QuestionCard sessionId={s.id} entryId={w.entryId} onDone={afterAnswer} />
             : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>Answer in chat</Button>}
