@@ -1488,9 +1488,11 @@ export interface SseChannelMap {
   settings: Settings
   /** A coding session's holder changed (codeSession.ts). Refetch or merge `control`. */
   codecontrol: CodeControlChanged
+  /** A coding session reached a state worth a notification (codeNote.ts): one per change, gated by Settings → Coding. */
+  codenote: CodeNote
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings', 'codecontrol']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings', 'codecontrol', 'codenote']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -1835,6 +1837,8 @@ export interface DesktopApi {
   setDevMode(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
   setVisibleChat?(agentId: string | null): Promise<void>
+  /** The coding sessions whose tab is on screen right now (ids), so a note about one the owner is looking at stays quiet. */
+  setViewingCode?(sessionIds: string[]): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
   /** Takes effect after a restart. Rejects on an invalid URL. */
   setRemoteServer(s: ServerConnection | null): Promise<void>
@@ -2292,6 +2296,7 @@ export * from './where/where.js'
 export * from './display.js'
 export * from './browserTab.js'
 export * from './plugin.js'
+export * from './codeImport.js'
 export * from './library.js'
 export * from './missions.js'
 
@@ -2459,6 +2464,7 @@ export interface CodeResult {
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
 import type { CodeControl, CodeControlChanged } from './codeSession.js'
+import type { CodeNote } from './codeNote.js'
 export interface CodeSession {
   id: string
   agentId: string
@@ -2502,6 +2508,9 @@ export interface CodeSession {
   discardedAt?: number
   /** The repo's 'edits' mode was on when the task started in its own worktree. */
   editsAuto?: true
+  /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
+  pinnedAt?: number
+  settledAt?: number
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
@@ -2511,7 +2520,7 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }
-    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** The brief a session started or resumed with: not a steer. */ first?: boolean }
+    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system' | 'terminal' | 'imported'; botId?: string; /** The brief a session started or resumed with: not a steer. */ first?: boolean }
   )
 export interface CodeMergeJob {
   id: string
@@ -2643,4 +2652,5 @@ export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rem
 export * from './settings-registry.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './codeNote.js'
 export * from './cursor.js'

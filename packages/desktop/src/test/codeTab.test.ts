@@ -111,3 +111,12 @@ test('rows: terminal-typed text is its own row, never an owner bubble; a first p
   assert.deepEqual(rows.map((r) => r.kind), ['owner', 'typed', 'typed'])
   assert.equal(rows[0]!.kind === 'owner' && rows[0]!.first, true)
 })
+
+test('rows: imported history and terminal-typed text are never owner bubbles', () => {
+  const rows = buildRows([
+    { seq: 1, at: 1, kind: 'note', text: 'Owner: earlier in the CLI', from: 'imported' },
+    { seq: 2, at: 1, kind: 'note', text: 'Terminal: typed', from: 'terminal' },
+    { seq: 3, at: 1, kind: 'note', text: 'Owner: sent here', from: 'owner' },
+  ] as CodeEvent[])
+  assert.deepEqual(rows.map((r) => r.kind), ['imported', 'typed', 'owner'])
+})

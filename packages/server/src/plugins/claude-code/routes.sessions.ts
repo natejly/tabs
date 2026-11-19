@@ -12,6 +12,7 @@ import { ownWorktree } from './ship.js'
 import { candidates } from './candidates.js'
 import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
+import { dropFromIndex } from './search.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
@@ -203,6 +204,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     sessions(ctx).del(s.id)
     dropJobFiles(ctx, s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
+    dropFromIndex(ctx, s.id)
     return c.json({ ok: true })
   })
   app.get('/api/claude-code/sessions/:id/term', (c) => {
