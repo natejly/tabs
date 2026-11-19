@@ -19,7 +19,7 @@ const SCHEMA = {
   required: ['id', 'confidence'],
   additionalProperties: false,
 }
-const SYSTEM = `You are the front door of Boathouse. Decide whether the owner's message should be handed to one of their other Bots, or answered by the main assistant itself.
+const SYSTEM = `You are the front door of Tabs. Decide whether the owner's message should be handed to one of their other Bots, or answered by the main assistant itself.
 You get each Bot's id, name, role, what it can use and the start of its instructions. Pick one Bot only when the message is clearly that Bot's job and the main assistant would do worse. Otherwise reply with id "none".
 Answer "none" for greetings, thanks, small talk, general questions and anything the main assistant can do itself. When unsure, answer "none".
 Reply with JSON {id, confidence} only; confidence is 0 to 1.

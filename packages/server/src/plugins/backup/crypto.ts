@@ -7,7 +7,7 @@ export interface KeyStore {
   set(account: string, key: Buffer): Promise<void>
 }
 
-const SERVICE = 'Boathouse Backup'
+const SERVICE = 'Tabs Backup'
 
 export const keychain: KeyStore = {
   // Only "item not found" (exit 44) means there is no key. Any other failure (locked, denied, malformed item) must reject,

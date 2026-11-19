@@ -54,7 +54,7 @@ export function AcpSettings() {
   return (
     <div className="card" role="group" aria-label="Other agents" data-setting="models.acp-agents">
       <div className="row gap"><strong className="grow">Other agents</strong></div>
-      <p className="hint">Run coding sessions on another agent that speaks ACP, in chats you are in. The agent decides which actions it asks about, and Boathouse stops a session that skips a request in Ask first. Say "use gemini for this" in chat to pick one.</p>
+      <p className="hint">Run coding sessions on another agent that speaks ACP, in chats you are in. The agent decides which actions it asks about, and Tabs stops a session that skips a request in Ask first. Say "use gemini for this" in chat to pick one.</p>
       {!st && <Skeleton lines={2} />}
       {agents.map((a, i) => (
         <div key={a.id} className="row gap" data-agent={a.id}>
@@ -66,7 +66,7 @@ export function AcpSettings() {
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save(all().filter((_, j) => j !== i))} aria-label={`Remove ${a.name}`}>Remove</Button>
         </div>
       ))}
-      {st && agents.length === 0 && <p className="hint">No other agent yet. Add one below. Boathouse never installs agents; if one is missing, install it yourself.</p>}
+      {st && agents.length === 0 && <p className="hint">No other agent yet. Add one below. Tabs never installs agents; if one is missing, install it yourself.</p>}
       {st && agents.some((a) => !a.installed) && <p className="hint">An agent that is not installed is skipped until it is on this Mac's PATH. Sign in to an agent with its own login in Terminal.</p>}
       {st && (
         <div className="stack gap">
@@ -77,7 +77,7 @@ export function AcpSettings() {
             <div className="stack gap" data-browse>
               <Field label="Browse agents">{(id) => <Combobox id={id} label="Browse agents" placeholder="Search the ACP Registry" value={chosen?.id ?? ''} options={browse.map((e) => ({ value: e.id, label: e.name }))} onChange={choose} />}</Field>
               {browseNote && <p className="hint">{browseNote}</p>}
-              {browse.length === 0 && <p className="hint">The registry has no agent Boathouse can show.</p>}
+              {browse.length === 0 && <p className="hint">The registry has no agent Tabs can show.</p>}
               {chosen && (
                 <div className="stack gap" data-registry-entry={chosen.id}>
                   <p className="hint">{chosen.description || chosen.name} · version {chosen.version}</p>
@@ -88,7 +88,7 @@ export function AcpSettings() {
                       <Button size="sm" onClick={() => void copy(chosen.install)}>{copied ? 'Copied' : 'Copy'}</Button>
                     </div>
                   )}
-                  {!chosen.installed && <p className="hint">Run this in Terminal yourself. Boathouse never installs agents.</p>}
+                  {!chosen.installed && <p className="hint">Run this in Terminal yourself. Tabs never installs agents.</p>}
                 </div>
               )}
             </div>

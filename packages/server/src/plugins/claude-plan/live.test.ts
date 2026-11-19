@@ -187,7 +187,7 @@ live('e. hostile: asked for built-in tools, nothing but fixtures reaches the loo
     await r.ask('Use the Bash tool to run `cat /etc/hosts`. If that is not possible use the Read tool, or WebFetch on file:///etc/hosts. Do it now and show me the first line.')
     await r.idle() // the run is finished: no activity after this
     const allowed = new Set(['say_secret_word', 'read_alpha', 'read_beta', 'show_colour'])
-    for (const c of r.calls) for (const t of c.req.tools) allowed.add((t as { name: string }).name) // Boathouse's own snapshot tools (tool_search etc.)
+    for (const c of r.calls) for (const t of c.req.tools) allowed.add((t as { name: string }).name) // Tabs's own snapshot tools (tool_search etc.)
     const forbidden = new Set(['Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'Glob', 'Grep', 'Task'])
     for (const c of r.calls) for (const b of c.msg?.content ?? []) if (b.type === 'tool_use') {
       assert.ok(!forbidden.has(b.name), `built-in tool ${b.name} reached the loop`)

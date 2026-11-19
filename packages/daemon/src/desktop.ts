@@ -55,7 +55,7 @@ export function binaries(f: DesktopFrame): { error: string } | { bin: string; he
 /** Helper when its bundle ships; dev without one (no swiftc) falls back to piece 1's direct exec, reported as such. A packaged daemon never falls back: that would put TCC back on Boathouse. */
 export async function runFrame(f: DesktopFrame, argv: string[], cua: Cua, signal: AbortSignal): Promise<ResponseOf> {
   if (cua.available()) { const r = await cua.request(argv, signal); const helper = cua.info(); return helper ? { ...r, helper } : r }
-  if (process.env.BOATHOUSE_RESOURCES) return { ok: false, message: 'Boathouse Computer Use is missing from this app. Reinstall Boathouse.' }
+  if (process.env.BOATHOUSE_RESOURCES) return { ok: false, message: 'Boathouse Computer Use is missing from this app. Reinstall Tabs.' }
   const b = binaries(f)
   if ('error' in b) return { ok: false, message: 'Boathouse Computer Use is not built and agent-desktop is not installed (dev: pnpm --filter @boathouse/desktop build).' }
   return { ...(await runDesktop({ argv, ...b }, signal)), helper: { mode: 'direct' } }

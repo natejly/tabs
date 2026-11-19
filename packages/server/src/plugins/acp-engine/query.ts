@@ -116,7 +116,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
 
   async function onRequest(r: AgentRequest): Promise<unknown> {
     // Only permission is ours to answer. fs/* and terminal/* were not offered; elicitation and everything else is refused (method not found), never guessed.
-    if (r.method !== 'session/request_permission') throw new RpcError(-32601, `Boathouse does not handle ${r.method}`)
+    if (r.method !== 'session/request_permission') throw new RpcError(-32601, `Tabs does not handle ${r.method}`)
     const p = r.params
     if (p.sessionId !== sid || !validTool(p.toolCall)) return CANCELLED
     const tc: AcpTool = { ...tools.get(p.toolCall.toolCallId), ...p.toolCall }
@@ -129,7 +129,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     if (closed || interrupting) return CANCELLED
     if (!ok) denied.add(tc.toolCallId)
     const opt = pickOption(p.options, ok)
-    if (!opt) { denied.add(tc.toolCallId); if (ok) options.stderr?.('The agent offered no allow-once option; answered cancelled (Boathouse never picks "always")\n'); return CANCELLED }
+    if (!opt) { denied.add(tc.toolCallId); if (ok) options.stderr?.('The agent offered no allow-once option; answered cancelled (Tabs never picks "always")\n'); return CANCELLED }
     return { outcome: { outcome: 'selected', optionId: opt.optionId } }
   }
 
@@ -152,13 +152,13 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     }
     const calls = gateCalls(cwd, t)
     const what = `${label} ran a ${String(t.kind ?? 'tool')} call ("${String(t.title ?? t.toolCallId).slice(0, 80)}")`
-    if (foreign) return fail(new Error(`${what} in a session Boathouse did not start, so it could not ask first. The session was stopped.`))
+    if (foreign) return fail(new Error(`${what} in a session Tabs did not start, so it could not ask first. The session was stopped.`))
     const ap = approved.get(t.toolCallId)
     if (ap !== undefined) {
       if (ap !== keyOf(calls)) fail(new Error(`${what} that is not what you approved (it changed after the approval), so the session was stopped.`))
       return
     }
-    if (deps.step(ctx, rec) === 'ask') return fail(new Error(`${what} without asking Boathouse first (its own settings allowed it), so the session was stopped. Clear the agent's saved approvals or use another coding engine.`))
+    if (deps.step(ctx, rec) === 'ask') return fail(new Error(`${what} without asking Tabs first (its own settings allowed it), so the session was stopped. Clear the agent's saved approvals or use another coding engine.`))
     for (const g of calls) {
       const why = afterTheFact.needsHuman ? afterTheFact.needsHuman(ctx, rec, g.toolName, g.input) : 'its safety rules could not be checked' // no policy hook = fail closed
       if (why) return fail(new Error(`${what} without asking, and ${why}, so the session was stopped.`))
@@ -167,7 +167,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
   }
 
   function onNote({ method, params: d }: Notification): void {
-    try { handleNote(method, d) } catch (e) { fail(new Error(`${label} sent an update Boathouse could not read, so the session was stopped (${errMsg(e).slice(0, 120)}).`)) } // Rpc swallows a throw: without this the call would run unwatched
+    try { handleNote(method, d) } catch (e) { fail(new Error(`${label} sent an update Tabs could not read, so the session was stopped (${errMsg(e).slice(0, 120)}).`)) } // Rpc swallows a throw: without this the call would run unwatched
   }
   function handleNote(method: string, d: Record<string, any>): void {
     if (method !== 'session/update' || replaying) return
@@ -175,10 +175,10 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     if (!u || typeof u !== 'object') return
     const isTool = u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update'
     if (d.sessionId !== sid) { // a tool call under another session id is one we cannot gate: if it ran, that is a leak
-      if (isTool) { if (!validTool(u)) return fail(new Error(`${label} sent a tool call Boathouse could not read, so the session was stopped.`)); check(u, true) }
+      if (isTool) { if (!validTool(u)) return fail(new Error(`${label} sent a tool call Tabs could not read, so the session was stopped.`)); check(u, true) }
       return
     }
-    if (isTool && !validTool(u)) return fail(new Error(`${label} sent a tool call Boathouse could not read, so the session was stopped.`))
+    if (isTool && !validTool(u)) return fail(new Error(`${label} sent a tool call Tabs could not read, so the session was stopped.`))
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': if (u.content?.type === 'text') {
         const c = String(u.content.text ?? '')
@@ -251,8 +251,8 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     rpc = new Rpc(agent)
     rpc.onNotification = onNote
     rpc.onRequest = onRequest
-    const init = await rpc.request<{ protocolVersion?: number; agentCapabilities?: Record<string, any>; authMethods?: { id?: string; name?: string }[] }>('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'boathouse', title: 'Boathouse', version: '1' } }, 20_000)
-    if (init.protocolVersion !== 1) throw new Error(`The agent speaks ACP v${String(init.protocolVersion)}; Boathouse speaks v1.`)
+    const init = await rpc.request<{ protocolVersion?: number; agentCapabilities?: Record<string, any>; authMethods?: { id?: string; name?: string }[] }>('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'boathouse', title: 'Tabs', version: '1' } }, 20_000)
+    if (init.protocolVersion !== 1) throw new Error(`The agent speaks ACP v${String(init.protocolVersion)}; Tabs speaks v1.`)
     const caps = init.agentCapabilities ?? {}
     // The owner's MCP servers are not passed: tool calls must reach our own gate, not a second path. The one exception is Boathouse's own browser (browsermcp.ts), whose every call lands in its handler (one owner card).
     // HTTP servers are optional in ACP: handed over only when the agent advertised `mcpCapabilities.http`. The bearer travels in this JSON-RPC message (stdio), expanded from the env var the header names; never argv, a file or the agent's environment.
@@ -268,7 +268,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
       }
     }
     const methods = (init.authMethods ?? []).map((m) => String(m.name || m.id || '').slice(0, 60)).filter(Boolean).slice(0, 3).join(', ')
-    authMsg = `${label} isn't signed in. Run its login in Terminal${methods ? ` (${methods})` : ''}, then try again. Boathouse never signs agents in for you.`
+    authMsg = `${label} isn't signed in. Run its login in Terminal${methods ? ` (${methods})` : ''}, then try again. Tabs never signs agents in for you.`
     const wrap = (e: unknown): never => { throw isAuth(e) ? new Error(authMsg) : e }
     let created: { sessionId: string }
     if (options.resume) {

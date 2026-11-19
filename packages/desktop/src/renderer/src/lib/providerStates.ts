@@ -31,7 +31,7 @@ export function chatgptState(row: ChatgptRow, signingIn: boolean): ChatgptState 
     return { kind: 'expired', badge: { text: 'Sign-in expired', cls: 'bad' }, primary: 'Sign in again', secondary: null, line: 'Your ChatGPT sign-in ran out. Sign in again to keep using your plan.', pending, signedIn: false }
   }
   if (row.status === 'connected') {
-    return { kind: 'attention', badge: { text: 'Needs attention', cls: 'warn' }, primary: 'Sign in again', secondary: 'Sign out', line: 'Signed in, but ChatGPT has not allowed Boathouse to use your plan. Sign in again and approve access.', pending, signedIn: true }
+    return { kind: 'attention', badge: { text: 'Needs attention', cls: 'warn' }, primary: 'Sign in again', secondary: 'Sign out', line: 'Signed in, but ChatGPT has not allowed Tabs to use your plan. Sign in again and approve access.', pending, signedIn: true }
   }
   return { kind: 'off', badge: { text: 'Not connected', cls: '' }, primary: 'Sign in with ChatGPT', secondary: null, line: null, pending, signedIn: false }
 }
@@ -54,8 +54,8 @@ export interface KeyState {
   error: string | null
 }
 
-export const KEY_FROM_ENV = 'Set on this computer, not in Boathouse.'
-export const KEY_FROM_ENV_DEV = 'Set in the server .env file, not in Boathouse.'
+export const KEY_FROM_ENV = 'Set on this computer, not in Tabs.'
+export const KEY_FROM_ENV_DEV = 'Set in the server .env file, not in Tabs.'
 
 export function keyState(p: Pick<ProviderInfo, 'connected' | 'error' | 'last4' | 'source'>, dev = false): KeyState {
   const hasKey = !!p.last4

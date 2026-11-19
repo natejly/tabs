@@ -1,6 +1,6 @@
 import type { Forge } from './types.js'
 
-const WHY = 'Bitbucket has no official command-line tool for pull requests, and Boathouse never stores tokens. Push the branch yourself and open the pull request on bitbucket.org'
+const WHY = 'Bitbucket has no official command-line tool for pull requests, and Tabs never stores tokens. Push the branch yourself and open the pull request on bitbucket.org'
 
 /**
  * Bitbucket Cloud has no official CLI (T3 Code reaches it with a stored API token, which Boathouse will not hold). So a Bitbucket repo ends on the branch: nothing is pushed or opened here, the reason is plain, and a claimed link is reported as unchecked.

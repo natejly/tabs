@@ -297,7 +297,7 @@ function DashboardStyle({ save }: { save: Save }) {
             <option value="apple-hig">Default</option>
             <option value="editorial">Editorial</option>
             <option value="terminal">Compact</option>
-            <option value="boathouse">Match Boathouse</option>
+            <option value="boathouse">Match Tabs</option>
             {settings.dashboardStyle === 'custom' && <option value="custom">Custom (set earlier)</option>}
           </select>
         )}

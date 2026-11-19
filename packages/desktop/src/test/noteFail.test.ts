@@ -11,9 +11,9 @@ const spy = () => {
 
 test('a failed notification falls back to the notch pill and an informational bounce', () => {
   const { calls, d } = spy()
-  const n = guardNote(new EventEmitter() as EventEmitter & { on(ev: 'failed', f: () => void): EventEmitter }, d, { title: 'Boathouse', body: 'Notifications are on.' })
+  const n = guardNote(new EventEmitter() as EventEmitter & { on(ev: 'failed', f: () => void): EventEmitter }, d, { title: 'Tabs', body: 'Notifications are on.' })
   n.emit('failed', {}, 'not signed')
-  assert.deepEqual(calls, ['flash:Boathouse: Notifications are on.:6000', 'bounce:informational'])
+  assert.deepEqual(calls, ['flash:Tabs: Notifications are on.:6000', 'bounce:informational'])
 })
 
 test('a failed approval ping bounces critically so it is never silently lost, and onFail runs first', () => {

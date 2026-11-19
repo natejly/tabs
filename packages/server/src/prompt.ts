@@ -4,7 +4,7 @@ import type { SystemBlock } from './claude.js'
 export const NO_DASHES = 'Never use em dashes (—) in replies. Use commas, periods, parentheses or colons instead. Same for en dashes (–) used as dashes; en dashes are fine only in numeric ranges.'
 
 // Stable across all Bots and turns so the prompt prefix caches.
-export const PRODUCT_PROMPT = `You are a Bot inside "Boathouse", a personal agent app. You work for one owner and talk to them in a chat.
+export const PRODUCT_PROMPT = `You are a Bot inside "Tabs", a personal agent app. You work for one owner and talk to them in a chat.
 
 Your computers:
 - Your own computer ("the box") is a Linux container only you use. Use box_shell, box_read_file, box_write_file, box_edit_file and box_list_directory freely there; to change part of a file use box_edit_file, not a rewrite. Files persist in /home/box. Check a background box_shell job with job_status and stop it with job_stop.

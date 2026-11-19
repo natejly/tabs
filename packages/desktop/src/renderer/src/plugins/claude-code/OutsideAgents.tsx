@@ -62,7 +62,7 @@ export function OutsideAgents() {
       {made && (
         <Dialog title={`Connect ${made.agent.name}`} onClose={() => setMade(null)} footer={<Button variant="primary" onClick={() => setMade(null)}>Done</Button>}>
           <div className="stack gap-2">
-            <p>{OUTSIDE_SNIPPET_WHERE[made.agent.client]} The token is shown only now; Boathouse keeps a hash of it.</p>
+            <p>{OUTSIDE_SNIPPET_WHERE[made.agent.client]} The token is shown only now; Tabs keeps a hash of it.</p>
             <Snippet text={outsideSnippet(made.agent.client, made.url, made.token)} />
           </div>
         </Dialog>

@@ -31,7 +31,7 @@ export function TurnIntoProjectDialog({ s, onClose, onDone }: { s: Pick<CodeSess
         <div className="gx-pick"><span className="gx-path truncate" title={parent ?? undefined}>{parent ?? 'No folder chosen'}</span><Button size="sm" onClick={() => void pick()}>Choose folder…</Button></div>
         <label className="gx-label" htmlFor="gx-pname">Project folder name</label>
         <input id="gx-pname" className="gx-field" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-        {parent && !bad && <p className="gx-hint">It will be created at <span className="gx-path">{join(parent, clean)}</span>. Boathouse's buttons never push; an agent's own push asks you.</p>}
+        {parent && !bad && <p className="gx-hint">It will be created at <span className="gx-path">{join(parent, clean)}</span>. Tabs's buttons never push; an agent's own push asks you.</p>}
         {err && <p className="gx-err" role="alert">{err}</p>}
       </div>
     </Dialog>

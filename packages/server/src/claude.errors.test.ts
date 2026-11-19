@@ -270,7 +270,7 @@ test('budget and halted refusals show their real text', async () => {
   const budget = withGuards(clientFailing([]).c, { ...guards(), usage: { check: () => over, record() {}, pause() {} } as any })
   await assert.rejects(budget.stream(R(), H), (e: unknown) => { assert.deepEqual(describeApiError(e), { message: over.message, code: 'budget' }); return true })
   const halted = withGuards(clientFailing([]).c, { ...guards(), settings: () => ({ halted: true }) as any })
-  await assert.rejects(halted.stream(R(), H), (e: unknown) => { assert.deepEqual(describeApiError(e), { message: 'Boathouse is stopped. Resume in Settings.', code: 'halted' }); return true })
+  await assert.rejects(halted.stream(R(), H), (e: unknown) => { assert.deepEqual(describeApiError(e), { message: 'Tabs is stopped. Resume in Settings.', code: 'halted' }); return true })
 })
 
 test('a missing Claude key shows the real hint (Settings → Models)', async () => {

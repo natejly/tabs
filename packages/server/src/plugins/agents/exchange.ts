@@ -36,7 +36,7 @@ export const mutedPairs = (ctx: Ctx): { from: string; to: string }[] => mutedLis
 
 /** Why `from` may not send another message right now, else undefined. */
 export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = Date.now()): string | undefined {
-  if (ctx.settings.get().halted) return 'Boathouse is stopped.'
+  if (ctx.settings.get().halted) return 'Tabs is stopped.'
   const sender = ctx.agents.get(from)
   if (sender?.pauseBotMessages) return 'The owner paused your outgoing Bot messages.'
   if (isMuted(ctx, from, to)) return 'The owner muted messages from you to that recipient.'
@@ -44,7 +44,7 @@ export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = D
   if (!wakeRuns(ctx, to)) return "That Bot's model only runs chats the owner starts, so a message cannot wake it. Tell the owner instead."
   const sent = exchanges(ctx).list().filter((x) => x.status !== 'blocked' && x.status !== 'muted')
   if (sent.filter((x) => x.from === from && now - x.at < BOT_MSG.perBotMs).length >= BOT_MSG.perBot) return `You sent ${BOT_MSG.perBot} Bot messages in the last 10 minutes; wait before sending more.`
-  if (sent.filter((x) => now - x.at < BOT_MSG.totalMs).length >= BOT_MSG.total) return `Boathouse already carried ${BOT_MSG.total} Bot messages this hour; wait before sending more.`
+  if (sent.filter((x) => now - x.at < BOT_MSG.totalMs).length >= BOT_MSG.total) return `Tabs already carried ${BOT_MSG.total} Bot messages this hour; wait before sending more.`
   return undefined
 }
 

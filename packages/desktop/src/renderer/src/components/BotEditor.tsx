@@ -355,7 +355,7 @@ export function BotEditor() {
           <Field label="What is this Bot for?">
             {(id) => <textarea id={id} rows={4} autoFocus value={desc} placeholder="Keep my inbox tidy and draft replies" onChange={(e) => setDesc(e.target.value)} />}
           </Field>
-          <span className="hint">Start from a template, or describe the job. Boathouse suggests a name, role and look, and checks whether a Bot already does this.</span>
+          <span className="hint">Start from a template, or describe the job. Tabs suggests a name, role and look, and checks whether a Bot already does this.</span>
           {err && <div className="error-text" role="alert">{err}</div>}
         </form>
       </Modal>

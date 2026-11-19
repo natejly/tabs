@@ -123,7 +123,7 @@ async function post(ctx: Ctx, agent: Agent, b: Built, why: string, notify: boole
   if (signal?.aborted) return // Stop all landed while the digest was being built
   // plain: the text carries email subjects and event titles written by other people.
   ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: b.text, streaming: false, plain: true, proactive: { source: 'routine', why } })
-  if (notify) await push(ctx, agent.id, { title: 'Boathouse', message: b.headline }).catch(() => undefined)
+  if (notify) await push(ctx, agent.id, { title: 'Tabs', message: b.headline }).catch(() => undefined)
 }
 
 export interface State { fetchedAt: number; events: Ev[] }

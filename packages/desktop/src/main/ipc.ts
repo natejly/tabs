@@ -155,7 +155,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('perms:ask', async (kind: PermKind) => {
     if (kind === 'mic') { if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone') }
     else if (kind === 'notifications') {
-      if (Notification.isSupported()) { nativeNote({ title: 'Boathouse', body: 'Notifications are on.' }, {}, () => { notified = false }).show(); notified = true }
+      if (Notification.isSupported()) { nativeNote({ title: 'Tabs', body: 'Notifications are on.' }, {}, () => { notified = false }).show(); notified = true }
     } else if (kind === 'files') {
       if (process.platform === 'darwin') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
     } else throw new Error('unknown permission')

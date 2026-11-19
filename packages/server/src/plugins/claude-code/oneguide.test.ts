@@ -8,7 +8,7 @@ import { BUILTIN } from '../builtin.js'
 import claudeCode from './index.js'
 
 // One source of truth for coding: the claude-code guide and tool descriptions. The old prose named tools and places that no longer exist.
-const GONE = ['cursor_run', 'codex_run', 'Coding tab', 'claude_code_merge', 'claude_code_wait', 'claude_code_logs', 'claude_code_note', 'claude_code_interrupt', '../wt-', 'cursor-agent', 'Boathouse pushes after merge']
+const GONE = ['cursor_run', 'codex_run', 'Coding tab', 'claude_code_merge', 'claude_code_wait', 'claude_code_logs', 'claude_code_note', 'claude_code_interrupt', '../wt-', 'cursor-agent', 'Tabs pushes after merge']
 const skillDocs = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? skillDocs(path.join(dir, e.name)) : /\.md$/.test(e.name) ? [fs.readFileSync(path.join(dir, e.name), 'utf8')] : []))
 
 test('the removed tools are not in any plugin tool list', () => {

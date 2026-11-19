@@ -241,7 +241,7 @@ export class SlotError extends Error {
 const ID_RE = /^[a-z0-9-]{1,40}$/
 const NOT_HERE = 'Not available on this platform'
 /** What to do about it. An agent slot (no platform prefix: agents read this text, and there is no provider to choose) needs the desktop app paired on that kind of computer. */
-const notHere = (slot: SlotId): string => (SLOTS[slot].side === 'agent' ? 'no computer of that kind is paired. Open the Boathouse desktop app on it' : NOT_HERE)
+const notHere = (slot: SlotId): string => (SLOTS[slot].side === 'agent' ? 'no computer of that kind is paired. Open the Tabs desktop app on it' : NOT_HERE)
 
 /** Startup check for one plugin's provisions against the others'. Throws naming both plugins. */
 export function checkProvisions(m: PluginManifest, others: Iterable<PluginManifest>): void {

@@ -58,7 +58,7 @@ export async function startRuntime(r: BoxRuntimeInfo, d: Deps = realDeps, limitM
     : r.flavor === 'orbstack' ? ['open', ['-a', 'OrbStack']]
     : r.flavor === 'docker-desktop' ? ['open', ['-a', 'Docker']] : undefined
   // ponytail: a bare docker CLI with no known app behind it (remote context, Podman shim) cannot be started from here.
-  if (!kick) return "Docker is installed but not running, and Boathouse doesn't know how to start it. Start it, then check again."
+  if (!kick) return "Docker is installed but not running, and Tabs doesn't know how to start it. Start it, then check again."
   const res = await d.exec(kick[0], kick[1], { timeoutMs: limitMs })
   if (res.code === null) return `${r.label} took too long to start.`
   if (res.code !== 0) return lastLine(res.combined) || `${r.label} would not start.`

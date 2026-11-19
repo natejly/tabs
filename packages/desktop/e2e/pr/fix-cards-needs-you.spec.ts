@@ -81,7 +81,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   await expect(cards.nth(2).locator('.file-thumb')).toHaveCount(0) // nothing to preview: no blank picture
   expect((await cards.nth(2).boundingBox())!.height).toBeLessThanOrEqual(64)
   await shoot(page, e, 'doc-cards', theme)
-  await openBot(page, 'Boathouse') // leave the Main chat selected: the app remembers the open Bot, and a deleted one would 404 in the next spec
+  await openBot(page, 'Tabby') // leave the Main chat selected: the app remembers the open Bot, and a deleted one would 404 in the next spec
   await call(e, 'DELETE', `/api/agents/${bot.id}`)
 })
 

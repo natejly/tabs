@@ -48,10 +48,13 @@ function argvUserData(): string | undefined {
 function pinUserData(): void {
   // e2e: keep the dir Chromium already selected (a throwaway --user-data-dir) so we never share the owner's lock.
   const keep = argvUserData() || (process.env.BOATHOUSE_E2E === '1' ? app.getPath('userData') : '')
+  // The app is "Tabs" to the owner, but this internal name stays "Boathouse": Electron derives userData (cookies, web logins, partitions, window state), logs, crash dumps and the
+  // Chromium "Safe Storage" Keychain item from it. Renaming it would silently orphan all of that. Menu and About labels are set to Tabs explicitly below.
   app.setName('Boathouse')
   if (keep) { app.setPath('userData', keep); return }
   const base = app.getPath('appData')
   const next = join(base, 'Boathouse')
+  app.setPath('userData', next) // pinned outright, not left to the name: ~/Library/Application Support/Boathouse
   const occupied = (p: string) => { try { return existsSync(p) && readdirSync(p).some((n) => n !== '.DS_Store') } catch { return false } }
   if (occupied(next)) return
   for (const n of ['@grokbot/desktop', 'grokbot']) {
@@ -60,6 +63,7 @@ function pinUserData(): void {
   }
 }
 pinUserData()
+app.setAboutPanelOptions({ applicationName: 'Tabs', credits: 'Everything is a tab' })
 
 /** Throwaway Electron (Playwright). Must not take the owner's instance lock or boathouse:// handler. */
 const e2e = process.env.BOATHOUSE_E2E === '1'
@@ -178,7 +182,7 @@ async function handlePairLink(p: { url: string; code: string }) {
   if (!app.isReady()) return void (pendingPair = p)
   showMain()
   const host = new URL(p.url).host
-  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Boathouse pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Devices.`, buttons: ['Open Devices', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Tabs pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Devices.`, buttons: ['Open Devices', 'Cancel'], defaultId: 1, cancelId: 1 }
   if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:connections')
 }
 
@@ -242,7 +246,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     // Cmd+W belongs to the renderer (it closes the open chat thread, never the window): Close Window moves to Cmd+Shift+W. Rebuilt from the live menu so the Dev mode and Reveal logs items above survive.
     const live = Menu.getApplicationMenu()
     if (live) {
-      const tpl = (it: MenuItem): MenuItemConstructorOptions => ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label, accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
+      const tpl = (it: MenuItem): MenuItemConstructorOptions => ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
       Menu.setApplicationMenu(Menu.buildFromTemplate(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]) as MenuItemConstructorOptions[]))
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())

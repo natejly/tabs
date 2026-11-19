@@ -65,10 +65,10 @@ test('openPreview: a loopback address opens a tab in agentpreview:<agent>, lists
   assert.deepEqual(t.checked, [], 'the public-address check is never what admits a preview')
 })
 
-test('openPreview refuses what is not a loopback dev server: public, credentials, look-alike hosts, a non-loopback IP, and the Boathouse server itself', async () => {
+test('openPreview refuses what is not a loopback dev server: public, credentials, look-alike hosts, a non-loopback IP, and the Tabs server itself', async () => {
   const t = mk()
-  for (const u of ['https://example.com/', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://8.8.8.8:3000/', 'http://0x08080808/', 'http://134744072/', 'https://localhost:3000/', 'file:///etc/passwd', 'javascript:1', '']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Preview only opens|Boathouse itself/, u)
-  for (const u of ['http://127.0.0.1:5100/', 'http://localhost:5100/x', 'http://[::1]:5100/']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Boathouse itself/, u)
+  for (const u of ['https://example.com/', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://8.8.8.8:3000/', 'http://0x08080808/', 'http://134744072/', 'https://localhost:3000/', 'file:///etc/passwd', 'javascript:1', '']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Preview only opens|Tabs itself/, u)
+  for (const u of ['http://127.0.0.1:5100/', 'http://localhost:5100/x', 'http://[::1]:5100/']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Tabs itself/, u)
   assert.equal(t.previews.length, 0)
   assert.equal(agentPreviews.allows(A, 'http://localhost:3000/'), false)
   assert.equal(agentPreviews.granted(A, 'localhost:5100'), false)
@@ -104,7 +104,7 @@ test('commands run on a preview tab only through its own Bot, and only while it 
   await assert.rejects(a.send('Page.getLayoutMetrics'), /not this Bot/)
 })
 
-test('Page.navigate on a preview tab: only a granted loopback host:port; public, ungranted, other-spelling and the Boathouse server are refused before any command', async () => {
+test('Page.navigate on a preview tab: only a granted loopback host:port; public, ungranted, other-spelling and the Tabs server are refused before any command', async () => {
   const t = mk()
   const a = await t.open(A, 'http://localhost:3000/')
   const n = t.previews[0]!.sent.length
@@ -209,9 +209,9 @@ test('a preview tab reports real owner input and never the Bot\'s own dispatches
   assert.equal(reports.length, 1, 'a real owner click on the preview reports')
 })
 
-test('openPreview refuses Boathouse\'s own port, the renderer dev server and the ports the server calls internal; nothing is granted', async () => {
+test('openPreview refuses Tabs\'s own port, the renderer dev server and the ports the server calls internal; nothing is granted', async () => {
   const t = mk()
-  for (const port of [41234, 41235]) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: `http://127.0.0.1:${port}/`, internal: [5100, 41234, 41235] }), /Boathouse itself/, String(port))
+  for (const port of [41234, 41235]) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: `http://127.0.0.1:${port}/`, internal: [5100, 41234, 41235] }), /Tabs itself/, String(port))
   assert.equal(agentPreviews.granted(A, '127.0.0.1:41234'), false)
   assert.equal(t.previews.length, 0)
   await t.call(A, 'Boathouse.openPreview', { url: 'http://127.0.0.1:41236/', internal: [5100, 41234] }) // not listed: an ordinary dev server
@@ -290,7 +290,7 @@ test('partitions: an agent preview never shares a name with an owner Preview, wh
   assert.equal(navVerdict(undefined, 'http://localhost:9999/'), 'allow')
   assert.equal(requestCancelled(undefined, 'https://example.com/x.png', apps), false)
   assert.equal(requestCancelled(undefined, 'http://localhost:11434/', apps), false)
-  assert.equal(requestCancelled(undefined, `${APP}/api/x`, apps), true, 'the Boathouse server stays refused, as before')
+  assert.equal(requestCancelled(undefined, `${APP}/api/x`, apps), true, 'the Tabs server stays refused, as before')
   // the owner's Preview never loads the server through another loopback spelling of its port (APP is localhost:<port>)
   const port = new URL(APP).port
   for (const h of ['localhost', '127.0.0.1', '[::1]', '2130706433', '0x7f.1', '0.0.0.0', 'x.localhost']) assert.equal(requestCancelled(undefined, `http://${h}:${port}/pair`, apps), true, h)

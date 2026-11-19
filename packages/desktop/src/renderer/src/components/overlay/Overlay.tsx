@@ -171,7 +171,7 @@ export function Overlay() {
       ) : !meeting ? (
         <div className="ov-cards">
           <p className="hint">No meeting.</p>
-          <Button onClick={() => void ow().openMain()} size="sm">Open Boathouse</Button>
+          <Button onClick={() => void ow().openMain()} size="sm">Open Tabs</Button>
         </div>
       ) : (
         <>

@@ -103,7 +103,7 @@ const bot = (id: string, name: string, role: string, color: string, blade: Blade
   id, name, role, roleBy: 'auto', color, blade, emoji: '', instructions: '', model: '', kind: 'bot', isMain: false, status, currentSessionId: id, createdAt: 0, ...extra,
 })
 export const mockBots = (): Agent[] => [
-  bot('b-main', 'Boathouse', 'Your main Bot', C.sky, 'solid', { isMain: true }),
+  bot('b-main', 'Tabby', 'Your main Bot', C.sky, 'solid', { isMain: true }),
   bot('b-mailer', 'Mailer', 'Mail & calendar', C.teal, 'solid', { badge: 'mail' as BadgeId }),
   bot('b-scout', 'Scout', 'Web research', C.teal, 'chevron', { badge: 'research' as BadgeId }, 'working'),
   bot('b-ledger', 'Ledger', 'Invoices & budgets', C.butter, 'hoops', { badge: 'money' as BadgeId }),
@@ -117,7 +117,7 @@ export const mockBots = (): Agent[] => [
 // ---- iMessage fixtures (#mock-imessage-*): widgets and the Messages detail without a server or a Mac ----
 
 export const mockImsgOk = () => window.location.hash.includes('-ok')
-export const mockImsgPermissions = (): ImsgPermissions => ({ available: true, status: { fullDiskAccess: mockImsgOk(), automation: mockImsgOk() ? true : 'unknown', contacts: mockImsgOk(), hostApp: 'Boathouse' } })
+export const mockImsgPermissions = (): ImsgPermissions => ({ available: true, status: { fullDiskAccess: mockImsgOk(), automation: mockImsgOk() ? true : 'unknown', contacts: mockImsgOk(), hostApp: 'Tabs' } })
 export const mockImsgRecipients: ImsgRecipient[] = [
   { id: 'r1', handle: '+15550100', label: 'Sam Rivera', withoutAsking: false, addedAt: 0 },
   { id: 'r2', handle: 'ann@example.com', label: 'Ann Lee', withoutAsking: true, addedAt: 0 },

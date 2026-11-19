@@ -37,7 +37,7 @@ function seedPrefs(profile: string): void {
   writeFileSync(f, JSON.stringify({ credentials_enable_service: false, credentials_enable_autosignin: false, profile: { password_manager_enabled: false }, autofill: { profile_enabled: false, credit_card_enabled: false } }), { mode: 0o600 })
 }
 
-export interface Launched { /** True when the browser is a tab in the owner's Boathouse window (the relay), not a headless Chromium. */ desktop?: true; cdp: CdpClient; close(): void; onExit(cb: () => void): void; /** CDP events (screencast frames); the shared client drops them. Returns the unsubscribe. */ onEvent?(cb: (e: CdpEvent) => void): () => void }
+export interface Launched { /** True when the browser is a tab in the owner's Tabs window (the relay), not a headless Chromium. */ desktop?: true; cdp: CdpClient; close(): void; onExit(cb: () => void): void; /** CDP events (screencast frames); the shared client drops them. Returns the unsubscribe. */ onEvent?(cb: (e: CdpEvent) => void): () => void }
 /** Test seam: the real one starts Chromium over a pipe (no TCP debug port). */
 export const launcher: { launch(o: { profile: string; visible: boolean; proxyPort: number }): Promise<Launched>; launchDesktop(ctx: Ctx, agentId: string): Launched } = {
   launchDesktop: launchDesktop,

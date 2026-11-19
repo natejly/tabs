@@ -19,7 +19,7 @@ const KEY = pbkdf2Sync('fixture-keychain-password', 'saltysalt', 1003, 16, 'sha1
 const WIN = 11_644_473_600
 const enc = (plain: string) => { const c = createCipheriv('aes-128-cbc', KEY, Buffer.alloc(16, 0x20)); return Buffer.concat([Buffer.from('v10'), c.update(Buffer.from(plain)), c.final()]).toString('hex') }
 const sqlite = (db: string, q: string) => execFileSync('/usr/bin/sqlite3', [db], { input: q })
-const GONE = /Chrome extension|browser extension|Your Chrome|Chrome connection|Let Boathouse use Chrome|Boathouse-extension|side panel/i
+const GONE = /Chrome extension|browser extension|Your Chrome|Chrome connection|Let Tabs use Chrome|Boathouse-extension|side panel/i
 
 let srv: Server, port = 0
 const seen: string[] = [] // the Cookie header of every /whoami request

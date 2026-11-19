@@ -43,7 +43,7 @@ export class Rpc {
   private pending = new Map<number, { resolve(v: any): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>()
   onNotification: (n: Notification) => void = () => undefined
   /** Answer an agent request: resolve = `result`, reject = a JSON-RPC error. A method nobody handles is an error answer, never silence. */
-  onRequest: (r: AgentRequest) => Promise<unknown> = async (r) => { throw new RpcError(-32601, `Boathouse does not handle ${r.method}`) }
+  onRequest: (r: AgentRequest) => Promise<unknown> = async (r) => { throw new RpcError(-32601, `Tabs does not handle ${r.method}`) }
 
   constructor(private agent: Pick<Agent, 'write' | 'onLine'>) {
     agent.onLine((line) => {

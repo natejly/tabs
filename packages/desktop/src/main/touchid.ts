@@ -19,7 +19,7 @@ export const confirmTouchId = (confirm: (reason: string) => Promise<boolean>): T
   prompt: async (reason) => { if (!(await confirm(reason))) throw new Error('Cancelled') },
 })
 
-export const UNAVAILABLE = 'Touch ID needed. Open Boathouse on your Mac'
+export const UNAVAILABLE = 'Touch ID needed. Open Tabs on your Mac'
 
 export interface TouchIdDeps {
   provider: TouchIdProvider

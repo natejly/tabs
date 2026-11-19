@@ -29,8 +29,8 @@ const STOCK = ['No preference', 'Decide for me']
 export const APPROVAL_POLICY = 'untrusted'
 /** The profile is not confirmed (no `activePermissionProfile`): nothing starts. */
 /** Under the profile .git is read-only and the network is off: Boathouse (the Git tab) commits, pushes and opens the PR, not Codex. */
-export const GIT_NOTE = 'Boathouse handles git commits, pushes and pull requests for this session. Do not run git commit, git push, git checkout, git branch or any command that writes .git; leave your changes in the working tree and say what changed.'
-export const PROFILE_REFUSED = 'Boathouse did not start Codex: Codex did not confirm the Boathouse file-access profile, so a command it runs could reach any file. Update Codex (`brew upgrade codex`), or, if this session is open in another Codex window or app, close it there, then start again.'
+export const GIT_NOTE = 'Tabs handles git commits, pushes and pull requests for this session. Do not run git commit, git push, git checkout, git branch or any command that writes .git; leave your changes in the working tree and say what changed.'
+export const PROFILE_REFUSED = 'Tabs did not start Codex: Codex did not confirm the Tabs file-access profile, so a command it runs could reach any file. Update Codex (`brew upgrade codex`), or, if this session is open in another Codex window or app, close it there, then start again.'
 export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
 
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
@@ -93,7 +93,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const ctl = new AbortController()
     asks.add(ctl)
     if (reqId !== undefined) byRequest.set(String(reqId), ctl) // `serverRequest/resolved` closes the card of a question Codex no longer waits for
-    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Boathouse could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl); if (reqId !== undefined) byRequest.delete(String(reqId)) }
+    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Tabs could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl); if (reqId !== undefined) byRequest.delete(String(reqId)) }
   }
   /** All calls must be allowed; the first denial wins and nothing after it is asked. */
   async function allowAll(calls: GateCall[], id: string, reqId?: number | string): Promise<boolean> {
@@ -154,7 +154,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'item/tool/requestUserInput': return askUser(r)
       // The legacy (v1) approval requests fail closed.
       case 'execCommandApproval': case 'applyPatchApproval': return { decision: 'denied' }
-      default: throw new RpcError(-32601, `Boathouse does not handle ${r.method}`)
+      default: throw new RpcError(-32601, `Tabs does not handle ${r.method}`)
     }
   }
 
@@ -254,7 +254,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     let off: string[] = []
     if (!useGlobal) {
       for (let cursor: string | undefined, n = 0; n < 20; n++) {
-        const page = await rpc.request<{ data?: { name: string }[]; nextCursor?: string | null }>('mcpServerStatus/list', cursor ? { cursor } : {}).catch((e) => { throw new Error(`Boathouse could not check which Codex tools are on, so it did not start Codex (${errMsg(e)}). Turn on "Use my global Codex setup" in Settings only if you accept them.`) })
+        const page = await rpc.request<{ data?: { name: string }[]; nextCursor?: string | null }>('mcpServerStatus/list', cursor ? { cursor } : {}).catch((e) => { throw new Error(`Tabs could not check which Codex tools are on, so it did not start Codex (${errMsg(e)}). Turn on "Use my global Codex setup" in Settings only if you accept them.`) })
         off.push(...(page.data ?? []).map((s) => s.name))
         if (!page.nextCursor) break
         cursor = page.nextCursor

@@ -68,7 +68,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const p = Start.safeParse(await c.req.json().catch(() => ({})))
     if (!p.success) throw new HttpError(400, 'Bad request')
     const s = wt(c.req.param('id'))
-    if (ctx.settings.get().halted) throw new HttpError(409, 'Boathouse is stopped. Resume in Settings.')
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
     let script: { pm: string; name: string; pmPath: string } | undefined
     if (p.data.script !== undefined) {
       const found = projectScripts(confine(s.cwd))

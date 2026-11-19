@@ -162,7 +162,7 @@ export function VoiceAdvanced() {
           </>
         )}
       </SettingRow>
-      {pttMode === 'shortcut' && <span className="hint" role="status">The fn key needs Input Monitoring for Boathouse. If Boathouse is already on, remove it with − and add it again; updates reset this.</span>}
+      {pttMode === 'shortcut' && <span className="hint" role="status">The fn key needs Input Monitoring for Tabs. If Tabs is already on, remove it with − and add it again; updates reset this.</span>}
       <SettingRow setting="voice.tts-engine" label="Spoken reply engine" desc="OpenAI sends the reply off this Mac to make the voice.">
         {(id) => (
           <select id={id} aria-label="Spoken reply engine" value={vs.tts} onChange={(e) => void save({ tts: e.target.value as VoiceEngineChoice })}>

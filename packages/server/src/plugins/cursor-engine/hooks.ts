@@ -21,10 +21,10 @@ export function hookCalls(cwd: string, p: unknown): { id: string; calls: GateCal
   const id = str(a.tool_use_id)
   const abs = (x: string): string => path.resolve(cwd, x)
   const shell = (command: string, wd: string): GateCall => ({ toolName: 'Bash', input: { command: wd && abs(wd) !== path.resolve(cwd) ? `cd ${abs(wd)} && ${command}` : command } })
-  const noShell = (): { id: string; calls: GateCall[]; deny: string } => ({ id, calls: [], deny: 'Boathouse could not read which command this was, so it was blocked.' })
+  const noShell = (): { id: string; calls: GateCall[]; deny: string } => ({ id, calls: [], deny: 'Tabs could not read which command this was, so it was blocked.' })
   if (a.hook_event_name === 'beforeShellExecution') return str(a.command).trim() ? { id, calls: [shell(str(a.command), str(a.cwd))] } : noShell()
   const name = str(a.tool_name).toLowerCase()
-  if (!name) return { id, calls: [], deny: 'Boathouse could not read which tool this was, so it was blocked.' }
+  if (!name) return { id, calls: [], deny: 'Tabs could not read which tool this was, so it was blocked.' }
   const input = obj(a.tool_input)
   if (/shell|bash|terminal/.test(name)) return str(input.command).trim() ? { id, calls: [shell(str(input.command), str(input.workingDirectory) || str(input.cwd))] } : noShell()
   if (/todo/.test(name)) return { id, calls: [] }
@@ -80,7 +80,7 @@ export async function startHookServer(decide: HookDecide): Promise<HookServer> {
         else if (step === 1) {
           step = 2
           if (!same(m.proof, mac(token, 'c', cn, sn, JSON.stringify(m.payload ?? null)))) { done = true; return void c.destroy() } // not our hook: no answer at all
-          decide(m.payload, ctl.signal).then((r) => reply(r.allow ? 'allow' : 'deny', r.allow ? undefined : r.message), () => reply('deny', 'Boathouse could not decide'))
+          decide(m.payload, ctl.signal).then((r) => reply(r.allow ? 'allow' : 'deny', r.allow ? undefined : r.message), () => reply('deny', 'Tabs could not decide'))
         }
       }
     })

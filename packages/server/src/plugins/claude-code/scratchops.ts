@@ -60,7 +60,7 @@ export function checkDestWarn(ctx: Ctx, raw: unknown, src: string): { dest: stri
   if (dest.split(path.sep).includes('.git')) throw new HttpError(400, 'Not inside a .git folder.')
   const secret = secretDest(ctx.cfg.dataRoot, dest)
   if (secret) throw new HttpError(400, `That folder is inside a folder of secrets or credentials (${secret}).`)
-  if (under(lo(dest), lo(real(ctx.cfg.dataRoot)))) throw new HttpError(400, "That folder is inside Boathouse's own data folder.")
+  if (under(lo(dest), lo(real(ctx.cfg.dataRoot)))) throw new HttpError(400, "That folder is inside Tabs's own data folder.")
   const root = real(scratchRoot(ctx))
   if (under(lo(dest), lo(root)) || under(lo(root), lo(dest))) throw new HttpError(400, 'That folder is the scratch folder area, or contains it.')
   if (SYSTEM_DIRS.some((d) => under(lo(dest), lo(d)))) throw new HttpError(400, 'That is a system folder. Pick a folder in your home folder.')
@@ -140,7 +140,7 @@ function checkGitfile(ctx: Ctx, src: string, id: string): string {
   try { st = fs.lstatSync(gf) } catch { throw new HttpError(409, 'The scratch folder has no git history to move.') }
   const want = gitDirOf(ctx, id)
   const m = st.isFile() && st.size < 4096 ? /^gitdir: (.+)\n?$/.exec(fs.readFileSync(gf, 'utf8')) : null
-  if (!m || real(m[1]!) !== real(want)) throw new HttpError(409, "The scratch folder's .git is not the gitfile Boathouse made, so it cannot become a project.")
+  if (!m || real(m[1]!) !== real(want)) throw new HttpError(409, "The scratch folder's .git is not the gitfile Tabs made, so it cannot become a project.")
   let gst: fs.Stats
   try { gst = fs.lstatSync(want) } catch { throw new HttpError(409, 'The scratch folder has no git history to move.') }
   if (!gst.isDirectory() || gst.isSymbolicLink()) throw new HttpError(409, "The scratch folder's git repository is not a plain folder.")
@@ -158,7 +158,7 @@ export async function turnIntoProject(ctx: Ctx, id: string, rawDest: unknown, la
   busy.add(id)
   try {
     if (s0.live || s0.state === 'queued') throw new HttpError(409, 'Stop the session first. Its folder moves.')
-    if (!isScratchDir(ctx, s0.cwd)) throw new HttpError(409, 'The scratch folder is gone or is not where Boathouse made it.')
+    if (!isScratchDir(ctx, s0.cwd)) throw new HttpError(409, 'The scratch folder is gone or is not where Tabs made it.')
     await settled(id)
     const src = real(s0.cwd)
     const gd = checkGitfile(ctx, src, id)
@@ -214,7 +214,7 @@ export async function turnIntoProject(ctx: Ctx, id: string, rawDest: unknown, la
     const c = cur(ctx, id)!
     c.repoId = added.repo.id
     c.cwd = dest
-    c.madeWt = dest // Boathouse's own checkout still: checkpoints and undo keep working
+    c.madeWt = dest // Tabs's own checkout still: checkpoints and undo keep working
     delete c.scratch
     delete c.sdkSessionId
     c.contractSent = false

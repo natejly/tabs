@@ -5,7 +5,7 @@
   <key>CFBundleIdentifier</key>
   <string>com.natejly.boathouse.stt</string>
   <key>CFBundleName</key>
-  <string>Boathouse Speech</string>
+  <string>Tabs Speech</string>
   <key>CFBundleExecutable</key>
   <string>boathouse-stt</string>
   <key>CFBundlePackageType</key>
@@ -15,8 +15,8 @@
   <key>CFBundleShortVersionString</key>
   <string>1.0</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Boathouse transcribes voice calls, Dictate anywhere and instant voice commands on this Mac. Audio stays on this Mac.</string>
+  <string>Tabs transcribes voice calls, Dictate anywhere and instant voice commands on this Mac. Audio stays on this Mac.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Boathouse uses on-device speech recognition for voice calls, Dictate anywhere and instant voice commands. Audio stays on this Mac.</string>
+  <string>Tabs uses on-device speech recognition for voice calls, Dictate anywhere and instant voice commands. Audio stays on this Mac.</string>
 </dict>
 </plist>

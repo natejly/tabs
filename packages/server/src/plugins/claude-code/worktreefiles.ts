@@ -185,11 +185,11 @@ export function resolvePm(pm: Pm, root: string, envPath: string | undefined = pr
       fs.accessSync(f, fs.constants.X_OK)
       if (!fs.statSync(f).isFile()) continue
       const r = fs.realpathSync.native(f)
-      if (under(r, realRoot) || under(f, realRoot)) throw new FileRefused(409, `${pm} resolves to a file inside the worktree (${f}). Boathouse will not run it.`)
+      if (under(r, realRoot) || under(f, realRoot)) throw new FileRefused(409, `${pm} resolves to a file inside the worktree (${f}). Tabs will not run it.`)
       return f // the PATH entry itself (a version manager's shim may rely on its own name); r, its real target, was checked to lie outside the worktree
     } catch (e) { if (e instanceof FileRefused) throw e }
   }
-  throw new FileRefused(409, `${pm} is not installed where Boathouse can find it.`)
+  throw new FileRefused(409, `${pm} is not installed where Tabs can find it.`)
 }
 
 /** Run read-only git in the worktree, hardened like ignoredAmong. null on any failure. */

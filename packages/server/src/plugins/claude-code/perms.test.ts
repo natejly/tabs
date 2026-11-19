@@ -196,7 +196,7 @@ t('widget approve refuses a command the card could not show whole (cut, long, ma
 })
 
 t('widget approve allows a session-start ask however long its wording; the same text as a command tool is refused', async (x) => {
-  const message = `Boathouse asks you before each command, but cannot prove every path is gated. ${'x'.repeat(300)} \u2014 Allow?`
+  const message = `Tabs asks you before each command, but cannot prove every path is gated. ${'x'.repeat(300)} \u2014 Allow?`
   const p = x.use('mcp__cursor__start_session', { message })
   await pending(x)
   assert.equal(x.rec.waiting!.toolName, 'mcp__cursor__start_session')
