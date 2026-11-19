@@ -30,7 +30,7 @@ function bodyOf(ctx: Ctx, id: string): string {
   for (const r of ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? ORDER BY seq').iterate(id) as Iterable<{ data: string }>) {
     let e: CodeEvent
     try { e = JSON.parse(r.data) as CodeEvent } catch { continue }
-    const t = e.kind === 'text' ? e.text : e.kind === 'note' && e.from === 'owner' ? e.text.replace(/^Owner(?: \(queued\))?: /, '') : ''
+    const t = e.kind === 'text' ? e.text : e.kind === 'note' && e.from === 'owner' ? e.text.replace(/^Owner(?: \(queued\))?: /, '') : e.kind === 'note' && e.from === 'imported' ? e.text : ''
     if (!t) continue
     out.push(t); n += t.length
     if (n > BODY_CAP) break
@@ -58,6 +58,11 @@ export function syncIndex(ctx: Ctx): void {
 }
 
 /** The words of a query as an FTS5 expression: each a quoted prefix term, all required. Letters and digits only, so nothing the owner types is ever FTS syntax. */
+/** Drop a session's rows (deleted session): its text must not outlive it. Never throws. */
+export function dropFromIndex(ctx: Ctx, sid: string): void {
+  try { ctx.db.prepare(`DELETE FROM ${TABLE} WHERE sid=?`).run(sid); ctx.db.prepare(`DELETE FROM ${META} WHERE sid=?`).run(sid) } catch { /* no index: nothing to drop */ }
+}
+
 export const matchOf = (q: string): string | undefined => {
   const words = q.normalize('NFKC').match(/[\p{L}\p{N}_]+/gu)?.slice(0, 8)
   return words?.length ? words.map((w) => `"${w}"*`).join(' ') : undefined
@@ -67,8 +72,9 @@ export const matchOf = (q: string): string | undefined => {
 export function searchSessions(ctx: Ctx, q: string, limit = 30): CodeSearchHit[] {
   const m = matchOf(q)
   if (!m) return []
-  syncIndex(ctx)
-  const rows = ctx.db.prepare(`SELECT sid, snippet(${TABLE}, -1, ?, ?, '…', 14) snip FROM ${TABLE} WHERE ${TABLE} MATCH ? ORDER BY bm25(${TABLE}, 0, 12, 3, 6, 1) LIMIT ?`).all(MARK_A, MARK_B, m, Math.min(Math.max(limit, 1), 100)) as { sid: string; snip: string }[]
+  try { syncIndex(ctx) } catch { return [] } // no FTS5 in this SQLite (or the tables are gone): search is off, not an error
+  let rows: { sid: string; snip: string }[]
+  try { rows = ctx.db.prepare(`SELECT sid, snippet(${TABLE}, -1, ?, ?, '…', 14) snip FROM ${TABLE} WHERE ${TABLE} MATCH ? ORDER BY bm25(${TABLE}, 0, 12, 3, 6, 1) LIMIT ?`).all(MARK_A, MARK_B, m, Math.min(Math.max(limit, 1), 100)) as { sid: string; snip: string }[] } catch { return [] }
   const out: CodeSearchHit[] = []
   for (const r of rows) {
     const s = sessions(ctx).get(r.sid)

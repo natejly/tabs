@@ -85,6 +85,9 @@ test('sessions list, search and import from a fake Claude Code / Codex home', as
   // The routes themselves: ids are never paths, and a missing transcript is a 404.
   await expect(call(env, 'GET', '/api/claude-code/import/transcript?engine=claude-code&id=../../.credentials')).rejects.toThrow(/400/)
   await expect(call(env, 'GET', `/api/claude-code/import/transcript?engine=codex&id=${ID_A}`)).rejects.toThrow(/404/)
+  const stray = join(IMPORT_HOME, '.claude', 'projects', '-elsewhere'); mkdirSync(stray, { recursive: true }) // another project's history: no preview
+  writeFileSync(join(stray, `${ID_X.replace('cccccccc', 'eeeeeeee')}.jsonl`), jl({ type: 'user', cwd: '/not/an/approved/repo', message: { role: 'user', content: 'other project secret' } }))
+  await expect(call(env, 'GET', `/api/claude-code/import/transcript?engine=claude-code&id=${ID_X.replace('cccccccc', 'eeeeeeee')}`)).rejects.toThrow(/404/)
   await expect(call(env, 'POST', '/api/claude-code/import/adopt', { engine: 'claude-code', id: ID_A, repo: '/etc', botId: env.throwaway })).rejects.toThrow(/404/)
 
   // Adopt opens the session as a tab with its history; nothing is running.
@@ -93,6 +96,8 @@ test('sessions list, search and import from a fake Claude Code / Codex home', as
   await expect(tab).toBeVisible({ timeout: 20_000 })
   await expect(tab.locator('.ct-title')).toHaveText('Rework the invoice rounding')
   await expect(tab.locator('.ct-scroll')).toContainText('Switched to banker rounding')
+  await expect(tab.locator('.ct-scroll')).toContainText('You, in Claude Code, earlier') // the CLI's own history, labelled as that, not as something sent here
+  await expect(tab.locator('.ct-owner:not(.ct-imported)')).toHaveCount(0)
   const sess = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.sdkSessionId === ID_A)
   expect(sess).toMatchObject({ live: false, state: 'stopped', origin: 'user', repoId: expect.any(String), tainted: true }) // resumed history is untrusted: its shell commands always ask
   await shot('adopted-tab')

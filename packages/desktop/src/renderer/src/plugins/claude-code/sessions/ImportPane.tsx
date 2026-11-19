@@ -1,6 +1,6 @@
 import type { Agent, CodeSession, NativeListing, NativeSession, NativeTranscript } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
-import { notifyError } from '../../../context'
+import { notifyError, useApp } from '../../../context'
 import { formatRelative } from '../../../lib/format'
 import { Button, EmptyState, Select, Skeleton, useNow } from '../../../ui'
 import { codeApi } from '../api'
@@ -14,6 +14,7 @@ const key = (s: Pick<NativeSession, 'engine' | 'id'>) => `${s.engine}:${s.id}`
  */
 export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): void; onOpen(s: CodeSession): void }) {
   const now = useNow(60_000)
+  const { toast } = useApp()
   const [repos, setRepos] = useState<{ value: string; label: string }[] | null>(null)
   const [repo, setRepo] = useState('')
   const [list, setList] = useState<NativeListing | null>(null)
@@ -35,7 +36,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
   }
   const adopt = (s: NativeSession) => {
     setBusy(key(s))
-    codeApi.adopt(s.engine, s.id, repo, agent.id).then((r) => onOpen(r.session)).catch(notifyError).finally(() => setBusy(null))
+    codeApi.adopt(s.engine, s.id, repo, agent.id).then((r) => { if (r.warning) toast(r.warning, { ms: 12_000 }); onOpen(r.session) }).catch(notifyError).finally(() => setBusy(null))
   }
   const sessions = list?.sessions ?? []
   return (
@@ -56,7 +57,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
             <div className="ss-imp-head">
               <span className="ss-main">
                 <span className="truncate item-title" title={s.title}>{s.title}</span>
-                <span className="hint truncate">{[WHO[s.engine], s.branch, `${s.messages}${s.approx ? '+' : ''} ${s.messages === 1 ? 'message' : 'messages'}`, formatRelative(s.updatedAt, now)].join(' · ')}</span>
+                <span className="hint truncate">{[WHO[s.engine], s.branch, `${s.messages}${s.approx ? '+' : ''} ${s.messages === 1 ? 'message' : 'messages'}`, formatRelative(s.updatedAt, now), ...(s.recent ? ['active a moment ago: it continues as a copy'] : [])].join(' · ')}</span>
               </span>
               <Button variant="ghost" size="sm" aria-expanded={open === key(s)} onClick={() => preview(s)}>{open === key(s) ? 'Hide' : 'Preview'}</Button>
               {s.adopted
