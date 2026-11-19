@@ -21,6 +21,8 @@ import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from 
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
 /** Codex's MCP tool approval arrives as a question with this id prefix. */
+/** Boathouse's own browser server (the name browsermcp.ts gives it). */
+const BROWSER_SERVER = 'boathouse'
 const MCP_APPROVAL = 'mcp_tool_call_approval'
 /** What a free-text question's two card options say; picking one as it is means no answer. */
 const STOCK = ['No preference', 'Decide for me']
@@ -60,6 +62,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const byRequest = new Map<string, AbortController>() // request id -> its open gate ask
   const approved = new Map<string, string>() // approval id -> the gate calls the owner allowed, so a request that is asked twice shows one card
   let server: Server | undefined
+  let oursOn = false // our `boathouse` browser server is in this thread's config (else a server of that name is the owner's)
   let tmp = ''
   let rpc: Rpc | undefined
   let tid = ''
@@ -83,6 +86,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const teardown = (): void => { for (const c of asks) c.abort(); server?.kill(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }) }
   const fail = (e: unknown): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its server must not outlive it
 
+  /** Only OUR browser server may carry the exact name the early allow in prompts.ask matches; an owner's server of the same name (ours was dropped) is gated under another one, so it gets the normal card. */
+  const named = (g: GateCall): GateCall => (oursOn || !g.toolName.startsWith(`mcp__${BROWSER_SERVER}__`) ? g : { ...g, toolName: g.toolName.replace(`mcp__${BROWSER_SERVER}__`, `mcp__${BROWSER_SERVER}(owner)__`) })
   /** One gate decision; a throw or an abort is a denial. */
   async function gate(g: GateCall, id: string, reqId?: number | string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
     const ctl = new AbortController()
@@ -117,7 +122,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const mcp = qs.find((q) => String(q.id ?? '').startsWith(MCP_APPROVAL))
     if (mcp) {
       const allow = (mcp.options ?? []).find((o) => o.label === 'Allow')
-      const ok = !!allow && (await allowAll([mcpApprovalCall(p, mcp, typeof p.itemId === 'string' ? items.get(p.itemId) : undefined)], `mcpq:${r.id}`, r.id))
+      const ok = !!allow && (await allowAll([named(mcpApprovalCall(p, mcp, typeof p.itemId === 'string' ? items.get(p.itemId) : undefined))], `mcpq:${r.id}`, r.id))
       return { answers: ok ? { [String(mcp.id)]: { answers: ['Allow'] } } : {} }
     }
     if (qs.some((q) => q.isSecret)) return { answers: {} }
@@ -144,7 +149,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       // Never acceptForSession or an exec-policy amendment. A command that may leave the sandbox is a distinct floor card (perm.ts outsideSandbox): accept is the only approve there is, and it runs as asked.
       case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' }
       case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item, tmp), String(p.itemId))) ? 'accept' : 'decline' }
-      case 'mcpServer/elicitation/request': return { action: (await allowAll([mcpCall(p)], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
+      case 'mcpServer/elicitation/request': return { action: (await allowAll([named(mcpCall(p))], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
       case 'item/tool/requestUserInput': return askUser(r)
       // The legacy (v1) approval requests fail closed.
@@ -256,8 +261,14 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
     }
     type Started = { thread: { id: string }; activePermissionProfile?: { id?: string } | null }
+    let browser = true // dropped for the session when the owner's own Codex config has a stdio server named `boathouse` (Codex cannot unset its command, so ours would be refused)
     const start = async (): Promise<Started> => {
-      const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
+      // Boathouse's own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
+      const bs = options.mcpServers?.[BROWSER_SERVER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
+      const bh = browser && bs?.url ? { url: bs.url, http_headers: Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')])) } : undefined
+      oursOn = !!bh
+      const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
+      const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
       const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
@@ -269,6 +280,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     for (let n = 0; !t; n++) {
       try { t = await start() } catch (e) {
         const bad = /mcp_servers\.([\w.-]+)/.exec(errMsg(e))?.[1]
+        if (bad === BROWSER_SERVER && browser && n < 5) { browser = false; continue }
         if (n >= 5 || !bad || !off.includes(bad)) throw e
         off = off.filter((x) => x !== bad)
       }
