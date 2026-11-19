@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { gitRoutes } from './routes.git.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
 import { planRoutes } from './routes.plan.js'
+import { reviewRoutes } from './routes.review.js'
 import { sessionRoutes } from './routes.sessions.js'
 import { termRoutes } from './termroutes.js'
 import { viewRoutes } from './viewroutes.js'
@@ -16,5 +17,6 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   checkpointRoutes(app, ctx)
   planRoutes(app, ctx)
   gitRoutes(app, ctx)
+  reviewRoutes(app, ctx)
   termRoutes(app, ctx)
 }

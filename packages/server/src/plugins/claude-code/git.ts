@@ -35,6 +35,8 @@ const SHAPES: Pat[][] = [
   ['diff', '--name-status', '--no-renames', '-z', ref],
   ['diff', '--numstat', '-z', '-M', ref], ['diff', '--name-status', '-z', '-M', ref], // the result's per-file status: A, M, D, R (facts.ts)
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
+  ['diff', '--no-ext-diff', '--no-textconv', ref, '--', pathArg], // one file's patch with no configured diff driver or textconv program (the review guide)
+  ['diff', '--no-ext-diff', '--no-textconv', '-U99999', ref, '--', pathArg], // the whole file in one patch: the review guide compares package.json scripts before and after
   ['ls-files', '--others', '--exclude-standard', '-z'],
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
   ['diff', '--name-status', '--no-renames', '-z', ref, ref], ['diff', ref, ref, '--', pathArg],
