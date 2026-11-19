@@ -9,7 +9,7 @@ import type { Target } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
 import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
-import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
+import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, outsideSandbox, parseSteps, segments, steps, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
@@ -161,7 +161,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  * vault). Deletes, host actions and tainted outbound calls are waived. WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
-  if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input)) return false
+  if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input) || outsideSandbox(input)) return false
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, input, rec.privateHome) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
@@ -199,22 +199,24 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'
-  const risky = dangerous(toolName, input)
+  const outside = outsideSandbox(input) // Codex may run this outside its sandbox: a floor, like a force push
+  const risky = dangerous(toolName, input) || !!outside
   const keys = risky || engineFor(rec)?.enforcesAsk === false ? [] : allowKeys(toolName, input) // an engine that does not enforce asking never earns a standing "always allow"
   const pi = policyInput(ctx, rec, toolName, input), rule = classify(pi)
   const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
   let judgeIntent: string | undefined
   const given = (): string | undefined => (typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : judgeIntent)
-  const intentOf = (): string => given() ?? deterministicIntent(toolName, input)
+  const intentOf = (): string => given() ?? (typeof input.command === 'string' ? (parseSteps(input.command).complex ? 'Run a complex command' : deterministicIntent(toolName, { ...input, command: steps(input.command).join(' && ') })) : deterministicIntent(toolName, input))
   const said = (): string => `${intentOf()} (${brief(rec.cwd, toolName, input)})`
   const allow = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (audit(ctx, rec, toolName, 'allow', by, reason, extra), { behavior: 'allow', updatedInput: input })
   if (rule.r === 'deny') { // a rule deny is final: no escalation, no model
     note(ctx, rec, `Auto-denied: ${said()} — ${rule.why}`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', rule.why), { behavior: 'deny', message: `Auto-denied: ${rule.why}` })
   }
-  if (!risky && shipAllowed(rec, toolName, input)) return (note(ctx, rec, `Approved at start: ${said()}`), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
-  const ck = callKey(toolName, input)
-  if (rec.once?.includes(ck)) { // the owner approved this exact call on the post-restart resume card
+  if (!risky && !rec.tainted && (rule.r === 'allow' || !!rule.out) && (typeof input.command !== 'string' || redactSecrets(input.command) === input.command) && shipAllowed(rec, toolName, input, (part) => classify(policyInput(ctx, rec, toolName, { command: part })).r)) return (note(ctx, rec, redactSecrets(`Approved at start: ${intentOf()} (${brief(rec.cwd, toolName, { ...input, command: redactSecrets(String(input.command ?? '')) })})`)), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
+  const { _outsideSandbox: _m, ...unmarked } = input
+  const ck = callKey(toolName, unmarked) // the sandbox marker is not part of the key: a resumed thread re-asks the same command with a different one
+  if (!outside && rec.once?.includes(ck)) { // a marked call never rides an earlier approval: it is asked every time // the owner approved this exact call on the post-restart resume card
     rec.once = rec.once.filter((k) => k !== ck)
     save(ctx, rec)
     return allow('owner', 'approved on the resume card')
@@ -248,7 +250,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
         trackDecided(rec, ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}: ${q}`.slice(0, 600), state: 'active' }).entryId)
         return done('bot', j.reason, model(m!))
       }
-    } else if (rule.r === 'allow' && !noAuto) return done('rule', rule.why)
+    } else if (rule.r === 'allow' && !noAuto && !risky) return done('rule', rule.why)
     else {
       const agent = ctx.agents.get(rec.agentId)
       const hit = !hard && agent ? ctx.gate.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${toolName}`, input, surfaceFor(toolName)) : undefined
@@ -268,7 +270,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   }
   const label = o.displayName ?? toolName
   const who = engineLabel(rec)
-  const heading = plan ? `${who}: approve plan` : `${who}: ${label}${risky ? (mergeHit(typeof input.command === 'string' ? input.command : '') ? ' (merge: the owner decides)' : repoDeleteHit(typeof input.command === 'string' ? input.command : '') ? ' (delete repository: the owner decides)' : ' (force-push/hard reset)') : ''}`
+  const heading = plan ? `${who}: approve plan` : `${who}: ${label}${risky ? (outside ? (outside === 'asked' ? ' (outside the sandbox)' : ' (sandbox unconfirmed)') : mergeHit(typeof input.command === 'string' ? input.command : '') ? ' (merge: the owner decides)' : repoDeleteHit(typeof input.command === 'string' ? input.command : '') ? ' (delete repository: the owner decides)' : ' (force-push/hard reset)') : ''}`
   let asked = false
   let mine: CodeWaiting | undefined
   let pid = ''
@@ -276,7 +278,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const detailCut = fullDetail.length > 4096 // the gate's cap below keeps head and tail; this flag, not the text, tells the card
   const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome),
+    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome), ...(outside ? { floor: 'force-push' as const } : {}), // floor: Skip, Auto and an always-allow surface never waive it (the gate reads only whether it is set)
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     card: { folded: true, ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
@@ -296,6 +298,11 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (ctx.settings.get().halted) { // F1: Stop all hit while the card waited (denied by it, or an owner click raced it): never allow, say why
     note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
+  }
+  if (!g.ok && !g.steered && signal.aborted) { // the CLI withdrew the request (the owner steered or interrupted the turn): nothing was denied
+    note(ctx, rec, `Cancelled: ${toolName} (superseded before you answered)`)
+    audit(ctx, rec, toolName, 'deny', 'rule', 'superseded: the turn was interrupted before an answer')
+    return { behavior: 'deny', message: 'Cancelled' }
   }
   if (g.ok && viaSkip) return { behavior: 'allow', updatedInput: g.input ?? input }
   if (g.ok) {
@@ -371,6 +378,13 @@ export const questionsWidget: WidgetType = {
   },
 }
 
+/** The resume card's question (300 chars max): a shell command is shown exactly (detail line 2, after the warning or the folder), with a visible marker when it is cut. */
+export function resumeQuestion(w: { title: string; toolName?: string; detail?: string }): string {
+  const lines = (w.detail ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+  const body = w.toolName === 'Bash' && lines.length > 1 ? lines[1]! : `${w.title}${w.detail ? `: ${w.detail}` : ''}`
+  return body.length <= 300 ? body : `${body.slice(0, 235)} … [command cut: ${body.length - 235} more characters, see the session]`.slice(0, 300)
+}
+
 /** Boot: a session that was waiting on an approval card gets a resume card (the in-memory waiter died with the process). Question and resume cards are durable as they are. */
 export function restoreWaiting(ctx: Ctx, rec: Rec): void {
   const w = rec.waiting
@@ -382,7 +396,7 @@ export function restoreWaiting(ctx: Ctx, rec: Rec): void {
   try {
     const data: QData = {
       title: `Before Boathouse restarted, ${w.title.replace(/^Claude Code: /, '')} was waiting for you`.slice(0, 200), sessionId: rec.id,
-      questions: [{ id: 'decision', question: `${w.title}${w.detail ? `: ${w.detail}` : ''}`.slice(0, 300), options: [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
+      questions: [{ id: 'decision', question: resumeQuestion(w), options: [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
       resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, ''), ...(w.key ? { key: w.key } : {}) },
     }
     const e = ctx.tx.add(a.id, a.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}. Approve to continue, or deny.`.slice(0, 600), state: 'active' })

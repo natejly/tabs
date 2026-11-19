@@ -47,3 +47,8 @@ test('phaseOf is a function of its input only (idempotent)', () => {
   const r: Pick<CodeSession, 'state' | 'live' | 'result'> = { state: 'idle', live: false, result: { at: 1, commitsAhead: 1 } }
   assert.equal(phaseOf(r), phaseOf({ ...r }))
 })
+
+test('an aborted or denied turn with nothing committed and a clean tree is no_changes, not ready', () => {
+  assert.equal(phaseOf({ state: 'idle', live: false, result: { at: 1, commitsAhead: 0, dirty: false, filesChanged: 0 } }), 'no_changes')
+  assert.equal(phaseOf({ state: 'idle', live: false, result: { at: 1, commitsAhead: 1, dirty: false } }), 'ready')
+})
