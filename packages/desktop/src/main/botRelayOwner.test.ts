@@ -127,3 +127,33 @@ test('ownerTabs gives title and address only, and says who has a tab; openOwner 
   assert.deepEqual(t.opened, ['https://example.com/page'])
   for (const url of ['http://127.0.0.1/', 'file:///etc/passwd', 'javascript:1', 'about:blank']) await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.openOwner', params: { url } }), /Blocked|website/, url)
 })
+
+test('parity actions: a file into a file input, dialog answers, viewport and colour-scheme emulation, console and the page state are refused on an owner tab; plain input still runs', async () => {
+  const t = mk(); const w = owner('https://example.com/'); t.tabs.push(w)
+  const { targetId } = await take(t, w); const sid = await attach(t, targetId)
+  const n = w.sent.length
+  for (const m of ['DOM.setFileInputFiles', 'Page.handleJavaScriptDialog', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia']) {
+    await assert.rejects(t.shim.handle({ agentId: A, method: m, sessionId: sid, params: { files: ['/etc/passwd'], accept: true } }), /not available on your tab/, m)
+    assert.notEqual(ownerTabDenied(m), null, m)
+  }
+  await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.console', params: { targetId } }), /console is not available on your tab/)
+  assert.equal(ownerTabDenied('Boathouse.console'), 'Boathouse.console is not available on your tab')
+  assert.equal(w.sent.length, n, 'nothing reached the owner page')
+  // hover, select and drag are plain input and the page's own function call; status is a read of the title and loading, never a dialog
+  for (const [m, p] of [['Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }], ['Input.dispatchMouseEvent', { type: 'mousePressed', x: 1, y: 1 }], ['Runtime.callFunctionOn', { functionDeclaration: 'function(){return 1}' }], ['DOM.resolveNode', {}], ['Page.getLayoutMetrics', {}]] as const) {
+    assert.deepEqual(await t.shim.handle({ agentId: A, method: m, sessionId: sid, params: p }), { ran: m }, m)
+  }
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.status', params: { targetId } }), { loading: false })
+  await assert.rejects(t.shim.handle({ agentId: B, method: 'Boathouse.status', params: { targetId } }), /No such tab/, 'another Bot cannot ask')
+  t.shim.revokeGuest(w.id, 'taken-back')
+  await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.status', params: { targetId } }), /No such tab|not handed/)
+})
+
+test('key commands: paste, copy and cut are refused on an owner tab too (a Bot would read or write the owner\'s clipboard); selectAll still runs', async () => {
+  const t = mk(); const w = owner('https://example.com/'); t.tabs.push(w)
+  const { targetId } = await take(t, w); const sid = await attach(t, targetId)
+  const n = w.sent.length
+  for (const commands of [['paste'], ['copy'], ['cut']]) await assert.rejects(t.shim.handle({ agentId: A, method: 'Input.dispatchKeyEvent', sessionId: sid, params: { type: 'rawKeyDown', key: 'v', modifiers: 4, commands } }), /never pastes, copies or cuts/)
+  assert.equal(w.sent.length, n)
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Input.dispatchKeyEvent', sessionId: sid, params: { type: 'rawKeyDown', key: 'a', modifiers: 4, commands: ['selectAll'] } }), { ran: 'Input.dispatchKeyEvent' })
+})

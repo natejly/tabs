@@ -1,6 +1,8 @@
 // Pure half of the Bot-tab relay (main/botRelay.ts wires it to Electron): CDP as the server's boathouse-browser tool speaks it, mapped onto
 // webContents.debugger of Boathouse tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
-import { BOT_SAFE_ID, isSensitiveSite, NAVIGATING_METHODS, ownerTabDenied, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
+import fs from 'node:fs'
+import path from 'node:path'
+import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
 
 /** The slice of Electron's WebContents the shim uses. */
 export interface BotWc {
@@ -10,7 +12,8 @@ export interface BotWc {
   getURL(): string
   getTitle(): string
   setBackgroundThrottling?(allow: boolean): void
-  debugger: { isAttached(): boolean; attach(version?: string): void; detach?(): void; sendCommand(method: string, params?: object): Promise<unknown> }
+  isLoading?(): boolean
+  debugger: { isAttached(): boolean; attach(version?: string): void; detach?(): void; sendCommand(method: string, params?: object): Promise<unknown>; on?(event: 'message', cb: (e: unknown, method: string, params?: Record<string, unknown>) => void): unknown }
 }
 export interface CdpCookie { name: string; value: string; domain?: string; path?: string; expires?: number; size?: number; httpOnly?: boolean; secure?: boolean; session?: boolean; sameSite?: string; url?: string }
 export interface ActEvent { kind: 'click' | 'type'; /** "Clicking" or "Typing": generic, never page data. */ caption: string; rect: { x: number; y: number; w: number; h: number } }
@@ -22,6 +25,8 @@ export function quadRect(q: unknown): Rect | null {
   const x = Math.min(...xs), y = Math.min(...ys)
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
 }
+/** What a Bot's tab logged: a console message, or a request that failed (`text` is the error and the address without its query). */
+export interface PageLog { kind: 'console' | 'fail'; level?: string; text: string; src?: string }
 export interface ShimHost {
   /** The Electron session of `persist:bot-<agentId>`. Every tab and every command is checked against it. */
   sessionOf(agentId: string): unknown
@@ -48,6 +53,10 @@ export interface ShimHost {
   handed?(wc: BotWc, agentId: string | null): void
   /** Listen for input Chromium reports on this tab (Electron `input-event`: it fires for the Bot's CDP dispatches too, which the shim tells apart). Returns the undo. */
   watchInput?(wc: BotWc, cb: (e: { type: string; x?: number; y?: number; key?: string }) => void): () => void
+  /** Where the tool stages files for this Bot's uploads (`<data root>/boathouse-browser/uploads/<agentId>`). DOM.setFileInputFiles takes nothing outside it. */
+  uploadsDir?(agentId: string): string
+  /** Console messages and failed loads of a Bot's own tab, as they happen. Returns the undo. */
+  watchPage?(wc: BotWc, cb: (e: PageLog) => void): () => void
   /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
   ownerInput?(agentId: string, wc: BotWc): void
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
@@ -66,6 +75,12 @@ const MARK_MAX_MS = 2000
 /** The kinds of input that count as the owner driving. Moves and releases do not: crossing a tab with the mouse must not pause the Bot. */
 const kindOf = (type: string): Mark['kind'] | null => (type === 'mouseDown' ? 'mouseDown' : type === 'mouseWheel' ? 'mouseWheel' : type === 'keyDown' || type === 'rawKeyDown' || type === 'char' ? 'key' : null)
 
+/** Per Bot tab: what the page logged since the Bot last drained it (bounded) and the JS dialog it is blocked on, if any. Dropped with the tab. */
+interface PageState { off(): void; logs: string[]; dropped: number; dialog?: { type: string; message: string; defaultPrompt?: string }; listening?: boolean }
+export const MAX_LOGS = 200
+export const MAX_LOG_CHARS = 400
+const oneLine = (v: unknown, n: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
+
 interface Target { agentId: string; wc: BotWc; rect?: Rect; /** A tab of the owner's own session, driven under a grant. */ owner?: true }
 /** One owner tab handed to one Bot. The site is the registrable domain the tab was on at hand-over; every command and every navigation is held to it. */
 interface Grant { agentId: string; targetId: string; wc: BotWc; site: string; unlock(): void }
@@ -80,6 +95,9 @@ export class BotShim {
   constructor(private host: ShimHost) {}
 
   private grants = new Map<string, Grant>()
+  private pages = new Map<BotWc, PageState>()
+  /** Bot tabs whose viewport or colour scheme a Bot changed: cleared when the owner takes the tab and when the run ends. */
+  private emulated = new Set<BotWc>()
   private watches = new Map<BotWc, Watch>()
   now = () => Date.now()
 
@@ -112,6 +130,58 @@ export class BotShim {
     w.marks = w.marks.filter((x) => x.until > this.now())
     w.marks.push(m)
     return () => { m.until = this.now() + MARK_TAIL_MS }
+  }
+
+  /** Starts buffering a Bot tab's console and failed loads (its own tabs only: never an owner tab). */
+  private trackPage(wc: BotWc): PageState {
+    const have = this.pages.get(wc)
+    if (have) return have
+    const st: PageState = { off: () => {}, logs: [], dropped: 0 }
+    st.off = this.host.watchPage?.(wc, (e) => {
+      const line = e.kind === 'fail' ? `[network] ${oneLine(e.text, MAX_LOG_CHARS)}` : `[${oneLine(e.level || 'log', 12)}] ${oneLine(e.text, MAX_LOG_CHARS)}${e.src ? ` (${oneLine(e.src, 100)})` : ''}`
+      st.logs.push(line)
+      if (st.logs.length > MAX_LOGS) { st.logs.shift(); st.dropped++ }
+    }) ?? (() => {})
+    this.pages.set(wc, st)
+    return st
+  }
+  /** Puts a Bot's tab back to the owner's own size and colour scheme (the Bot's resize and appearance do not outlive its turn). Never throws. */
+  private async resetView(agentId: string, only?: string): Promise<void> {
+    for (const t of this.tabsOf(agentId)) {
+      if ((only && t.targetId !== only) || !this.emulated.has(t.wc)) continue
+      this.emulated.delete(t.wc)
+      try {
+        if (!t.wc.debugger.isAttached()) continue
+        await t.wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride')
+        await t.wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] })
+      } catch { /* the tab is gone */ }
+    }
+  }
+  /** The files a Bot may put in a file input: real files, not links, inside its own uploads folder (a link or `..` cannot lead out). */
+  private staged(agentId: string, files: unknown): string[] {
+    const root = this.host.uploadsDir?.(agentId)
+    if (!root || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
+    return files.map((f) => {
+      try {
+        if (typeof f !== 'string' || !path.isAbsolute(f) || fs.lstatSync(f).isSymbolicLink()) throw new Error('x')
+        const real = fs.realpathSync(f), base = fs.realpathSync(root)
+        if (!real.startsWith(base + path.sep) || !fs.statSync(real).isFile()) throw new Error('x')
+        return real
+      } catch { throw new Error('That file is not one the browser staged for this Bot') }
+    })
+  }
+  private untrackPage(wc: BotWc): void { try { this.pages.get(wc)?.off() } catch { /* destroyed */ } this.pages.delete(wc) }
+  /** Enables the Page domain and listens for JS dialogs on this debugger, once per tab. `status` reads the result, and the Bot's `dialog` answer is checked against it. */
+  private async watchDialogs(wc: BotWc): Promise<void> {
+    const st = this.trackPage(wc)
+    if (!st.listening && wc.debugger.on) {
+      st.listening = true
+      wc.debugger.on('message', (_e, method, p) => {
+        if (method === 'Page.javascriptDialogOpening') st.dialog = { type: oneLine(p?.type, 20), message: oneLine(p?.message, 300), ...(typeof p?.defaultPrompt === 'string' ? { defaultPrompt: oneLine(p.defaultPrompt, 100) } : {}) }
+        else if (method === 'Page.javascriptDialogClosed') st.dialog = undefined
+      })
+    }
+    await wc.debugger.sendCommand('Page.enable').catch(() => undefined)
   }
 
   private partitionOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && wc.session === this.host.sessionOf(agentId) }
@@ -198,6 +268,8 @@ export class BotShim {
   forget(wc: BotWc): void {
     this.revokeWc(wc, 'closed')
     this.unwatch(wc)
+    this.untrackPage(wc)
+    this.emulated.delete(wc)
     for (const [id, t] of this.targets) if (t.wc === wc) { this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
   }
   /** Drops everything of one Bot (its tabs are closed by the caller). */
@@ -209,6 +281,7 @@ export class BotShim {
     if (typeof agentId !== 'string' || !BOT_SAFE_ID.test(agentId)) throw new Error('Bad Bot id')
     if (typeof method !== 'string' || !RELAY_METHODS.has(method)) throw new Error(`${method} is not available in the Bot's tab`)
     if (NAVIGATING_METHODS.has(method) && typeof p.url === 'string' && p.url !== 'about:blank') await this.host.checkUrl(p.url)
+    if (method === 'Input.dispatchKeyEvent') { const why = keyCommandsDenied(p); if (why) throw new Error(why) } // any tab, the owner's too
 
     switch (method) {
       case 'Target.createTarget': {
@@ -218,6 +291,7 @@ export class BotShim {
         const targetId = `t${wc.id}`
         this.targets.set(targetId, { agentId, wc })
         this.watch(agentId, wc)
+        this.trackPage(wc)
         this.host.note?.('create', agentId)
         return { targetId }
       }
@@ -229,6 +303,7 @@ export class BotShim {
         const t = this.own(agentId, p.targetId)
         if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3')
         try { t.wc.setBackgroundThrottling?.(false); await t.wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }) } catch { /* best effort: a hidden tab still answers */ }
+        if (!t.owner) await this.watchDialogs(t.wc)
         const sessionId = `s${++this.n}`
         this.sids.set(sessionId, { agentId, targetId: p.targetId as string })
         return { sessionId }
@@ -253,7 +328,20 @@ export class BotShim {
         this.revoke(g.targetId, 'given', true)
         return { ok: true }
       }
-      case 'Boathouse.releaseAll': return { released: this.revokeAgent(agentId, 'run-ended') }
+      case 'Boathouse.status': {
+        const t = this.own(agentId, p.targetId)
+        const d = t.owner ? undefined : this.pages.get(t.wc)?.dialog
+        return { loading: !!t.wc.isLoading?.(), ...(d ? { dialog: d } : {}) }
+      }
+      case 'Boathouse.console': {
+        const t = this.own(agentId, p.targetId)
+        if (t.owner) throw new Error('console is not available on your tab')
+        const st = this.trackPage(t.wc), entries = st.logs.splice(0), dropped = st.dropped
+        st.dropped = 0
+        return { entries, dropped }
+      }
+      case 'Boathouse.releaseAll': { const released = this.revokeAgent(agentId, 'run-ended'); void this.resetView(agentId).catch(() => {}); return { released } } // revoke first: a hung tab must not keep the owner-tab grants alive
+      case 'Boathouse.resetView': { if (p.targetId !== undefined) this.own(agentId, p.targetId); await this.resetView(agentId, typeof p.targetId === 'string' ? p.targetId : undefined); return {} }
       case 'Boathouse.openOwner': {
         const url = typeof p.url === 'string' ? p.url : ''
         if (!hostOf(url)) throw new Error('Only a website can be opened')
@@ -283,10 +371,20 @@ export class BotShim {
       }
     }
     if (method === 'Page.bringToFront') return {}
-    if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3') // the debugger detached (DevTools, a crash): re-attach, never fail silently
-    const done = this.mark(t.wc, method, p)
+    let args = p
+    if (method === 'DOM.setFileInputFiles') args = { ...p, files: this.staged(agentId, p.files) }
+    if (method === 'Page.handleJavaScriptDialog') {
+      // Owner tabs never get here (not in OWNER_TAB_METHODS). On a Bot tab: only the dialog that is really open, and a leave-page prompt is never accepted for the owner.
+      const d = this.pages.get(t.wc)?.dialog
+      if (!d) throw new Error('No dialog is open')
+      if (p.accept === true && d.type === 'beforeunload') throw new Error('A leave-page prompt is the owner\'s to answer; you can only dismiss it')
+      args = { accept: p.accept === true, ...(typeof p.promptText === 'string' ? { promptText: p.promptText.slice(0, 500) } : {}) }
+    }
+    if (!t.wc.debugger.isAttached()) { t.wc.debugger.attach('1.3'); if (!t.owner) await this.watchDialogs(t.wc) } // the debugger detached (DevTools, a crash): re-attach, never fail silently
+    const done = this.mark(t.wc, method, args)
     let out: unknown
-    try { out = await t.wc.debugger.sendCommand(method, p) } finally { done() }
+    try { out = await t.wc.debugger.sendCommand(method, args) } finally { done() }
+    if (method === 'Emulation.setDeviceMetricsOverride' || method === 'Emulation.setEmulatedMedia') this.emulated.add(t.wc)
     await this.noteAct(agentId, t, method, p, out)
     return out
   }
