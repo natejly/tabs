@@ -434,6 +434,7 @@ t('Bot Skip permissions: every probe command in taintcmds.txt gets a card when t
   const cmds = fs.readFileSync(new URL('./taintcmds.txt', import.meta.url), 'utf8').split('\n').filter(Boolean)
   const waived = cmds.filter((command) => taintedAllows(policyInput(x.ctx, x.rec, 'Bash', { command }))).filter((c) => !TAINT_RESIDUAL.has(c))
   assert.deepEqual(waived, [])
+  for (const command of ['git status', 'git diff', 'ls', 'cat src/a.ts', 'pnpm install', 'npm ci']) assert.ok(taintedAllows(policyInput(x.ctx, x.rec, 'Bash', { command })), `${command} stays waived`)
 }, { rec: { tainted: true } })
 
 t('Bot Skip permissions: git push, publish, curl and socket one-liners are still waived in an untainted session (the new floor is taint only)', async (x) => {

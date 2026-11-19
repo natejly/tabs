@@ -16,7 +16,7 @@ import { ask } from './prompts.js'
 import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
 import { redactSecrets } from '../../redact.js'
-import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gate.js'
+import { fetchNeedsAsk, pii, trustedUrl, urlParts } from '../web/gate.js'
 import { triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
@@ -436,12 +436,15 @@ const INLINE = /^(-e|-c|-p|-r|-E|-ne|-pe|-pi?e|--eval(=.*)?|--print(=.*)?|--requ
 const TAINT_INTERP = /^(node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|lua|sqlite3|osascript|swift|Rscript|awk|gawk|mawk|nawk)$/
 function taintSends(argv: string[]): boolean {
   const { a } = unwrap(argv), name = path.basename(a[0] ?? ''), args = a.slice(1)
-  if (name === 'git') return args.some((x) => REMOTE_ARG.test(x) || /^(-c|--config-env|--exec-path)(=|$)/.test(x) || /^-c./.test(x))
+  if (argv.slice(0, argv.length - a.length).some((x) => /^[A-Za-z_]\w*=/.test(x))) return true // any VAR= prefix (npm_config_registry, GOPROXY, LESSOPEN...): one rule
+  if (name === 'git') return args.some((x) => REMOTE_ARG.test(x) || x.includes(':') || /^(-c|--config-env|--exec-path)(=|$)/.test(x) || /^-c./.test(x))
   if (name === 'gh') return args.includes('create') || (args[0] === 'api' && args.some((x) => REMOTE_ARG.test(x) || /^--hostname/.test(x)))
   if (['glab', 'tea', 'az'].includes(name)) return args.includes('create')
   if (['pnpm', 'npm', 'yarn', 'bun', 'cargo', 'uv', 'poetry', 'pip', 'pip3', 'npx', 'bunx', 'pnpx'].includes(name) || name.startsWith('python')) {
     if (args.some((x) => REMOTE_ARG.test(x) || /^--(registry|index-url|extra-index-url|git|proxy|https-proxy)(=|$)/.test(x) || x === 'publish')) return true
     if (args[0] === 'config' && args[1] === 'set') return true
+    const k = args.findIndex((x) => /^(install|i|add)$/.test(x))
+    if (k >= 0 && args.slice(k + 1).some((x) => !x.startsWith('-'))) return true // a package name (a bare `pnpm install` / `npm ci` stays in the documented limit)
   }
   if (name === 'go') return args[0] === 'get' || args[0] === 'install' || args[0] === 'mod'
   if (name === 'deno' && args[0] === 'eval') return true
@@ -476,6 +479,7 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   }
   if (envs.some((x) => BAD_ENV.test(x))) return Q('sets an environment variable that can run code')
   if (envs.some((x) => /\$\(|`|\$\{/.test(x))) return Q('an environment variable value that runs a command or expands a variable')
+  if (path.basename(a[0] ?? '') === 'sort' && a.some((x) => /^--compress-program(=|$)/.test(x))) return G('sort --compress-program runs a program')
   if (SHELLS.has(path.basename(a[0] ?? '')) && envs.some((x) => !SAFE_SHELL_ENV.test(x))) return Q('a variable in front of a shell can change what the shell runs (PS4, SHELLOPTS, FPATH, ...)')
   if (a.some((x) => ZSH_QUALIFIER.test(x))) return Q('a zsh glob qualifier ((e:...:) or (+fn)) runs code')
   if (!a.length) return sawEnv ? G('prints the environment, which can hold secrets') : A('no command') // a bare `env`, or `env NAME=value` alone, prints it
@@ -676,17 +680,17 @@ export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!
 /**
  * Under Skip in a TAINTED session (it has read untrusted content) only a call the rules rate `allow` is waived; gray and ask get a card. `ts` marks calls rated allow that can still reach the network or run
  * inline code (git with a URL, -c or GIT_* env; interpreters with an inline-code flag; /dev/tcp redirects; gh api with a URL).
- * KNOWN LIMIT: a script the worker wrote and an allowed command runs (`npm test`, `make`, `node file.js`) can still send data out. That is the residual risk of Skip on a tainted session.
+ * KNOWN LIMIT: a script or config file the worker wrote (.yarnrc.yml, bunfig.toml, .cargo/config.toml, a package.json script, a Makefile) and an allowed command runs (`npm test`, `make`, `node file.js`) can still send data out. That is the residual risk of Skip on a tainted session.
  */
 export const taintedAllows = (i: PolicyInput): boolean => { const c = classify(i); return c.r === 'allow' && !c.ts && !(i.toolName === 'Bash' && RAW_NET.test(s(i.toolInput.command))) }
 
 /**
  * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token, known secret or PII (email, phone, card, SSN) always leaks, even to a trusted host; otherwise
- * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: a suspicious query).
+ * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: only a token, secret or PII in the query).
  */
 export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
   if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return TOKEN.test(u) || redactSecrets(u) !== u || urlParts(u).some(pii) || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
-  if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || pii(q) || suspicious(q, undefined) }
+  if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || pii(q) }
   return false
 }
 
