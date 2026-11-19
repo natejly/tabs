@@ -288,3 +288,43 @@ test('follow-up: scheme://user:pass@ credentials are redacted for any scheme, in
   }
   assert.equal(redactSecrets('see https://example.com/path and mailto:a@b.c'), 'see https://example.com/path and mailto:a@b.c')
 })
+
+const TOK = 'ghp_0123456789abcdefghijABCDEFGHIJ012345'
+const commitFile = (x: X, cwd: string, f: string, c: string | Buffer, m = 'earlier'): void => { fs.mkdirSync(path.dirname(path.join(cwd, f)), { recursive: true }); fs.writeFileSync(path.join(cwd, f), c); x.fix.g(cwd, 'add', '--', f); x.fix.g(cwd, 'commit', '-q', '-m', m) }
+
+h('committed-diff scan fails closed: no config, attribute, name quoting or binary shape lets a committed token through', async (x) => {
+  x.fix.g(x.fix.repo, 'config', 'diff.noprefix', 'true'); x.fix.g(x.fix.repo, 'config', 'color.diff', 'always'); x.fix.g(x.fix.repo, 'config', 'diff.mnemonicPrefix', 'true')
+  const cases: [string, string, string | Buffer][] = [
+    ['k1', 'plain.txt', `${TOK}\n`],
+    ['k2', 'naïve/résumé.txt', `${TOK}\n`],
+    ['k3', 'tab\tname.txt', `${TOK}\n`],
+    ['k4', 'bin.dat', Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from(`${TOK}\n`)])],
+    ['k5', 'plusplus.txt', `++ ${TOK}\n`], // the added line reads `+++ ...` in the patch
+  ]
+  for (const [n, f, c] of cases) {
+    const s = x.task(`cx-${n}`, { file: 'ok.txt', content: 'x\n' })
+    commitFile(x, s.cwd, f, c)
+    assert.match(await x.finish(s), /in the branch's commits/, f)
+    assert.doesNotMatch(x.remote(), new RegExp(`cx-${n}`), f); assert.equal(creates(x).length, 0)
+  }
+  const a = x.task('cx-attr', { file: 'ok.txt', content: 'x\n' })
+  commitFile(x, a.cwd, '.gitattributes', '*.log -diff\n'); commitFile(x, a.cwd, 'app.log', `${TOK}\n`)
+  assert.match(await x.finish(a), /in the branch's commits/); assert.doesNotMatch(x.remote(), /cx-attr/)
+})
+
+h('committed-diff scan: a clean earlier commit still pushes; no recorded or an odd base stops with a reason', async (x) => {
+  const ok = x.task('cx-clean', { file: 'ok.txt', content: 'x\n' }); commitFile(x, ok.cwd, 'fine.txt', 'fine\n')
+  assert.match(await x.finish(ok), /pushed cx-clean/)
+  for (const [n, ship] of [['nb', { mode: 'pr', authorised: true }], ['bad', { mode: 'pr', authorised: true, base: '--output=/tmp/x' }], ['bad2', { mode: 'pr', authorised: true, base: 'origin/a b' }]] as const) {
+    const s = x.task(`cx-${n}`, { ship: ship as never })
+    const out = await x.finish(s)
+    if (n === 'nb') assert.match(out, /base is not recorded.*Nothing was pushed/)
+    else assert.match(out, /Nothing was pushed|Nothing to commit or push|plain commit or origin branch/, n) // git itself finds no sane range for these
+    assert.doesNotMatch(x.remote(), new RegExp(`cx-${n}`))
+  }
+})
+
+h('an odd-length big-endian UTF-16 file does not break the scan', async (x) => {
+  const s = x.task('cx-odd', { file: 'u.txt', content: Buffer.from([0xfe, 0xff, 0x00, 0x41, 0x42]) as never })
+  assert.match(await x.finish(s), /pushed cx-odd/)
+})
