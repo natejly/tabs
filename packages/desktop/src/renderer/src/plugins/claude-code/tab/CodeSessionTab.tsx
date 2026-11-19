@@ -10,7 +10,6 @@ import type { TabViewProps } from '../../../lib/tabKinds'
 import { formatElapsed } from '../../../lib/talk/pill'
 import { Banner, Button, EmptyState, Skeleton, Spinner, Tip, useNow } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
-import { useDevMode } from '../../../lib/devMode'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
 import { phaseChip } from '../cardModel'
@@ -58,9 +57,8 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
 export function CodeSessionTab({ tab }: TabViewProps) {
   usePanelOpen()
-  const dev = useDevMode() // the session terminal is a Dev mode tool: the tab shows the rendered transcript
   const id = tab.ref
-  const { agents, openHref, selectedId, offline } = useApp()
+  const { agents, openHref, selectedId, offline, devMode } = useApp()
   const [gone, setGone] = useState(false)
   // Live updates come from the event stream (`codecontrol`, coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
@@ -174,7 +172,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             <Button size="sm" variant={ctl.mine ? 'secondary' : 'primary'} disabled={busy} onClick={toggle}>{ctl.actionLabel}</Button>
           </span>
           <span className="ct-actions">
-            {secondaryViews.filter((v) => v.id !== 'terminal' || dev).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
+            {secondaryViews.filter((v) => !v.devOnly || devMode).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
             {header.map((a) => a.Component ? <a.Component key={a.id} {...ctx} /> : <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
             {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
             {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}

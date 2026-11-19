@@ -1069,6 +1069,8 @@ export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx
 
 /** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
 /** `by` is the caller's, never the session's: the owner's route, a Bot's tool call and the post-restart relay each name themselves. */
+export async function resume(ctx: Ctx, id: string, prompt?: undefined, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined>
+export async function resume(ctx: Ctx, id: string, prompt: string | undefined, confirm: boolean | undefined, addDirs: string[] | undefined, by: By): Promise<CodeNeedsConfirm | undefined>
 export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[], by?: By): Promise<CodeNeedsConfirm | undefined> {
   assertRunning(ctx)
   undoGuard(id)

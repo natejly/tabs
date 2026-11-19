@@ -65,6 +65,6 @@ test('Dev mode brings the Terminal button back', async ({ page, env }) => {
   const tab = await boot(page, env, false)
   await expect(tab.getByRole('button', { name: 'Diff', exact: true })).toBeVisible({ timeout: 15_000 })
   await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0)
-  await page.keyboard.press('ControlOrMeta+Shift+t') // the app's own Dev mode switch
+  await page.evaluate(() => (window as any).desktop.setDevMode(true))
   await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toBeVisible({ timeout: 15_000 })
 })
