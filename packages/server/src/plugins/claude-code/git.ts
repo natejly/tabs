@@ -36,6 +36,7 @@ const SHAPES: Pat[][] = [
   ['diff', '--numstat', '-z', '-M', ref], ['diff', '--name-status', '-z', '-M', ref], // the result's per-file status: A, M, D, R (facts.ts)
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
   ['ls-files', '--others', '--exclude-standard', '-z'],
+  ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
   ['diff', '--name-status', '--no-renames', '-z', ref, ref], ['diff', ref, ref, '--', pathArg],
   ['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', ref], ['rev-list', '--parents', '-n', '1', ref],

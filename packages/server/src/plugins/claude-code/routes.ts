@@ -1,5 +1,6 @@
 import type { Hono, MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
+import { attachRoutes } from './routes.attach.js'
 import { gitRoutes } from './routes.git.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
 import { profileRoutes } from './routes.profiles.js'
@@ -17,6 +18,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
   sessionRoutes(app, ctx)
   ownerStartRoutes(app, ctx)
+  attachRoutes(app, ctx)
   importRoutes(app, ctx)
   checkpointRoutes(app, ctx)
   planRoutes(app, ctx)
