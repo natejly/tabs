@@ -6,6 +6,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { HAND_MIME, attachPage, registerWebView } from '../lib/pageAttach'
+import { pageContextOf } from '../lib/pageContext'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
 import { browserWho, lastWebBot, openWebTab, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
@@ -238,6 +239,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     setPicking(false)
     if (!bot) return
     if (!(await attachPage(bot.id, tab.id, el))) { toast('This page could not be attached'); return }
+    if (!pageContextOf(bot.id)?.element) toast('The page changed, so the element was not attached')
     rememberWebBot(bot.id)
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(bot.id); emit('focus-composer', { at: Date.now() })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { boundHover, boundPick, pickedLine, pickedText, PICK_MAX, scrubHtml } from '../shared/pickElement'
+import { boundHover, boundPick, fenceName, pickedLine, pickedText, pickJs, PICK_MAX, scrubHtml } from '../shared/pickElement'
 import { pageUpload } from '../renderer/src/lib/pageContext'
 
 const page = { url: 'https://example.com/a', title: 'T' }
@@ -44,4 +44,22 @@ test('the chip carries the element: identity in the web ref, details in the file
   assert.ok(u.web.chars! > 0, 'so the model is told to read it (which taints the turn)')
   assert.equal(pageUpload({ title: 'T', url: page.url })!.web.element, undefined)
   assert.ok(pickedText(e).includes('Selector: #go'))
+})
+
+test('the fence line and the chip carry at most 40 characters of the name; the attachment keeps the full bounded name', () => {
+  const long = 'N'.repeat(90)
+  const e = boundPick({ ...ok, name: long }, page)!
+  assert.equal(e.name!.length, 90)
+  assert.equal(fenceName(long).length, 40)
+  assert.equal(fenceName('Sign in'), 'Sign in')
+  assert.ok(pickedLine(e).length < 60)
+  const u = pageUpload({ title: 'T', url: page.url, element: e })!
+  assert.equal(u.web.element!.name!.length, 40)
+  assert.ok(u.file.body.includes(`Name: ${long}`))
+})
+
+test('the reader takes visible text only: never textContent for an HTML element, and a node that is not rendered says nothing', () => {
+  const js = pickJs(1, 1, true)
+  assert.ok(!/innerText\s*\|\|/.test(js) && !/textContent\s*\|\|/.test(js), 'no innerText-or-textContent fallback')
+  assert.ok(js.includes('e instanceof HTMLElement ?') && js.includes('getClientRects().length'))
 })
