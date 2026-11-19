@@ -4,6 +4,7 @@ import { Icon } from '../../../components/icons'
 import { Button, Spinner } from '../../../ui'
 import { capped, visible } from './clean'
 import { buildRows, editedFiles, summarize, type Row, type ToolRow } from './model'
+import { SentFile } from './ComposerExtras'
 import { PlainMarkdown } from './PlainMarkdown'
 
 const WINDOW = 300
@@ -52,7 +53,7 @@ function blocks(rows: Row[]): Block[] {
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, hairline turn dividers. `hideTools` folds tool rows into one count. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ events, hideTools, botName }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string }) {
+export function Transcript({ events, hideTools, botName, sessionId }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string; /** For the thumbnails of files sent with a message. */ sessionId?: string }) {
   const rows = useMemo(() => buildRows(events), [events])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
@@ -74,8 +75,8 @@ export function Transcript({ events, hideTools, botName }: { events: CodeEvent[]
         {list.map((b, i) => b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
           : b.kind === 'group' ? <Group key={b.seq} tools={b.tools} live={i === lastGroup && i === list.length - 1} />
           : b.kind === 'tool' ? <Tool key={b.seq} r={b} />
-          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : 'Steer'}</span></div>
-          : b.kind === 'bot' ? <p key={b.seq} className="ct-botsent"><strong>{b.botId && botName ? botName(b.botId) : 'A Bot'} sent</strong> {visible(capped(b.text, 4000))}</p>
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : 'Steer'}</span></div>
+          : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.botId && botName ? botName(b.botId) : 'A Bot'} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span></div>
           : <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>)}
         <div ref={end} />

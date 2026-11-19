@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
+import { dropAll } from './attach.js'
 import { prune } from './checkpoint.js'
 import { ownWorktree } from './ship.js'
 import { candidates } from './candidates.js'
@@ -16,7 +17,8 @@ import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
 import { ownerGive, ownerTake } from './control.js'
-import { ownerSend, resume, steer, stop } from './runner.js'
+import { ownerSendWith } from './routes.attach.js'
+import { resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
@@ -53,7 +55,7 @@ const Steer = z.object({
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const Give = z.object({ botId: z.string().min(1).max(100).optional() })
-const Send = z.object({ text: z.string().min(1).max(4000), steer: z.boolean().optional() })
+const Send = z.object({ text: z.string().max(4000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -150,7 +152,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Send)
     const s = get(c.req.param('id'))
     if (controlOf(s).holder !== 'owner') return c.json({ error: `The owner does not hold "${s.title}". Take control first.`, control: controlOf(s) } satisfies CodeControlRefusal, 409)
-    const r = await ownerSend(ctx, s.id, b.text, b.steer === true)
+    const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
   // The pending approval of a waiting session, as its card shows it (the gate's own entry: detail up to 4,096 chars with a truncation marker, secrets redacted). The wait record's copy is shorter and unmarked.
@@ -201,6 +203,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
+    dropAll(ctx, s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     return c.json({ ok: true })
   })

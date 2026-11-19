@@ -7,6 +7,8 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
 import { HttpError, errMsg } from '../../util.js'
 import { guardQuickFile } from './quickfile.js'
+import { assemble } from './attachmap.js'
+import { markSent, resolve } from './attach.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
 import { assertAttended } from './attended.js'
@@ -81,16 +83,21 @@ const actionOf = (i: Record<string, unknown>): Action => {
 const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.branch ? contractFor(s.ship, s.branch) : 'Commit what is done, then end by naming the branch and what changed.'}`
 
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
-async function deliver(c: ToolCtx, s: Rec, text: string): Promise<string> {
+async function deliver(c: ToolCtx, s: Rec, text: string, attachmentIds: string[] = []): Promise<string> {
   await assertAttended(c.ctx, c.source, s)
   mark(c, s)
+  // Files go by id only: ones the owner attached to this session, or this Bot's own chat uploads (attach.ts resolve). Never a path.
+  const items = attachmentIds.length ? resolve(c.ctx, s.id, attachmentIds, c.t.agent.id) : []
+  const extra = assemble(s.engine, items, [])
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
+    if (extra) throw new Error('Not sent: the session has closed and cannot take attachments. Send the words alone to wake it, then attach.')
     const r = await resume(c.ctx, s.id, text)
     if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
     return `Resumed "${s.title}" with the message (it had finished and closed). The owner is notified when it ends.`
   }
-  await steer(c.ctx, s.id, text, 'now', undefined, undefined, { from: 'bot', botId: c.t.agent.id })
-  return `Sent to "${s.title}".`
+  await steer(c.ctx, s.id, text, 'now', undefined, undefined, { from: 'bot', botId: c.t.agent.id }, extra)
+  markSent(c.ctx, items)
+  return `Sent to "${s.title}"${items.length ? ` with ${items.length} attachment${items.length === 1 ? '' : 's'}` : ''}.`
 }
 
 /** Test seam: the poll interval and the longest wait. */
@@ -147,6 +154,7 @@ export const codeTools: ToolDef[] = [
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
       worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
+      attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along (at most 6): ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
       session: S('message, finish, stop, take, give: the session id, or words from its title, repo or engine (omit for the one running session)'),
     },
     required: ['action'],
@@ -195,7 +203,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'stop') return `Stop coding session ${String(i.session ?? '')}`.trim()
       if (act === 'take') return `Take over coding session ${String(i.about ?? i.session)} from ${String(i._holder ?? 'its holder')}, who is driving it`
       if (act === 'give') return `Give coding session ${String(i.about ?? i.session)} to the owner`
-      if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}`
+      if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}${Array.isArray(i.attachments) && i.attachments.length ? ` with ${i.attachments.length} file${i.attachments.length === 1 ? '' : 's'}` : ''}`
       if (act === 'finish') return `Finish coding session ${String(i.about ?? i.session)}: commit, push its task branch and open the pull request when allowed`
       const base = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
       const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined // the configured agent and the command that will run, not just "Other agent"
@@ -224,7 +232,7 @@ export const codeTools: ToolDef[] = [
         await stop(c.ctx, s.id)
         return `Stopped "${s.title}".`
       }
-      if (act === 'message') { const s = which(c, i.session); notDriving(c, s); return deliver(c, s, str(i.prompt, 'prompt')) }
+      if (act === 'message') { const s = which(c, i.session); notDriving(c, s); return deliver(c, s, str(i.prompt, 'prompt'), Array.isArray(i.attachments) ? i.attachments.filter((x): x is string => typeof x === 'string').slice(0, 12) : []) }
       if (act === 'finish') {
         const s = which(c, i.session)
         notDriving(c, s)
