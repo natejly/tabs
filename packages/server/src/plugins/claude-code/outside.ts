@@ -14,7 +14,8 @@ import { ATTENDED_MESSAGE, assertAttended } from './attended.js'
 import { ownerActive } from './control.js'
 import { engineFor, pickEngine } from './engines.js'
 import { measuredLine, prLine } from './facts.js'
-import { create, liveRec, note, resume, save, steer, stop } from './runner.js'
+import { create, liveRec, note, resume, save, steer, stop, stripForged } from './runner.js'
+import { commandRefusal } from './goal.js'
 import { contractFor } from './ship.js'
 import { config, events, sessions, type Rec } from './store.js'
 import { codeTools } from './tools.js'
@@ -228,7 +229,7 @@ async function start(ctx: Ctx, a: Tok, args: Record<string, unknown>, t: ReturnT
   const now = store(ctx).get(a.id) // revoked or narrowed while the card waited: the approval no longer covers this agent
   if (!now) throw new Error('Not started: this token was revoked.')
   if (now.scopes.start === 'off' || !inRepos(now, repo.id)) throw new Error('Not started: the owner changed what this agent may do.')
-  const s = await create(ctx, { agentId: t.agent.id, source: 'agent', origin: 'agent', repoId: repo.id, prompt: prompt.replace(/^[ \t]*\[[^\]\n]{0,60}\][ \t]*/gm, ''), title, engine, model, effort, tainted: true, taintSources: ['outside-agent'], parent: { agentId: who(a), name: label(a) } })
+  const s = await create(ctx, { agentId: t.agent.id, source: 'agent', origin: 'agent', repoId: repo.id, prompt: stripForged(prompt), title, engine, model, effort, tainted: true, taintSources: ['outside-agent'], parent: { agentId: who(a), name: label(a) } })
   if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%.`)
   touched.sessionId = s.id
   note(ctx, s, `Started by ${label(a)}`)
@@ -272,6 +273,8 @@ async function run(ctx: Ctx, a: Tok, name: ToolName, args: Record<string, unknow
       touched.sessionId = s.id
       const text = need(args.prompt, 'prompt')
       if (text.length > PROMPT_MAX) throw new Error(`The message is longer than ${PROMPT_MAX} characters.`)
+      const cmd = commandRefusal(text)
+      if (cmd) throw new Error(`Not sent: ${cmd}`)
       return deliver(ctx, a, s, text)
     }
     case 'finish_session': {
