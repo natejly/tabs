@@ -154,7 +154,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
   if (rec.source !== 'user' || skipBlocked(rec) || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input) || outsideSandbox(input)) return false
-  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome) })
+  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string): void {
@@ -262,7 +262,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const detailCut = rawCommand.length > 4096 || fullDetail.length > 4096 // the gate's cap below keeps head and tail; this flag, not the text, tells the card
   const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome), ...(outside ? { floor: 'force-push' as const } : {}), // floor: Skip, Auto and an always-allow surface never waive it (the gate reads only whether it is set)
+    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome, rec.cwd), ...(outside ? { floor: 'force-push' as const } : {}), // floor: Skip, Auto and an always-allow surface never waive it (the gate reads only whether it is set)
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),

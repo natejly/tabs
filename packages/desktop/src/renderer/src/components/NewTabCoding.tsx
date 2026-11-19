@@ -6,19 +6,38 @@ import { LEVEL_ITEMS, MODE_LABEL } from '../lib/composerMode'
 import { codeApi } from '../plugins/claude-code/api'
 import { askConfirm, Button, Popover, Tip } from '../ui'
 import { Menu, type MenuEntry } from '../ui/Menu'
-import { Combobox, Select } from '../ui/Select'
+import { Combobox } from '../ui/Select'
 import { Icon } from './icons'
+import { ProviderLogo } from './ProviderLogo'
 import type { OpenItem } from '../lib/stage'
 import './modelpicker.css'
 import './newtabcoding.css'
 
 const KEY = 'boathouse.newtab.coding'
 const ADD = '__add__'
+const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
 interface Prefs { repoId?: string; engine?: string; mode?: PermissionStep; models?: Record<string, string> }
 // "Act on its own" is never remembered: every start that wants it asks again, it is not something a stale click carries over.
 const load = (): Prefs => { try { const p = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Prefs; return p.mode === 'act' ? { ...p, mode: undefined } : p } catch { return {} } }
 const keep = (p: Prefs): void => { try { localStorage.setItem(KEY, JSON.stringify(p.mode === 'act' ? { ...p, mode: undefined } : p)) } catch { /* private window: the choices just are not remembered */ } }
 const WORKSPACES = [{ value: 'new', label: 'New worktree' }, { value: 'current', label: 'Current checkout' }]
+
+/** The maker's logo where there is one (Claude, OpenAI for Codex), else the generic code glyph. */
+const EngineMark = ({ id, size }: { id: string; size: number }) => <ProviderLogo model={id === 'claude-code' ? 'claude' : id === 'codex' ? 'openai' : undefined} size={size} fallback={<Icon name="code" size={size} />} />
+
+/** A pick-one in the composer's chip look (28px ghost, 13px): the label names the setting, a menu lists the options. Known option sets stay a select, just a quiet one. */
+function ChipSelect({ label, value, options, onChange, icon, selfNamed }: { label: string; /** The option text already names the setting ("With: nobody"). */ selfNamed?: boolean; value: string; options: { value: string; label: string }[]; onChange(v: string): void; icon: 'folder' | 'user' }) {
+  const [open, setOpen] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
+  const cur = options.find((o) => o.value === value)?.label ?? value
+  const items: MenuEntry[] = options.map((o): MenuEntry => ({ label: o.label, checked: o.value === value, onSelect: () => onChange(o.value) }))
+  return (
+    <>
+      <Button ref={btn} variant="ghost" size="sm" className={`composer-chip ncs-sub-chip${open ? ' on' : ''}`} aria-label={selfNamed ? cur : `${label}: ${cur}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Icon name={icon} size={14} /><span className="truncate">{cur}</span></Button>
+      {open && <Menu anchor={btn} side="bottom" align="start" label={label} items={items} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
 
 /** Engine rail + model list in the chat composer's picker card (modelpicker.css): the rail is the engines, only ready ones can be picked. */
 function EnginePicker({ engines, engine, model, onPick }: { engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; onPick(engine: string, model: string): void }) {
@@ -38,13 +57,13 @@ function EnginePicker({ engines, engine, model, onPick }: { engines: CodeEngineV
     <span className="mp">
       <Tip label={label} side="top">
         <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger composer-chip ncs-engine${open ? ' on' : ''}`} aria-label={`Engine and model: ${label}`} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
-          <Icon name="code" size={14} />
+          <EngineMark id={engine.id} size={14} />
           <span className="ncs-eng truncate">{engine.label}</span>
           <span className="mp-name truncate">{cur?.label ?? 'Default'}</span>
         </Button>
       </Tip>
       {open && (
-        <Popover anchor={trigger} onClose={() => setOpen(false)} side="bottom" align="start" role="dialog" label="Choose an engine and model" className="mp-card">
+        <Popover anchor={trigger} onClose={() => setOpen(false)} side="bottom" align="start" role="dialog" label="Choose an engine and model" className="mp-card ncs-pop">
           <div className="mp-rail" role="group" aria-label="Coding engine">
             {engines.map((e) => (
               <Tip key={e.id} label={e.ready ? e.label : `${e.hint ?? 'Not set up'} Set up in Settings.`} side="right">
@@ -62,7 +81,7 @@ function EnginePicker({ engines, engine, model, onPick }: { engines: CodeEngineV
               {rows.map((m) => (
                 <div key={m.id} role="option" aria-selected={shown.id === engine.id && m.id === model} className="mp-opt" tabIndex={0} onClick={() => pick(shown, m.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(shown, m.id) } }}>
                   <span className={`mp-radio${shown.id === engine.id && m.id === model ? ' on' : ''}`} aria-hidden="true">{shown.id === engine.id && m.id === model && <Icon name="check" size={12} />}</span>
-                  <span className="mp-opt-name">{m.label}</span>{m.isDefault && <span className="mp-def">Default</span>}
+                  <span className="mp-opt-name">{m.label}</span>{m.isDefault && m.label !== 'Default' && <span className="mp-def">Default</span>}
                 </div>
               ))}
               {!rows.length && <p className="mp-none">{shown.ready ? 'No models match.' : 'Not ready.'}</p>}
@@ -112,7 +131,8 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
   useEffect(() => { if (repos && engines) box.current?.focus() }, [repos, engines])
 
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
-  const repo = repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
+  const scratch = prefs.repoId === SCRATCH
+  const repo = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
   const engine = ready.find((e) => e.id === prefs.engine) ?? ready[0]
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
@@ -130,13 +150,13 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
     if (needsActConfirmation(mode, m) && !(await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' }))) return
     set({ mode: m })
   }
-  const can = !!text.trim() && !!repo && !!engine && !busy
+  const can = !!text.trim() && (!!repo || scratch) && !!engine && !busy
   const go = async (confirm = false) => {
-    if (!can || !repo || !engine) return
+    if (!can || (!repo && !scratch) || !engine) return
     setBusy(true); setErr(null)
     try {
-      const r = await codeApi.start({ repoId: repo.id, engine: engine.id, ...(model ? { model } : {}), ...(!engine.decides ? { mode } : {}), workspace, prompt: text.trim(), ...(withBot !== 'none' ? { botId: withBot } : {}), ...(confirm ? { confirm } : {}) })
-      set({ repoId: repo.id, engine: engine.id, mode: engine.decides ? prefs.mode : mode, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
+      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), prompt: text.trim(), ...(withBot !== 'none' ? { botId: withBot } : {}), ...(confirm ? { confirm } : {}) })
+      set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, mode: engine.decides ? prefs.mode : mode, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
@@ -149,17 +169,17 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
       {err && <p className="error-text" role="alert">{err}</p>}
     </div>
   )
-  const projects: { value: string; label: string }[] = [...repos.map((r) => ({ value: r.id, label: r.label })), { value: ADD, label: 'Add a repo…' }]
+  const projects: { value: string; label: string }[] = [{ value: SCRATCH, label: 'Scratch (no project)' }, ...repos.map((r) => ({ value: r.id, label: r.label })), { value: ADD, label: 'Add a repo…' }]
   const bots = agents.filter((a) => a.kind === 'bot' && a.id !== home?.id)
   const lowMem = !!err && /start anyway/.test(err)
   return (
     <div className="ncs" data-testid="ncs" onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); onBack() } }}>
-      <Combobox label="Project" value={repo?.id ?? ''} placeholder={repos.length ? 'Pick a project…' : 'No project yet'} onChange={(v) => (v === ADD ? void addRepo() : set({ repoId: v }))} options={projects} />
+      <Combobox label="Project" value={scratch ? SCRATCH : repo?.id ?? ''} placeholder={repos.length ? 'Pick a project…' : 'No project yet'} onChange={(v) => (v === ADD ? void addRepo() : set({ repoId: v }))} options={projects} />
       <div className="ncs-card">
         <textarea ref={box} aria-label="Coding request" rows={3} value={text} maxLength={50_000} placeholder="What should it build or fix?" disabled={busy}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go() } }} />
-        {engine?.decides && workspace === 'current' && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}
+        {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}
         <div className="ncs-bar">
           {engine && <EnginePicker engines={engines} engine={engine} model={model} onPick={(e, m) => set({ engine: e, models: { ...prefs.models, [e]: m } })} />}
           {engine?.decides
@@ -169,10 +189,10 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
         </div>
       </div>
       <div className="ncs-sub">
-        <Select className="ncs-sel" label="Workspace" value={workspace} onChange={(v) => setWorkspace(v as 'new' | 'current')} options={WORKSPACES} />
-        <Select className="ncs-sel" label="With" value={withBot} onChange={setWithBot} options={[{ value: 'none', label: 'With: nobody' }, ...bots.map((a) => ({ value: a.id, label: `With: ${a.name}` }))]} />
+        {!scratch && <ChipSelect icon="folder" label="Workspace" value={workspace} options={WORKSPACES} onChange={(v) => setWorkspace(v as 'new' | 'current')} />}
+        <ChipSelect icon="user" selfNamed label="With" value={withBot} options={[{ value: 'none', label: 'With: nobody' }, ...bots.map((a) => ({ value: a.id, label: `With: ${a.name}` }))]} onChange={setWithBot} />
       </div>
-      {home && <p className="ncs-home">Approvals follow the mode you picked; cards appear in {home.name}'s chat.</p>}
+      {home && !engine?.decides && <p className="ncs-home">Approvals follow the mode you picked; cards appear in {home.name}'s chat.</p>}
       {err && <p className="error-text ncs-err" role="alert">{err}{lowMem && <> <Button size="sm" onClick={() => void go(true)}>Start anyway</Button></>}</p>}
     </div>
   )
