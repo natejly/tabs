@@ -154,7 +154,7 @@ t('the owner clock: an owner message sets it on the live record; a Bot message d
 
 t('the code tool and status expose the enum values, queue, wait and timeout', async (x) => {
   const [code, status] = ['code', 'code_status'].map((n) => x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === n)!)
-  assert.deepEqual((code.properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'join'])
+  assert.deepEqual((code.properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'join', 'import'])
   assert.equal((code.properties.queue as { type: string }).type, 'boolean')
   assert.deepEqual((status.properties.wait as { enum: string[] }).enum, ['any', 'all'])
   assert.equal(status.readOnly, true)
