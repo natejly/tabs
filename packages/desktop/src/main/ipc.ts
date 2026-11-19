@@ -89,6 +89,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     return { url: serverUrl(), token: serverToken() }
   })
   handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
+  handle('desktop:setViewingCode', (ids) => { state.viewingCode = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
   handle('desktop:setLocalToolPermission', (p) => {
     if (!isPermission(p)) throw new Error('Invalid permission')
