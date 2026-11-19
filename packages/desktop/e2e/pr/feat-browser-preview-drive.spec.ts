@@ -124,6 +124,7 @@ test('a Bot asks to open a dev server (a card), drives it in a Preview tab the o
 
     // b. The card: a port is new reach, so the first open asks.
     b.pause()
+    await showChat(page) // at 900px the chat and the Stage take turns
     await b.start('pv open')
     const card = page.locator('.approval.pending').first()
     await expect(card).toBeVisible({ timeout: 30_000 })
@@ -137,6 +138,7 @@ test('a Bot asks to open a dev server (a card), drives it in a Preview tab the o
     expect(opened[0], 'preview_open returned the tab and the page').toMatch(/^tabId t\d+\nDev app \//)
     const guest = (await guestOf(env, b.id))!
     expect(guest, 'the preview is a webview in the Bot\'s preview-<id> session').toBeTruthy()
+    if ((await page.locator('.chat-stage[data-narrow]').count()) > 0 && (await page.locator('.cs-chat').isVisible())) await page.keyboard.press(`${MOD}+i`) // narrow: the Stage takes the window back
     const tab = page.locator('.bs-tab[data-kind="botweb"]').filter({ hasText: 'Dev app' }) // the refusals above left a blank web tab of its own
     await expect(tab).toHaveCount(1, { timeout: 20_000 })
     await tab.locator('.bs-body').click()
