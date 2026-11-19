@@ -8,6 +8,7 @@ import { forceOrReset } from '../../gateapi.js'
 import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
 import { cap } from '../../util.js'
+import { subOf } from './plan.js'
 import { ask } from './prompts.js'
 import { ownWorktree } from './ship.js'
 import type { Rec } from './store.js'
@@ -189,5 +190,5 @@ export function editsAllowed(rec: { cwd: string; branch?: string; madeWt?: strin
 
 /** Builds the SDK `canUseTool` callback for one session; the decision itself is `ask` (shared with the TUI's PermissionRequest hook). `rec` is the live shared record. */
 export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
-  return (toolName, input, o) => ask(ctx, rec, toolName, input, o.signal, { title: o.title, displayName: o.displayName })
+  return (toolName, input, o) => { const sub = subOf(rec, o.toolUseID, o.agentID); return ask(ctx, rec, toolName, input, o.signal, { title: o.title, displayName: o.displayName, toolUseId: o.toolUseID, ...(sub ? { sub } : {}) }) }
 }
