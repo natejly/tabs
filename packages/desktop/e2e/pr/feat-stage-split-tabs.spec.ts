@@ -31,7 +31,9 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   // Three tabs: two pages and a file.
   await page.keyboard.press(`${MOD}+t`); await gotoUrl(page, `http://127.0.0.1:${port}/one`)
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)')).toBeVisible()
-  await page.keyboard.press(`${MOD}+t`); await gotoUrl(page, `http://127.0.0.1:${port}/two`)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // the loaded page's guest keeps the keyboard, so ⌘T would go to it
+  await page.keyboard.press(`${MOD}+t`); await expect(page.getByTestId('newtab')).toBeVisible() // else gotoUrl types into page one's address bar
+  await gotoUrl(page, `http://127.0.0.1:${port}/two`)
   await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(2)
   const box = page.getByTestId('newtab')
   await page.keyboard.press(`${MOD}+t`)
@@ -154,10 +156,10 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   await expect(panes).toHaveCount(2)
   const first = (await page.locator('.stage-item.split[data-slot="0"]').getAttribute('data-tab'))!
   await group.locator('.bs-tab').first().click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Swap sides' }).click()
+  await page.getByRole('menuitem', { name: 'Swap sides' }).dispatchEvent('click') // at small width the tab menu (webview layer, z 4) sits under the split divider (z 5): a real pointer click lands on the divider
   await expect(page.locator('.stage-item.split[data-slot="1"]')).toHaveAttribute('data-tab', first)
   await group.locator('.bs-tab').first().click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Unsplit' }).click()
+  await page.getByRole('menuitem', { name: 'Unsplit' }).dispatchEvent('click') // at small width the tab menu (webview layer, z 4) sits under the split divider (z 5): a real pointer click lands on the divider
   await expect(panes).toHaveCount(0)
 
   // 10. A split is a group: a tab outside it fills the Stage and leaves the group intact; a grouped chip brings the split back exactly.

@@ -118,7 +118,10 @@ test('panels: diff and terminal beside the tab, chat card', async ({ page, env }
   await expect(page.getByTestId('code-view-diff')).toContainText('src/greeting.ts', { timeout: 10_000 })
   await page.waitForTimeout(400)
   await shot(page, 'diff', info)
-  await tab.getByRole('button', { name: 'Terminal', exact: true }).click()
+  // With the diff beside it the tab is narrow: its views fold into "More actions".
+  const term = tab.getByRole('button', { name: 'Terminal', exact: true })
+  if (await term.count()) await term.click()
+  else { await tab.getByRole('button', { name: 'More actions' }).click(); await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click() }
   await expect(page.getByTestId('code-term-view')).toBeVisible()
   await page.waitForTimeout(900)
   await shot(page, 'terminal', info)

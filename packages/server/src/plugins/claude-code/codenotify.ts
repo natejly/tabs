@@ -1,6 +1,7 @@
 import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyMode, codeNoteText, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { ownerActive } from './ownership.js'
@@ -32,7 +33,7 @@ export function stateOf(s: Rec): State | undefined {
 }
 
 interface Track { base: string | null; /** One pending announcement per kind (or 'none': the state went quiet), so a held ask never blocks a failure. */ timers: Map<string, NodeJS.Timeout>; sent: Map<CodeNoteKind, number> }
-const tracks = new WeakMap<Ctx, Map<string, Track>>()
+const tracks = new CtxWeakMap<Map<string, Track>>()
 
 /**
  * Called on every save of a session. Announces a change of state once: the first sight of a session only records its state (a restart replays old ones),

@@ -136,7 +136,7 @@ test('keys: focus the composer, next and previous session, diff, terminal, tool 
   const tab = page.getByTestId('code-session')
   await expect(frontTitle(page)).toHaveText(`${tag}bravo`, { timeout: 20_000 })
   const press = async (k: string) => { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press(k) } // from nowhere: the front tab takes it
-  const chord = async (k: string) => { await tab.getByRole('button', { name: 'Keyboard shortcuts' }).focus(); await page.keyboard.press(k) } // from inside the tab (a view opened beside may hold the Stage's focus)
+  const chord = async (k: string) => { await tab.getByRole('button', { name: /^(Keyboard shortcuts|More actions)$/ }).focus(); await page.keyboard.press(k) } // from inside the tab (a view opened beside may hold the Stage's focus)
   if (await tab.getByRole('button', { name: 'Take over' }).count()) await tab.getByRole('button', { name: 'Take over' }).click() // the composer is the owner's only while they drive
 
   // `/` focuses the message box (from nowhere), never while typing in it.

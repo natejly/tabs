@@ -39,7 +39,7 @@ test('PDFs go to the attachments hook as native documents only when the model\'s
     owner.attachments = async (c, refs, caps) => (seen.push(caps.documents), orig(c, refs, caps))
     for (const model of ['anthropic:claude-sonnet-5-5', 'openai:gpt-6.1-sol', 'fireworks:accounts/x/models/y', 'local:z', 'acme:m', 'claude-cli:claude-sonnet-5-5']) {
       ctx.agents.update(main.id, { model })
-      await (ctx.loop as any).attachmentContent({ agent: ctx.agents.get(main.id) }, [{ id: 'nope', name: 'f.pdf' }])
+      await (ctx.loop as any).attachmentContent(ctx.agents.get(main.id), [{ id: 'nope', name: 'f.pdf' }])
     }
     assert.deepEqual(seen, [true, false, false, false, false, false])
   } finally { cleanup() }
