@@ -33,7 +33,7 @@ export function PickOverlay({ guestId, onPick, onCancel }: { guestId: number; on
   }, [onCancel])
   return (
     <div ref={box} className="pick-layer" tabIndex={-1} role="application" aria-label="Pick an element on the page. Press Escape to cancel."
-      onPointerMove={(e) => { at.current = rel(e); look() }} onPointerLeave={() => { at.current = null; setHit(null) }}
+      onPointerMove={(e) => { if (document.activeElement !== box.current) box.current?.focus(); at.current = rel(e); look() }} onPointerLeave={() => { at.current = null; setHit(null) }}
       onWheel={(e) => { const p = rel(e); window.desktop.web?.pickWheel(guestId, p.x, p.y, e.deltaX, e.deltaY); setTimeout(look, 120) }}
       onContextMenu={(e) => e.preventDefault()}
       onClick={(e) => {
