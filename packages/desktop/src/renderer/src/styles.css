@@ -1656,6 +1656,8 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .mermaid-wait, .mermaid-err { padding: var(--s-2) var(--s-3); margin: 0; }
 .md .katex-display { overflow-x: auto; overflow-y: hidden; margin: var(--s-3) 0; padding-block: .2em; } /* overflow-y:hidden clips tall glyphs without the padding */
 .md .katex { overflow-wrap: normal; } /* .assistant's `anywhere` must not break a formula */
+.md .katex { letter-spacing: normal; font-variant-numeric: normal; text-transform: none; } /* KaTeX positions glyphs from its own font metrics; inherited chat typography must not shift them */
+.entry-row:has(.katex) { content-visibility: visible; } /* content-visibility:auto paints inside the row box; a tall fraction or superscript overshoots the line box and was cut there (chat-only: the doc viewer has no entry-row) */
 .md.streaming .katex-error { color: var(--text-3) !important; } /* a half-written formula shouldn't flash red; KaTeX sets the colour inline */
 
 /* Google accounts: color names -> tokens that read on both themes */
