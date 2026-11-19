@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import * as B from '../boathouse-browser/session.js'
-import { take } from '../boathouse-browser/control.js'
+import { controlFor, ownerInput, take } from '../boathouse-browser/control.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { ALLOWED, closeBrowserMcp, isLoopbackOrigin, MCP_TOOL, strictCard, writeMcpConfig } from './browsermcp.js'
 import { claudeArgs } from './interactive.js'
@@ -630,5 +630,76 @@ test('leak check: a secret-shaped value in a navigate or tab_new URL cards even 
       x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await p, /declined/)
       assert.ok(!x.log.some((l) => l.includes('sk-abcdef')), 'the leaking URL was never opened')
     }
+  } finally { await x.done() }
+})
+
+// ---- shared tabs (#1091): holds on the session's tab ----
+
+const dispatched = (log: string[], from: number): string[] => log.slice(from).filter((l) => /^(Input\.|Page\.navigate)/.test(l))
+
+test('owner soft hold: a session act (click, type, key, scroll, navigate) is refused with the soft-hold sentence and nothing is dispatched; read_page works; after the hold lapses the act runs', async () => {
+  const x = await rig()
+  try {
+    let now = 1_000_000; controlFor(x.ctx).now = () => now
+    const c = await x.client(0)
+    assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false)
+    const mine = [...x.tabs.keys()].find((k) => !['t1', 'o9'].includes(k))!
+    ownerInput(x.ctx, x.bot.id, mine) // the owner clicks or types in the session's tab
+    const rp = await x.call(c, { action: 'read_page' }) // reads still work (and give a snapshot that is valid for this hold)
+    assert.equal(rp.isError, false, rp.text); assert.match(rp.text, /\[e1\] link/)
+    const snap = /snapshotId: (\S+)/.exec(rp.text)![1]!
+    const before = x.log.length
+    for (const a of [{ action: 'click', ref: 'e1', snapshotId: snap }, { action: 'type', ref: 'e1', snapshotId: snap, text: 'x' }, { action: 'key', keys: 'Tab' }, { action: 'scroll', direction: 'down' }, { action: 'navigate', url: OK + 'more' }]) {
+      const r = await x.call(c, a)
+      assert.match(r.text, /owner is using this tab right now/, `${a.action}: ${r.text}`)
+    }
+    assert.deepEqual(dispatched(x.log, before), [], 'nothing was dispatched')
+    assert.equal(x.pending().length, 0)
+    now += 5000 // the hold lapses (4 s after the last owner input)
+    const rp2 = await x.call(c, { action: 'read_page' }) // fresh snapshot after the epoch moved
+    const k = await x.call(c, { action: 'key', keys: 'Tab' })
+    assert.doesNotMatch(k.text, /owner is using/); assert.equal(k.isError, false, k.text)
+    assert.ok(dispatched(x.log, before).some((l) => l.startsWith('Input.')), 'the act ran')
+    assert.equal(rp2.isError, false)
+  } finally { await x.done() }
+})
+
+test('explicit Take over: a session\'s acts and reads of that tab are refused', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false)
+    const mine = [...x.tabs.keys()].find((k) => !['t1', 'o9'].includes(k))!
+    take(x.ctx, x.bot.id, mine)
+    const before = x.log.length
+    for (const a of [{ action: 'scroll', direction: 'down' }, { action: 'key', keys: 'Tab' }, { action: 'navigate', url: OK + 'more' }, { action: 'read_page' }, { action: 'get_text' }, { action: 'screenshot' }]) {
+      const r = await x.call(c, a)
+      assert.match(r.text, /owner is using the browser right now/, `${a.action}: ${r.text}`)
+    }
+    assert.ok(!x.log.slice(before).some((l) => /^(Input\.|Page\.navigate|Accessibility\.|Page\.captureScreenshot)/.test(l)), 'nothing was dispatched or read')
+  } finally { await x.done() }
+})
+
+test('no tabId: a session call resolves to one of the session\'s tabs or is refused, never to the Bot\'s first tab', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    // a session with no tab yet: every page call is refused (navigate opens its own tab)
+    for (const a of [{ action: 'read_page' }, { action: 'get_text' }, { action: 'screenshot' }, { action: 'scroll', direction: 'down' }, { action: 'key', keys: 'Tab' }]) errs(await x.call(c, a), /no tab yet/)
+    assert.deepEqual(x.log.filter((l) => /^(Runtime\.evaluate|Accessibility\.|Page\.captureScreenshot|Input\.)/.test(l)), [], 'the Bot\'s first tab (t1) was never touched')
+    // its tab goes away (the owner closes it): the tab list's first entry is the Bot's t1, and the call still does not fall back to it
+    assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false)
+    const mine = [...x.tabs.keys()].find((k) => !['t1', 'o9'].includes(k))!
+    x.tabs.delete(mine)
+    const before = x.log.length
+    for (const a of [{ action: 'read_page' }, { action: 'get_text' }, { action: 'scroll', direction: 'down' }]) errs(await x.call(c, a), /no tab yet/)
+    assert.ok(![...x.log.slice(before)].some((l) => /^(Runtime\.evaluate|Accessibility\.|Input\.)/.test(l)), 'nothing reached t1')
+    // a lookup failure on the way: the call names its own (now missing) tab and the browser says so; it never falls back
+    assert.equal((await x.call(c, { action: 'navigate', url: OK + 'again' })).isError, false)
+    const own2 = [...x.tabs.keys()].find((k) => !['t1', 'o9'].includes(k))!
+    x.tabs.delete(own2); x.setFail()
+    const b2 = x.log.length
+    errs(await x.call(c, { action: 'get_text' }), /No such tab|no tab yet/)
+    assert.ok(!x.log.slice(b2).some((l) => /^Runtime\.evaluate/.test(l)))
   } finally { await x.done() }
 })
