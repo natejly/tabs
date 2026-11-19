@@ -65,7 +65,7 @@ test('adopt then resume hands the SDK the native id', async () => {
   try {
     claude(ID1, repo, turn(repo, 'hello', 'hi'))
     const { session } = await adopt(ctx, { engine: 'claude-code', id: ID1, repo: 'r1', agentId })
-    await resume(ctx, session.id, 'carry on')
+    await resume(ctx, session.id, 'carry on', undefined, undefined, { from: 'owner' })
     await waitFor(() => fake.fakes.length === 1)
     assert.equal((fake.fakes[0]!.options as { resume?: string }).resume, ID1)
   } finally { await stop(ctx, sessions(ctx).list()[0]?.id ?? '').catch(() => {}); fake.restore(); cleanup() }
@@ -196,7 +196,7 @@ test('the first resume forks (SDK forkSession), the new id is kept, the flag is 
   try {
     claude(ID1, repo, turn(repo, 'hello', 'hi'))
     const { session } = await adopt(ctx, { engine: 'claude-code', id: ID1, repo: 'r1', agentId })
-    await resume(ctx, session.id, 'carry on')
+    await resume(ctx, session.id, 'carry on', undefined, undefined, { from: 'owner' })
     await waitFor(() => fake.fakes.length === 1)
     assert.deepEqual([(fake.fakes[0]!.options as { resume?: string }).resume, (fake.fakes[0]!.options as { forkSession?: boolean }).forkSession], [ID1, true])
     await waitFor(() => sessions(ctx).get(session.id)?.sdkSessionId === 'forked-111111')
@@ -204,7 +204,7 @@ test('the first resume forks (SDK forkSession), the new id is kept, the flag is 
     assert.equal((await listFor(ctx, 'r1')).sessions[0]!.adopted, session.id) // still adopted under the original id
     assert.equal((await adopt(ctx, { engine: 'claude-code', id: ID1, repo: 'r1', agentId })).already, true)
     await stop(ctx, session.id); await waitFor(() => !sessions(ctx).get(session.id)!.live)
-    await resume(ctx, session.id, 'again')
+    await resume(ctx, session.id, 'again', undefined, undefined, { from: 'owner' })
     await waitFor(() => fake.fakes.length === 2)
     assert.deepEqual([(fake.fakes[1]!.options as { resume?: string }).resume, (fake.fakes[1]!.options as { forkSession?: boolean }).forkSession], ['forked-111111', undefined])
   } finally { await stop(ctx, sessions(ctx).list()[0]?.id ?? '').catch(() => {}); fake.restore(); cleanup() }

@@ -21,7 +21,7 @@ export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin 
 /** lastText is kept to 16 KB for the Bot (code_status); the UI keeps its 2 KB. */
 export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), control: controlOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
 
-export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: false }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
 export const MAX_SESSIONS = 4
 /** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
@@ -59,8 +59,11 @@ const valid = (raw: unknown): Record<string, unknown> => {
   }
   return out
 }
+/** Marks a config row saved since structured became the default: only then is its `interactive` an owner choice. */
+const INTERACTIVE_V = 2
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
-  const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
+  const { id: _id, interactiveV, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string; interactiveV?: number }
+  if (interactiveV !== INTERACTIVE_V) delete c.interactive // saved while Live CLI was the default (and so persisted on every save): structured is the default now, an old value is not a choice
   return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), repos: (c.repos ?? []).map((r) => ({ ...r, permissionMode: r.permissionMode === 'edits' ? 'edits' as const : 'ask' as const })), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
 }
 /** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
@@ -74,7 +77,7 @@ const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
   return m
 }
 export const saveConfig = (ctx: Ctx, c: CodeConfig): void => {
-  configs(ctx).put({ ...c, id: 'main' }) // the collection stays authoritative for rollback builds
+  configs(ctx).put({ ...c, id: 'main', interactiveV: INTERACTIVE_V } as CodeConfig & { id: string }) // the collection stays authoritative for rollback builds
   ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } }, 'owner')
   kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
 }

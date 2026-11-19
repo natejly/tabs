@@ -219,7 +219,7 @@ t('start posts a card, follows the script, collects files and cost', (root) => [
   assert.deepEqual(s.tokens, { input: 1000, output: 200, cacheRead: 50, cacheWrite: 10 })
   assert.equal(s.lastText, 'Hello there')
   assert.equal(s.step, undefined)
-  assert.deepEqual(x.kinds(id), ['status', 'text', 'tool_use', 'tool_result', 'tool_use', 'tool_use', 'result', 'status'])
+  assert.deepEqual(x.kinds(id), ['note', 'status', 'text', 'tool_use', 'tool_result', 'tool_use', 'tool_use', 'result', 'status'])
   assert.deepEqual(s.files, ['src/a.ts', 'src/b.ts', 'src/c.ts']) // Read does not count
   assert.equal((x.ctx.tx.get(card!)!.body as unknown as { data: { costUsd: number } }).data.costUsd, 0.5)
   const rows = x.ctx.db.prepare("SELECT agent_id, model, input, output, cache_read, cache_write FROM usage WHERE source='claude-code'").all()
@@ -374,7 +374,7 @@ t('the logged message says who sent it: the owner by default, a Bot or the syste
   await steer(x.ctx, id, 'from a bot', 'now', undefined, undefined, { from: 'bot', botId: 'b1' })
   await steer(x.ctx, id, 'from the relay', 'now', undefined, undefined, { from: 'system' })
   const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot|Relay)/.test(e.text)) as Extract<ReturnType<typeof events>[number], { kind: 'note' }>[]
-  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Owner: from the owner', 'owner', undefined], ['Bot: from a bot', 'bot', 'b1'], ['Relay: from the relay', 'system', undefined]])
+  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Bot: do it', 'bot', x.agentId], ['Owner: from the owner', 'owner', undefined], ['Bot: from a bot', 'bot', 'b1'], ['Relay: from the relay', 'system', undefined]])
 })
 
 t('steer pushes a user message with priority; steering an idle session runs it again', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
@@ -443,7 +443,7 @@ t('resume passes the sdk session id and the same cwd; the first message is Conti
   assert.equal(x.get(id).live, true)
   assert.equal(x.get(id).state, 'running')
   await stop(x.ctx, id)
-  await resume(x.ctx, id, 'carry on with tests')
+  await resume(x.ctx, id, 'carry on with tests', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.fakes[2]!.pushed.length === 1)
   assert.equal(x.fakes[2]!.pushed[0]!.message.content, 'carry on with tests')
   assert.equal(x.fakes[0]!.options.resume, undefined)
@@ -838,7 +838,7 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   // E17: deny rules ride in the --settings file; a denied tool cannot be re-allowed by repo settings
   const deny = (cfg as unknown as { permissions: { deny: string[] } }).permissions.deny
   for (const need of ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']) assert.ok(deny.includes(need), need)
-  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure'])
+  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure'])
   assert.equal(x.get(id).step, 'Starting')
   p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
   await waitFor(() => x.get(id).step === 'Thinking')
@@ -1515,7 +1515,7 @@ t('stop() then resume at once: the late measure merges its facts and cannot writ
   const id = await x.start()
   await idle(x, id)
   void stop(x.ctx, id) // starts the unawaited measure, which reads the record before its git await
-  assert.equal(await resume(x.ctx, id, 'more'), undefined)
+  assert.equal(await resume(x.ctx, id, 'more', undefined, undefined, { from: 'owner' }), undefined)
   await settled(id)
   assert.equal(x.get(id).state, 'running', 'the late measure must not write the stopped copy back')
   assert.equal(x.get(id).live, true)
@@ -1582,4 +1582,134 @@ t('steer now then a real error_during_execution and nothing after: the failure i
     assert.equal(x.get(id).state, 'idle')
     assert.match(x.get(id).error ?? '', /the model call failed/)
   } finally { timing.steerGraceMs = old }
+})
+
+// ---- tab sync: structured by default, interactive sessions keep the rendered record in step ----
+test('the default mode is structured (no pty); Live CLI is an explicit choice, and a pre-change saved value is not one', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    assert.equal(config(ctx).interactive, false)
+    ctx.store<Record<string, unknown>>('claude_code_config').put({ id: 'main', repos: [], interactive: true }) // saved while Live was the default
+    assert.equal(config(ctx).interactive, false)
+    saveConfig(ctx, { ...config(ctx), interactive: true })
+    assert.equal(config(ctx).interactive, true)
+  } finally { cleanup() }
+})
+
+t('structured: the first prompt is the owner row, init moves Starting to Thinking, cost comes from the result', [[init(), say('Hi.'), done({ cost: 0.12 })]], async (x) => {
+  const id = await x.start({ prompt: 'say hi' })
+  await idle(x, id)
+  const ev = events(x.ctx, id, 0, 100)
+  const first = ev.find((e) => e.kind === 'note')!
+  assert.deepEqual([first.kind === 'note' && first.text, first.kind === 'note' && first.from], ['Owner: say hi', 'owner'])
+  assert.equal(x.get(id).costUsd, 0.12)
+  assert.ok(ev.some((e) => e.kind === 'text' && e.text === 'Hi.'))
+})
+
+const rowsOf = (x: H, id: string) => events(x.ctx, id, 0, 200).flatMap((e) => (e.kind === 'note' && e.from ? [`${e.from}${e.botId ? `:${e.botId}` : ''}|${e.text}`] : []))
+const settle = () => new Promise((r) => setTimeout(r, 80))
+
+ti('interactive: only an exact match of what Boathouse typed keeps its sender; anything else is "Typed in terminal", never the owner', async (x, pty) => {
+  const id = await x.start({ prompt: 'first brief', origin: 'agent' })
+  const p = pty()
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'first brief' }) // Boathouse's own argv prompt
+  await steer(x.ctx, id, 'from the tab and more words', 'now', undefined, undefined, { from: 'bot', botId: 'b1' })
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'from the tab' }) // a prefix of it: typed in the TUI, not that send
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: '   ' }) // empty matches nothing
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'from  the tab and more\nwords' }) // whitespace-normalised equality is the one match
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'hello' })
+  await waitFor(() => rowsOf(x, id).length >= 4)
+  await settle()
+  assert.deepEqual(rowsOf(x, id), ['bot:' + x.agentId + '|Bot: first brief', 'bot:b1|Bot: from the tab and more words', 'terminal|Terminal: from the tab', 'terminal|Terminal: hello'])
+})
+
+ti('interactive: queued sends that the TUI joins into one prompt keep their senders; Stop drops what never arrived', async (x, pty) => {
+  const id = await x.start({ prompt: 'brief', origin: 'user' })
+  const p = pty()
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'brief' })
+  await steer(x.ctx, id, 'one')
+  await steer(x.ctx, id, 'two')
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'one\ntwo' })
+  await steer(x.ctx, id, 'lost')
+  x.h.now += 10
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
+  await idle(x, id)
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'lost' }) // sent during the turn, submitted after it ended: still ours
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'lost' }) // a second one is not
+  await waitFor(() => rowsOf(x, id).some((r) => r.startsWith('terminal')))
+  assert.deepEqual(rowsOf(x, id).filter((r) => r.startsWith('terminal')), ['terminal|Terminal: lost'])
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'again' })
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).turns === 2)
+  x.h.now += 10
+  await steer(x.ctx, id, 'stale') // typed before the next turn began and never arrived
+  x.h.now += 10
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'new turn' })
+  x.h.now += 10
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'stale' })
+  await waitFor(() => rowsOf(x, id).filter((r) => r.startsWith('terminal')).length === 3)
+  assert.deepEqual(rowsOf(x, id).filter((r) => r.startsWith('terminal')).slice(1), ['terminal|Terminal: new turn', 'terminal|Terminal: stale'])
+})
+
+ti('interactive: the first prompt of a resume is labelled by who resumed it, not by the session', async (x) => {
+  const id = await x.start({ prompt: 'brief' })
+  const s = x.get(id)
+  s.sdkSessionId = 'sdk-1'
+  for (const [by, want] of [[{ from: 'bot', botId: 'bot-B' }, `bot:bot-B|Bot: from B`], [{ from: 'owner' }, 'owner|Owner: from owner'], [{ from: 'system' }, 'system|Relay: relayed']] as const) {
+    await stop(x.ctx, id)
+    await resume(x.ctx, id, want.split(': ')[1]!, undefined, undefined, by)
+    assert.equal(rowsOf(x, id).at(-1), want)
+  }
+  const n = rowsOf(x, id).length
+  await stop(x.ctx, id)
+  await resume(x.ctx, id) // the card's Resume: the stored brief again, no row
+  assert.equal(rowsOf(x, id).length, n)
+})
+
+ti('interactive: a status line is not progress; tool rows show output, not JSON, and no file contents; Stop ends open rows; failures are errors', async (x, pty) => {
+  const id = await x.start()
+  const p = pty()
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  const at = x.h.now
+  x.h.now += 5000
+  p.hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 0.2 } } })
+  await waitFor(() => x.get(id).costUsd === 0.2)
+  assert.equal((x.get(id) as { stderrTail?: string }).stderrTail ?? '', '') // nothing else moved
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'b', tool_input: { command: 'ls' } })
+  p.hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'b', tool_response: { stdout: 'a.txt', stderr: 'warn', interrupted: false } })
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_use_id: 'w', tool_input: { file_path: 'x.ts', content: 'SECRET BODY' } })
+  p.hook({ hook_event_name: 'PostToolUseFailure', tool_name: 'Write', tool_use_id: 'w', error: 'denied' })
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'z', tool_input: { command: 'rm x' } })
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'ok' })
+  await idle(x, id)
+  const ev = events(x.ctx, id, 0, 200)
+  assert.ok(at < x.h.now)
+  const res = (u: string) => ev.find((e) => e.kind === 'tool_result' && e.toolUseId === u) as Extract<(typeof ev)[number], { kind: 'tool_result' }>
+  assert.deepEqual([res('b').tail, res('b').isError], ['a.txt\nwarn', false])
+  assert.equal(res('w').isError, true)
+  assert.deepEqual([res('z').tail, res('z').isError], ['Did not finish', true])
+  assert.ok(!JSON.stringify(ev).includes('SECRET BODY'))
+})
+
+ti('interactive: the status line feeds the cost; Stop texts are separate events; tools get rows', async (x, pty) => {
+  const id = await x.start()
+  const p = pty()
+  const cfg = JSON.parse(fs.readFileSync(p.argv[p.argv.indexOf('--settings') + 1]!, 'utf8')) as { statusLine?: { type: string; command: string } }
+  assert.equal(cfg.statusLine?.type, 'command')
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  p.hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 0.37 } } })
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'tu1', tool_input: { command: 'ls' } })
+  p.hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'tu1', tool_response: { stdout: 'a', is_error: false } })
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'One.' })
+  await idle(x, id)
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'again' })
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'Two.' })
+  await waitFor(() => events(x.ctx, id, 0, 100).filter((e) => e.kind === 'text').length === 2)
+  assert.equal(x.get(id).costUsd, 0.37)
+  const ev = events(x.ctx, id, 0, 100)
+  assert.deepEqual(ev.flatMap((e) => (e.kind === 'text' ? [e.text] : [])), ['One.', 'Two.'])
+  assert.ok(ev.some((e) => e.kind === 'tool_use' && e.id === 'tu1') && ev.some((e) => e.kind === 'tool_result' && e.toolUseId === 'tu1'))
 })
