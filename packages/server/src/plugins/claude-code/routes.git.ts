@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { type CodeForge, type CodeResult, type CodeShip } from '@boathouse/protocol'
+import { SCRATCH_WHY, type CodeForge, type CodeResult, type CodeShip } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -81,6 +81,8 @@ export interface CodeGitView {
   working: boolean
   /** Git hooks run on these commits and pushes (the repo's opt-in). */
   hooks: boolean
+  /** A scratch session: no push or PR, ever (the tab shows Turn into project instead). */
+  scratch?: true
   /** Why each action is not possible now, in plain words. Absent = the button works. */
   can: { commit?: string; push?: string; pr?: string }
   next: 'commit' | 'push' | 'pr' | 'view' | null
@@ -119,7 +121,7 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   const base = baseName(s.ship?.base ?? s.result?.base ?? repo?.base)
   const hooks = repo?.gitHooks === true
   const working = !!s.live && s.state === 'running'
-  const head = { ...(s.branch ? { branch: s.branch } : {}), base, forge: { kind: forge.kind, label: forge.label, noun: forge.noun }, working, hooks }
+  const head = { ...(s.branch ? { branch: s.branch } : {}), base, forge: { kind: forge.kind, label: forge.label, noun: forge.noun }, working, hooks, ...(s.scratch ? { scratch: true as const } : {}) }
   const none = (reason: string): { view: CodeGitView; ship: CodeShip } => ({ view: { ...head, dirty: false, changed: [], changedCount: 0, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: reason, push: reason, pr: reason }, next: null }, ship })
   if (!fs.existsSync(s.cwd)) return none('The working folder is gone.')
   const now = await og(s.cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).then((x) => x.trim(), () => undefined)
@@ -157,8 +159,9 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   can.commit = gate ?? (all.length > MAX_FILES ? `${all.length} changed files: too many to review here. Commit from a terminal.` : dirty ? undefined : 'Nothing to commit.')
   can.push = gate ?? split ?? (ship.mode !== 'pr' ? `${ship.why ?? 'Pushing is not possible here'}.` : behind > 0 ? `Behind origin/${branch} by ${behind} commit${behind === 1 ? '' : 's'}. Pull or rebase first.` : pushed ? 'Nothing to push: origin has everything committed.' : ahead === 0 ? 'Nothing to push: no commits on this branch yet.' : undefined)
   can.pr = prot ?? (ship.mode !== 'pr' ? `${ship.why ?? `A ${forge.noun} cannot be opened here`}.` : !pushed ? (dirty && ahead === 0 ? 'Commit and push first.' : 'Push the branch first.') : pr?.state === 'open' ? `${forge.noun[0]!.toUpperCase()}${forge.noun.slice(1)} #${pr.number} is already open.` : pr?.state === 'merged' ? `${forge.noun[0]!.toUpperCase()}${forge.noun.slice(1)} #${pr.number} was merged.` : undefined)
+  if (s.scratch) { can.push = can.pr = `${SCRATCH_WHY}.` } // measured from the record, never from the folder: nothing here can push, whatever remote a worker adds
   for (const k of ['commit', 'push', 'pr'] as const) if (can[k] === undefined) delete can[k]
-  const next: CodeGitView['next'] = pr && !prot ? 'view' : !can.commit ? 'commit' : !can.push ? 'push' : !can.pr ? 'pr' : null
+  const next: CodeGitView['next'] = s.scratch ? (!can.commit ? 'commit' : null) : pr && !prot ? 'view' : !can.commit ? 'commit' : !can.push ? 'push' : !can.pr ? 'pr' : null
   return { view: { ...head, branch, dirty, changed: files, changedCount: all.length, upstream, ahead, behind, pushed, ...(commitsAhead !== undefined ? { commitsAhead } : {}), ...(pr ? { pr } : {}), ...(s.result?.prNote ? { prNote: s.result.prNote } : {}), can, next }, ship }
 }
 
