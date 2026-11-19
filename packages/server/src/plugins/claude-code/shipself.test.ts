@@ -251,3 +251,40 @@ h('M2: a session that is not in its own task worktree is never auto-committed (t
   assert.match(await x.finish(rec), /not a task worktree Boathouse made.*Commit from the Git tab/)
   assert.equal(x.fix.g(x.fix.repo, 'log', '--oneline').trim().split('\n').length, 1)
 })
+
+h('follow-up: a secret already committed on the branch stops the push (the committed diff is scanned), nothing is pushed', async (x) => {
+  const s = x.task('cx-old', { file: 'docs/n.md', content: 'AKIAIOSFODNN7EXAMPLE\n' })
+  x.fix.g(s.cwd, 'add', '.'); x.fix.g(s.cwd, 'commit', '-q', '-m', 'worker commit') // committed before the finish: the tree is clean now
+  const out = await x.finish(s)
+  assert.match(out, /Not finished: 1 file in the branch's commits looks like secrets or contain a key, token or password: docs\/n\.md\. Nothing was pushed/)
+  assert.doesNotMatch(x.remote(), /cx-old/); assert.equal(creates(x).length, 0)
+})
+
+h('follow-up: a secret-named file in an earlier commit stops the push', async (x) => {
+  const s = x.task('cx-oldname', { file: 'deploy/.env', content: 'A=1\n' })
+  x.fix.g(s.cwd, 'add', '-f', '.'); x.fix.g(s.cwd, 'commit', '-q', '-m', 'oops')
+  assert.match(await x.finish(s), /in the branch's commits/)
+  assert.doesNotMatch(x.remote(), /cx-oldname/)
+})
+
+h('follow-up: UTF-16 files with a BOM are decoded before the scan (LE and BE)', async (x) => {
+  const tok = 'aws_access_key_id = AKIAIOSFODNN7EXAMPLE\n'
+  const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(tok, 'utf16le')])
+  const be = Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(tok, 'utf16le').swap16()])
+  for (const [n, b] of [['u1', le], ['u2', be]] as const) {
+    const s = x.task(`cx-${n}`, { file: 'ok.txt', content: 'fine\n' })
+    fs.writeFileSync(path.join(s.cwd, 'notes.txt'), b)
+    assert.match(await x.finish(s), /1 file contains text that looks like a key, token or password: notes\.txt/, n)
+    stoppedClean(x, s, `cx-${n}`)
+  }
+})
+
+test('follow-up: scheme://user:pass@ credentials are redacted for any scheme, in redactSecrets and scrubExtra', async () => {
+  const { redactSecrets } = await import('../../redact.js')
+  const { scrubExtra } = await import('./scrub.js')
+  for (const u of ['postgres://admin:hunter2pass@db.internal/app', 'redis://u:p4ssw0rd@10.0.0.1:6379', 'amqp://guest:guestpw@mq/', 'https://u:tokenvalue@example.com/x']) {
+    assert.doesNotMatch(redactSecrets(`url ${u}`), /hunter2pass|p4ssw0rd|guestpw|tokenvalue/, u)
+    assert.doesNotMatch(scrubExtra(`url ${u}`), /hunter2pass|p4ssw0rd|guestpw|tokenvalue/, u)
+  }
+  assert.equal(redactSecrets('see https://example.com/path and mailto:a@b.c'), 'see https://example.com/path and mailto:a@b.c')
+})
