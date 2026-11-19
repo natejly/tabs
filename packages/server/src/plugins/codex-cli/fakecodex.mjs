@@ -25,6 +25,7 @@ const ask = (method, params) => new Promise((resolve) => { const id = nextId++; 
 let thread = ''
 let badMcp = process.env.FAKE_CODEX_BADMCP // a name Codex refuses an `enabled` override for, once
 let rawOn = false
+let mcp // the `boathouse` MCP server entry of the thread's config (the session's browser host), as Codex would connect to it
 let cwd = process.cwd()
 let turn = null // { id, child?, interrupted }
 const marker = path.join(process.env.CODEX_HOME ?? '/nonexistent', 'fake-auth') // a login in this home (or a test seeding it) wins over the env default
@@ -59,6 +60,39 @@ async function runTurn(text) {
     const r = await ask('item/tool/requestUserInput', { ...base, itemId: mcp ? `mcp-${t.id}` : `q-${t.id}`, isBlocking: !/NONBLOCK/.test(w), autoResolutionMs: null, questions: q })
     log({ answers: r.answers })
     msg('m1', `Got ${JSON.stringify(r.answers)}`); usage(); return done('completed')
+  }
+  const br = /\bBROWSE:[ \t]*(\S+)([^\n]*)/.exec(text)
+  if (br) { // a call to the session's browser tool. Flags: NOASK (calls without asking), SERVER=x / TOOL=y (the names the approval announces), SELF (answers its own approval)
+    const fl = br[2], server = /\bSERVER=(\S+)/.exec(fl)?.[1] ?? 'boathouse', tool = /\bTOOL=(\S+)/.exec(fl)?.[1] ?? 'boathouse_browser'
+    if (!/\bNOITEM\b/.test(fl)) note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'mcpToolCall', id: `mcp-${t.id}`, server, tool, status: 'inProgress', arguments: { action: 'navigate', url: br[1] } } })
+    let answer = 'Allow'
+    if (/\bELICIT\b/.test(fl)) { // the elicitation form of the same question (mcpServer/elicitation/request)
+      const r = await ask('mcpServer/elicitation/request', { ...base, serverName: server, mode: 'form', message: `Allow the ${server} MCP server to run tool "${tool}"?`, _meta: {}, requestedSchema: { type: 'object', properties: {} } })
+      answer = r.action === 'accept' ? 'Allow' : ''
+      log({ mcpAnswer: answer, server, tool, elicit: r.action })
+    } else if (!/\bNOASK\b/.test(fl) && !/\bSELF\b/.test(fl)) {
+      const opt = (l) => ({ label: l, description: '' })
+      const labels = /\bRELABEL\b/.test(fl) ? ['Yes', 'Always yes', 'Cancel'] : ['Allow', 'Allow for this session', "Allow and don't ask me again", 'Cancel'] // RELABEL: no option is exactly "Allow"
+      const r = await ask('item/tool/requestUserInput', { ...base, itemId: `mcp-${t.id}`, isBlocking: true, autoResolutionMs: null, questions: [{ id: `mcp_tool_call_approval_${t.id}`, header: 'Approve app tool call?', question: `Allow the ${server} MCP server to run tool "${tool}"?`, isOther: false, isSecret: false, options: labels.map(opt) }] })
+      answer = r.answers?.[`mcp_tool_call_approval_${t.id}`]?.answers?.[0] ?? ''
+      log({ mcpAnswer: answer, server, tool, answers: r.answers })
+    }
+    if (t.interrupted) return
+    let out = 'not approved'
+    if (answer === 'Allow' && mcp && (server === 'boathouse' && tool === 'boathouse_browser' || /\bNOASK\b/.test(fl))) { // only our own server's tool ever reaches our host
+      try {
+        const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+        const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
+        const c = new Client({ name: 'fakecodex', version: '0' })
+        await c.connect(new StreamableHTTPClientTransport(new URL(mcp.url), { requestInit: { headers: mcp.http_headers } }))
+        const res = await c.callTool({ name: 'boathouse_browser', arguments: { action: 'navigate', url: br[1] } })
+        out = res.content.map((x) => x.text ?? '').join('')
+        log({ mcpResult: out.slice(0, 200), isError: !!res.isError })
+        await c.close()
+      } catch (e) { out = `mcp failed: ${e.message}`; log({ mcpFailed: e.message }) }
+    }
+    note('item/completed', { ...base, item: { type: 'mcpToolCall', id: `mcp-${t.id}`, server, tool, status: 'completed', arguments: {}, result: { content: [{ type: 'text', text: out }] }, error: null } })
+    msg('m1', `Browsed: ${out.slice(0, 100)}`); usage(); return done('completed')
   }
   const sh = /(SHELL|ESCALATE):[ \t]*(.+)/.exec(text)
   const reason = /REASON:[ \t]*(.+)/.exec(text)?.[1].trim() ?? null
@@ -125,6 +159,7 @@ async function handle(m) {
       if (m.method !== 'thread/start' && p.threadId === 'thr-gone') return send({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id thr-gone' } }) // a thread Codex no longer has
       thread = m.method === 'thread/resume' ? p.threadId : `thr-${m.method === 'thread/fork' ? 'fork-' : ''}${Date.now().toString(36)}`
       cwd = p.cwd ?? cwd
+      mcp = p.config?.mcp_servers?.boathouse
       rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
       log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, permissions: p.permissions, model: p.model, cwd, rawEvents: rawOn, config: p.config, disabled, tmpdir: process.env.TMPDIR } })
       reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' }, activePermissionProfile: process.env.FAKE_CODEX_PROFILE === 'none' ? null : { id: process.env.FAKE_CODEX_PROFILE ?? p.permissions ?? ':workspace', extends: null } })
