@@ -1,17 +1,18 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
-import { SURFACE_TITLES, type AuthorizedBy } from '@boathouse/protocol'
+import { engineLabel, SURFACE_TITLES, type AuthorizedBy } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { auditView, dangerHit, skipFloor } from '../../gateapi.js'
-import { buildPresentation } from '../../present.js'
+import { auditView, dangerHit, EXPIRED_REASON, skipFloor } from '../../gateapi.js'
+import { buildPresentation, sanitizeText } from '../../present.js'
 import { toolSurface, type TurnState } from '../../tools/types.js'
 import { cap, errMsg, uid } from '../../util.js'
 import { errResult, park, startMcpHost, type McpHost, type McpResult } from '../claude-plan/mcphost.js'
 import { ownerCtx } from '../scope.js'
 import { engineFor } from './engines.js'
 import { targetFor } from './perms.js'
+import { trackSessionCard } from './prompts.js'
 import { HALTED, liveRec, save } from './runner.js'
 import type { Rec } from './store.js'
 
@@ -22,9 +23,9 @@ import type { Rec } from './store.js'
  */
 export const SERVER = 'boathouse'
 const ID = 'boathouse-browser', NAME = 'boathouse_browser' // the browser plugin and its tool (tool.ts); literals here, and its modules load lazily below: a static import makes a cycle through runner.ts
-type Mods = { B: typeof import('../boathouse-browser/session.js'); browserTool: typeof import('../boathouse-browser/tool.js').browserTool; release: typeof import('../boathouse-browser/control.js').release }
+type Mods = { B: typeof import('../boathouse-browser/session.js'); browserTool: typeof import('../boathouse-browser/tool.js').browserTool; release: typeof import('../boathouse-browser/control.js').release; blocks: typeof import('../boathouse-browser/control.js').blocks }
 let mods: Mods | undefined
-const load = async (): Promise<Mods> => (mods ??= { B: await import('../boathouse-browser/session.js'), browserTool: (await import('../boathouse-browser/tool.js')).browserTool, release: (await import('../boathouse-browser/control.js')).release })
+const load = async (): Promise<Mods> => (mods ??= { B: await import('../boathouse-browser/session.js'), browserTool: (await import('../boathouse-browser/tool.js')).browserTool, release: (await import('../boathouse-browser/control.js')).release, blocks: (await import('../boathouse-browser/control.js')).blocks })
 /** The name the engine's permission flow sees. */
 export const MCP_TOOL = `mcp__${SERVER}__${NAME}`
 /** Plain const so later PRs add `console`, `wait_for`, `preview_open` by name. */
@@ -32,7 +33,7 @@ export const ALLOWED = ['navigate', 'read_page', 'find', 'get_text', 'click', 't
 /** Coding agents never take or hand over the owner's tabs (decision 2026-11-19); refused in the handler even if asked. */
 export const REFUSED = ['handoff', 'take_owner_tab', 'give_tab'] as const
 
-interface Host { host: McpHost; ac: AbortController; tabs: Set<string>; current?: string; turn: TurnState }
+interface Host { host: McpHost; ac: AbortController; botId: string; tabs: Set<string>; current?: string; turn: TurnState }
 const hostsOf = new CtxWeakMap<Map<string, Host>>()
 const hosts = (ctx: Ctx): Map<string, Host> => hostsOf.get(ctx) ?? hostsOf.set(ctx, new Map()).get(ctx)!
 
@@ -53,30 +54,36 @@ const DESCRIPTION = "A browser tab of your own inside the owner's Boathouse app:
 /** Sessions of a live host that must not have a browser: Claude Code's own engine only (other engines are a later PR), and only a Bot that has the browser tool on. */
 export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
   if (engineFor(s) || hosts(ctx).has(s.id) || !botOf(ctx, s)) return
+  if (s.parent?.agentId?.startsWith('outside:') || s.taintSources?.includes('outside-agent')) return // an outside agent's session is untrusted from its first word: no browser
   const m = await load()
-  const h: Partial<Host> = { ac: new AbortController(), tabs: new Set(), turn: { quiet: false, tainted: false, sources: new Set(), chat: new Set(), source: s.source } }
+  const h: Partial<Host> = { ac: new AbortController(), botId: s.agentId, tabs: new Set(), turn: { quiet: false, tainted: false, sources: new Set(), chat: new Set(), source: s.source } }
   let host: McpHost
   try { host = await startMcpHost({ list: () => [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }], call: (p, extra) => (p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, AbortSignal.any([extra.signal, h.ac!.signal])).then(done, (e) => done(errResult(errMsg(e))))) : Promise.resolve(errResult(`Unknown tool "${p.name}"`))) }) } catch { return } // no browser for this session; it runs without
   if (hosts(ctx).has(s.id)) return void host.close() // a second start raced this one
   hosts(ctx).set(s.id, { ...h, host } as Host)
 }
 
-/** The SDK option for a live session's host (empty when it has none). Only this server: the owner's own MCP config is never read (strictMcpConfig stays). */
-export const sdkServers = (ctx: Ctx, id: string): Pick<Options, 'mcpServers'> => { const h = hosts(ctx).get(id); return h ? { mcpServers: { [SERVER]: { type: 'http', url: `http://127.0.0.1:${h.host.port}/mcp`, headers: { Authorization: `Bearer ${h.host.token}` } } } } : {} }
+const serversOf = (h: Host, token: string): NonNullable<Options['mcpServers']> => ({ [SERVER]: { type: 'http', url: `http://127.0.0.1:${h.host.port}/mcp`, headers: { Authorization: `Bearer ${token}` } } })
+/** Claude Code expands this in MCP headers, so the SDK's `--mcp-config <json>` on the claude process's argv never holds the bearer. */
+const TOKEN_VAR = 'BOATHOUSE_MCP_TOKEN'
+/** The SDK options for a live session's host (empty when it has none). Only this server: the owner's own MCP config is never read (strictMcpConfig stays). */
+export const sdkServers = (ctx: Ctx, id: string): Pick<Options, 'mcpServers'> => { const h = hosts(ctx).get(id); return h ? { mcpServers: serversOf(h, '${' + TOKEN_VAR + '}') } : {} }
+/** The bearer goes to the claude process through its environment, named in the header above. */
+export const sdkEnv = (ctx: Ctx, id: string): Record<string, string> => { const h = hosts(ctx).get(id); return h ? { [TOKEN_VAR]: h.host.token } : {} }
 
 const mcpFile = (ctx: Ctx, id: string): string => path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.mcp.json`)
-/** The TUI's `--mcp-config` file (mode 0600, next to the hooks settings file, deleted when the session ends): the bearer never rides in argv. */
+/** The TUI's `--mcp-config` file (mode 0600, next to the hooks settings file, deleted when the session ends): the bearer never rides in argv (the TUI's `env -i` pairs are argv too, so no env route there). */
 export function writeMcpConfig(ctx: Ctx, id: string): string | undefined {
-  const o = sdkServers(ctx, id).mcpServers
-  if (!o) return undefined
+  const h = hosts(ctx).get(id)
+  if (!h) return undefined
   const f = mcpFile(ctx, id)
   fs.mkdirSync(path.dirname(f), { recursive: true })
-  fs.writeFileSync(f, JSON.stringify({ mcpServers: o }), { mode: 0o600 })
+  fs.writeFileSync(f, JSON.stringify({ mcpServers: serversOf(h, h.host.token) }), { mode: 0o600 })
   fs.chmodSync(f, 0o600)
   return f
 }
 
-/** The session ended (stop, idle close, failure, Stop all): the bearer dies, a waiting card is withdrawn, claims are released and the tabs stay as they are for the owner. */
+/** The session ended (stop, idle close, failure, Stop all): the bearer dies, a waiting card is withdrawn, claims are released. Its last-used tab stays for the owner; its other tabs close (they would count against the Bot's cap of 6), except one the owner holds or is using. */
 export function closeBrowserMcp(ctx: Ctx, id: string): void {
   fs.rmSync(mcpFile(ctx, id), { force: true })
   const h = hosts(ctx).get(id)
@@ -84,105 +91,158 @@ export function closeBrowserMcp(ctx: Ctx, id: string): void {
   hosts(ctx).delete(id)
   h.ac.abort()
   h.host.close()
-  for (const t of h.tabs) mods?.release(ctx, t)
+  const sess = mods?.B.browsersOf(ctx).sessions.get(h.botId)
+  for (const t of h.tabs) {
+    mods?.release(ctx, t)
+    if (!sess || t === h.current || mods?.blocks(ctx, h.botId, t)) continue
+    sess.sids.delete(t)
+    if (sess.snap?.targetId === t) sess.snap = undefined
+    void sess.cdp.send('Target.closeTarget', { targetId: t }).catch(() => undefined)
+  }
 }
 
 const text = (t: string, images: { mediaType: string; dataBase64: string }[] = []): McpResult => ({ content: [{ type: 'text', text: t }, ...images.map((i) => ({ type: 'image' as const, data: i.dataBase64, mimeType: i.mediaType }))] })
 
-/** Page content reached the session: it is tainted from now on (its Bash always asks), by the session's own taint record. */
+/** Page content reached the session: its own taint record says so, and its Bash asks from now on. */
 function taint(ctx: Ctx, s: Rec): void { const r = liveRec(ctx, s.id) ?? s; r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ID])]; save(ctx, r) }
+/** Results that carry nothing from a page (no text, title, address, element name or image). */
+const quiet = (input: Record<string, unknown>): boolean => input.action === 'tab_close' || input.action === 'scroll' || (input.action === 'tab_new' && !input.url)
+const PLAN = 'Plan mode: read-only until the owner taps Build'
+/** Host and path only: a query string can carry a token. */
+const where = (p: Record<string, unknown>): Record<string, unknown> => { let url: string | undefined; try { const u = new URL(String(p._url)); url = u.origin + u.pathname } catch { /* no url */ } return { site: p._site, ...(url ? { url } : {}) } }
 
+// ponytail: this is a hand-kept copy of loop.ts runTool (~1753-2028) for ONE tool, because the loop's pipeline is private to a Bot turn. Ceiling: it drifts whenever runTool changes; upgrade path: a generic kernel hook that runs a ToolDef for a Target through the real pipeline (prepare, classify, gate, approved, run, taint, scrub, audit), then this file only maps tabs and results.
 async function callIn(ctx: Ctx, sid: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
+  const { B } = await load()
+  return B.keepingCurrent(() => run(ctx, sid, args, signal)) // no tabOf in prepare or run moves the Bot's active tab
+}
+
+async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
   const { B, browserTool } = await load()
   const h = hosts(ctx).get(sid), rec = liveRec(ctx, sid)
   if (!h || !rec) return errResult('This session has ended, so its browser is closed.')
   if (ctx.settings.get().halted) return errResult(HALTED)
-  const agent = botOf(ctx, rec), t = targetFor(ctx, rec)
-  if (!agent || !t) return errResult("The browser is off for this session's Bot.")
+  const agent = botOf(ctx, rec), base = targetFor(ctx, rec)
+  if (!agent || !base) return errResult("The browser is off for this session's Bot.")
+  // Its own model session: an owner reply in the Bot's main chat steers that chat's cards (approvals.steer is keyed by session) and must not settle this one.
+  const t = { ...base, mSessionId: `code:${rec.id}` }
+  const scrub = (x: string): string => {
+    x = ctx.vault?.scrubAll?.(x) ?? x
+    for (const m of ctx.plugins.list()) if (m.scrubToolResult) try { x = m.scrubToolResult(ctx, agent, NAME, x) } catch { /* a plugin's scrub never fails a call */ }
+    return x
+  }
+  const fail = (x: string): McpResult => errResult(scrub(x))
   const act = args.action
-  if (typeof act === 'string' && (REFUSED as readonly string[]).includes(act)) return errResult(`${act} is not available to coding sessions: they never take or hand over the owner's tabs.`)
-  if (typeof act !== 'string' || !(ALLOWED as readonly string[]).includes(act)) return errResult(`"action" must be one of ${ALLOWED.join(', ')}`)
+  if (typeof act === 'string' && (REFUSED as readonly string[]).includes(act)) return fail(`${act} is not available to coding sessions: they never take or hand over the owner's tabs.`)
+  if (typeof act !== 'string' || !(ALLOWED as readonly string[]).includes(act)) return fail(`"action" must be one of ${ALLOWED.join(', ')}`)
+  if (agent.planMode && !browserTool.readOnly) return fail(PLAN)
+  for (const m of ctx.plugins.list()) { // a plugin may refuse a call (a paused mission)
+    let why: string | undefined
+    try { why = m.denyTool?.(ctx, t, browserTool) } catch { /* a plugin's refusal never fails a call */ }
+    if (why) return fail(why)
+  }
   // Model input only: `_` fields are the server's own (prepare sets them) and unknown keys are dropped.
   const input: Record<string, unknown> = Object.fromEntries(Object.entries(args).filter(([k]) => k in browserTool.properties && k !== 'reason' && !k.startsWith('_')))
   const b = B.browsersOf(ctx)
-  const before = b.sessions.get(agent.id)
-  const open = async (): Promise<string[]> => { const s = b.sessions.get(agent.id); return s ? (await B.pages(s).catch(() => [])).filter((p) => !p.owner).map((p) => p.targetId) : [] }
-  const had = await open()
-  for (const x of h.tabs) if (before && !had.includes(x)) h.tabs.delete(x) // closed by the owner or the page
-  if (h.current && !h.tabs.has(h.current)) h.current = undefined
+  // The Bot's open tabs now. A failed lookup is "unknown", never "none": it prunes and adopts nothing.
+  const sess0 = b.sessions.get(agent.id)
+  const live = sess0 ? await B.pages(sess0).then((p) => p.filter((x) => !x.owner).map((x) => x.targetId), () => undefined) : undefined
+  if (live) { for (const x of h.tabs) if (!live.includes(x)) h.tabs.delete(x); if (h.current && !h.tabs.has(h.current)) h.current = undefined } // closed by the owner or the page
   // Tabs are per session: only ones this session opened. A named tab outside the set (the Bot's chat tab, another session's, an owner tab) is refused.
   const named = typeof input.tabId === 'string' ? input.tabId : undefined
-  if (named && !h.tabs.has(named)) return errResult("That tab is not one of this session's tabs. Open your own with tab_new or navigate.")
+  if (named && !h.tabs.has(named)) return fail("That tab is not one of this session's tabs. Open your own with tab_new or navigate.")
   if (act !== 'tab_new' && act !== 'tabs_list') {
     const on = named ?? h.current
-    if (!on && act === 'navigate') { input.action = 'tab_new' } // the first page opens the session's own tab (never the Bot's current one)
-    else if (!on) return errResult('This session has no tab yet: use navigate with a URL first.')
+    if (!on && act === 'navigate') input.action = 'tab_new' // the first page opens the session's own tab (never the Bot's current one)
+    else if (!on) return fail('This session has no tab yet: use navigate with a URL first.')
     else input.tabId = on
   }
-  if (input.action === 'tab_new' && had.length >= B.MAX_TABS) return errResult(`The browser already has ${B.MAX_TABS} tabs open; close one of yours with tab_close first. A session never closes tabs that are not its own.`) // tab_new would close the least recently used tab, which may be another session's or the Bot's
+  if (input.action === 'tab_new' && live && live.length >= B.MAX_TABS) return fail(`The browser already has ${B.MAX_TABS} tabs open; close one of yours with tab_close first. A session never closes tabs that are not its own.`) // tab_new would close the least recently used tab, which may be another session's or the Bot's
 
-  // ---- the gate: prepare, classify, ask, approved, run (loop.ts runTool for this one tool; no tool_call card, the approval card is the card) ----
+  // ---- the gate: prepare, classify, ask, approved, run ----
   const turn = h.turn
   turn.tainted = !!rec.tainted
   for (const x of rec.taintSources ?? []) turn.sources.add(x)
-  const signalOk = (): McpResult | undefined => (signal.aborted ? errResult('Call cancelled') : undefined)
   const policy = ctx.plugins.policy(ID, NAME)
-  if (policy === 'block') return errResult(`${NAME} is blocked by the owner's settings.`)
+  if (policy === 'block') return fail(`${NAME} is blocked by the owner's settings.`)
   let prepared: Record<string, unknown>
-  try { prepared = await browserTool.prepare!(input, { ctx, t, turn, signal }) } catch (e) { return errResult(errMsg(e)) }
-  const outbound = false // boathouse_browser is not an outbound tool (no `outboundWhenTainted`); taint is handled below
+  try { prepared = await browserTool.prepare!(input, { ctx, t, turn, signal }) } catch (e) { return fail(errMsg(e)) }
+  // boathouse_browser has neither `outboundWhenTainted` nor `gateWhenTainted`, so for a Bot turn too a read never forces its own card: `tainted` below is false as in loop.ts, whatever the session read.
+  const outbound = false, tainted = false
   const surface = toolSurface(browserTool, prepared) ?? (policy === 'ask' ? ('writes' as const) : undefined)
   const destructive = !!browserTool.destructive?.(prepared)
   const hit = dangerHit(NAME, prepared, ctx.settings.get().assistant.danger, { outbound })
   const kFloor = skipFloor(NAME, prepared, { send: false }), pFloor = ctx.plugins.get(ID)?.risk?.floors?.[NAME]?.[0], floor = kFloor ?? pFloor
   const gateSurface = surface ?? (destructive || hit || floor ? ('writes' as const) : undefined)
   let authorizedBy: AuthorizedBy = 'standing'
-  let go = prepared
   if (gateSurface) {
-    const mode = ctx.settings.modeFor(agent, gateSurface)
-    if (mode === 'blocked') return errResult(`${NAME} is blocked by the owner's settings.`)
-    // A tainted session (it read a page) asks for every act, whatever the mode: the page may be steering it.
-    const askAnyway = turn.tainted || policy === 'ask' || destructive
-    const taskOk = !turn.tainted && !hit && !floor && policy !== 'ask' && (rec.source === 'user' || rec.source === 'task') // the loop's taskGrantLimits
-    const skip = (taskOk && !destructive && !!browserTool.taskGrant?.(prepared)) || (!askAnyway && !hit && !floor && rec.source === 'user' && !!browserTool.skipApproval?.(prepared, { ctx, t, tainted: turn.tainted, turn }))
-    if (skip) ctx.audit.log('approval_skipped', agent.id, { tool: NAME, session: rec.id })
+    const mode = ctx.settings.modeFor(agent, gateSurface), blocked = mode === 'blocked'
+    if (blocked) return fail(`${NAME} is blocked by the owner's settings.`)
+    const decide = ctx.settings.decideFor(agent)
+    const decided = decide && !hit && !outbound && !tainted && !destructive && policy !== 'ask' && !floor // gateDecision 'decide'
+    const force = tainted || policy === 'ask' || destructive || outbound || (decide && !!hit) || !!floor // gateDecision force
+    const askAnyway = tainted || policy === 'ask' || destructive
+    const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask'
+    const standing = grantable && rec.source === 'user' && !!ctx.agents.get(agent.id)?.allowTools?.includes(NAME)
+    const taskOk = ctx.gate.taskGrantOk({ t, owner: ID, names: [NAME], surface: gateSurface, input: prepared, source: rec.source, tainted })
+    const taskGranted = taskOk && !destructive && !force && !!browserTool.taskGrant?.(prepared)
+    const skip = standing || taskGranted || (!askAnyway && rec.source === 'user' && !!browserTool.skipApproval?.(prepared, { ctx, t, tainted, turn }))
+    if (decided || skip) ctx.audit.log('approval_skipped', agent.id, { tool: NAME, session: rec.id, reason: standing ? 'standing' : taskGranted ? 'task-grant' : decided ? 'decide' : 'skip-approval', ...where(prepared) })
     else {
-      const g = await ctx.gate.ask({
-        t, surface: gateSurface, toolName: NAME, toolUseId: uid(), toolEntryId: uid(), input: prepared, auditInput: auditView(browserTool.auditRedact, prepared), auditRedact: browserTool.auditRedact,
-        summary: browserTool.summary(prepared, { ctx, agent }), detail: browserTool.detail?.(prepared, { ctx, agent }) ?? JSON.stringify(prepared, null, 2),
-        presentation: await buildPresentation(ctx, browserTool, prepared, { agent, tainted: turn.tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }),
-        signal, source: rec.source, force: askAnyway || !!hit || !!floor, floor: kFloor, pluginFloor: pFloor, run: rec.id,
-        remember: browserTool.rememberLabel?.(prepared), tabKey: browserTool.tabKey?.(prepared), grant: false, chatRule: false,
-      })
-      if (!g.ok) return errResult(signal.aborted ? 'Call cancelled' : `The owner declined: ${g.reason}. Do not retry it.`)
+      let untrack: ((aborted: boolean) => void) | undefined
+      const summary = browserTool.summary(prepared, { ctx, agent })
+      const detail = browserTool.detail?.(prepared, { ctx, agent }) ?? JSON.stringify(prepared, null, 2)
+      const shown = await buildPresentation(ctx, browserTool, prepared, { agent, tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk })
+      const heading = `${engineLabel(rec)}: ${summary}`.slice(0, 200)
+      let g: Awaited<ReturnType<typeof ctx.gate.ask>>
+      try {
+        g = await ctx.gate.ask({
+          t, surface: gateSurface, toolName: NAME, toolUseId: uid(), toolEntryId: uid(), input: prepared, auditInput: auditView(browserTool.auditRedact, prepared), auditRedact: browserTool.auditRedact,
+          summary, detail, title: heading, presentation: { ...shown, fields: [{ label: 'Session', value: sanitizeText(rec.title, 120) }, ...(shown.fields ?? [])] },
+          card: { folded: true, command: detail.slice(0, 1000) }, // the session card answers it (tab and chat): one place
+          signal, source: rec.source, skip: rec.source === 'user' && !!agent.skipPermissions, floor: kFloor, pluginFloor: pFloor, taint: tainted && outbound, force, run: rec.id,
+          remember: browserTool.rememberLabel?.(prepared), coalesce: browserTool.coalesceKey?.(prepared), tabKey: browserTool.tabKey?.(prepared),
+          grant: false, chatRule: false, // a session's card never mints a standing rule for the Bot's own chat
+          onAsk: (approvalId) => { untrack = trackSessionCard(ctx, rec, { approvalId, title: heading, toolName: NAME, detail }) },
+        })
+      } finally { untrack?.(signal.aborted) }
+      if (!g.ok) {
+        if (signal.aborted) return fail('Call cancelled')
+        if (g.repeat) return fail('The owner was already asked this in this run and did not answer, so it did not run and no new card was shown. Do not retry it; carry on with other steps.')
+        if (g.steered) return fail('The owner replied instead of approving, so it did not run. Ask again only if it still matters.')
+        if (g.reason === EXPIRED_REASON) return fail('The owner did not answer in time, so it did not run. It was not declined: ask again later if it still matters.')
+        return fail(`The owner declined: ${g.reason}. Do not retry it.`)
+      }
+      if (g.input) return fail('The card was edited, which a session call does not support, so nothing ran.') // the card offers no edit; never run an input prepare did not see
       authorizedBy = g.authorizedBy
-      if (g.authorizedBy === 'approval') try { browserTool.approved?.(g.input ?? prepared, { ctx, t, turn, always: !!g.always, ownerAlways: !!g.ownerAlways }) } catch { /* remembering never fails the call */ }
+      if (g.authorizedBy === 'approval') try { browserTool.approved?.(prepared, { ctx, t, turn, always: !!g.always, ownerAlways: !!g.ownerAlways }) } catch { /* remembering never fails the call */ }
     }
   }
-  const stopped = signalOk()
-  if (stopped) return stopped
+  if (ctx.settings.get().halted) return fail(HALTED) // Stop all hit while the card waited
+  if (signal.aborted) return fail('Call cancelled')
   const images: { mediaType: string; dataBase64: string }[] = []
-  const cur0 = before?.current
+  // tab_new sets the Bot's active tab itself (tool.ts): put it back right after, with no card wait in between.
+  const sess = b.sessions.get(agent.id), cur0 = sess?.current
   let out: string
   try {
-    out = await browserTool.run(go, {
+    out = await browserTool.run(prepared, {
       ctx: ownerCtx(ctx, ID), t, signal, authorizedBy, toolUseId: uid(), toolEntryId: uid(), isChild: false, source: rec.source, turn, tail() {}, readBefore: turn.tainted,
       widget: () => '', attach: (imgs) => void images.push(...imgs),
     })
   } catch (e) {
-    ctx.audit.log('code_browser_call', agent.id, { session: rec.id, action: act, outcome: 'error' })
-    return errResult(errMsg(e))
+    ctx.audit.log('code_browser_call', agent.id, { session: rec.id, action: act, outcome: 'error', ...where(prepared) })
+    return fail(errMsg(e))
   } finally {
-    const s = b.sessions.get(agent.id)
-    if (s) s.current = cur0 // the Bot's own active tab is not moved by a coding session
+    const s2 = b.sessions.get(agent.id)
+    if (prepared.action === 'tab_new' && s2 && (!sess || s2 === sess)) s2.current = cur0
   }
-  const after = await open()
-  const made = after.filter((x) => !had.includes(x))
-  for (const x of made) { h.tabs.add(x); h.current = x }
-  if (act === 'tab_close' && typeof go.tabId === 'string') { h.tabs.delete(go.tabId); if (h.current === go.tabId) h.current = undefined }
-  if (act === 'tab_switch' && typeof go.tabId === 'string') h.current = go.tabId
+  out = scrub(out)
+  // The session's own tab: the id this session's own tab_new call returned on its first line, never a list diff (another session or the Bot may open tabs meanwhile).
+  if (prepared.action === 'tab_new') { const id = /^(?:Opened )?tabId (\S+?)\.?$/.exec(out.split('\n', 1)[0]!)?.[1]; if (id) { h.tabs.add(id); h.current = id } }
+  else if (typeof prepared.tabId === 'string') h.current = prepared.tabId
+  if (act === 'tab_close' && typeof prepared.tabId === 'string') { h.tabs.delete(prepared.tabId); if (h.current === prepared.tabId) h.current = undefined }
   if (act === 'tabs_list') out = out.split('\n').filter((l) => { const m = /tabId (\S+)/.exec(l); return !m || h.tabs.has(m[1]!.replace(/:$/, '')) }).join('\n') || 'No tabs open.'
-  taint(ctx, rec) // page content (even a title or an address) is untrusted data: the session's Bash asks from now on
-  ctx.audit.log('code_browser_call', agent.id, { session: rec.id, action: act, authorizedBy, outcome: 'done' })
+  if (!quiet(prepared)) taint(ctx, rec) // page text, a title, an address, an element name or an image reached the session: its Bash asks from now on
+  ctx.audit.log('code_browser_call', agent.id, { session: rec.id, action: act, authorizedBy, outcome: 'done', ...where(prepared) })
   return text(cap(out), images)
 }

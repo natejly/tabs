@@ -38,7 +38,7 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
         const ok = await options.canUseTool('mcp__boathouse__boathouse_browser', { action: 'navigate', url: web[1] }, { signal: options.abortController!.signal, toolUseID: 'fake-browse' } as never)
         const c = new Client({ name: 'fake-claude', version: '1' })
         try {
-          await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: srv.headers } }))
+          await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: Object.fromEntries(Object.entries(srv.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => String(options.env?.[n] ?? ''))])) } })) // the header names a variable of the session's env, as Claude Code expands it
           const call = async (args: Record<string, unknown>): Promise<string> => ((await c.callTool({ name: 'boathouse_browser', arguments: args })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join('\n')
           const nav = ok?.behavior === 'allow' ? await call({ action: 'navigate', url: web[1] }) : 'not allowed'
           push(say(`Fake browse: ${nav.split('\n')[0]!.slice(0, 120)}`))
