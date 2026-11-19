@@ -16,6 +16,7 @@ import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
+import { shellUpgrades } from './viewroutes.js'
 import { needsHuman } from './afterthefact.js'
 import { afterTheFact } from './engines.js'
 
@@ -134,6 +135,6 @@ const plugin: PluginManifest = {
   },
   publicRoutes: hookRoutes,
   routes: codeRoutes,
-  upgrades: termUpgrades,
+  upgrades: (ctx) => [...termUpgrades(ctx), ...shellUpgrades(ctx)],
 }
 export default plugin
