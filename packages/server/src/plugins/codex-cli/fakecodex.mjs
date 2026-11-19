@@ -14,6 +14,7 @@ const disabled = []
 while (args[0] === '--disable') { disabled.push(args[1]); args.splice(0, 2) }
 if (args[0] !== 'app-server') { console.error('fakecodex: only app-server is supported'); process.exit(2) }
 
+if (process.env.FAKE_CODEX_HOME_LOG) fs.appendFileSync(process.env.FAKE_CODEX_HOME_LOG, JSON.stringify({ codexHome: process.env.CODEX_HOME }) + '\n') // which CODEX_HOME each server was started with (engine accounts)
 const log = (o) => { if (process.env.FAKE_CODEX_LOG) fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(o) + '\n') }
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const note = (method, params) => send({ method, params })
@@ -27,7 +28,7 @@ let rawOn = false
 let cwd = process.cwd()
 let turn = null // { id, child?, interrupted }
 const marker = path.join(process.env.CODEX_HOME ?? '/nonexistent', 'fake-auth') // a login in this home (or a test seeding it) wins over the env default
-const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (process.env.FAKE_CODEX_AUTH ?? 'chatgpt'))
+const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (process.env.CODEX_HOME?.includes('engine-profiles') ? 'none' : (process.env.FAKE_CODEX_AUTH ?? 'chatgpt'))) // an engine account's own home is signed out until it logs in
 
 async function runTurn(text) {
   const t = turn
@@ -130,10 +131,22 @@ async function handle(m) {
       return note('thread/started', { thread: { id: thread } })
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
+      if ((p.input ?? []).some((x) => x.type !== 'text')) log({ input: (p.input ?? []).map((x) => ({ type: x.type, url: typeof x.url === 'string' ? x.url.slice(0, 40) : undefined })) })
+      if (/\bINSTANT\b/.test(text)) { // the reply and the whole turn in ONE write, as a loaded machine can deliver them
+        const id = `turn-${Date.now().toString(36)}`
+        process.stdout.write([{ id: m.id, result: { turn: { id, status: 'inProgress', items: [], error: null } } }, { method: 'turn/started', params: { threadId: thread, turn: { id, status: 'inProgress', items: [], error: null } } }, { method: 'turn/completed', params: { threadId: thread, turn: { id, status: 'completed', items: [], error: null } } }].map((o) => JSON.stringify(o)).join('\n') + '\n')
+        return
+      }
       turn = { id: `turn-${Date.now().toString(36)}`, interrupted: false }
       log({ turn: text })
       reply({ turn: { id: turn.id, status: 'inProgress', items: [], error: null } })
       return void runTurn(text)
+    }
+    case 'thread/goal/set': case 'thread/goal/clear': {
+      log({ [m.method]: p }); reply({})
+      if (m.method === 'thread/goal/set') note('thread/goal/updated', { threadId: thread, goal: { threadId: thread, objective: p.objective, status: process.env.FAKE_CODEX_GOAL_DONE ? 'complete' : 'active', createdAt: 1, updatedAt: 1, timeUsedSeconds: 0, tokensUsed: 0, tokenBudget: null } })
+      else note('thread/goal/cleared', { threadId: thread })
+      return
     }
     case 'turn/interrupt': {
       reply({})

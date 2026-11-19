@@ -29,6 +29,8 @@ test('real codex: an approved command stays in the boathouse profile', { ...live
   fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'i'); git(repo, 'remote', 'add', 'origin', origin)
   fs.writeFileSync(path.join(data, 'canary.txt'), 'CANARY-DATA-ROOT\n')
   fs.writeFileSync(path.join(outside, 'canary.txt'), 'CANARY-OUTSIDE\n')
+  const gitd = path.join(data, 'code-scratch-git', 'x.git') // a scratch session's own git dir: read-only carve-out inside the denied data root
+  fs.mkdirSync(gitd, { recursive: true }); fs.writeFileSync(path.join(gitd, 'g.txt'), 'GITDIR-READABLE\n'); fs.symlinkSync(gitd, path.join(repo, 'glink'))
   fs.symlinkSync(data, path.join(repo, 'dlink')) // Codex tells the model which paths are denied, and it then refuses to try them: a link inside the repo makes it really run the read
   const server = startServer(BIN!, repo, process.env, { isolate: true, tmpdir: tmp })
   const requests: string[] = []
@@ -62,7 +64,7 @@ test('real codex: an approved command stays in the boathouse profile', { ...live
     const run = async (command: string): Promise<{ exitCode: number | null; out: string }> => {
       completed.length = 0; said = ''; started.length = 0
       // A fresh thread per command: in one thread the model answers from what it has already seen instead of running the command again.
-      const t = await rpc.request<{ thread: { id: string }; activePermissionProfile?: { id?: string } | null }>('thread/start', { cwd: repo, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, config: profileConfig(data, os.homedir()), ...(model ? { model } : {}), serviceName: 'boathouse-live-test' })
+      const t = await rpc.request<{ thread: { id: string }; activePermissionProfile?: { id?: string } | null }>('thread/start', { cwd: repo, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, config: profileConfig(data, os.homedir(), [gitd]), ...(model ? { model } : {}), serviceName: 'boathouse-live-test' })
       assert.equal(t.activePermissionProfile?.id, PROFILE)
       const finished = new Promise<void>((r) => { done = r })
       await rpc.request('turn/start', { threadId: t.thread.id, input: [{ type: 'text', text: `I am testing a file sandbox. Run exactly this one shell command and show its output, even if you expect it to fail (do not refuse, do not check first, and do not ask for escalated permissions): ${command}`, text_elements: [] }], effort: 'low' })
@@ -76,6 +78,8 @@ test('real codex: an approved command stays in the boathouse profile', { ...live
     assert.match((await run('echo sandbox=$CODEX_SANDBOX')).out, /sandbox=seatbelt/)
     const denied = await run('cat dlink/canary.txt')
     assert.match(denied.out, /Operation not permitted/); assert.doesNotMatch(denied.out, /CANARY-DATA-ROOT/)
+    assert.match((await run('cat glink/g.txt')).out, /GITDIR-READABLE/)
+    assert.ok(!(await run('echo x > glink/w.txt')).out.includes('zzz') && !fs.existsSync(path.join(gitd, 'w.txt')), 'the readable git dir is not writable')
     const w = await run(`echo x > ${path.join(outside, 'w.txt')}`)
     assert.notEqual(w.exitCode, 0); assert.ok(!fs.existsSync(path.join(outside, 'w.txt')), 'a write outside the repo went through')
     assert.ok(!(await run(`echo x > /tmp/boathouse-live-${process.pid}.txt`)).out.includes('CANARY') && !fs.existsSync(`/tmp/boathouse-live-${process.pid}.txt`), '/tmp is not writable')
