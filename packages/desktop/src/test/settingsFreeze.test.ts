@@ -11,5 +11,9 @@ test('Settings layout and shortcut registry are frozen', () => {
   assert.deepEqual(SHORTCUTS, {
     new: { key: 'N' }, settings: { key: ',' }, stop: { key: '.' }, details: { key: 'I' }, dev: { key: 'T', shift: true }, files: { key: 'E', shift: true },
     newnote: { key: 'N', shift: true }, composer: { key: 'L' }, sidebar: { key: 'B' }, hidesidebar: { key: '\\' }, find: { key: 'F' }, thread: { key: 'T' },
+    close: { key: 'W' }, chatdrawer: { key: 'J' }, layout: { key: 'B', shift: true },
+    prevtab: { key: '[' }, nexttab: { key: ']' }, split: { key: '\\', shift: true },
+    // ⌘1-9 open the Nth Bot (no clash: Browser tabs use ⌘[ ⌘], sections use Ctrl+1-9)
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`agent:${n}`, { key: String(n) }])),
   })
 })
