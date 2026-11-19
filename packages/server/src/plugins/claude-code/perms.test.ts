@@ -177,6 +177,24 @@ t('widget approve and deny resolve the waiting approval; 409 when nothing waits'
   await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'approve', { approvalId: 'x' }), /Nothing is waiting/)
 })
 
+t('widget approve refuses a command the card could not show whole (cut, long, many lines, not plain ASCII); the full record path and Deny are unaffected', async (x) => {
+  for (const [label, command] of [['long', `echo ok ${'x'.repeat(300)}`], ['many lines', 'a\nb\nc\nd\ne'], ['homoglyph', 'git clone https://\u0456github.com/x'], ['bidi', 'echo ok \u202e; rm x'], ['combining', 'echo e\u0301'], ['NEL', 'echo\u0085x']] as const) {
+    const p = x.use('Bash', { command })
+    const id = await pending(x)
+    await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'approve', { approvalId: x.rec.waiting!.approvalId }), /Open the session to approve this command/, label)
+    assert.ok(x.rec.waiting, `${label}: still waiting`)
+    x.ctx.approvals.resolve(id, 'allow-once') // the tab card / /api/approvals path answers with the full record
+    assert.equal((await p).behavior, 'allow', label)
+    await waitFor(() => !x.rec.waiting)
+  }
+  const p = x.use('Bash', { command: `echo ${'y'.repeat(2000)}` }) // server-cut: waiting.detailCut is set
+  await pending(x)
+  assert.equal(x.rec.waiting!.detailCut, true)
+  await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'approve', { approvalId: x.rec.waiting!.approvalId }), /Open the session/)
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'deny', { approvalId: x.rec.waiting!.approvalId })
+  assert.equal((await p).behavior, 'deny')
+})
+
 test('dangerous: force pushes and hard resets, also across segments', () => {
   const d = (command: string) => dangerous('Bash', { command })
   for (const c of ['git push -f', 'git push --force origin main', 'git push origin main --force-with-lease', 'git push --force-with-lease=main', 'git push origin +main', 'git push -fu origin x', 'git -C x push -f', 'cd x && git push -f', 'git status; git push --force', 'git reset --hard HEAD~1', 'git reset HEAD~1 --hard', 'echo hi | git reset --hard', 'sudo git push -f', 'env X=1 git reset --hard', 'sh -c "git push --force"', "bash -c 'cd a; git push origin +main'", 'command git push -f', 'git push --force-if-includes']) assert.equal(d(c), true, c)

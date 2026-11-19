@@ -259,6 +259,13 @@ public enum CodeCard {
         return head.trimmingCharacters(in: .whitespaces) + "…"
     }
 
+    /// At most 240 characters and 4 lines, not cut by the server, printable ASCII plus tab and newline: the rule the Mac card and the server's approve action use too.
+    static func wholeCommandShown(detail: String?, cut: Bool) -> Bool {
+        let d = detail ?? ""
+        return !cut && d.count <= 240 && d.split(separator: "\n", omittingEmptySubsequences: false).count <= 4
+            && d.unicodeScalars.allSatisfy { $0.value == 9 || $0.value == 10 || (0x20...0x7E).contains($0.value) }
+    }
+
     static func lines(_ v: String?, _ k: Int) -> String? {
         let l = (v ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(k)
         return l.isEmpty ? nil : l.joined(separator: "\n")
@@ -278,9 +285,16 @@ public enum CodeCard {
         case "needs_you":
             let w = d?["waiting"]
             m.lines.append(lines(s(w?["title"]), 1) ?? "It is waiting for you")
-            if let det = lines(s(w?["detail"]), 2) { m.lines.append(det) }
-            if s(w?["kind"]) == "approval", s(w?["approvalId"]) != nil {
-                m.actions = [.init(label: "Approve", action: "approve", primary: true), .init(label: "Deny", action: "deny")]
+            let isApproval = s(w?["kind"]) == "approval" && s(w?["approvalId"]) != nil
+            // Approve is offered only when the whole command is on the card (same rule as the Mac and the server).
+            let whole = !isApproval || wholeCommandShown(detail: s(w?["detail"]), cut: w?["detailCut"]?.boolValue == true)
+            if let det = lines(s(w?["detail"]), whole ? 4 : 2) { m.lines.append(det) }
+            if isApproval {
+                if whole { m.actions = [.init(label: "Approve", action: "approve", primary: true), .init(label: "Deny", action: "deny")] }
+                else {
+                    m.lines.append("This command is long or has characters that could hide something. Open the session on your Mac to read all of it before approving.")
+                    m.actions = [.init(label: "Deny", action: "deny")]
+                }
             } else { m.lines.append("Answer it on your Mac.") }
         case "ready":
             if let f = facts(d) { m.lines.append("Measured: \(f)") }

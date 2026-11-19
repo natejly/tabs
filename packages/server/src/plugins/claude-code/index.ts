@@ -1,4 +1,4 @@
-import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
+import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
@@ -45,6 +45,7 @@ const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['
   const rec = liveRec(ctx, sid(w)) ?? sessions(ctx).get(sid(w))
   if (!rec?.waiting?.approvalId) throw new HttpError(409, 'Nothing is waiting for approval')
   if (typeof i.approvalId !== 'string' || i.approvalId !== rec.waiting.approvalId) throw new HttpError(409, 'The session asked for something else since; look at the card again.')
+  if (resolution === 'allow-once' && !wholeCommandShown(rec.waiting)) throw new HttpError(409, OPEN_SESSION_TO_APPROVE) // no client may approve a command its card did not show whole
   ctx.gate.settle(rec.waiting.approvalId, resolution)
   return { note }
 }
