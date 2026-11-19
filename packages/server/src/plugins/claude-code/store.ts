@@ -19,7 +19,9 @@ const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_cod
 /** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
 /** lastText is kept to 16 KB for the Bot (code_status); the UI keeps its 2 KB. */
-export const pub = ({ cardId: _c, stderrTail: _s, control: _k, handedTo: _h, ownerInputAt: _i, ...s }: Rec & { handedTo?: unknown }): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
+/** The brief as the owner typed it: file contents that rode along (`<attachment>` and `<file>` fences) never leave the server, and it is cut short. */
+export const briefOf = (b: string): string => b.replace(/<\s*(attachment|file)\b[\s\S]*?(?:<\s*\/\s*\1\s*>|$)/gi, '').replace(/\([^)]{1,80} attached these\.[^)]*\)/gi, '').trim().slice(0, 1000)
+export const pub = ({ cardId: _c, stderrTail: _s, control: _k, handedTo: _h, ownerInputAt: _i, ...s }: Rec & { handedTo?: unknown }): CodeSession => ({ ...s, ...(s.lastBrief ? { lastBrief: briefOf(s.lastBrief) } : {}), origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: false }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */

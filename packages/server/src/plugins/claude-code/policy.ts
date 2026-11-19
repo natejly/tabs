@@ -45,7 +45,7 @@ function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefine
   const open = OPEN_UNDER_CLAUDE.flatMap((d) => [d, real(d)]).some((d) => under(rl, d) || under(abs, d))
   if (open) return undefined
   // The owner's credential folders under home win over "inside the worktree": a session whose folder is HOME (or holds one of them) still asks for `.codex/auth.json`. Only the data root (a worktree that sits inside it) is the worktree's own.
-  const home = HOME_SECRET_DIRS.flatMap((d) => { const f = path.join(os.homedir(), d); return [f, real(f)] }).find((d) => under(abs, d) || under(rl, d))
+  const home = HOME_SECRET_DIRS.flatMap((d) => { const f = path.join(os.homedir(), d); return [f, real(f)] }).find((d) => (under(abs, d) || under(rl, d)) && !(own !== d && under(own, d) && under(rl, own))) // a session whose own folder is inside one (worktrees under ~/.codex/worktrees) owns what is under that folder, but nothing else in it
   const hit = home ?? (under(rl, own) ? undefined : secretRoots(i).find((d) => under(abs, d) || under(rl, d)))
   return hit ? path.basename(hit) : undefined
 }
