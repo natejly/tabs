@@ -16,6 +16,7 @@ import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
 import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
+import { useDrag } from '../lib/useDrag'
 import { Chat } from './Chat'
 import { BotWebHost } from './BotWebHost'
 import { BS_MIME, useStripTabs } from './BrowserStrip'
@@ -65,6 +66,9 @@ export function ChatStage() {
   // Focus page (browse mode): the Stage fills the window, the chat is a 48px strip, and a drawer slides it back over the page. (At 900px the Stage already has the whole window.)
   const strip = st.shown && st.full && !narrow
   const [drawer, setDrawer] = useState(false)
+  const [pinned, setPinned] = useState(false) // Pin open: the floating chat ignores Esc, outside presses and pointer leave, and its grip drags it
+  const winRef = useRef<HTMLDivElement>(null)
+  const drag = useDrag('boathouse.chatWindowPos', winRef)
   useChatLinks()
   const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
@@ -73,7 +77,7 @@ export function ChatStage() {
   const [body, bodyW, bodyH] = useBody()
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
   const [dragTab, setDragTab] = useState(false) // a tab chip is being dragged: the Stage shows where it would split
-  const D = useRef({ strip, drawer }); D.current = { strip, drawer }
+  const D = useRef({ strip, drawer, pinned }); D.current = { strip, drawer, pinned }
   useEffect(() => { if (!strip) setDrawer(false) }, [strip])
   // The pill morphs into the chat window and back (FLIP on clip-path: paint only, no layout per frame): the window's clip runs from the pill's box to its own, with a little overshoot opening and none closing; the contents rise 5px after 60ms. The composer takes focus when the morph ends (a dialog up keeps focus where it is). Reduced motion: a plain 100ms fade.
   const wasOpen = useRef(false), morphs = useRef<Animation[]>([])
@@ -108,17 +112,17 @@ export function ChatStage() {
     touched.current = false
     const win = document.querySelector<HTMLElement>('.cs-chat.strip .cs-chat-in')
     let t: ReturnType<typeof setTimeout> | undefined
-    const arm = (ms: number) => { clearTimeout(t); if (hovered.current && !touched.current) t = setTimeout(() => { if (hovered.current && !touched.current && !win?.matches(':hover')) setDrawer(false) }, ms) }
+    const arm = (ms: number) => { clearTimeout(t); if (hovered.current && !touched.current) t = setTimeout(() => { if (hovered.current && !touched.current && !D.current.pinned && !win?.matches(':hover')) setDrawer(false) }, ms) }
     // One capture listener set: a press, key or wheel inside the window marks it touched; a press outside folds it to the pill. Pages are separate processes and swallow the press, but taking focus into a <webview> blurs this window with the webview as activeElement (the signal WebTab's popovers use), so that counts too. Menus and dialogs (any open layer) and the portaled bits of the chat are not "outside".
     const keep = '.cs-chat-in, .fp, .sel-bar, .bw-pop, .stage-toast, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .toast'
     const touch = (e: Event) => {
       const el = e.target as Element | null
       if (el?.closest?.('.cs-chat-in')) { touched.current = true; clearTimeout(t) }
-      else if (e.type === 'pointerdown' && !modalOpen() && !el?.closest?.(keep)) setDrawer(false)
+      else if (e.type === 'pointerdown' && !D.current.pinned && !modalOpen() && !el?.closest?.(keep)) setDrawer(false)
     }
     const evs = ['pointerdown', 'keydown', 'wheel'] as const
     evs.forEach((n) => document.addEventListener(n, touch, true))
-    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'WEBVIEW' && !modalOpen()) setDrawer(false) }, 0)
+    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'WEBVIEW' && !D.current.pinned && !modalOpen()) setDrawer(false) }, 0)
     window.addEventListener('blur', blur)
     const out = () => arm(500), over = () => clearTimeout(t)
     win?.addEventListener('pointerleave', out); win?.addEventListener('pointerenter', over)
@@ -188,7 +192,7 @@ export function ChatStage() {
         if (e.altKey && !e.shiftKey && D.current.strip) { e.preventDefault(); e.stopImmediatePropagation(); setDrawer((d) => !d); return } // ⌘⌥B: chat or tabs, in full view
         if (e.altKey && !e.shiftKey && N.current && S.current.shown) { e.preventDefault(); e.stopImmediatePropagation(); stageDispatch({ t: 'hide' }); return } // ...and in a narrow window the chat is the other view
       }
-      if (e.key === 'Escape' && D.current.drawer && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"], .palette')) { e.preventDefault(); setDrawer(false); return }
+      if (e.key === 'Escape' && D.current.drawer && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"], .palette')) { e.preventDefault(); if (!D.current.pinned) setDrawer(false); return }
       // Esc goes to the innermost thing first: a menu or dialog, the drawer (above), then full screen. Never while a field has focus (a typed Open box, a panel's text, a terminal: the CLI needs Esc); a page keeps Esc itself.
       if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
@@ -304,9 +308,10 @@ export function ChatStage() {
       <TopRail stageW={stageW} left={left} narrow={narrow} strip={strip} drawer={drawer} onChatTab={onChatTab} />
       <div className="cs-body">
         <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}`} hidden={chatHidden} aria-label="Chat">
-          <div className="cs-chat-in" {...(strip && !drawer ? { inert: '' } : {})}>
+          <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip && pinned ? { translate: `${drag.off.x}px ${drag.off.y}px` } : undefined}>
             {chat}
-            {strip && <Button type="button" variant="ghost" size="sm" className="icon fp-collapse" aria-label="Collapse chat" title="Collapse chat (Esc)" onClick={() => setDrawer(false)}><Icon name="chevron" size={14} /></Button>}
+            {strip && pinned && <div className="fp-grip" data-testid="chat-grip" {...drag.bind} />}
+            {strip && <Button type="button" variant="ghost" size="sm" className="icon fp-pin" aria-label={pinned ? 'Unpin' : 'Pin open'} aria-pressed={pinned} title={pinned ? 'Unpin' : 'Pin open'} onClick={() => { touched.current = true; setPinned((p) => !p) }}><Icon name="pin" size={14} /></Button>}
           </div>
         </section>
         {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}

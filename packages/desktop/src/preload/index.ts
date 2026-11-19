@@ -32,6 +32,7 @@ const api: DesktopApi = {
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
   openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
+  frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
   web: {
     onOpen: (cb) => sub('web:open', cb),
     onDownload: (cb) => sub('web:download', cb),

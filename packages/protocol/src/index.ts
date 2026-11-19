@@ -1852,7 +1852,7 @@ export interface DesktopApi {
     onFavicon(cb: (e: { origin: string; dataUrl: string }) => void): () => void
     /** The cached icon for a page's site, else null. `probe` also tries the site's /favicon.ico (a Bot's browser page). */
     favicon(url: string, probe?: boolean): Promise<string | null>
-    onKey(cb: (k: { key: string; code: string; shift: boolean; meta: boolean; control: boolean }) => void): () => void
+    onKey(cb: (k: { key: string; code: string; shift: boolean; meta: boolean; control: boolean; alt: boolean }) => void): () => void
     /** Hand this page's site login (the site and its subdomains only) to a Bot's browser. */
     share(agentId: string, url: string): Promise<{ ok: true; site: string; shared: number } | { ok: false; error: string }>
     /** Copy the Bot browser's cookies for the shared site back into the tab session. Returns how many. */
@@ -1950,6 +1950,8 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */
+  frameFocus?(inFrame: boolean): void
   /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
   popOut?(item: PopOutItem): Promise<void>
   /** Close the item's pop-out window and open the item in the main window's viewer. */

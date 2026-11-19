@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { APP_CHORDS } from '../shared/appChords'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -77,26 +78,41 @@ test('logins back into the tab: only that site is written, host-only cookies sta
   assert.deepEqual([jarDetails(c('.example.com'), 'example.com')!.domain, jarDetails(c('.example.com'), 'example.com')!.url, jarDetails(c('.example.com'), 'example.com')!.sameSite], ['.example.com', 'https://example.com/', 'no_restriction'])
 })
 
-test('only browser-chrome keys leave the page for the app', () => {
-  const k = (key: string, code = '', shift = false) => forwardsToApp({ key, code, shift })
-  for (const key of ['t', 'n', 'w', 'l', 'r', 'f', ',', '1', '9']) assert.equal(k(key), true, key)
-  assert.equal(k('{', 'BracketLeft', true), true)
-  assert.equal(k('}', 'BracketRight', true), true)
-  for (const key of ['c', 'v', 'a', 'z', 'x', 'k', '[', ']', 'Enter', 'Tab', 'ArrowLeft']) assert.equal(k(key, key === '[' ? 'BracketLeft' : ''), false, key)
+const press = (key: string, code: string, o: { meta?: boolean; control?: boolean; alt?: boolean; shift?: boolean; type?: string } = {}, mac = true, ownerTab = false) =>
+  forwardsKey({ type: 'keyDown', key, code, shift: false, meta: false, control: false, alt: false, ...o }, mac, ownerTab)
+
+test('every app shortcut leaves a page for the app: ⌘B included, from the one list in shared/appChords.ts', () => {
+  for (const [id, chord] of Object.entries(APP_CHORDS)) {
+    const p = chord.split('+'), k = p[p.length - 1]!
+    const code = k === '[' ? 'BracketLeft' : k === ']' ? 'BracketRight' : k === '\\' ? 'Backslash' : /^[a-z]$/i.test(k) ? `Key${k.toUpperCase()}` : /^\d$/.test(k) ? `Digit${k}` : k
+    const o = { shift: p.includes('Shift'), alt: p.includes('Alt'), ...(p[0] === 'Ctrl' ? { control: true } : { meta: true }) }
+    assert.equal(press(k, code, o), true, `${id} ${chord}`)
+  }
+  assert.equal(press('b', 'KeyB', { meta: true }), true, '⌘B toggles the sidebar even from a page (the owner\'s call over bold)')
+  assert.equal(press('b', 'KeyB', { control: true }, false), true, 'Ctrl+B off the Mac')
+  assert.equal(press('ß', 'KeyB', { meta: true, alt: true }), true, '⌘⌥B: Option changes e.key, the code decides')
+  assert.equal(press('ArrowUp', 'ArrowUp', { meta: true, alt: true }), true, '⌘⌥↑ previous Bot')
+  assert.equal(press('Tab', 'Tab', { control: true }), true, 'Ctrl+Tab recent Bots, on the Mac too')
+  assert.equal(press('3', 'Digit3', { control: true }), true, 'Ctrl+3 section on the Mac')
 })
 
-test('⌘⇧B (layout), ⌘J (chat drawer) and ⌘. (stop) leave a focused page for the app; ⌘B alone and Esc stay with the page', () => {
-  assert.equal(forwardsToApp({ key: 'B', code: 'KeyB', shift: true }), true)
-  assert.equal(forwardsToApp({ key: 'j', code: 'KeyJ', shift: false }), true)
-  assert.equal(forwardsToApp({ key: '.', code: 'Period', shift: false }), true)
-  const press = (key: string, code: string, o: { meta?: boolean; control?: boolean; alt?: boolean } = {}) => forwardsKey({ type: 'keyDown', key, code, shift: false, meta: false, control: false, alt: false, ...o }, true)
-  assert.equal(press('.', 'Period', { meta: true }), true, '⌘. is forwarded')
-  assert.equal(press(',', 'Comma', { meta: true }), true, '⌘, opens Settings from a focused page')
-  assert.equal(press(',', 'Comma'), false, 'a plain comma stays with the page')
-  assert.equal(press('.', 'Period'), false, 'a plain . stays with the page')
+test('editing keys, zoom, Esc and every key without ⌘/Ctrl stay with the page', () => {
+  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['y', 'KeyY'], ['k', 'KeyK'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
+    assert.equal(press(key!, code!, { meta: true }), false, `⌘${key}`)
+  }
+  assert.equal(press('z', 'KeyZ', { meta: true, shift: true }), false, '⌘⇧Z redo')
+  for (const [key, code] of [['b', 'KeyB'], ['t', 'KeyT'], ['.', 'Period'], [',', 'Comma'], ['1', 'Digit1'], ['\\', 'Backslash'], ['[', 'BracketLeft'], ['Tab', 'Tab']]) assert.equal(press(key!, code!), false, `plain ${key}`)
   assert.equal(press('.', 'Period', { control: true }), false, 'Ctrl+. is the page\'s on macOS')
-  assert.equal(forwardsToApp({ key: 'b', code: 'KeyB', shift: false }), false, 'bold stays with the page')
-  assert.equal(forwardsToApp({ key: 'Escape', code: 'Escape', shift: false }), false, 'Esc is the page\'s (videos, site modals, editors)')
+  assert.equal(press('b', 'KeyB', { meta: true, control: true }), false, '⌘ and Ctrl together are not a shortcut')
+  assert.equal(press('b', 'KeyB', { meta: true }, false), false, '⌘B off the Mac is not the app\'s (Ctrl is)')
+  assert.equal(press('b', 'KeyB', { meta: true, type: 'keyUp' }), false, 'key up never forwards')
+  assert.equal(press('b', 'KeyB', { meta: true, shift: true }), true, '⌘⇧B is the layout')
+  assert.equal(press('b', 'KeyB', { meta: true, alt: true, shift: true }), false, '⌘⌥⇧B is nobody\'s')
+})
+
+test('⌘R is the owner Browser tab\'s only: a Bot tab or a frame keeps it', () => {
+  assert.equal(press('r', 'KeyR', { meta: true }, true, true), true)
+  assert.equal(press('r', 'KeyR', { meta: true }, true, false), false)
 })
 
 test('bot partitions: `persist:bot-<id>` is a web partition and keeps its own session; any other partition is pinned to the owner\'s or left to the Preview guard', () => {
