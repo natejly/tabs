@@ -9,8 +9,8 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: 'Claude Code is off. Turn it on from the Apps page' }, 404) : next()
   app.use('/api/claude-code', guard)
   app.use('/api/claude-code/*', guard)
+  viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
   sessionRoutes(app, ctx)
   checkpointRoutes(app, ctx)
   termRoutes(app, ctx)
-  viewRoutes(app, ctx)
 }

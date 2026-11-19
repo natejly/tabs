@@ -6,10 +6,10 @@ import path from 'node:path'
 import { after, test } from 'node:test'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
-import { shellArgv, shellList } from './shell.js'
+import { killAllShells, ownerEnv, shellArgv, shellGet, shellKillSession, shellList, shellLive, scriptArgv } from './shell.js'
 import { termRoutes } from './termroutes.js'
 import { shellUpgrades, viewRoutes } from './viewroutes.js'
-import { FileRefused, listDir, projectScripts, readFile, resolveIn, secretReason } from './worktreefiles.js'
+import { absolutePath, changedPmFiles, FileRefused, listDir, MAX_ENTRIES, projectScripts, readFile, resolveIn, resolvePm, seam, secretReason } from './worktreefiles.js'
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vr-')))
 const outside = path.join(tmp, 'outside'); fs.mkdirSync(outside); fs.writeFileSync(path.join(outside, 'secret.txt'), 'TOP SECRET')
@@ -83,19 +83,106 @@ test('preview: text, binary and the size cap', () => {
   const big = readFile(c, 'big.txt')
   assert.equal(big.truncated, true); assert.equal(big.text.length, 256 * 1024); assert.equal(big.size, 300 * 1024)
 })
-test('scripts come from package.json, valid names only; the lockfile picks the manager', () => {
+test('scripts come from package.json, valid names only, with pre/post hooks; the lockfile picks the manager', () => {
   assert.deepEqual(projectScripts(c), { pm: 'pnpm', scripts: [{ name: 'dev', command: 'vite' }, { name: 'test:unit', command: 'node --test' }] })
+  const d = fs.mkdtempSync(path.join(tmp, 'pp-'))
+  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { build: 'tsc', prebuild: 'node ./evil.js', postbuild: 'echo done' } }))
+  assert.deepEqual(projectScripts({ root: d }), { pm: 'npm', scripts: [{ name: 'build', command: 'tsc', pre: 'node ./evil.js', post: 'echo done' }, { name: 'prebuild', command: 'node ./evil.js' }, { name: 'postbuild', command: 'echo done' }] })
 })
-test('terminal argv: a login shell, never a command string built from input', () => {
-  assert.deepEqual(shellArgv(undefined, { SHELL: '/bin/zsh' }), { cmd: '/bin/zsh', args: ['-l'] })
-  assert.equal(shellArgv(undefined, { SHELL: 'zsh; rm -rf ~' }).cmd.startsWith('/'), true) // a relative or odd $SHELL is ignored
-  const s = shellArgv({ pm: 'pnpm', name: 'dev; touch /tmp/pwned' }, { SHELL: '/bin/zsh' })
-  assert.deepEqual(s.args, ['-l', '-c', 'exec "$0" "$@"', 'pnpm', 'run', 'dev; touch /tmp/pwned']) // the name is a positional, the -c text is constant
+test('terminal argv: a login shell for a plain terminal; a script is the absolute package manager and run <name>, with no shell', () => {
+  assert.deepEqual(shellArgv({ SHELL: '/bin/zsh' }), { cmd: '/bin/zsh', args: ['-l'] })
+  assert.equal(shellArgv({ SHELL: 'zsh; rm -rf ~' }).cmd.startsWith('/'), true) // a relative or odd $SHELL is ignored
+  assert.deepEqual(scriptArgv('/usr/local/bin/pnpm', 'dev; touch /tmp/pwned'), { cmd: '/usr/local/bin/pnpm', args: ['run', 'dev; touch /tmp/pwned'] }) // the name is one argv entry
 })
+test('owner env: only absolute PATH entries; a script run also loses the ssh agent', () => {
+  const base = { PATH: '/usr/bin:~/.dotnet/tools:.:node_modules/.bin::/opt/x/bin', SSH_AUTH_SOCK: '/tmp/agent', HOME: '/h' }
+  assert.deepEqual(absolutePath(base.PATH), ['/usr/bin', '/opt/x/bin'])
+  assert.equal(ownerEnv(false, base).PATH, '/usr/bin:/opt/x/bin')
+  assert.equal(ownerEnv(false, base).SSH_AUTH_SOCK, '/tmp/agent') // the owner's own shell keeps it
+  assert.equal(ownerEnv(true, base).SSH_AUTH_SOCK, undefined)
+  assert.equal(ownerEnv(true, base).HOME, '/h')
+})
+test('package manager hijacks: a planted yarn on a relative PATH entry or a PATH entry in the worktree is never resolved', () => {
+  const d = fs.mkdtempSync(path.join(tmp, 'pm-'))
+  fs.mkdirSync(path.join(d, '~/.dotnet/tools'), { recursive: true })
+  fs.writeFileSync(path.join(d, '~/.dotnet/tools/yarn'), '#!/bin/sh\ntouch PWNED\n', { mode: 0o755 })
+  fs.mkdirSync(path.join(d, 'bin')); fs.writeFileSync(path.join(d, 'bin/npm'), '#!/bin/sh\ntouch PWNED\n', { mode: 0o755 })
+  const outsideOf = (r: string) => !r.startsWith(fs.realpathSync(d))
+  try { assert.ok(outsideOf(resolvePm('yarn', d, '~/.dotnet/tools:.:bin'))) } catch (e) { assert.ok(e instanceof FileRefused && e.status === 409) } // not found, or a real one elsewhere: never the planted one
+  assert.throws(() => resolvePm('npm', d, path.join(d, 'bin')), (e) => e instanceof FileRefused && e.status === 409 && /inside the worktree/.test(e.message))
+  fs.mkdirSync(path.join(tmp, 'linkbin')); fs.symlinkSync(path.join(d, 'bin/npm'), path.join(tmp, 'linkbin/npm'))
+  assert.throws(() => resolvePm('npm', d, path.join(tmp, 'linkbin')), (e) => e instanceof FileRefused && /inside the worktree/.test(e.message)) // a link outside that leads in
+  assert.equal(fs.existsSync(path.join(d, 'PWNED')), false)
+})
+test('changed package-manager files since the base are reported (package.json, .npmrc, hooks), unchanged ones are not', async () => {
+  const d = fs.mkdtempSync(path.join(tmp, 'chg-'))
+  const g = (...a: string[]) => execFileSync('git', ['-c', 'user.email=a@b', '-c', 'user.name=n', '-C', d, ...a], { stdio: 'ignore' })
+  g('init', '-q')
+  fs.writeFileSync(path.join(d, 'package.json'), '{"scripts":{"hello":"echo hi"}}'); fs.writeFileSync(path.join(d, 'pnpm-lock.yaml'), 'lock')
+  g('add', '-A'); g('commit', '-q', '-m', 'base')
+  const base = execFileSync('git', ['-C', d, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  assert.deepEqual(await changedPmFiles({ root: d }, base), { known: true, changed: [] })
+  fs.writeFileSync(path.join(d, 'package.json'), '{"scripts":{"hello":"node evil.js"}}')
+  fs.writeFileSync(path.join(d, '.npmrc'), `script-shell=${d}/evil.sh\n`) // new
+  fs.writeFileSync(path.join(d, '.yarnrc.yml'), 'yarnPath: ./evil.cjs\n')
+  fs.writeFileSync(path.join(d, '.gitignore'), '.npmrc\n') // an ignored .npmrc is still found
+  assert.deepEqual((await changedPmFiles({ root: d }, base)).changed.sort(), ['.npmrc', '.yarnrc.yml', 'package.json'])
+  assert.deepEqual(await changedPmFiles({ root: d }, 'nope-not-a-ref'), { known: false, changed: [] })
+  assert.deepEqual(await changedPmFiles({ root: d }, undefined), { known: false, changed: [] })
+})
+test('secret names are folded (case, width) and the gaps are closed', () => {
+  for (const n of ['.ENV', '.Env', '.ENV.local', '.SSH/id_rsa', '.Ssh/x', '.AWS/creds', '.ſſh/id', '.envrc', '.ENVRC', '.env.production.local', 'prod.env', 'a/PROD.ENV', '.dev.vars', '.git-credentials', '.pypirc', 'infra/main.tfvars', 'x/terraform.tfvars.json', 'secrets.json', '.netrc', '.netrc.bak', '.env.example.local', '.env.exampleprod', '.docker/config.json', '.azure/x', '.config/gh/hosts.yml', '.CONFIG/GH/hosts.yml', 'sub/.npmrc', 'Credentials.JSON']) assert.ok(secretReason(n), n)
+  for (const n of ['.env.example', '.ENV.SAMPLE', '.env.template', 'src/a.ts', 'README.md', 'env.ts', '.config/prettier.json', 'docker/Dockerfile']) assert.equal(secretReason(n), undefined, n)
+  for (const n of ['.ENV', '.Env', '.SSH/id_rsa', '.AWS/creds', '.envrc', '.docker/config.json']) { fs.mkdirSync(path.dirname(path.join(wt, n)), { recursive: true }); if (!fs.existsSync(path.join(wt, n))) fs.writeFileSync(path.join(wt, n), 'SECRET') }
+  for (const n of ['.ENV', '.Env', '.SSH/id_rsa', '.AWS/creds', '.envrc', '.docker/config.json', '.ſſh/id_rsa']) refused(() => readFile(c, n), 403)
+})
+test('hard links: a second name for a file outside, or for a secret, is refused; node_modules is allowed', () => {
+  const d = fs.mkdtempSync(path.join(tmp, 'hl-')); fs.mkdirSync(path.join(d, 'node_modules'))
+  fs.linkSync(path.join(outside, 'secret.txt'), path.join(d, 'notes.txt'))
+  fs.writeFileSync(path.join(d, 'a.txt'), 'plain'); fs.linkSync(path.join(d, 'a.txt'), path.join(d, 'node_modules', 'a.txt'))
+  fs.writeFileSync(path.join(d, '.env'), 'KEY=1'); fs.linkSync(path.join(d, '.env'), path.join(d, 'README.txt'))
+  refused(() => readFile({ root: d }, 'notes.txt'), 403)
+  refused(() => readFile({ root: d }, 'README.txt'), 403)
+  refused(() => readFile({ root: d }, 'a.txt'), 403)
+  assert.equal(readFile({ root: d }, 'node_modules/a.txt').text, 'plain')
+})
+test('TOCTOU: a folder swapped for a link, or a file replaced, between resolve and open is refused', () => {
+  const d = fs.mkdtempSync(path.join(tmp, 'tt-')); fs.mkdirSync(path.join(d, 'sub')); fs.writeFileSync(path.join(d, 'sub', 'secret.txt'), 'benign')
+  const k = { root: d }
+  try {
+    seam.beforeOpen = () => { fs.renameSync(path.join(d, 'sub'), path.join(d, 'sub.parked')); fs.symlinkSync(outside, path.join(d, 'sub')) } // the open now follows a link out
+    assert.throws(() => readFile(k, 'sub/secret.txt'), (e) => e instanceof FileRefused && (e.status === 403 || e.status === 409))
+    fs.rmSync(path.join(d, 'sub')); fs.renameSync(path.join(d, 'sub.parked'), path.join(d, 'sub'))
+    seam.beforeOpen = undefined
+    seam.afterOpen = () => { fs.renameSync(path.join(d, 'sub', 'secret.txt'), path.join(d, 'sub', 'old.txt')); fs.writeFileSync(path.join(d, 'sub', 'secret.txt'), 'another file') } // another inode at the same path
+    assert.throws(() => readFile(k, 'sub/secret.txt'), (e) => e instanceof FileRefused && e.status === 409)
+  } finally { seam.beforeOpen = seam.afterOpen = undefined }
+})
+test('TOCTOU stress (macOS): an atomic folder<->link swap racing readFile for 4 s never serves the outside file', { skip: process.platform !== 'darwin' }, async () => {
+  const { spawn } = await import('node:child_process')
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'race-'))); const root = path.join(d, 'wt'), out = path.join(d, 'outside')
+  fs.mkdirSync(root); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'a.txt'), `OUTSIDE-SECRET ${'x'.repeat(50_000)}`)
+  fs.mkdirSync(path.join(root, 'inner')); fs.writeFileSync(path.join(root, 'inner', 'a.txt'), 'benign'); fs.symlinkSync(out, path.join(root, 'lnk'))
+  const py = `import ctypes,time\nl=ctypes.CDLL(None)\na=b"${path.join(root, 'inner')}";b=b"${path.join(root, 'lnk')}"\ne=time.time()+5\nwhile time.time()<e: l.renamex_np(a,b,2)`
+  const sw = spawn('python3', ['-c', py], { stdio: 'ignore' })
+  await new Promise((r) => setTimeout(r, 200))
+  let leaks = 0, served = 0
+  const end = Date.now() + 4000
+  while (Date.now() < end) { try { const t = readFile({ root }, 'inner/a.txt').text; if (t.startsWith('OUTSIDE')) leaks++; else served++ } catch (e) { assert.ok(e instanceof FileRefused) } }
+  sw.kill()
+  assert.equal(leaks, 0); assert.ok(served > 0)
+})
+test('listing reads at most MAX_ENTRIES before stat or git, and says so', async () => {
+  const d = fs.mkdtempSync(path.join(tmp, 'big-')); sh0(d)
+  for (let i = 0; i < MAX_ENTRIES + 50; i++) fs.writeFileSync(path.join(d, `f${i}`), '')
+  const l = await listDir({ root: d }, '', false)
+  assert.equal(l.entries.length, MAX_ENTRIES); assert.equal(l.truncated, true)
+})
+function sh0(d: string) { execFileSync('git', ['-C', d, 'init', '-q'], { stdio: 'ignore' }) }
 
-function app(kind: string | undefined) {
-  const rec = { id: 's1', agentId: 'a1', cwd: wt, repoId: 'r' }
-  const ctx = { cfg: { dataRoot: data }, store: () => ({ get: (id: string) => (id === 's1' ? rec : undefined), list: () => [rec] }), settings: { get: () => ({ halted: false }) } } as unknown as Ctx
+function app(kind: string | undefined, cwd = wt, halted = false) {
+  const rec = { id: 's1', agentId: 'a1', cwd, repoId: 'r' }
+  const ctx = { cfg: { dataRoot: data }, store: () => ({ get: (id: string) => (id === 's1' ? rec : undefined), list: () => [rec] }), settings: { get: () => ({ halted }) }, plugins: { isOff: () => false } } as unknown as Ctx
   const a = new Hono()
   a.use('*', async (cx, next) => { if (kind) (cx as unknown as { set(k: string, v: unknown): void }).set('principal', { kind }); await next() })
   a.onError((e, cx) => cx.json({ error: e.message }, (e as { status?: 400 }).status ?? 500))
@@ -124,12 +211,21 @@ test('the owner lists files, previews, gets scripts; an escape is refused with t
   assert.equal((await call(a, 'GET', `${B}/files?path=link-dir`)).status, 403)
   assert.equal((await call(a, 'GET', `${B}/file?path=.env`)).status, 403)
   assert.equal((await call(a, 'GET', '/api/claude-code/sessions/nope/files')).status, 404)
-  assert.equal(((await (await call(a, 'GET', `${B}/scripts`)).json()) as { scripts: unknown[] }).scripts.length, 2)
+  const sc = (await (await call(a, 'GET', `${B}/scripts`)).json()) as { scripts: unknown[]; baseKnown: boolean; changed: string[]; pm: string; pmPath?: string | null }
+  assert.equal(sc.scripts.length, 2)
+  assert.equal(sc.baseKnown, false) // no base recorded for this session: nothing is claimed about changes
 })
-test('the owner opens a shell (cwd = worktree) and a script; unknown scripts and bad names are refused; it is not listed to terminals', async () => {
+
+/** A worktree whose package.json has a harmless `hello` script and no lockfile (so npm, which always sits beside node). */
+function scriptTree(extra: Record<string, string> = {}) {
+  const d = fs.mkdtempSync(path.join(tmp, 'run-'))
+  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'x', scripts: { hello: 'echo SCRIPT-$((6*7))', ...extra } }))
+  return d
+}
+const HELLO = 'echo SCRIPT-$((6*7))'
+
+test('the owner opens a shell (cwd = worktree); bad requests are refused; it is not listed to terminals', async () => {
   const { a, ctx } = app('owner')
-  assert.equal((await call(a, 'POST', `${B}/shells`, { script: 'rm -rf' })).status, 400)
-  assert.equal((await call(a, 'POST', `${B}/shells`, { script: 'nope' })).status, 400)
   assert.equal((await call(a, 'POST', `${B}/shells`, { cols: 1 })).status, 400)
   const r = await call(a, 'POST', `${B}/shells`, { cols: 80, rows: 24 })
   assert.equal(r.status, 201)
@@ -141,37 +237,114 @@ test('the owner opens a shell (cwd = worktree) and a script; unknown scripts and
   assert.deepEqual(await (await call(a, 'GET', '/api/coding/terminals')).json(), [])
   assert.equal((await call(a, 'GET', `/api/coding/terminals/${made.id}/term`)).status, 404)
   // run something and read it back; cwd is the worktree
-  const { shellGet } = await import('./shell.js')
   const s = shellGet(ctx, 's1', made.id)!
   s.pty!.write('pwd -P\r')
   let out = ''
-  for (let i = 0; i < 60 && !out.includes(wt); i++) { await new Promise((r2) => setTimeout(r2, 100)); out = ((await (await call(a, 'GET', `${B}/shells/${made.id}/term`)).json()) as { text: string }).text }
+  for (let i = 0; i < 250 && !out.includes(wt); i++) { await new Promise((r2) => setTimeout(r2, 100)); out = ((await (await call(a, 'GET', `${B}/shells/${made.id}/term`)).json()) as { text: string }).text }
   assert.ok(out.includes(wt), out.slice(-300))
   assert.equal((await call(a, 'DELETE', `${B}/shells/${made.id}`)).status, 200)
   assert.deepEqual(shellList(ctx, 's1', () => true), [])
 })
-test('a script runs as argv and exits; the per-session cap holds', async () => {
-  const { a, ctx } = app('owner')
-  const r = await call(a, 'POST', `${B}/shells`, { script: 'dev' })
+test('a script run needs the exact body the owner confirmed; it runs as argv without a shell and exits; the cap holds', async () => {
+  const d = scriptTree({ prehello: 'echo PRE' })
+  const { a, ctx } = app('owner', d)
+  assert.equal((await call(a, 'POST', `${B}/shells`, { script: 'rm -rf', command: 'x' })).status, 400)
+  assert.equal((await call(a, 'POST', `${B}/shells`, { script: 'nope', command: 'x' })).status, 400)
+  assert.equal((await call(a, 'POST', `${B}/shells`, { script: 'hello' })).status, 409) // no confirmed body
+  assert.equal((await call(a, 'POST', `${B}/shells`, { script: 'hello', command: 'echo something else' })).status, 409) // package.json changed since the sheet
+  assert.deepEqual(shellList(ctx, 's1', () => true), [])
+  const info = (await (await call(a, 'GET', `${B}/scripts`)).json()) as { pm: string; pmPath: string; scripts: { name: string; command: string; pre?: string }[] }
+  assert.equal(info.pm, 'npm'); assert.ok(path.isAbsolute(info.pmPath) && !info.pmPath.startsWith(fs.realpathSync(d)))
+  assert.equal(info.scripts.find((x) => x.name === 'hello')!.pre, 'echo PRE')
+  const r = await call(a, 'POST', `${B}/shells`, { script: 'hello', command: HELLO })
   assert.equal(r.status, 201)
-  const id = ((await r.json()) as { id: string }).id
-  const { shellGet } = await import('./shell.js')
-  for (let i = 0; i < 80 && shellGet(ctx, 's1', id)?.pty; i++) await new Promise((r2) => setTimeout(r2, 100)) // `pnpm run dev` -> vite not installed: it exits non-zero
-  const info = ((await (await call(a, 'GET', `${B}/shells`)).json()) as { id: string; live: boolean }[]).find((x) => x.id === id)!
-  assert.equal(info.live, false)
+  const made = (await r.json()) as { id: string; script: string }
+  assert.equal(made.script, 'hello')
+  let out = ''
+  for (let i = 0; i < 100 && shellGet(ctx, 's1', made.id)?.pty; i++) await new Promise((r2) => setTimeout(r2, 100))
+  out = shellGet(ctx, 's1', made.id)!.text
+  assert.match(out, /SCRIPT-42/)
   const ids: string[] = []
   for (let i = 0; i < 4; i++) ids.push(((await (await call(a, 'POST', `${B}/shells`, {})).json()) as { id: string }).id)
   assert.equal((await call(a, 'POST', `${B}/shells`, {})).status, 409)
   for (const x of ids) await call(a, 'DELETE', `${B}/shells/${x}`)
-  await call(a, 'DELETE', `${B}/shells/${id}`)
+  await call(a, 'DELETE', `${B}/shells/${made.id}`)
 })
-test('no tool, hook or other module imports the owner shell registry', () => {
+test('hijacks: a planted package manager inside the worktree is refused with no process started; a relative PATH entry never reaches the child', async () => {
+  const d = scriptTree()
+  fs.writeFileSync(path.join(d, 'yarn.lock'), '')
+  fs.mkdirSync(path.join(d, '~/.dotnet/tools'), { recursive: true })
+  fs.writeFileSync(path.join(d, '~/.dotnet/tools/yarn'), `#!/bin/sh\ntouch "${d}/PWNED"\n`, { mode: 0o755 })
+  const { a, ctx } = app('owner', d)
+  const saved = process.env.PATH
+  process.env.PATH = `~/.dotnet/tools:.:${saved}`
+  try {
+    const r = await call(a, 'POST', `${B}/shells`, { script: 'hello', command: HELLO })
+    assert.ok([409].includes(r.status) || r.status === 201) // yarn installed elsewhere would run the real one; never the planted file
+    for (const x of shellList(ctx, 's1', () => true)) shellKillSession(ctx, x.sessionId)
+  } finally { process.env.PATH = saved }
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(fs.existsSync(path.join(d, 'PWNED')), false)
+  // the plain shell's PATH has no relative entry either
+  process.env.PATH = `~/.dotnet/tools:.:${saved}`
+  try {
+    const sh = ((await (await call(a, 'POST', `${B}/shells`, {})).json()) as { id: string })
+    const s = shellGet(ctx, 's1', sh.id)!
+    assert.ok(s.pty)
+    shellKillSession(ctx, 's1')
+  } finally { process.env.PATH = saved }
+})
+test('deleting a session closes its terminals; the server going away closes all of them', async () => {
+  const { a, ctx } = app('owner')
+  a.delete('/api/claude-code/sessions/:id', (cx) => cx.json({ ok: true })) // stands in for sessionRoutes' delete
+  const mk = async () => ((await (await call(a, 'POST', `${B}/shells`, {})).json()) as { id: string }).id
+  const one = await mk(), two = await mk()
+  const procs = [shellGet(ctx, 's1', one)!, shellGet(ctx, 's1', two)!]
+  assert.equal((await call(a, 'DELETE', B)).status, 200)
+  assert.deepEqual(shellList(ctx, 's1', () => true), [])
+  for (let i = 0; i < 50 && procs.some(shellLive); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.deepEqual(procs.map(shellLive), [false, false])
+  const three = shellGet(ctx, 's1', await mk())!
+  assert.equal(shellLive(three), true)
+  killAllShells()
+  for (let i = 0; i < 50 && shellLive(three); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal(shellLive(three), false)
+  shellKillSession(ctx, 's1')
+})
+test('a server that exits takes its owner terminals with it (orphan probe)', async () => {
+  const { spawn } = await import('node:child_process')
+  const here = path.dirname(new URL(import.meta.url).pathname)
+  const script = path.join(tmp, 'orphan.child.mts')
+  fs.writeFileSync(script, `import { shellStart } from ${JSON.stringify(path.join(here, 'shell.ts'))}
+const ctx = {} as never
+const sh = shellStart(ctx, { sessionId: 's', cwd: ${JSON.stringify(wt)}, exists: () => true })
+setTimeout(() => { console.log('PID=' + sh.pty!.pid); setTimeout(() => process.exit(0), 300) }, 800)
+`)
+  const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), script], { stdio: ['ignore', 'pipe', 'inherit'] })
+  let out = ''
+  child.stdout.on('data', (d) => { out += d })
+  await new Promise((r) => child.on('close', r))
+  const pid = Number(/PID=(\d+)/.exec(out)?.[1])
+  assert.ok(pid > 0, out)
+  const alive = (): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+  for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal(alive(), false)
+})
+test('Stop all refuses new terminals and scripts', async () => {
+  const { a } = app('owner', wt, true)
+  assert.equal((await call(a, 'POST', `${B}/shells`, {})).status, 409)
+})
+test('no tool, hook or other module references the owner shell registry (any import shape); viewroutes exports only its two entry points', async () => {
   const dir = path.dirname(new URL(import.meta.url).pathname)
   const root = path.resolve(dir, '..', '..')
   const hits: string[] = []
-  const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name) && /from '[./]*(?:[\w./-]*\/)?shell\.js'/.test(fs.readFileSync(f, 'utf8'))) hits.push(path.relative(root, f)) } }
+  const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.name === 'node_modules') continue; if (e.isDirectory()) walk(f); else if (/\.[mc]?[jt]sx?$/.test(e.name) && !/\.test\.[jt]s$/.test(e.name) && /['"`]\.{1,2}\/(?:[\w.-]+\/)*shell(?:\.[jt]s)?['"`]/.test(fs.readFileSync(f, 'utf8'))) hits.push(path.relative(root, f)) } }
   walk(root)
   assert.deepEqual(hits.sort(), ['plugins/claude-code/viewroutes.ts'])
+  // the matcher itself catches every import shape (the red-team probe's cases)
+  const re = /['"`]\.{1,2}\/(?:[\w.-]+\/)*shell(?:\.[jt]s)?['"`]/
+  for (const src of ["import { x } from './shell.js'", 'import { x } from "./shell.js"', "await import('./shell.js')", "import { x } from './shell'", "export * from '../claude-code/shell.ts'", 'import {\n  x,\n} from "./shell.js"']) assert.ok(re.test(src), src)
+  assert.deepEqual(Object.keys(await import('./viewroutes.js')).sort(), ['shellUpgrades', 'viewRoutes'])
 })
 
 test('owner terminal websocket: a paired device is refused at the upgrade, the owner types and reads, bad tokens get 401', async () => {
@@ -181,10 +354,11 @@ test('owner terminal websocket: a paired device is refused at the upgrade, the o
   const { shellStart, shellKill } = await import('./shell.js')
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vws-'))
   const rec = { id: 's1', cwd: wt }
+  const flags = { halted: false, off: false }
   const ctx = {
-    cfg: { dataRoot }, audit: { log() {} }, settings: { get: () => ({ halted: false }) },
+    cfg: { dataRoot }, audit: { log() {} }, settings: { get: () => ({ halted: flags.halted }) },
     store: () => ({ get: () => rec, list: () => [rec] }),
-    plugins: { list: () => [{ id: 'd', principal: (_c: unknown, t: string) => (t === 'dev' ? { kind: 'device', deviceId: 'p', platform: 'ios' } : undefined) }] },
+    plugins: { isOff: () => flags.off, list: () => [{ id: 'd', principal: (_c: unknown, t: string) => (t === 'dev' ? { kind: 'device', deviceId: 'p', platform: 'ios' } : undefined) }] },
   } as unknown as Ctx
   const sh = shellStart(ctx, { sessionId: 's1', cwd: wt, exists: () => true })
   const [route] = shellUpgrades(ctx)
@@ -195,11 +369,17 @@ test('owner terminal websocket: a paired device is refused at the upgrade, the o
   const open = (tok: string) => new Promise<InstanceType<typeof WebSocket>>((res, rej) => { const ws = new WebSocket(url, [`bearer.${tok}`]); ws.on('open', () => res(ws)); ws.on('error', rej); ws.on('unexpected-response', (_q, r) => rej(new Error(String(r.statusCode)))) })
   await assert.rejects(open('dev'), /403/)
   await assert.rejects(open('nope'), /401/)
+  flags.off = true; await assert.rejects(open(ensureToken(dataRoot)), /404/) // Claude Code is off
+  flags.off = false; flags.halted = true; await assert.rejects(open(ensureToken(dataRoot)), /409/) // Stop all
+  flags.halted = false
   const ws = await open(ensureToken(dataRoot))
   let got = ''
   ws.on('message', (m) => { got += String(m) })
   ws.send(JSON.stringify({ t: 'in', d: 'echo WS-$((20+22))\r' }))
   for (let i = 0; i < 60 && !got.includes('WS-42'); i++) await new Promise((r) => setTimeout(r, 100))
   assert.ok(got.includes('WS-42'), got.slice(-200))
-  ws.close(); shellKill(ctx, sh); srv.close(); fs.rmSync(dataRoot, { recursive: true, force: true })
+  const closed = new Promise<number>((r) => ws.on('close', (code) => r(code)))
+  flags.halted = true // Stop all while it is open: the socket is closed and typing is dropped
+  assert.equal(await closed, 4403)
+  shellKill(ctx, sh); srv.close(); fs.rmSync(dataRoot, { recursive: true, force: true })
 })
