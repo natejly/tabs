@@ -39,6 +39,8 @@ test('typing into a live interactive Claude Code log sends input directly', asyn
       if (path === '/api/coding/terminals/s-live/term') return json({ text: '', next: 0, reset: false, source: 'pty' })
       if (path === '/api/coding/terminals/s-live/resize') return json({ ok: true })
       if (path === '/api/coding/terminals/s-live/input') { w.__sent.push(typeof init?.body === 'string' ? init.body : ''); return json({ ok: true }) }
+      if (path.endsWith('/events')) return json([]) // the session tab's transcript
+      if (path === '/api/claude-code/sessions/s-live/take') { (session as any).control = { holder: 'owner', since: Date.now() }; return json({ control: (session as any).control }) }
       if (path === '/api/claude-code/sessions') return json([session])
       if (path === '/api/claude-code/sessions/s-live') return json(session)
       if (path === '/api/claude-code/sessions/s-live/term') return json({ text: '', next: 0, reset: false, source: 'pty' })
@@ -48,8 +50,9 @@ test('typing into a live interactive Claude Code log sends input directly', asyn
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   const card = page.locator('.wg').filter({ hasText: 'refactor' })
   await card.getByRole('button', { name: 'Open', exact: true }).click()
-  await page.locator('.stage-item[data-kind="code"]').getByRole('button', { name: 'Take over' }).click() // watch-only until Take over
-  await page.locator('.stage-item[data-kind="code"]').getByTestId('code-term').click()
+  await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
+  await page.getByTestId('code-session').getByRole('button', { name: 'Take over' }).click() // watch-only until the owner takes control (the header's switch)
+  await page.locator('.stage-item[data-kind="codeview"]').getByTestId('code-term').click()
   await page.keyboard.type('y')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))).toContain('y')
 })
