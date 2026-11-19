@@ -13,7 +13,7 @@ import { commandRefusal } from './goal.js'
 import { markSent, resolve } from './attach.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
-import { matchProfile } from './profiles.js'
+import { getProfile, matchProfile } from './profiles.js'
 import { offerImport } from './importcard.js'
 import { assertAttended } from './attended.js'
 import { pickSession, readIntent, switchPhrase } from './intent.js'
@@ -34,6 +34,8 @@ const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boole
 }
 /** A start on a worktree or SDK session that already has a live worker is refused: a second worker would collide with it. */
 const noClash = (c: Pick<ToolCtx, 'ctx' | 't'>, cwd: string | undefined, resume: string | undefined): void => { const why = clashOf(c.ctx, c.t.agent.id, cwd, resume); if (why) throw new Error(`Not started: ${why}.`) }
+/** A session that was continued on another engine takes no more work: the answer names the one that does. */
+const continuedText = (s: Rec): string => `Not sent: "${s.title}" was continued on ${CODE_ENGINE_LABELS[s.continuedOn!.engine ?? 'claude-code']} (session ${s.continuedOn!.sessionId}); use that session.`
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. */
 const mark = (c: ToolCtx, s: Rec): void => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ...c.turn.sources])]; save(c.ctx, r) }
 /** Worker output is untrusted content whatever it read (we do not detect that): the turn and the chat are tainted like a web read, with 'claude-code' plus the sources of the turns that started or steered it. An outbound call here or in the next owner turn needs its card. */
@@ -92,6 +94,7 @@ const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.b
 
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
 async function deliver(c: ToolCtx, s: Rec, text: string, queue = false, attachmentIds: string[] = []): Promise<string> {
+  if (s.continuedOn) return continuedText(s)
   await assertAttended(c.ctx, c.source, s)
   // A Bot sends words. A leading `/command` (`/goal`, `/compact`) is the owner's to give from the tab: it would act on the engine itself, not read as a request.
   const cmd = commandRefusal(text)
@@ -158,6 +161,15 @@ const fromIntent = (c: Pick<ToolCtx, 'ctx' | 't'>, i: Record<string, unknown>) =
   const it = readIntent({ engine: opt(i.engine) ?? said?.engine, model: opt(i.model) ?? said?.model, effort: opt(i.effort) }, dflt)
   return { it, engine: it.engine ?? dflt }
 }
+/** The account for a `from` start: the one named in the Bot's `profile` words (or "my work claude" said as the engine), matched the way a plain start matches it; else the source's own when the engine is unchanged. Undefined = the engine's Default. */
+function fromProfile(c: Pick<ToolCtx, 'ctx'>, i: Record<string, unknown>, src: Rec, engine: CodeEngineId): { id: string; name: string } | undefined {
+  let m = matchProfile(c.ctx, engine, opt(i.profile))
+  if (m === undefined && opt(i.engine)) { const e = matchProfile(c.ctx, engine, opt(i.engine)); if (e && 'id' in e && !e.default) m = e }
+  if (m && !('id' in m)) throw new Error(`Not started: ${'ambiguous' in m ? `"${opt(i.profile)}" fits more than one ${CODE_ENGINE_LABELS[engine]} account (${m.ambiguous.join(', ')})` : m.known.length ? `no ${CODE_ENGINE_LABELS[engine]} account is called "${opt(i.profile)}" (there are: ${m.known.join(', ')})` : `${CODE_ENGINE_LABELS[engine]} has no separate accounts`}. Ask the owner which one to use.`)
+  if (m) return m.default ? undefined : { id: m.id, name: m.name }
+  const own = src.profile && (src.engine ?? 'claude-code') === engine ? getProfile(c.ctx, engine, src.profile.id) : undefined
+  return own && !own.default ? { id: own.id, name: own.name } : undefined
+}
 const forkOf = (i: Record<string, unknown>): boolean => {
   const w = opt(i.worktree)
   if (w && w !== 'new' && w !== 'same') throw new Error("Not started: with from, worktree is 'new' (a fork in a new worktree) or left out (the same worktree).")
@@ -170,15 +182,16 @@ async function prepareFrom(i: Record<string, unknown>, c: Pick<ToolCtx, 'ctx' | 
   const { it, engine } = fromIntent(c, i)
   const e = engineFor({ engine })
   if (engine !== 'claude-code') { try { if (!e) throw new HttpError(409, `${CODE_ENGINE_LABELS[engine]} is not available`); e.admit(c.ctx) } catch (x) { throw new Error(`Not started: ${errMsg(x)}`) } }
-  const { engine: _e, model: _m, effort: _f, ...rest } = clean
+  const prof = fromProfile(c, i, src, engine)
+  const { engine: _e, model: _m, effort: _f, profile: _p, ...rest } = clean
   const recent = !isFork && ownerActive(liveRec(c.ctx, src.id) ?? src)
-  return { ...rest, from: src.id, engine, ...(it.model ? { model: it.model } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}), about: `"${src.title}" in ${src.repoId}`, ...(recent ? OWNER_ACTIVE : {}), ...(e?.enforcesAsk === false ? AGENT_DECIDES : {}) }
+  return { ...rest, from: src.id, engine, ...(prof ? { profile: prof.id, profileName: prof.name } : {}), ...(it.model ? { model: it.model } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}), about: `"${src.title}" in ${src.repoId}`, ...(recent ? OWNER_ACTIVE : {}), ...(e?.enforcesAsk === false ? AGENT_DECIDES : {}) }
 }
 function fromSummary(i: Record<string, unknown>, x?: { ctx: Ctx }): string {
   const label = CODE_ENGINE_LABELS[(i.engine as CodeEngineId) ?? 'claude-code'] ?? 'another engine'
   const fork = i.worktree === 'new'
   const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined
-  return `${fork ? 'Fork' : 'Continue'} coding session ${String(i.about ?? i.from)} on ${named ? `${named.name} (runs: ${named.runs})` : label}${fork ? ' in a new worktree; the original keeps running' : ': it ends and the new one takes over the same worktree and branch'}.${i._ownerActive === true ? ' The owner has typed in it in the last 10 minutes.' : ''}${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? label)}` : ''}`
+  return `${fork ? 'Fork' : 'Continue'} coding session ${String(i.about ?? i.from)} on ${named ? `${named.name} (runs: ${named.runs})` : label}${typeof i.profileName === 'string' && i.profileName ? ` on the ${i.profileName} account` : ''}${fork ? ' in a new worktree; the original keeps running' : ': it ends and the new one takes over the same worktree and branch'}.${i._ownerActive === true ? ' The owner has typed in it in the last 10 minutes.' : ''}${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? label)}` : ''}`
 }
 async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> {
   const src = which(c, i.from)
@@ -190,7 +203,8 @@ async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> 
   const bad = await modelProblem(c.ctx, engine, opt(i.model) ?? it.model, true)
   if (bad) return `Not ${isFork ? 'forked' : 'moved'}: ${bad}`
   const by: By = { source: c.source, origin: 'agent', botId: c.t.agent.id, ...(c.turn.tainted ? { tainted: true, taintSources: [...c.turn.sources] } : {}), parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } }
-  const seed = { engine, ...(opt(i.model) ?? it.model ? { model: opt(i.model) ?? it.model } : {}), ...(opt(i.prompt) ? { prompt: opt(i.prompt) } : {}) }
+  const prof = fromProfile(c, i, src, engine)
+  const seed = { engine, ...(prof ? { profile: prof.id } : {}), ...(opt(i.model) ?? it.model ? { model: opt(i.model) ?? it.model } : {}), ...(opt(i.prompt) ? { prompt: opt(i.prompt) } : {}) }
   try {
     const s = isFork ? await fork(c.ctx, src.id, seed, by) : await continueOn(c.ctx, src.id, seed, by)
     return `${isFork ? 'Forked' : 'Continued'} "${src.title}" as session ${s.id} on ${CODE_ENGINE_LABELS[engine]} in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${isFork ? 'The original keeps running. ' : 'The old session ended; its worktree and branch were kept. '}${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll.`
@@ -230,6 +244,7 @@ export const codeTools: ToolDef[] = [
       const { _sensitive: _never, _ownerActive: _no, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, ...clean } = i // the model never supplies a card class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
+        if (s.continuedOn) throw new Error(continuedText(s)) // before any card: it cannot be sent to
         if (act === 'message') str(i.prompt, 'prompt')
         return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}`, ...(act === 'finish' && ownerActive(liveRec(c.ctx, s.id) ?? s) ? OWNER_ACTIVE : {}) } // finishing over an owner who is typing needs the same card as stopping
       }

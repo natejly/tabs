@@ -1,8 +1,9 @@
-import { CODE_ENGINE_LABELS, engineLabel, type CodeEngineOption, type CodeSession } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, type CodeEngineOption, type CodeSession, type ProfilesRes } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
 import { openItem } from '../../../lib/stage'
 import { Banner, Button, Dialog, MenuTrigger, Select, type MenuEntry } from '../../../ui'
+import { profilesApi } from '../api'
 import { tabApi } from './api'
 
 /** Opens the session a handoff made (or the one a link names) as its own coding tab. */
@@ -14,15 +15,19 @@ function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose: () =>
   const [engine, setEngine] = useState('')
   const [model, setModel] = useState('')
   const [prompt, setPrompt] = useState('')
+  const [accounts, setAccounts] = useState<ProfilesRes | null>(null)
+  const [profile, setProfile] = useState('default')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { void tabApi.engines().then((r) => { setEngines(r.engines); setEngine((cur) => cur || r.engines.find((e) => e.id !== (s.engine ?? 'claude-code'))?.id || r.engines[0]?.id || '') }).catch((e) => setErr(errText(e))) }, [s.engine])
   const cur = engines?.find((e) => e.id === engine)
-  useEffect(() => setModel(''), [engine])
+  useEffect(() => { void profilesApi.list().then(setAccounts).catch(() => setAccounts(null)) }, [])
+  const accts = accounts && isProfileEngine(engine) ? accounts[engine] : []
+  useEffect(() => { setModel(''); setProfile(engine === (s.engine ?? 'claude-code') && s.profile ? s.profile.id : 'default') }, [engine, s.engine, s.profile]) // the same account when the engine stays, else that engine's Default
   const go = async () => {
     if (!cur) return
     setBusy(true); setErr(null)
-    try { const r = await tabApi.continueOn(s.id, cur.id, model || undefined, prompt.trim() || undefined); onDone(null, r.sessionId) } catch (e) { setErr(errText(e)); setBusy(false) }
+    try { const r = await tabApi.continueOn(s.id, cur.id, model || undefined, prompt.trim() || undefined, profile); onDone(null, r.sessionId) } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
     <Dialog title="Continue on…" size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!cur || busy} onClick={() => void go()}>Continue</Button></>}>
@@ -33,6 +38,7 @@ function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose: () =>
           <>
             <label className="ct-ho-row"><span>Engine</span><Select label="Engine" value={engine} options={engines.map((e) => ({ value: e.id, label: e.label }))} onChange={setEngine} /></label>
             {!!cur?.models.length && <label className="ct-ho-row"><span>Model</span><Select label="Model" value={model} options={[{ value: '', label: 'Engine default' }, ...cur.models.map((m) => ({ value: m.id, label: m.label }))]} onChange={setModel} /></label>}
+            {accts.length > 1 && <label className="ct-ho-row"><span>Account</span><Select label="Account" value={profile} options={accts.map((a) => ({ value: a.id, label: a.name }))} onChange={setProfile} /></label>}
             {cur && !cur.enforcesAsk && <p className="hint" data-testid="ct-ho-decides">{cur.label} decides what it asks before running commands or editing; Boathouse cannot make it ask first.</p>}
             <label className="ct-ho-row col"><span>First message (optional)</span><textarea aria-label="First message" rows={3} value={prompt} maxLength={8000} placeholder="Carry on from where it stopped" onChange={(e) => setPrompt(e.target.value)} /></label>
           </>

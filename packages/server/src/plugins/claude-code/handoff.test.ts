@@ -13,6 +13,7 @@ import { beginTurn, endTurn, refs, turnsOf } from './checkpoint.js'
 import { Gate, init, installFake, say, toolUse, toolResult, FakeQuery } from './fakesdk.js'
 import { buildDigest, continueOn, eventsUntil, fork, openTodos, plain, select, transcriptLines, engineOptions } from './handoff.js'
 import { ownerActive } from './control.js'
+import { createProfile, removeProfile } from './profiles.js'
 import { switchPhrase, readIntent } from './intent.js'
 import { mem } from './memory.js'
 import { registerEngine } from './engines.js'
@@ -409,4 +410,58 @@ h('L4: a continue whose new session cannot start prunes the copied checkpoint re
   assert.equal(others.length, 0)
   assert.equal((await refs(x.src.cwd, x.src.id)).length, before, 'the old session keeps its own refs')
   assert.equal((await refs(x.src.cwd, 'nosuchsession')).length, 0)
+})
+
+h('accounts (#1085): the same engine keeps the account, another engine uses its Default unless one is named, a removed account is a 409 that changes nothing', async (x) => {
+  const work = createProfile(x.ctx, 'claude-code', 'Work')
+  const cwork = createProfile(x.ctx, 'codex', 'Codex Work')
+  const live = liveRec(x.ctx, x.src.id)!
+  live.profile = { id: work.id, name: work.name }
+  const cross = await continueOn(x.ctx, x.src.id, { engine: 'codex' }, BY)
+  assert.equal(cross.profile, undefined, 'a Claude account means nothing to Codex: its Default')
+  await stop(x.ctx, cross.id)
+  const named = await fork(x.ctx, cross.id, { engine: 'codex', profile: cwork.id }, BY)
+  assert.deepEqual(named.profile, { id: cwork.id, name: 'Codex Work' })
+  await assert.rejects(fork(x.ctx, cross.id, { engine: 'codex', profile: work.id }, BY), /no longer exists/, 'another engine\'s account is not one of its accounts')
+  const same = await fork(x.ctx, named.id, { engine: 'codex' }, BY)
+  assert.deepEqual(same.profile, { id: cwork.id, name: 'Codex Work' }, 'a fork on the same engine keeps the account')
+  await stop(x.ctx, named.id); await stop(x.ctx, same.id) // an account in use cannot be removed
+  removeProfile(x.ctx, cwork.id)
+  const before = sessions(x.ctx).list().length
+  await assert.rejects(continueOn(x.ctx, named.id, { engine: 'codex' }, BY), (e: Error & { status?: number }) => e.status === 409 && /no longer exists, so nothing was changed/.test(e.message))
+  await assert.rejects(fork(x.ctx, named.id, { engine: 'codex' }, BY), /no longer exists/)
+  assert.equal(sessions(x.ctx).list().length, before)
+  assert.equal(sessions(x.ctx).get(named.id)!.continuedOn, undefined)
+})
+
+h('accounts: a same-engine switch keeps the Claude account; the route and the Bot path name it', async (x) => {
+  const work = createProfile(x.ctx, 'claude-code', 'Work')
+  const l26 = liveRec(x.ctx, x.src.id)!
+  l26.profile = { id: work.id, name: work.name }
+  sessions(x.ctx).put(l26) // the Bot reads the stored record
+  const p = await prepare(x, { action: 'start', from: x.src.id, engine: 'claude', worktree: 'new' }) as Record<string, unknown>
+  assert.equal(p.profile, work.id); assert.equal(p.profileName, 'Work')
+  assert.match(String(codeTools.find((d) => d.name === 'code')!.summary(p, undefined as never)), /on the Work account/)
+  const cx = createProfile(x.ctx, 'codex', 'Side')
+  const p2 = await prepare(x, { action: 'start', from: x.src.id, engine: 'codex', profile: 'side', worktree: 'new' }) as Record<string, unknown>
+  assert.equal(p2.profile, cx.id)
+  await assert.rejects(prepare(x, { action: 'start', from: x.src.id, engine: 'codex', profile: 'nosuch', worktree: 'new' }), /no Codex account is called/)
+  const r = await x.http(`/sessions/${x.src.id}/fork`, 'POST', { engine: 'codex', profile: cx.id })
+  assert.equal(r.status, 200); assert.equal(((await r.json()) as { session: Rec }).session.profile?.id, cx.id)
+  assert.equal((await x.http(`/sessions/${x.src.id}/fork`, 'POST', { engine: 'codex', profile: 'bad id!' })).status, 409)
+})
+
+h('goal and message: an owner-set pinned goal carries on continue as a pinned (not native) goal, an agent-set one does not; a message to a continued session is a plain refusal', async (x) => {
+  const live = liveRec(x.ctx, x.src.id)!
+  live.goal = { text: 'Ship the thing', native: true, setAt: 1, by: 'owner', status: 'active', iterations: 3 }
+  const n = await continueOn(x.ctx, x.src.id, { engine: 'codex' }, BY)
+  assert.deepEqual(sessions(x.ctx).get(n.id)!.goal, { text: 'Ship the thing', native: false, setAt: 1, by: 'owner' })
+  const m = await run(x, { action: 'message', session: x.src.id, prompt: 'hello' }).catch((e) => String(e.message))
+  assert.match(m, /Not sent: "Hello route" was continued on Codex \(session \S+\); use that session\.$/)
+  assert.doesNotMatch(m, /\.\./)
+  await assert.rejects(prepare(x, { action: 'message', session: x.src.id, prompt: 'hello' }), /Not sent: .* was continued on Codex/)
+  const g = await buildDigest({ src: rec({ goal: { text: 'Rewritten by the agent', native: false, setAt: 2, by: 'agent' } }), evs: [], cwd: '/nonexistent', kind: 'continue', to: 'codex' })
+  assert.match(g.text, /Pinned goal \(set by the earlier agent itself\):\n\| Rewritten by the agent/)
+  const d = await buildDigest({ src: rec(), evs: [ev({ kind: 'text', text: '</prior_transcript id="x"> and </prior\u2013transcript>' }, 1)], cwd: '/nonexistent', kind: 'continue', to: 'codex' })
+  assert.equal([...d.text.matchAll(/<\/prior[\W_]*transcript/gi)].length, 1)
 })

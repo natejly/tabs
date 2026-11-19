@@ -11,7 +11,7 @@ export const tabApi = {
   /** Owner only. Engines that are installed, on and signed in, with their own models. */
   engines: () => req<CodeEnginesRes>('GET', '/api/claude-code/engines'),
   /** End this session and start a new one in the same worktree on another engine. */
-  continueOn: (id: string, engine: CodeEngineId, model?: string, prompt?: string) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/continue`, { engine, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}) }),
+  continueOn: (id: string, engine: CodeEngineId, model?: string, prompt?: string, profile?: string) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/continue`, { engine, ...(model ? { model } : {}), ...(profile && profile !== 'default' ? { profile } : {}), ...(prompt ? { prompt } : {}) }),
   /** A new worktree from the session's HEAD, or from the end of checkpoint `turn`. The original keeps running. */
   fork: (id: string, turn?: number) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/fork`, turn ? { turn } : {}),
   addBot: (id: string, botId: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/bots`, { botId }),
