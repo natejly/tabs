@@ -13,8 +13,6 @@ import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { terminalsApi } from '../plugins/coding/api'
 import { AddressBar, addressPlaceholder } from './AddressBar'
-import { NewTabCoding } from './NewTabCoding'
-import { SegmentedControl } from '../ui/SegmentedControl'
 import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
 import './stage.css'
@@ -27,7 +25,7 @@ const baseName = (p?: string) => p?.replace(/\/+$/, '').split('/').pop() || unde
  * What the New tab shows and what a pick means. The tab is wired in a later PR (after the top rail lands): it replaces itself with the pick for `open`,
  * keeps itself and opens the item beside it for `beside`, and opens it behind for `background`.
  * `act` is the row's action: a web address (`web`), a Stage item (`item`, which may already be open: the caller switches to it), an open page to
- * switch to (`switch`), a Bot's computer screen (`screen`), "From Library" / Show all (`library`), or a composer starter (`prefill`).
+ * switch to (`switch`), a Bot's computer screen (`screen`), "From Library" / Show all (`library`), or a composer starter (`prefill`), or opening the Sessions composer (`compose`).
  */
 export interface NewTabPageProps {
   /** The Bot whose pages, files and computer the page shows (the open chat's, or a crew's first member). */
@@ -50,7 +48,6 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
   const [files, setFiles] = useState<LibFile[]>([])
   const [boxUp, setBoxUp] = useState(false)
-  const [coding, setCoding] = useState(false) // the box is a coding-session composer instead of the omnibox
   const [terms, setTerms] = useState<{ id: string; title: string; live: boolean; startedAt: number }[]>([])
   const input = useRef<HTMLInputElement>(null)
   const ask = useRef(newestAsk()).current
@@ -124,8 +121,6 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   return (
     <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
       <div className="ntp-col">
-        <div className="ntp-mode"><SegmentedControl label="New tab mode" value={coding ? 'code' : 'browse'} options={[{ value: 'browse', label: 'Search' }, { value: 'code', label: 'Coding session' }]} onChange={(v) => { setCoding(v === 'code'); if (v === 'browse') setTimeout(() => input.current?.focus(), 0) }} /></div>
-        {coding ? <NewTabCoding onBack={() => { setCoding(false); setTimeout(() => input.current?.focus(), 0) }} onStarted={(item) => onPick({ do: 'item', item }, 'open')} /> : <>
         <AddressBar value={text + comp} onChange={type} inputRef={input} label="Search or type an address" placeholder={addressPlaceholder(settings.searchEngine)}
           inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
@@ -146,7 +141,6 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
           ))}
           {!sections.length && <p className="ntp-none" role="presentation">Nothing matches.</p>}
         </div>
-        </>}
       </div>
     </div>
   )

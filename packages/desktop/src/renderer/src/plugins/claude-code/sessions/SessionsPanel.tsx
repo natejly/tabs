@@ -3,6 +3,7 @@ import { engineLabel } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { notifyError, useApp } from '../../../context'
 import { Icon } from '../../../components/icons'
+import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, openItem } from '../../../lib/stage'
 import { Button, EmptyState, Skeleton, useNow } from '../../../ui'
@@ -16,7 +17,7 @@ export const openCode = (s: Pick<CodeSession, 'id' | 'title' | 'agentId'>, besid
 
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' ? 'ready' : 'ended' }
 
-/** The Stage's Sessions list (T3's thread list): every coding session grouped by project, state, branch and engine, pin and settle on each row, a search box, and the import entry. */
+/** The Stage's Sessions list (T3's thread list): the coding composer on top (a start opens that session's tab), then every coding session grouped by project, state, branch and engine, pin and settle on each row, a search box, and the import entry. */
 export function SessionsPanel({ agent }: { agent: Agent }) {
   const { toast } = useApp()
   const now = useNow(30_000)
@@ -67,6 +68,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s) }} />
   return (
     <div className="ss" data-testid="sessions-panel">
+      <CodingComposer onStarted={(item) => { openItem(item); void load() }} />
       <div className="ss-top">
         <input className="input" type="search" placeholder="Search sessions" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
         <Button variant="secondary" size="sm" icon="arrowIn" data-testid="sessions-import" onClick={() => setImporting(true)}>Import from Claude Code / Codex</Button>

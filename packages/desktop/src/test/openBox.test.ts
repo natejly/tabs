@@ -96,10 +96,9 @@ test('typeahead filters every group: by title, by type word; order is Go, Files,
   assert.deepEqual(boxModel('computer', src({ computer })).results.filter((r) => r.group === 'Computer').map((r) => r.kind), ['computer'])
 })
 
-test('New coding session prefills a starter naming the repo, and never starts anything', () => {
+test('New coding session opens the Sessions composer and starts nothing', () => {
   const a = boxModel('', src({ repo: 'trip-planner' })).actions.find((r) => r.id === 'newcode')!
-  assert.deepEqual(a.act, { do: 'prefill', text: 'Start a coding session in trip-planner: ' })
-  assert.equal((boxModel('', src()).actions.find((r) => r.id === 'newcode')!.act as { text: string }).text, 'Start a coding session in this project: ')
+  assert.deepEqual(a.act, { do: 'compose' })
 })
 
 test('↵ opens, ⇧↵ opens beside, ⌥↵ in the background', () => {

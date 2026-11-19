@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { OwnerSite } from '@boathouse/protocol'
 import { api } from '../api'
 import { useApp } from '../context'
-import { emit, on } from '../lib/bus'
+import { emit, on, requestCodeComposer } from '../lib/bus'
 import { suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
 import { boxModel, groupJump, modeOf, pagesOf, type BoxAct, type BoxComputer, type BoxKind, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
@@ -111,6 +111,7 @@ export function OpenBox() {
     if (act.do === 'switch') return void stageDispatch({ t: 'focus', id: act.id })
     if (act.do === 'item') return openItem(act.item, side) // an item already open is switched to, not opened twice (the Stage reducer)
     if (act.do === 'screen') { const b = agents.find((a) => a.id === act.botId); return b ? openItem(computerItem(b), side) : undefined } // the Bot's screen tab (an open one is focused)
+    if (act.do === 'compose') { if (bot) { if (selected?.id !== bot) select(bot); if (view !== 'chat') navigate('chat'); requestCodeComposer(bot) } return }
     if (act.do === 'prefill') { // the chat's composer gets the starter and focus; nothing is sent
       if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' }) // at narrow widths the Stage covers the chat: bring the composer back
       if (bot && selected?.id !== bot) select(bot)
