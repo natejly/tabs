@@ -846,7 +846,7 @@ export interface LibraryPage { items: LibraryItem[]; total: number; counts?: Rec
 export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 /** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
-export interface WebPageRef { title: string; url: string; selection?: string; chars?: number }
+export interface WebPageRef { title: string; url: string; selection?: string; chars?: number; /** The element the owner pointed at (page data, bounded): identity only; its text and HTML preview are in the attachment. */ element?: { tag: string; role?: string; name?: string; selector?: string } }
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number; web?: WebPageRef }
 /** A versioned text file attached to one Bot (files plugin). */
 export interface BotFile {
@@ -1859,6 +1859,10 @@ export interface DesktopApi {
     take(agentId: string, url: string): Promise<number>
     /** The readable text of a Browser tab (by its webview's id), capped, read in main in an isolated world. Never cookies or form values. */
     pageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }>
+    /** "Point at" (owner tabs): the element under a point (px from the webview's top-left), read in main in an isolated world and bounded. `commit` false = hover (tag and box), true = the pick. */
+    pick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: { x: number; y: number; w: number; h: number } }; element?: { tag: string; role?: string; name?: string; selector: string; text: string; html: string; box: { x: number; y: number; w: number; h: number }; url: string; title: string } } | { ok: false }>
+    /** The wheel over the pick overlay, passed to the page under it. */
+    pickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void
     /** A page asked for camera, microphone, location, notifications or the clipboard: the host shows the prompt. `onPermissionEnd` = the request is over (tab left, timed out). */
     onPermission(cb: (e: { reqId: string; guestId: number; origin: string; kinds: SitePermKind[] }) => void): () => void
     onPermissionEnd(cb: (e: { reqId: string }) => void): () => void
@@ -2470,6 +2474,8 @@ export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conf
 import type { CodeAttachmentRef, CodeGoal, CodeLink } from './codeSession.js'
 import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
+/** A browser page a live coding session opened (owner view only): the tab's id, whether it is a Preview or a web page, its title and its address without query or fragment. Page-controlled text. */
+export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
 export interface CodeSession {
   id: string
   agentId: string
@@ -2532,6 +2538,8 @@ export interface CodeSession {
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   settledAt?: number
+  /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
+  pages?: CodePage[]
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &

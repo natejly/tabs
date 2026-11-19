@@ -132,3 +132,8 @@
 
 .ct-askroot:focus { outline: none; border-color: var(--info); } /* the card the keys answer: its focus is the border */
 .ct-continued { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-2) auto var(--s-3); text-align: center; }
+.ct-pages { flex: none; border: 0; font: inherit; font-size: var(--fs-1); cursor: pointer; }
+.ct-pages:hover { color: var(--text); }
+.ct-head > .ct-row:first-child { flex-wrap: nowrap; } /* the title yields (it truncates); state, pages and cost chips keep their size, so the row never wraps at the small width */
+.ct-head > .ct-row:first-child > .hint { flex: 0 1 auto; min-width: 0; }
+.ct-head > .ct-row:first-child > .wg-chip, .ct-head > .ct-row:first-child > .ct-cost { flex: none; }
