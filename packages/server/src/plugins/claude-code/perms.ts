@@ -52,8 +52,11 @@ export function cardDetail(cwd: string, toolName: string, i: Record<string, unkn
   if (toolName !== 'Bash') return d
   const segs = segments(d)
   const out = outsideSandbox(i)
-  const warn = out ? `${out === 'asked' ? 'Codex asked to run this OUTSIDE its sandbox.' : 'Boathouse cannot confirm this stays inside the sandbox (a resumed Codex session).'} Approving runs it as written and it can write anywhere in your home folder. Deny it to make Codex retry inside the sandbox.\nWhy Codex says it needs this: ${str(i.description).trim() || 'no reason given'}\n\n` : ''
-  return `${warn}In ${cwd}\n${d}${segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''}`
+  const steps = segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''
+  if (!out) return `In ${cwd}\n${d}${steps}`
+  // The session card shows the first two lines: one warning line, then the exact command. Never more text above the command.
+  const warn = out === 'asked' ? 'Codex asked to run this OUTSIDE its sandbox: it can write anywhere in your home folder. Deny to make it retry inside.' : 'Sandbox status unknown (Boathouse cannot see this session\'s requests): it may run outside the sandbox and write anywhere in your home folder.'
+  return `${warn}\n${d}\nIn ${cwd}\nWhy Codex says it needs this: ${str(i.description).trim() || 'no reason given'}${steps}`
 }
 
 const READ = ['Read', 'Glob', 'Grep', 'LS']
