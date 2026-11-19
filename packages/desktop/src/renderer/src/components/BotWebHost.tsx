@@ -6,6 +6,7 @@ import { webLabel } from '../../../shared/webUrl'
 import { api } from '../api'
 import { useApp } from '../context'
 import { Avatar, Button } from '../ui'
+import { sameBox, type Box } from '../lib/viewBounds'
 import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
 import { feedSend, useBrowserFeed } from '../lib/browserFeed'
@@ -43,13 +44,14 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   }, [e.key, id])
   // Follow the pane's stage (it moves with the Stage's divider and split, so poll the frame; two rect reads per frame at most).
   useEffect(() => {
-    let raf = 0
+    let raf = 0, last: Box | null = null
     const tick = () => {
       const slot = botWebSlot(e.key)
-      if (!slot || !layer || slot.closest('.kept, .stage.off')) setBox((b) => (b ? null : b)) // parked: a held page stays mounted while its item is not on show
+      if (!slot || !layer || slot.closest('.kept, .stage.off')) { last = null; setBox((b) => (b ? null : b)) } // parked: a held page stays mounted while its item is not on show
       else {
         const b = inLayer(slot.getBoundingClientRect(), layer)
-        setBox((p) => (p && p.left === b.left && p.top === b.top && p.width === b.width && p.height === b.height ? p : b))
+        if (wv.current && !sameBox(last, b)) { last = b; Object.assign(wv.current.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` }) } // straight to the element: waiting on a React render left the page one frame behind its pane while the divider moved
+        setBox((p) => (sameBox(p, b) ? p : b))
       }
       raf = requestAnimationFrame(tick)
     }
