@@ -229,7 +229,7 @@ const PM_ARGFLAGS = new Set(['--filter', '-F', '-C', '--dir', '--prefix', '--cwd
 const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
 const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
 const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
-const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|GH_HOST|GH_REPO|GH_ENTERPRISE_TOKEN|GITLAB_HOST|GL_HOST|GITLAB_URI|GITLAB_TOKEN|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
+const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|GH_HOST|GH_REPO|GH_ENTERPRISE_TOKEN|GITLAB_HOST|GL_HOST|GITLAB_URI|GITLAB_TOKEN|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|ZDOTDIR|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
 /** Builtins that assign a shell variable from their operands (printf -v is handled on its own). */
 const ASSIGN_BUILTINS = new Set(['declare', 'typeset', 'local', 'readonly', 'read', 'mapfile', 'readarray', 'getopts', 'let'])
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
@@ -321,20 +321,39 @@ function ghRule(a: string[]): R {
   return G(`gh ${grp ?? ''} ${act ?? ''}`.trim())
 }
 
-/** The program a simple command runs once env assignments and wrappers (env, nohup, timeout...) are stripped. */
-function progOf(argv: string[]): string | undefined {
-  const a = [...argv]
+/** The command a simple one runs once env assignments and wrappers (env, nohup, timeout...) are stripped, and the wrapper words it passed (`wraps`). */
+function unwrap(argv: string[]): { a: string[]; wraps: string[] } {
+  const a = [...argv], wraps: string[] = []
   while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) a.shift()
   for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
-    a.shift()
+    wraps.push(a.shift()!)
     while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) a.shift()
   }
-  return a[0]
+  return { a, wraps }
 }
-/** One simple command. A program reached by a path (`./glab`, `/tmp/x/git`, `./node_modules/.bin/vitest`) is not the program its bare name suggests: it never takes an allow rule, so it asks. Rules that ask or deny still apply by name. */
+/** The program a simple command runs once env assignments and wrappers are stripped. */
+const progOf = (argv: string[]): string | undefined => unwrap(argv).a[0]
+/**
+ * The standard shells by exact absolute path, and `/usr/bin/env` as their launcher. Codex runs every command as `/bin/zsh -lc '<cmd>'`, so these are the one path-run program that is the real thing.
+ * A login shell (`-l`) reads the OWNER's profile (/etc/zprofile, ~/.zshenv, ~/.zprofile): a file a worker cannot write without a card (writes outside the worktree ask), not a file of the worktree or of
+ * Codex's private $TMPDIR (zsh reads startup files only from $ZDOTDIR, default $HOME, and ZDOTDIR=/BASH_ENV=/ENV= prefixes ask). The session's HOME is the owner's for Codex.
+ */
+const STD_SHELL = /^\/(bin|usr\/bin)\/(zsh|bash|sh)$/
+/** `<shell> -c <script>`, `-lc`, `-ic`: only letter flags, then the one literal script word, nothing after it. */
+const shellScript = (a: string[]): string | undefined => { const k = a.findIndex((x, n) => n > 0 && !/^-[a-zA-Z]+$/.test(x)); return k === a.length - 1 && k >= 2 && !!a[k] && /^-[a-zA-Z]*c$/.test(a[k - 1]!) && !/^[$`]|\$\(/.test(a[k]!) ? a[k] : undefined }
+/** Does this script run a shell of its own (`sh -c`, `env bash`)? One level of unwrapping is all a path-run shell gets. */
+const nestsShell = (script: string): boolean => parse(flatten(script)).some((argv) => SHELLS.has(path.basename(progOf(argv) ?? '')))
+/** One simple command. A program reached by a path (`./glab`, `/tmp/x/git`, `./node_modules/.bin/vitest`) is not the program its bare name suggests: it never takes an allow rule, so it asks. Rules that ask or deny still apply by name. The exception is a standard shell run as `-c <literal script>`, one level deep: the script's own commands were judged (all of them) to get here. */
 function argvRule(i: PolicyInput, argv: string[]): R {
-  const r = argvRuleByName(i, argv), prog = progOf(argv)
-  return r.r === 'allow' && prog?.includes('/') ? Q(`${prog.slice(0, 80)} is a program run by path, which may not be the real ${path.basename(prog)}`) : r
+  const r = argvRuleByName(i, argv), { a, wraps } = unwrap(argv), prog = a[0]
+  if (r.r === 'gray' && prog && STD_SHELL.test(prog) && a.some((x, n) => n > 0 && /^-[a-zA-Z]*c$/.test(x)) && shellScript(a) === undefined) return Q('a shell -c whose script is not one literal word (a variable, a substitution, or more words after it)')
+  if (r.r !== 'allow') return r
+  const badWrap = wraps.find((w) => w.includes('/') && w !== '/usr/bin/env')
+  if (badWrap) return Q(`${badWrap.slice(0, 80)} is a program run by path, which may not be the real ${path.basename(badWrap)}`)
+  if (!prog?.includes('/')) return r
+  const script = STD_SHELL.test(prog) ? shellScript(a) : undefined
+  if (script === undefined) return Q(`${prog.slice(0, 80)} is a program run by path, which may not be the real ${path.basename(prog)}`)
+  return nestsShell(script) ? Q(`${prog} runs another shell inside it`) : r
 }
 function argvRuleByName(i: PolicyInput, argv: string[]): R {
   const a = [...argv], envs: string[] = []
