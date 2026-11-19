@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { setCliClient } from '../../providers/cliclient.js'
 import { setCliProvider } from '../../providers/keys.js'
+import { setClaudeCliState } from '../claude-code/ownerstart.js'
 import type { PluginManifest } from '../types.js'
 import { createCliClient } from './client.js'
 import { startSignin, submitCode, cancelSignin, signinState, openSigninPage } from './signin.js'
@@ -10,6 +11,9 @@ import { cachedStatus, claudeStatus, defaultBin, noteAuth, planConfig, setPlanCo
 /** The model backend that drives the owner's own `claude` CLI on their plan. No tools, no UI of its own: Settings → Models reads the routes. */
 let client: ReturnType<typeof createCliClient> | undefined
 const stop = (): number => client?.stopAll() ?? 0
+
+// Claude Code on its own login counts as ready for the owner's New tab when this sign-in check says so.
+setClaudeCliState(async (c) => (await claudeStatus(c)).state === 'signed_in')
 
 const claudePlan: PluginManifest = {
   id: 'claude-plan',
