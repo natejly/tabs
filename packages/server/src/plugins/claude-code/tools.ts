@@ -54,7 +54,7 @@ const row = (s: Rec): string => {
   const brief = s.lastBrief ? `brief: "${s.lastBrief.replace(/\s+/g, ' ').slice(0, 120)}"` : ''
   const r = s.result
   const diff = s.files.length ? ` · ${r?.filesChanged ?? s.files.length} files${r?.filesChanged !== undefined ? ` +${r.insertions ?? 0}/-${r.deletions ?? 0}` : ''}: ${s.files.slice(0, 3).map((f) => path.basename(f)).join(', ')}${s.files.length > 3 ? ', ...' : ''}` : ''
-  return `${s.id} · ${s.title} · ${s.state}${ownerActive(s) ? ' · owner is typing in it' : ''} · ${cost(s)}${diff}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
+  return `${s.id} · ${s.title} · ${s.state}${ownerActive(s) ? ' · owner is typing in it' : ''} · ${cost(s)}${diff}${s.step ? ` · ${flat1(s.step, 80)}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
 }
 type Preview = { mode?: string; base?: string; why?: string; forge?: CodeForge }
 /** What approving the start card authorises, in plain words (empty when the repo is not known yet). */

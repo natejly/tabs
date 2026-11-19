@@ -4,6 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { postInstead } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import { liveRec, save } from './runner.js'
+import { termEntry } from './term.js'
 import { env, sessions, type Rec } from './store.js'
 
 /** Co-input (docs/t3-parity.md section 3): the owner and the Bot that started a session may both send, queue and steer it at any time. There is no holder and no take or give. What is left here is who takes part (participant Bots), the owner's hand-over,  the one-worker-per-folder rules, and the recent-owner-input clock. */
@@ -47,8 +48,10 @@ const target = (ctx: Ctx, s: Rec): Rec => liveRec(ctx, s.id) ?? sessions(ctx).ge
 /** What a Bot may be told about a session it joins: the title, engine and repo, the first brief and the state. Never the transcript or the worker's text. */
 /** The first brief as a Bot may be told it: cut to a line, and withheld when the session ran on untrusted content. */
 export const goalOf = (s: Rec): string => (s.tainted ? '(withheld: it came from untrusted content; read it with code_status)' : flat(s.prompt, 300))
+/** A tainted session's title is session text from untrusted content: withheld from notices. */
+const titleOf = (s: Rec): string => (s.tainted ? '(title withheld: untrusted content)' : `"${flat(s.title, 120)}"`)
 const briefOf = (ctx: Ctx, s: Rec): { notice: string; note: string } => {
-  const what = `"${flat(s.title, 120)}" (${s.id}, ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']} in ${s.repoId})`
+  const what = `${titleOf(s)} (${s.id}, ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']} in ${s.repoId})`
   const state = s.state // never the worker's step text: it is untrusted
   const goal = goalOf(s)
   return {
@@ -75,6 +78,9 @@ export function rehome(ctx: Ctx, r: Rec, to: string): void {
   ctx.audit.log('code_rehomed', to, { sessionId: r.id, from: r.agentId })
   r.agentId = to
   delete r.cardId // a new card in the new home's chat
+  const te = termEntry(ctx, r.id); if (te) te.agentId = to // the terminal lists and writes under the new home
+  const a = ctx.agents.get(to)
+  if (a) try { postInstead(ctx, to, `Coding session ${titleOf(r)} now belongs to ${a.name}: its approval modes apply to the session from here. ${a.skipPermissions ? 'Skip permissions is ON for this Bot, so its approvals are waived.' : a.autonomy === 'high' ? 'This Bot acts on its own.' : 'Skip permissions is off for this Bot.'}`) } catch { /* no chat (tests, boot) */ }
 }
 
 /** The owner takes a Bot out. It stops seeing the session; the worker, the owner and the other Bots carry on. */
