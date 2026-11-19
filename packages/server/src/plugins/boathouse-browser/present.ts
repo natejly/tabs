@@ -23,6 +23,8 @@ export const label = (i: Record<string, unknown>): string => {
     case 'select': return `Choose "${short(i.text)}" in${at || ' a menu'}`
     case 'drag': { const to = String(i._to ?? '').replace(/\s+/g, ' ').trim().slice(0, 40); return `Drag${at || ' an element'}${to ? ` onto "${to}"` : ''}` }
     case 'upload': return `Upload ${i._file ? `"${short(i._file)}"` : 'a file'}`
+    case 'preview_open': return 'Open a preview'
+    case 'evaluate': return 'Run a script in the preview'
     case 'wait_for': return 'Wait for the page'
     case 'dialog': return i.accept === true ? `Accept a page dialog${at}` : 'Dismiss a page dialog'
     case 'console': return 'Read the page console'

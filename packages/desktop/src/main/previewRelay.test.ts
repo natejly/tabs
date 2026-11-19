@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict'
+import { afterEach, test } from 'node:test'
+import { previewKey } from '@boathouse/protocol'
+import { BotShim, type BotWc, type ShimHost } from './botRelayShim'
+import { agentPreviews, AgentPreviews, isAppPort } from './previewGuard'
+
+// B3: preview tabs as a relay target class, the loopback-only request filter's decision, and evaluate's refusal in main.
+const sessions = new Map<string, object>()
+const sess = (id: string) => sessions.get(id) ?? sessions.set(id, { id }).get(id)!
+let nextId = 500
+type FakeWc = BotWc & { sent: [string, object | undefined][]; attached: number; dead: boolean; url: string }
+function wc(session: unknown, url = 'about:blank'): FakeWc {
+  const w: FakeWc = {
+    id: nextId++, session, sent: [], attached: 0, dead: false, url,
+    isDestroyed: (): boolean => w.dead, getURL: (): string => w.url, getTitle: (): string => 'Dev', setBackgroundThrottling() {},
+    debugger: { isAttached: (): boolean => w.attached > 0, attach() { w.attached++ }, async sendCommand(m: string, p?: object) { w.sent.push([m, p]); return m === 'Runtime.evaluate' ? { result: { type: 'number', value: 3 } } : { ran: m } } },
+  }
+  return w
+}
+const A = 'agentA', B = 'agentB', APP = 'http://127.0.0.1:5100'
+afterEach(() => agentPreviews.reset())
+
+function mk(o: { previewIn?: (agent: string) => unknown; previewUrl?: string } = {}) {
+  const previews: FakeWc[] = [], webs: FakeWc[] = [], closed: unknown[] = [], checked: string[] = []
+  const host: ShimHost = {
+    sessionOf: sess,
+    previewSessionOf: (a) => sess(`preview-${a}`),
+    isAppUrl: (u) => isAppPort(u, [APP]),
+    async openTab(agent) { const w = wc(sess(agent), 'https://example.com/'); webs.push(w); return w },
+    async openPreview(agent, url) { const w = wc(o.previewIn ? o.previewIn(agent) : sess(`preview-${agent}`), o.previewUrl ?? url); previews.push(w); return w },
+    closeTab: (_a, w) => void closed.push(w), reveal() {},
+    async checkUrl(u) { checked.push(u); if (/127\.0|localhost|\[::1\]/.test(u)) throw new Error('Blocked: private') },
+    cookies: { all: async () => [], set: async () => {} },
+  }
+  const shim = new BotShim(host)
+  const call = (agentId: string, method: string, params?: Record<string, unknown>, sessionId?: string) => shim.handle({ agentId, method, params, sessionId })
+  const open = async (agent = A, url = 'http://localhost:3000/') => {
+    const { targetId } = await call(agent, 'Boathouse.openPreview', { url }) as { targetId: string }
+    const { sessionId } = await call(agent, 'Target.attachToTarget', { targetId }) as { sessionId: string }
+    return { targetId, sessionId, send: (m: string, p?: Record<string, unknown>) => call(agent, m, p, sessionId) }
+  }
+  return { shim, call, open, previews, webs, closed, checked }
+}
+
+test('previewKey: each loopback spelling is its own key, so a grant for one never covers another service', () => {
+  assert.equal(previewKey('http://localhost:3000/a'), 'localhost:3000')
+  assert.equal(previewKey('http://127.0.0.1:3000/'), '127.0.0.1:3000')
+  assert.equal(previewKey('http://[::1]:3000/'), '[::1]:3000')
+  assert.equal(new Set(['http://localhost:3000/', 'http://127.0.0.1:3000/', 'http://[::1]:3000/'].map((u) => previewKey(u))).size, 3)
+  for (const bad of ['https://localhost:3000/', 'http://localhost.evil.com:3000/', 'http://127.0.0.1@evil.com/', 'http://8.8.8.8/', 'http://user:p@localhost/']) assert.equal(previewKey(bad), null, bad)
+})
+
+test('openPreview: a loopback address opens a tab in preview-<agent>, lists as a preview, and grants that host:port for the run', async () => {
+  const t = mk()
+  const tab = await t.open()
+  assert.equal(tab.targetId, `t${t.previews[0]!.id}`)
+  const l = await t.call(A, 'Target.getTargets') as { targetInfos: { targetId: string; preview?: boolean }[] }
+  assert.deepEqual(l.targetInfos.map((x) => [x.targetId, x.preview]), [[tab.targetId, true]])
+  assert.equal(agentPreviews.granted(A, 'localhost:3000'), true)
+  assert.equal(agentPreviews.granted(A, '127.0.0.1:3000'), false, 'another spelling is another grant')
+  assert.equal(agentPreviews.granted(B, 'localhost:3000'), false, 'another Bot has no grant')
+  assert.equal(agentPreviews.driven(A), true)
+  assert.deepEqual(t.checked, [], 'the public-address check is never what admits a preview')
+})
+
+test('openPreview refuses what is not a loopback dev server: public, credentials, look-alike hosts, a non-loopback IP, and the Boathouse server itself', async () => {
+  const t = mk()
+  for (const u of ['https://example.com/', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://8.8.8.8:3000/', 'http://0x08080808/', 'http://134744072/', 'https://localhost:3000/', 'file:///etc/passwd', 'javascript:1', '']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Preview only opens|Boathouse itself/, u)
+  for (const u of ['http://127.0.0.1:5100/', 'http://localhost:5100/x', 'http://[::1]:5100/']) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: u }), /Boathouse itself/, u)
+  assert.equal(t.previews.length, 0)
+  assert.equal(agentPreviews.driven(A), false)
+  assert.equal(agentPreviews.granted(A, 'localhost:5100'), false)
+})
+
+test('openPreview: a tab that came up in another session, or that is not on a loopback page, is closed and never used', async () => {
+  const wrong = mk({ previewIn: () => sess('persist:boathouse-web') })
+  await assert.rejects(wrong.call(A, 'Boathouse.openPreview', { url: 'http://localhost:3000/' }), /wrong session/)
+  assert.equal(wrong.closed.length, 1)
+  assert.deepEqual((await wrong.call(A, 'Target.getTargets') as { targetInfos: unknown[] }).targetInfos, [])
+  const off = mk({ previewUrl: 'https://example.com/' })
+  const tab = await off.open().catch((e: Error) => e)
+  assert.match(String((tab as Error).message), /wrong session/, 'a preview showing a public page fails the check at open')
+})
+
+test('commands run on a preview tab only through its own Bot, and only while it is in preview-<agent> on a loopback page', async () => {
+  const t = mk()
+  const a = await t.open(A)
+  assert.deepEqual(await a.send('Page.getLayoutMetrics'), { ran: 'Page.getLayoutMetrics' })
+  // another Bot, naming the tab or the session
+  await assert.rejects(t.call(B, 'Target.attachToTarget', { targetId: a.targetId }), /No such tab/)
+  await assert.rejects(t.call(B, 'Runtime.evaluate', { expression: '1' }, a.sessionId), /No such session/)
+  await assert.rejects(t.call(B, 'Boathouse.evaluate', { targetId: a.targetId, expression: '1' }), /No such tab/)
+  await assert.rejects(t.call(B, 'Boathouse.openPreview', { url: 'http://localhost:3000/', targetId: a.targetId }), /No such tab/)
+  await assert.rejects(t.call(B, 'Boathouse.console', { targetId: a.targetId }), /No such tab/)
+  // the page got somewhere that is not a preview address: every command fails
+  t.previews[0]!.url = 'https://evil.example/'
+  await assert.rejects(a.send('Page.getLayoutMetrics'), /not this Bot/)
+  t.previews[0]!.url = 'http://127.0.0.1:3000/'
+  await a.send('Page.getLayoutMetrics')
+  // the tab moved to another session
+  ;(t.previews[0]! as { session: unknown }).session = sess('persist:bot-agentA')
+  await assert.rejects(a.send('Page.getLayoutMetrics'), /not this Bot/)
+})
+
+test('Page.navigate on a preview tab: only a granted loopback host:port; public, ungranted, other-spelling and the Boathouse server are refused before any command', async () => {
+  const t = mk()
+  const a = await t.open(A, 'http://localhost:3000/')
+  const n = t.previews[0]!.sent.length
+  await a.send('Page.navigate', { url: 'http://localhost:3000/next' })
+  assert.equal(t.previews[0]!.sent.length, n + 1)
+  for (const u of ['https://example.com/', 'http://localhost:11434/', 'http://127.0.0.1:3000/', 'http://[::1]:3000/', 'http://localhost.evil.com:3000/', 'http://127.0.0.1@evil.com/', 'http://localhost:5100/', 'http://127.0.0.1:5100/']) await assert.rejects(a.send('Page.navigate', { url: u }), /approved|public|Blocked/, u)
+  assert.equal(t.previews[0]!.sent.length, n + 1)
+  // after the run ends the grant is gone: the tab keeps its own page, but a navigate needs a fresh preview_open
+  await t.call(A, 'Boathouse.releaseAll')
+  await assert.rejects(a.send('Page.navigate', { url: 'http://localhost:3000/again' }), /approved/)
+  // a Bot web tab still refuses loopback (the public-address check)
+  const { targetId } = await t.call(A, 'Target.createTarget', { url: 'https://example.com/' }) as { targetId: string }
+  const { sessionId } = await t.call(A, 'Target.attachToTarget', { targetId }) as { sessionId: string }
+  await assert.rejects(t.call(A, 'Page.navigate', { url: 'http://localhost:3000/' }, sessionId), /Blocked/)
+  await assert.rejects(t.call(A, 'Target.createTarget', { url: 'http://127.0.0.1:3000/' }), /Blocked/, 'a loopback address never opens as a web tab')
+})
+
+test('openPreview on an existing preview tab navigates it; naming a web tab or a missing one is refused', async () => {
+  const t = mk()
+  const a = await t.open(A, 'http://localhost:3000/')
+  await t.call(A, 'Boathouse.releaseAll')
+  await t.call(A, 'Boathouse.openPreview', { url: 'http://localhost:4000/', targetId: a.targetId })
+  assert.deepEqual(t.previews[0]!.sent.at(-1), ['Page.navigate', { url: 'http://localhost:4000/' }])
+  assert.equal(agentPreviews.allows(A, 'http://localhost:4000/x'), true)
+  assert.equal(agentPreviews.allows(A, 'http://localhost:3000/x'), false, 'the old home is not kept once the tab moved')
+  const web = await t.call(A, 'Target.createTarget', { url: 'https://example.com/' }) as { targetId: string }
+  await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: 'http://localhost:3000/', targetId: web.targetId }), /not a preview tab/)
+  assert.equal(agentPreviews.granted(A, 'localhost:3000'), false, 'a refused call grants nothing')
+  await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: 'http://localhost:3000/', targetId: 't999' }), /No such tab/)
+})
+
+test('evaluate: runs on the Bot\'s own preview tab; refused in main on a Bot web tab and any other id', async () => {
+  const t = mk()
+  const a = await t.open(A)
+  const r = await t.call(A, 'Boathouse.evaluate', { targetId: a.targetId, expression: '1+2' }) as { result: { value: number } }
+  assert.equal(r.result.value, 3)
+  assert.deepEqual(t.previews[0]!.sent.at(-1), ['Runtime.evaluate', { expression: '1+2', returnByValue: true, awaitPromise: true, timeout: 5000 }])
+  const web = await t.call(A, 'Target.createTarget', { url: 'https://example.com/' }) as { targetId: string }
+  await assert.rejects(t.call(A, 'Boathouse.evaluate', { targetId: web.targetId, expression: '1' }), /only available on a preview tab/)
+  assert.equal(t.webs[0]!.sent.some(([m]) => m === 'Runtime.evaluate'), false)
+  await assert.rejects(t.call(A, 'Boathouse.evaluate', { targetId: 't1', expression: '1' }), /No such tab/)
+  await assert.rejects(t.call(A, 'Boathouse.evaluate', { targetId: a.targetId }), /needs an expression/)
+})
+
+test('a file never goes into a preview page', async () => {
+  const t = mk()
+  const a = await t.open(A)
+  await assert.rejects(a.send('DOM.setFileInputFiles', { files: ['/tmp/x'], backendNodeId: 1 }), /cannot be put into a preview/)
+})
+
+test('closing a preview forgets it: the partition is no longer driven', async () => {
+  const t = mk()
+  const a = await t.open(A)
+  assert.equal(agentPreviews.driven(A), true)
+  await t.call(A, 'Target.closeTarget', { targetId: a.targetId })
+  assert.equal(agentPreviews.driven(A), false)
+  assert.equal(t.closed.length, 1)
+})
+
+test('request filter decision: while a Bot has a preview open, only approved or home host:port goes out; nothing else does', () => {
+  const p = new AgentPreviews()
+  const url = 'http://localhost:3000/'
+  assert.equal(p.driven(A), false, 'no agent tab: the owner-opened Preview keeps today\'s rules')
+  p.addTab(A, 1, 'localhost:3000')
+  assert.equal(p.driven(A), true)
+  for (const ok of ['http://localhost:3000/app.js', 'ws://localhost:3000/hmr', 'about:blank', 'data:image/png;base64,AAAA', 'blob:http://localhost:3000/abc']) assert.equal(p.allows(A, ok), true, ok)
+  for (const no of ['https://evil.example/?d=SECRET', 'http://evil.example/x.png', 'http://localhost:11434/api/tags', 'http://127.0.0.1:3000/', 'http://[::1]:3000/', 'https://localhost:3000/', 'wss://localhost:3000/', 'ftp://localhost:3000/', 'http://user:pw@localhost:3000/', 'http://localhost.evil.com:3000/', 'http://foo.localhost:3000/', 'http://127-0-0-1.nip.io:3000/', 'file:///etc/hosts', 'not a url', 'http://127.0.0.1:5100/api/state']) assert.equal(p.allows(A, no), false, no)
+  p.grant(A, '127.0.0.1:8080')
+  assert.equal(p.allows(A, 'http://127.0.0.1:8080/api'), true)
+  p.endRun(A)
+  assert.equal(p.allows(A, 'http://127.0.0.1:8080/api'), false, 'a grant ends with the run')
+  assert.equal(p.allows(A, url), true, 'the tab keeps working on its own address')
+  assert.equal(p.allows(B, url), false, 'another Bot\'s partition is judged on its own')
+  p.dropTab(A, 1)
+  assert.equal(p.driven(A), false)
+})
+
+// Owner input vs the Bot's own on a preview tab: the same marks as on a Bot web tab (watch() is attached when the preview is registered).
+test('a preview tab reports real owner input and never the Bot\'s own dispatches', async () => {
+  type Ev = { type: string; x?: number; y?: number; key?: string }
+  const reports: number[] = []
+  let fire: (e: Ev) => void = () => {}
+  let during: ((m: string, p: Record<string, unknown>) => void) | null = null
+  let clock = 2_000_000
+  const host: ShimHost = {
+    sessionOf: sess, previewSessionOf: (a) => sess(`preview-${a}`), closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} },
+    async openTab() { throw new Error('unused') },
+    async openPreview(agent, url) { const w = wc(sess(`preview-${agent}`), url); w.debugger.sendCommand = async (m: string, p?: object) => { during?.(m, (p ?? {}) as Record<string, unknown>); return {} }; return w },
+    watchInput(_w, cb) { fire = cb; return () => {} },
+    ownerInput: (_a, w) => void reports.push(w.id),
+  }
+  const shim = new BotShim(host); shim.now = () => clock
+  const { targetId } = await shim.handle({ agentId: A, method: 'Boathouse.openPreview', params: { url: 'http://localhost:3000/' } }) as { targetId: string }
+  const { sessionId } = await shim.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
+  const send = (m: string, p: Record<string, unknown>) => shim.handle({ agentId: A, method: m, sessionId, params: p })
+  during = (m, p) => { if (m === 'Input.dispatchMouseEvent' && p.type === 'mousePressed') fire({ type: 'mouseDown', x: p.x as number, y: p.y as number }); if (m === 'Input.dispatchKeyEvent') fire({ type: p.type as string, key: (p.key ?? p.text) as string }) }
+  for (let i = 0; i < 50; i++) {
+    clock += 1
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 10 + i, y: 20, button: 'left', clickCount: 1 })
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', text: 'a' })
+  }
+  assert.deepEqual(reports, [], 'the Bot\'s own clicks and keys on a preview never count as the owner')
+  during = null
+  fire({ type: 'mouseDown', x: 400, y: 300 })
+  assert.equal(reports.length, 1, 'a real owner click on the preview reports')
+})
