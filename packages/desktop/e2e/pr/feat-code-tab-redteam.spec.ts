@@ -1,6 +1,9 @@
 import { expect, test } from '../fixtures'
 import { showChat } from '../stage'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // Red-team probes of the coding tab (#1047), kept as tests. The session, its events, the approval entry and the send route are STUBBED at fetch;
 // the hostile worker text is what a prompt-injected session could write.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/co-input'

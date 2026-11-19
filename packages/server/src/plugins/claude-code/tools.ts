@@ -38,7 +38,7 @@ const usd = (n: number): string => `$${n.toFixed(2)}`
 const cost = (s: Rec): string => (s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : usd(s.costUsd)) // live terminal turns carry no cost; 0 would read as free
 const flat1 = (x: string, n: number): string => x.replace(/\s+/g, ' ').slice(0, n) // one line: worker text cannot start a line of its own
 /** Who sent a note comes from the structured `from` the server logged; the "Owner:" in the text is never trusted (a worker can write that word). */
-const SENT = { owner: 'owner message', bot: 'Bot message', system: 'relay message', imported: 'imported history' } as const
+const SENT = { owner: 'owner message', bot: 'Bot message', system: 'relay message', imported: 'imported history', terminal: 'typed in the terminal (sender unknown)' } as const
 const oneLine = (e: CodeEvent): string => {
   switch (e.kind) {
     case 'text': return `text: ${flat1(e.text, 120)}`
@@ -89,7 +89,7 @@ async function deliver(c: ToolCtx, s: Rec, text: string, queue = false): Promise
   await assertAttended(c.ctx, c.source, s)
   mark(c, s)
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
-    const r = await resume(c.ctx, s.id, text)
+    const r = await resume(c.ctx, s.id, text, undefined, undefined, { from: 'bot', botId: c.t.agent.id })
     if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
     return `Resumed "${s.title}" with the message (it had finished and closed). The owner is notified when it ends.`
   }

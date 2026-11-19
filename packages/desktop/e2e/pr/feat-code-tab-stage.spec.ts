@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { expect, openBotChat, test } from '../fixtures'
 import { showChat } from '../stage'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // Real server, fake engine (BOATHOUSE_FAKE_PROVIDER): the send and participant routes, transcript events and approvals are the production ones. Co-input: the owner and the Bots share the session, no one drives.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/co-input'
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-tab-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
