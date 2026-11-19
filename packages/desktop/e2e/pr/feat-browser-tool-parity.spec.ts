@@ -174,17 +174,19 @@ test('each new action works on a Bot tab; the Bot\'s hover, select, drag and key
     expect(d4[0]).toMatch(/dialog: none/); expect(d4[1]).toBe('No dialog is open on this tab.')
 
     // f. resize and appearance change what the page reports for the turn, fill and light undo them, and the end of the turn puts the tab back for the owner.
-    put(env, { 'tp-view': { match: 'tp view', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'appearance', text: 'dark' }), step({ action: 'status' }, 9000)] }, 'tp-fill': { match: 'tp fill', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'resize', text: 'fill' }), step({ action: 'appearance', text: 'dark' }), step({ action: 'appearance', text: 'light' }), step({ action: 'status' }, 4000)] } })
-    const dims = () => inGuest<number[]>(env, g, '[innerWidth, innerHeight]')
     const dark = () => inGuest<boolean>(env, g, `matchMedia('(prefers-color-scheme: dark)').matches`)
+    const darkNatural = await dark() // the tab follows the app theme: dark in the dark project
+    const other = darkNatural ? 'light' : 'dark'
+    put(env, { 'tp-view': { match: 'tp view', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'appearance', text: other }), step({ action: 'status' }, 9000)] }, 'tp-fill': { match: 'tp fill', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'resize', text: 'fill' }), step({ action: 'appearance', text: 'dark' }), step({ action: 'appearance', text: 'light' }), step({ action: 'status' }, 4000)] } })
+    const dims = () => inGuest<number[]>(env, g, '[innerWidth, innerHeight]')
     const natural = await dims()
     await b.start('tp view')
     await expect.poll(dims, { message: 'resize changed the viewport', timeout: 20_000 }).toEqual([500, 400])
-    await expect.poll(dark, { timeout: 10_000 }).toBe(true)
+    await expect.poll(dark, { message: 'appearance flipped the colour scheme', timeout: 10_000 }).toBe(!darkNatural)
     await shot('resized')
     await b.idle()
     await expect.poll(dims, { message: 'the end of the turn gives the owner their own size back', timeout: 10_000 }).toEqual(natural)
-    expect(await dark(), 'and their own colours').toBe(false)
+    expect(await dark(), 'and their own colours').toBe(darkNatural)
     await b.start('tp fill')
     await b.until((await b.outputs()).filter(Boolean).length + 4)
     expect(await dims(), 'fill restores the tab\'s own size inside the turn').toEqual(natural)
