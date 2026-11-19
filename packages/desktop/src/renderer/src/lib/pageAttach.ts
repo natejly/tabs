@@ -70,6 +70,6 @@ export async function pageFromTab(tabId: string, includeText = true): Promise<Pa
 export async function attachPage(botId: string, tabId: string, element?: PickedElement): Promise<boolean> {
   const c = await pageFromTab(tabId)
   if (!c) return false
-  setPageContext(botId, element ? { ...c, element } : c)
+  setPageContext(botId, element && element.url === c.url ? { ...c, element } : c) // the tab moved on between the pick and now: the element belongs to the old page, so it is dropped
   return true
 }

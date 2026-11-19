@@ -69,12 +69,12 @@ export function webOf(b: Record<string, string | undefined>): WebPageRef | undef
   const sel = String(b.pageSelection ?? '').replace(/[<\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, 2000), chars = Math.floor(Number(b.pageChars))
   return { title: line(b.pageTitle, 200) || 'Untitled', url, ...(sel ? { selection: sel } : {}), ...(chars > 0 ? { chars } : {}), ...elementOf(b.pageElement) }
 }
-/** The element the owner pointed at (a page chose every word of it): tag, role, name and selector, bounded and one-line. Its text and HTML preview stay in the attachment, behind attachment_read. */
+/** The element the owner pointed at (a page chose every word of it): tag, role, name (40 characters, as the chip shows it) and selector, bounded and one-line. Its text and HTML preview stay in the attachment, behind attachment_read. */
 function elementOf(raw: string | undefined): { element?: NonNullable<WebPageRef['element']> } {
   let o: Record<string, unknown>
   try { o = JSON.parse(String(raw ?? '').slice(0, 2000)) } catch { return {} }
   if (!o || typeof o !== 'object' || typeof o.tag !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(o.tag)) return {}
-  const [role, name, selector] = [line(o.role, 32), line(o.name, 100).replace(/"/g, "'"), line(o.selector, 200)]
+  const [role, name, selector] = [line(o.role, 32), line(o.name, 40).replace(/"/g, "'"), line(o.selector, 200)]
   return { element: { tag: o.tag, ...(role ? { role } : {}), ...(name ? { name } : {}), ...(selector ? { selector } : {}) } }
 }
 /** What the model sees of an attached page: its title, address and selection inside a fence, as data. The page text itself is read on demand (attachment_read taints the turn). */
