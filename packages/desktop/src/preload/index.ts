@@ -19,6 +19,7 @@ const api: DesktopApi = {
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   setDevMode: (v) => ipcRenderer.invoke('desktop:setDevMode', v),
   setVisibleChat: (id) => ipcRenderer.invoke('desktop:setVisibleChat', id),
+  setViewingCode: (ids) => ipcRenderer.invoke('desktop:setViewingCode', ids),
   getRemoteServer: () => ipcRenderer.invoke('desktop:getRemoteServer'),
   setRemoteServer: (s) => ipcRenderer.invoke('desktop:setRemoteServer', s),
   testRemoteServer: (s) => ipcRenderer.invoke('desktop:testRemoteServer', s),
