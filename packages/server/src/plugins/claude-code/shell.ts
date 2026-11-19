@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { ptyEnv, spawnPtyAny, type PtyProc } from './term.js'
+import { absolutePath } from './worktreefiles.js'
 
 /**
  * The owner's own terminals in a session worktree (T3's per-thread terminals) and project-script runs.
@@ -42,31 +43,44 @@ export function loginShell(env: Record<string, string | undefined> = process.env
 }
 
 /**
- * The argv for a terminal. A plain shell is `<login shell> -l`. A script is `<login shell> -l -c 'exec "$0" "$@"' <pm> run <name>`: the login shell only finds
- * the package manager on the owner's PATH; the script name is a positional argument, never text inside the command string.
+ * The env of an owner terminal: the scrubbed server env, with only absolute PATH entries (a relative one such as a literal `~/.dotnet/tools` would resolve inside the worktree,
+ * which the agent controls). A script run also loses the ssh agent socket: project code must not sign in as the owner.
  */
-export function shellArgv(script?: { pm: string; name: string }, env?: Record<string, string | undefined>): { cmd: string; args: string[] } {
-  const cmd = loginShell(env)
-  return script ? { cmd, args: ['-l', '-c', 'exec "$0" "$@"', script.pm, 'run', script.name] } : { cmd, args: ['-l'] }
+export function ownerEnv(script: boolean, base: Record<string, string> = ptyEnv()): Record<string, string> {
+  const e: Record<string, string> = { ...base, PATH: absolutePath(base.PATH).join(':') }
+  if (script) delete e.SSH_AUTH_SOCK
+  return e
 }
+
+/** A plain terminal is `<login shell> -l` in the worktree. */
+export function shellArgv(env?: Record<string, string | undefined>): { cmd: string; args: string[] } {
+  return { cmd: loginShell(env), args: ['-l'] }
+}
+/** A script run is the package manager's absolute path (resolved outside the worktree by resolvePm) with `run <name>`: no shell, so no profile can put a relative PATH entry back, and the name is an argv entry. */
+export const scriptArgv = (pmPath: string, name: string): { cmd: string; args: string[] } => ({ cmd: pmPath, args: ['run', name] })
+
+const everyone = new Set<OwnerShell>()
+let exitHook = false
+/** The server going away takes its owner terminals with it, on the tmux fallback too (its sessions would outlive the process). */
+export const killAllShells = (): void => { for (const s of everyone) { try { s.pty?.kill() } catch { /* gone */ } } everyone.clear() }
 
 function sweep(ctx: Ctx, live: (sessionId: string) => boolean): void {
   const m = all(ctx)
   for (const [id, s] of m) {
-    if (!live(s.sessionId)) { s.pty?.kill(); m.delete(id); continue } // the session was deleted
-    if (s.endedAt && Date.now() - s.endedAt > KEEP_ENDED_MS) m.delete(id)
+    if (!live(s.sessionId)) { s.pty?.kill(); m.delete(id); everyone.delete(s); continue } // the session was deleted
+    if (s.endedAt && Date.now() - s.endedAt > KEEP_ENDED_MS) { m.delete(id); everyone.delete(s) }
   }
 }
 
-export interface StartOpts { sessionId: string; cwd: string; script?: { pm: string; name: string }; cols?: number; rows?: number; exists: (sessionId: string) => boolean }
+export interface StartOpts { sessionId: string; cwd: string; script?: { pm: string; name: string; /** Absolute path from resolvePm. */ pmPath: string }; cols?: number; rows?: number; exists: (sessionId: string) => boolean }
 export function shellStart(ctx: Ctx, o: StartOpts): OwnerShell {
   sweep(ctx, o.exists)
   const m = all(ctx)
   const mine = [...m.values()].filter((s) => s.sessionId === o.sessionId && !s.endedAt)
   if (mine.length >= PER_SESSION) throw new ShellRefused(409, `Close a terminal first (${PER_SESSION} at most per session).`)
   if ([...m.values()].filter((s) => !s.endedAt).length >= TOTAL) throw new ShellRefused(409, 'Too many terminals are open. Close one first.')
-  const { cmd, args } = shellArgv(o.script)
-  const pty = spawnPtyAny(cmd, args, o.cwd, o.cols ?? 100, o.rows ?? 28, ptyEnv())
+  const { cmd, args } = o.script ? scriptArgv(o.script.pmPath, o.script.name) : shellArgv()
+  const pty = spawnPtyAny(cmd, args, o.cwd, o.cols ?? 100, o.rows ?? 28, ownerEnv(!!o.script))
   if (!pty) throw new ShellRefused(503, 'This machine cannot open a terminal (node-pty and tmux are both unavailable).')
   const n = [...m.values()].filter((s) => s.sessionId === o.sessionId && s.kind === (o.script ? 'script' : 'shell')).length + 1
   const sh: OwnerShell = {
@@ -74,6 +88,8 @@ export function shellStart(ctx: Ctx, o: StartOpts): OwnerShell {
     title: o.script ? `${o.script.pm} run ${o.script.name}` : `Shell ${n}`, startedAt: Date.now(), ...(o.script ? { script: o.script.name } : {}), pty, text: '', base: 0, subs: new Set(),
   }
   m.set(sh.id, sh)
+  everyone.add(sh)
+  if (!exitHook) { exitHook = true; process.once('exit', killAllShells) }
   pty.stdout.on('data', (d: Buffer | string) => {
     const chunk = String(d)
     for (const f of sh.subs) f(chunk)
@@ -90,7 +106,9 @@ export class ShellRefused extends Error { constructor(readonly status: 404 | 409
 export const shellList = (ctx: Ctx, sessionId: string, exists: (id: string) => boolean): OwnerShell[] => (sweep(ctx, exists), [...all(ctx).values()].filter((s) => s.sessionId === sessionId).sort((a, b) => a.startedAt - b.startedAt))
 export const shellGet = (ctx: Ctx, sessionId: string, id: string): OwnerShell | undefined => { const s = all(ctx).get(id); return s && s.sessionId === sessionId ? s : undefined }
 export const shellLive = (s: OwnerShell): boolean => !!s.pty && !s.endedAt
-export function shellKill(ctx: Ctx, sh: OwnerShell): void { sh.pty?.kill(); all(ctx).delete(sh.id) }
+export function shellKill(ctx: Ctx, sh: OwnerShell): void { sh.pty?.kill(); all(ctx).delete(sh.id); everyone.delete(sh) }
+/** A deleted session's terminals go with it. */
+export function shellKillSession(ctx: Ctx, sessionId: string): void { for (const s of [...all(ctx).values()]) if (s.sessionId === sessionId) shellKill(ctx, s) }
 export const shellSnapshot = (sh: OwnerShell): { text: string; next: number } => ({ text: sh.text, next: sh.base + sh.text.length })
 /** The scrollback from offset `after` (a poll fallback shaped like term.ts's termRead). */
 export function shellRead(sh: OwnerShell, after: number): { text: string; next: number; reset: boolean; source: 'pty' } {

@@ -96,6 +96,11 @@ test('terminal: watch tab, an owner shell in the worktree, a project script, clo
     // project scripts quick-run: an argv-spawned `npm run hello` in its own tab
     await view.getByRole('button', { name: 'Scripts' }).click()
     await page.getByRole('menuitem', { name: 'hello' }).click()
+    const sheet = page.getByTestId('script-confirm') // every script run is confirmed first: the real package manager path, the body, hooks
+    await expect(sheet).toContainText('echo SCRIPT-OK-$((6*7))', { timeout: 10_000 })
+    await expect(sheet).toContainText(/\/npm run hello/)
+    await shot(page, 'terminal-confirm', info)
+    await page.getByRole('dialog').getByRole('button', { name: 'Run', exact: true }).click()
     await expect(view.getByRole('tab', { name: /run hello/ })).toBeVisible({ timeout: 10_000 })
     await expect(page.getByTestId('code-shell').locator('.xterm-rows')).toContainText('SCRIPT-OK-42', { timeout: 20_000 })
     await expect(page.getByText(/Finished\.|Exited with code/)).toBeVisible({ timeout: 20_000 })
