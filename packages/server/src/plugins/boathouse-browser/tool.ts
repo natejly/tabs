@@ -12,6 +12,7 @@ import { stepsFor } from './steps.js'
 import { viewing } from './view.js'
 import { stepText } from './browsing.js'
 import { checkUrl } from './net.js'
+import { mcpHostPorts } from '../claude-plan/mcphost.js'
 import { dataTitle } from '../versioned.js'
 import { isRelayLost, relayOf } from './relay.js'
 import { ownerTabs } from './owner.js'
@@ -138,6 +139,9 @@ async function prepareOwnerTab(ctx: Ctx, id: string, action: string, input: Reco
   return { ...input, _tab: t.targetId, _site: site, _allowed: false, _sensitive: 'takeover', _host: undefined, _granted: false, _url: url, _target: t.title }
 }
 
+/** Boathouse's own server (the relay is on it) and the loopback hosts of coding sessions' browser MCP: a preview must never be pointed at either. Desktop main refuses the same ports. */
+const internalPorts = (ctx: Ctx): number[] => [Number(ctx.cfg.port), ...mcpHostPorts()]
+const isInternalPort = (ctx: Ctx, port: string): boolean => internalPorts(ctx).includes(Number(port))
 /** preview_open: only what parsePreviewUrl accepts (http on localhost, 127.0.0.1, [::1]); never a public address and never Boathouse's own port. The first open of a host:port in a run is a card that Skip permissions does not waive (the `takeover` floor: another service on this Mac is new reach); approving grants that host:port for the run only. A tainted run asks every time. */
 async function preparePreview(c: Prep, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const raw = typeof input.url === 'string' && input.url ? input.url : Number.isInteger(input.port) ? String(input.port) : ''
@@ -145,8 +149,13 @@ async function preparePreview(c: Prep, input: Record<string, unknown>): Promise<
   const p = parsePreviewUrl(raw)
   if (!p.ok) throw new Error(p.reason)
   const u = new URL(p.url)
-  if ((u.port || '80') === String(c.ctx.cfg.port)) throw new Error('That is Boathouse itself, not a dev server.')
+  if (isInternalPort(c.ctx, u.port || '80')) throw new Error('That is Boathouse itself, not a dev server.')
   if (!relayOf(c.ctx).connected()) throw new Error('Previews open as tabs in the Boathouse app, and it is not connected.')
+  { // re-pointing a preview tab the owner holds with Take over is an act on it: refused before any card (run() checks again)
+    const s = B.browsersOf(c.ctx).sessions.get(c.t.agent.id), cur = typeof input.tabId === 'string' ? input.tabId : B.keeping() ? undefined : s?.current
+    const reuse = s && cur ? (await B.pages(s).catch(() => [])).find((p) => p.targetId === cur && p.preview) : undefined
+    if (reuse && blocks(c.ctx, c.t.agent.id, reuse.targetId)) throw new Error(HELD)
+  }
   const key = grantHost(p.url)!, seen = hasGrant(c.turn, key), allowed = seen && !c.turn.tainted
   return { ...input, _tab: undefined, _site: u.host, _allowed: allowed, _sensitive: allowed ? undefined : 'takeover', _host: key, _granted: false, _url: p.url, _target: undefined, _to: undefined, _file: undefined, _preview: seen ? 'granted' : undefined, _bot: c.t.agent.name }
 }
@@ -256,7 +265,7 @@ export const browserTool: ToolDef = {
     if (i.action === 'take_owner_tab') return { title: `Take over your ${String(i._site)} tab?`, fields: [{ label: 'Action', value: label(i) }, { label: 'Tab', value: String(i._target || i._site) }, { label: 'Site', value: String(i._site) }], warning: `The Bot drives this tab itself: your signed-in page, what you typed and where you scrolled. It can only act on ${String(i._site)} in it, and cannot read your cookies. You can take it back at any time.` }
     if (i.action === 'give_tab') return { title: `Open ${String(i._site)} for you?`, fields: [{ label: 'Action', value: label(i) }, { label: 'Site', value: String(i._site) }], warning: 'The page opens fresh as one of your tabs; nothing is copied from the Bot\'s browser, and the Bot stops driving it.' }
     if (i.action === 'upload') return { title: `Upload a file to ${String(i._site || 'this page')}?`, fields: [{ label: 'Action', value: label(i) }, { label: 'File', value: String(i._file ?? '') }, { label: 'Site', value: String(i._site ?? '') }], warning: `${String(i._site || 'This page')} can read the whole file. Only one file goes in; this always asks, and nothing is submitted.` }
-    if (i.action === 'preview_open') return { title: `Let ${String(i._bot || 'the Bot')} open ${String(i._site)}?`, fields: [{ label: 'Action', value: label(i) }, { label: 'Address', value: String(i._site) }], warning: 'Other services on this Mac listen on local ports (databases, Ollama, Docker). The preview can reach only this address while the Bot works, and approving covers this run only. This asks again next run.' }
+    if (i.action === 'preview_open') return { title: `Let ${String(i._bot || 'the Bot')} open ${String(i._site)}?`, fields: [{ label: 'Action', value: label(i) }, { label: 'Address', value: String(i._site) }], warning: 'Other services on this Mac listen on local ports (databases, Ollama, Docker). The preview can reach only this address while the Bot works, and approving covers this run only. This asks again next run. The page can reach whatever this dev server reaches (its proxies and APIs).' }
     const p = presentBrowser(i, o)
     return { ...p, title: "Use the Bot's browser?", fields: p.fields?.map((f) => (f.label === 'Action' ? { ...f, value: label(i) } : f)), warning: note(i) }
   },
@@ -379,9 +388,10 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const all = await B.pages(s)
           const cur = tabId ?? (B.keeping() ? undefined : s.current) // a coding session never defaults to the Bot's own active tab
           const reuse = all.find((p) => p.targetId === cur && p.preview) // the Bot's own preview tab (a coding session passes its own, never another's)
+          if (reuse && blocks(ctx, id, reuse.targetId)) return HELD // Take over: the owner holds this tab, re-pointing it is an act on it
           if (reuse && softHeld(ctx, id, reuse.targetId)) return SOFT
           if (!reuse && all.filter((p) => !p.owner).length >= B.MAX_TABS) return `You already have ${B.MAX_TABS} tabs open. Close one with tab_close first.`
-          const r = await relayOf(ctx).call(id, 'Boathouse.openPreview', { url: _url, ...(reuse ? { targetId: reuse.targetId } : {}) }) as { targetId: string }
+          const r = await relayOf(ctx).call(id, 'Boathouse.openPreview', { url: _url, internal: internalPorts(ctx), ...(reuse ? { targetId: reuse.targetId } : {}) }) as { targetId: string }
           claim(ctx, id, r.targetId); B.touch(s, r.targetId)
           if (!B.keeping()) s.current = r.targetId
           s.snap = undefined

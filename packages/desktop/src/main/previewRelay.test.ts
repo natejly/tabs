@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { previewKey } from '@boathouse/protocol'
 import { BotShim, type BotWc, type ShimHost } from './botRelayShim'
-import { agentPreviews, AgentPreviews, isAppPort } from './previewGuard'
+import { runInNewContext } from 'node:vm'
+import { agentPreviews, AgentPreviews, appOrigins, cappedExpression, EVAL_CAP, isAppPort, proxyConfig, type PreviewSes } from './previewGuard'
 
 // B3: preview tabs as a relay target class, the loopback-only request filter's decision, and evaluate's refusal in main.
 const sessions = new Map<string, object>()
@@ -139,7 +140,7 @@ test('evaluate: runs on the Bot\'s own preview tab; refused in main on a Bot web
   const a = await t.open(A)
   const r = await t.call(A, 'Boathouse.evaluate', { targetId: a.targetId, expression: '1+2' }) as { result: { value: number } }
   assert.equal(r.result.value, 3)
-  assert.deepEqual(t.previews[0]!.sent.at(-1), ['Runtime.evaluate', { expression: '1+2', returnByValue: true, awaitPromise: true, timeout: 5000 }])
+  assert.deepEqual(t.previews[0]!.sent.at(-1), ['Runtime.evaluate', { expression: cappedExpression('1+2'), returnByValue: true, awaitPromise: true, timeout: 5000 }], 'the page caps its own answer')
   const web = await t.call(A, 'Target.createTarget', { url: 'https://example.com/' }) as { targetId: string }
   await assert.rejects(t.call(A, 'Boathouse.evaluate', { targetId: web.targetId, expression: '1' }), /only available on a preview tab/)
   assert.equal(t.webs[0]!.sent.some(([m]) => m === 'Runtime.evaluate'), false)
@@ -208,4 +209,90 @@ test('a preview tab reports real owner input and never the Bot\'s own dispatches
   during = null
   fire({ type: 'mouseDown', x: 400, y: 300 })
   assert.equal(reports.length, 1, 'a real owner click on the preview reports')
+})
+
+test('openPreview refuses the shared preview partition, Boathouse\'s own port, the renderer dev server and the ports the server calls internal; nothing is granted', async () => {
+  const t = mk()
+  await assert.rejects(t.call('shared', 'Boathouse.openPreview', { url: 'http://localhost:3000/' }), /belong to a Bot/)
+  assert.equal(agentPreviews.granted('shared', 'localhost:3000'), false)
+  assert.equal(t.previews.length, 0)
+  for (const port of [41234, 41235]) await assert.rejects(t.call(A, 'Boathouse.openPreview', { url: `http://127.0.0.1:${port}/`, internal: [5100, 41234, 41235] }), /Boathouse itself/, String(port))
+  assert.equal(agentPreviews.granted(A, '127.0.0.1:41234'), false)
+  assert.equal(t.previews.length, 0)
+  await t.call(A, 'Boathouse.openPreview', { url: 'http://127.0.0.1:41236/', internal: [5100, 41234] }) // not listed: an ordinary dev server
+  assert.equal(t.previews.length, 1)
+  // main's own list: the server's port (the relay is on it) and, in dev, the renderer's dev server
+  const was = process.env['ELECTRON_RENDERER_URL']
+  try {
+    delete process.env['ELECTRON_RENDERER_URL']; assert.deepEqual(appOrigins(APP), [APP])
+    process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173'; assert.deepEqual(appOrigins(APP), [APP, 'http://localhost:5173'])
+    assert.equal(isAppPort('http://127.0.0.1:5173/', appOrigins(APP)), true); assert.equal(isAppPort('http://127.0.0.1:5174/', appOrigins(APP)), false)
+  } finally { if (was === undefined) delete process.env['ELECTRON_RENDERER_URL']; else process.env['ELECTRON_RENDERER_URL'] = was }
+})
+
+// What the page returns for `evaluate`: run the wrapped text in a real V8 context (the expression itself runs through the page's eval).
+const page = (expr: string): Promise<unknown> => runInNewContext(cappedExpression(expr)) as Promise<unknown>
+test('evaluate is capped in the page: 40 MB comes back as one short string; undefined, circular, BigInt, promises, statements and errors are handled', async () => {
+  const big = await page("'x'.repeat(4e7)") as string
+  assert.equal(typeof big, 'string'); assert.ok(big.length <= EVAL_CAP + 20, `${big.length}`); assert.ok(big.startsWith('xxxx') && big.endsWith('...[cut]'))
+  const arr = await page("Array.from({length: 5e5}, (_, i) => ({ i, s: 'abc' }))") as string
+  assert.ok(arr.length <= EVAL_CAP + 20 && arr.startsWith('[{"i":0'))
+  assert.equal(await page('undefined'), 'undefined')
+  assert.equal(await page('1 + 1'), '2')
+  assert.equal(await page("'plain'"), 'plain')
+  assert.equal(await page('const a = 40; a + 2'), '42', 'statements work (the page\'s own eval)')
+  assert.equal(await page('Promise.resolve({ ok: true })'), '{"ok":true}')
+  assert.equal(await page('(async () => { await null; return [1, 2] })()'), '[1,2]')
+  assert.equal(await page('const o = { n: 1 }; o.self = o; o'), '{"n":1,"self":"[Circular]"}')
+  assert.equal(await page('10n ** 20n'), '100000000000000000000', 'BigInt does not throw')
+  assert.equal(await page('({ n: 5n })'), '{"n":"5"}')
+  assert.equal(await page('(function f() {})'), 'function f() {}')
+  await assert.rejects(page("throw new Error('boom')"), /boom/)
+  await assert.rejects(page('Promise.reject(new Error("later"))'), /later/)
+  await assert.rejects(page('nope.x'), /nope is not defined/)
+  assert.ok(cappedExpression('x'.repeat(20_000)).length < 21_000, 'the text sent is the expression plus a fixed wrapper')
+})
+
+function fakeNet(log: string[], o: { failProxy?: boolean } = {}): PreviewSes {
+  return {
+    async setProxy(c) { await new Promise((r) => setTimeout(r, 2)); if (o.failProxy) throw new Error('no'); log.push(`proxy ${c.mode ?? `${c.proxyRules} | ${c.proxyBypassRules}`}`) },
+    async clearStorageData() { await new Promise((r) => setTimeout(r, 5)); log.push('clearStorage') },
+    async clearCache() { await new Promise((r) => setTimeout(r, 2)); log.push('clearCache') },
+  }
+}
+test('network layer: a driven partition is on a dead proxy with only the approved keys bypassed; when it stops being driven, storage and cache are emptied BEFORE the proxy and the strict filter lift', async () => {
+  const p = new AgentPreviews(), log: string[] = []
+  p.net = () => fakeNet(log)
+  p.grant(A, 'localhost:3000') // not driven yet: nothing on the session
+  assert.deepEqual(log, [])
+  p.addTab(A, -1, 'localhost:3000') // the placeholder an opening preview holds from before its webview exists
+  await p.ready(A)
+  assert.deepEqual(log, ['proxy http://127.0.0.1:9 | <-loopback>,localhost:3000'], 'loopback is NOT bypassed implicitly: <-loopback> first, then only the approved key')
+  p.addTab(A, 7, 'localhost:3000'); p.dropTab(A, -1)
+  p.grant(A, '127.0.0.1:8080'); await p.ready(A)
+  assert.match(log.at(-1)!, /<-loopback>,localhost:3000,127\.0\.0\.1:8080$/, 'a new grant reaches the proxy rules while driven')
+  assert.equal(p.driven(A), true)
+  log.length = 0
+  p.dropTab(A, 7)
+  assert.equal(p.driven(A), true, 'strict until the partition is empty')
+  assert.equal(p.allows(A, 'http://evil.example/'), false)
+  await p.ready(A)
+  assert.deepEqual(log, ['clearStorage', 'clearCache', 'proxy direct'], 'cleared first, proxy lifted last')
+  assert.equal(p.driven(A), false)
+  // another Bot is untouched; a re-point (drop then add in one tick) is not an end of the drive
+  log.length = 0
+  p.addTab(B, 1, 'localhost:4000'); await p.ready(B); log.length = 0
+  p.dropTab(B, 1); p.addTab(B, 1, 'localhost:4001'); await p.ready(B)
+  assert.ok(log.length > 0 && log.every((l) => l === 'proxy http://127.0.0.1:9 | <-loopback>,localhost:4001'), `no clearing when the tab moved: ${log}`)
+  // a drive that starts while the last one is still being emptied waits for it, then arms again
+  log.length = 0
+  p.dropTab(B, 1); p.addTab(B, 2, 'localhost:4002'); await p.ready(B)
+  assert.equal(log.at(-1), 'proxy http://127.0.0.1:9 | <-loopback>,localhost:4002')
+  assert.equal(proxyConfig(['a:1']).proxyBypassRules, '<-loopback>,a:1')
+})
+test('network layer: if the proxy cannot be set, opening fails closed', async () => {
+  const p = new AgentPreviews()
+  p.net = () => fakeNet([], { failProxy: true })
+  p.addTab(A, -1, 'localhost:3000')
+  await assert.rejects(p.ready(A), /could not be locked to localhost/)
 })

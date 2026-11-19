@@ -16,6 +16,9 @@ export interface CallExtra { signal: AbortSignal; sendNotification(n: any): Prom
 export interface McpHost { port: number; token: string; /** Stops new connections now; open ones get a moment to deliver their last results, then are cut. */ close(): void }
 
 const PROGRESS_MS = 25_000
+const livePorts = new Set<number>()
+/** The ports these hosts listen on right now (any plugin's session host): a preview must never be pointed at one. */
+export const mcpHostPorts = (): number[] => [...livePorts]
 
 export const mcpParts = (c: unknown): McpPart[] => {
   if (typeof c === 'string') return [{ type: 'text', text: c }]
@@ -46,11 +49,13 @@ export async function startMcpHost(o: { list(): McpTool[]; call(p: CallParams, e
   })
   await new Promise<void>((r) => web.listen(0, '127.0.0.1', r))
   port = (web.address() as AddressInfo).port
+  livePorts.add(port)
   web.unref() // a host whose owner never closed it (a test's leftover session) must not hold the process open
   return {
     port,
     token,
     close() {
+      livePorts.delete(port)
       web.close()
       const c = setTimeout(() => { web.closeAllConnections(); void srv.close().catch(() => {}) }, 300)
       c.unref()

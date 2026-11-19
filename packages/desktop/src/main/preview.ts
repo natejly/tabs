@@ -9,10 +9,11 @@ import { isWebSession } from './web'
  * Hardening for the Preview <webview> (renderer/components/Preview.tsx). The page is untrusted dev-server content:
  * no preload or node, sandboxed, its own cookie-less in-memory partition, every permission and download refused,
  * navigation off loopback goes to the default browser, and it cannot call the Boathouse server.
- * While a Bot has a preview tab open in the partition (agentPreviews), that partition is stricter: off-loopback navigation and redirects are CANCELLED (never handed to the
+ * While a Bot has a preview tab open in the partition (agentPreviews), that partition is stricter (and on a dead proxy, see previewGuard.ts): off-loopback navigation and redirects are CANCELLED (never handed to the
  * default browser), window.open is denied, and every request, including subresources, fetch, XHR and WebSocket, goes only to a host:port the owner approved for the Bot.
  */
 export function installPreviewGuard(appUrls: () => string[]): void {
+  agentPreviews.net = (agentId) => session.fromPartition(`preview-${agentId}`) // its dead proxy and storage clearing (previewGuard.ts)
   const locked = new WeakSet<Session>()
   const botOf = new WeakMap<Session, string>() // preview session -> the Bot whose partition it is (preview-<id>), when it is one
   const lock = (ses: Session, partition: string) => {
