@@ -211,8 +211,9 @@ t('E21: a fifth concurrent start is refused naming the cap; maxSessions in the c
   assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5' }), /Started session/)
 })
 
-t('there is no HTTP route to start a session', hold, async (x) => {
-  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' })).status, 404)
+t('the only HTTP route to start a session is the owner\'s (New tab): no token is 401 and a body without an engine is refused (ownerstart.test.ts covers the rest)', hold, async (x) => {
+  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' }, '')).status, 401)
+  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' })).status, 400)
   assert.equal(x.fakes.length, 0)
 })
 
