@@ -1,6 +1,7 @@
 import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
+import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
 import { ownWorktree } from './ship.js'
@@ -134,6 +135,7 @@ const plugin: PluginManifest = {
         continue
       }
       if (s.live) await stop(ctx, s.id).catch(() => {})
+      dropAll(ctx, s.id) // its attachments go with it
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)
       if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
