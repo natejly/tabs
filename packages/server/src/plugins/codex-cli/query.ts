@@ -5,7 +5,6 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
-import { codexServer, SERVER as BROWSER_SERVER } from '../claude-code/browsermcp.js'
 import { goalFromCodex, goalOf } from '../claude-code/goal.js'
 import { save } from '../claude-code/save.js'
 import { toCodexInput } from '../claude-code/attachmap.js'
@@ -22,6 +21,8 @@ import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from 
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
 /** Codex's MCP tool approval arrives as a question with this id prefix. */
+/** Boathouse's own browser server (the name browsermcp.ts gives it). */
+const BROWSER_SERVER = 'boathouse'
 const MCP_APPROVAL = 'mcp_tool_call_approval'
 /** What a free-text question's two card options say; picking one as it is means no answer. */
 const STOCK = ['No preference', 'Decide for me']
@@ -260,7 +261,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     let browser = true // dropped for the session when the owner's own Codex config has a stdio server named `boathouse` (Codex cannot unset its command, so ours would be refused)
     const start = async (): Promise<Started> => {
       // Boathouse's own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
-      const bh = browser ? codexServer(ctx, rec.id) : undefined
+      const bs = options.mcpServers?.[BROWSER_SERVER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
+      const bh = browser && bs?.url ? { url: bs.url, http_headers: Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')])) } : undefined
       const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
       const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
       const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }

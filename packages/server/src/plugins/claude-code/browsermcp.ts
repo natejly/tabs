@@ -73,9 +73,6 @@ export const sdkServers = (ctx: Ctx, id: string): Pick<Options, 'mcpServers'> =>
 /** The bearer goes to the claude process through its environment, named in the header above. */
 export const sdkEnv = (ctx: Ctx, id: string): Record<string, string> => { const h = hosts(ctx).get(id); return h ? { [TOKEN_VAR]: h.host.token } : {} }
 
-/** Codex's thread-config entry for a live session's host (undefined without one). Headers travel in the app-server's stdio JSON-RPC, never argv or a file; read at every start, resume and fork so a thread never gets a stale token. */
-export const codexServer = (ctx: Ctx, id: string): { url: string; http_headers: Record<string, string> } | undefined => { const h = hosts(ctx).get(id); return h ? { url: `http://127.0.0.1:${h.host.port}/mcp`, http_headers: { Authorization: `Bearer ${h.host.token}` } } : undefined }
-
 const mcpFile = (ctx: Ctx, id: string): string => path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.mcp.json`)
 /** The TUI's `--mcp-config` file (mode 0600, next to the hooks settings file, deleted when the session ends): the bearer never rides in argv (the TUI's `env -i` pairs are argv too, so no env route there). */
 export function writeMcpConfig(ctx: Ctx, id: string): string | undefined {
