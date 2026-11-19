@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 import type { WebPageRef } from '@boathouse/protocol'
 import { pageTextFile } from '../../../shared/pageText'
+import { pickedText, type PickedElement } from '../../../shared/pickElement'
 
 /**
  * "About this page": what a Browser tab hands a Bot's chat. The address, title and any selected text go as quoted data. The page's own text goes only when
@@ -18,6 +19,8 @@ export interface PageContext {
   truncated?: boolean
   /** Why there is no text, shown on the chip. */
   note?: string
+  /** The element the owner pointed at (bounded in main). Its tag, role, name and selector ride in the fence; its text and HTML preview go in the attachment. */
+  element?: PickedElement
 }
 /**
  * What goes up with the message: a `web` attachment (never prose in the message). Its file holds the page text when the chip carries it and it is switched on, else only the
@@ -25,8 +28,9 @@ export interface PageContext {
  */
 export function pageUpload(c: PageContext): { file: { name: string; body: string }; web: WebPageRef } | null {
   if (!c.url.trim()) return null
-  const text = c.text && c.include !== false ? c.text : ''
-  return { file: pageTextFile(c.title, c.url, text), web: { title: oneLine(c.title, 200) || 'Untitled', url: oneLine(c.url, 500), ...(c.selection?.trim() ? { selection: c.selection.trim().slice(0, 2000) } : {}), ...(text ? { chars: text.length } : {}) } }
+  const e = c.element, pageText = c.text && c.include !== false ? c.text : ''
+  const text = e ? `${pickedText(e)}${pageText ? `\n\nPage text:\n${pageText}` : ''}` : pageText
+  return { file: pageTextFile(c.title, c.url, text), web: { title: oneLine(c.title, 200) || 'Untitled', url: oneLine(c.url, 500), ...(c.selection?.trim() ? { selection: c.selection.trim().slice(0, 2000) } : {}), ...(text ? { chars: text.length } : {}), ...(e ? { element: { tag: e.tag, ...(e.role ? { role: e.role } : {}), ...(e.name ? { name: e.name } : {}), selector: e.selector } } : {}) } }
 }
 const ctxs = new Map<string, PageContext>()
 const subs = new Set<() => void>()

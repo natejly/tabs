@@ -28,7 +28,7 @@ import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
-import { webFavicon, webPageText, webShare, webTake } from './web'
+import { webFavicon, webPageText, webPick, webPickWheel, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { sealer } from './seal'
 import { nativeNote } from './notify'
@@ -220,7 +220,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!url) throw new Error('Unsupported pane')
     await shell.openExternal(url)
   })
-  // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no preload, so a page cannot reach it.
+  // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no app preload (only the sandboxed Google sign-in stub, which exposes nothing), so a page cannot reach it.
   handle('desktop:openInChrome', (url) => openInChrome(url, process.platform, chromeLauncher((u) => shell.openExternal(u))))
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
@@ -229,6 +229,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webShare', (agentId, url) => webShare(String(agentId), String(url)))
   handle('desktop:webTake', (agentId, url) => webTake(String(agentId), String(url)))
   handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
+  handle('desktop:webPick', (guestId, x, y, commit) => webPick(Number(guestId), Number(x), Number(y), commit === true))
+  handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
   registerSitePermsIpc(handle)

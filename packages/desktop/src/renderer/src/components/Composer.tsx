@@ -361,7 +361,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const t = text.trim()
     if (uploading) return setToast('Still uploading. Press Enter when it finishes') // before the empty guard, which would drop a file-only Enter silently
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || failed) return
-    if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
+    if (t && images.length === 0 && ready.length === 0 && !pageCtx && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
