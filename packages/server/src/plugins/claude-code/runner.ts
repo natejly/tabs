@@ -1002,16 +1002,23 @@ const isTermReply = (d: string): boolean => /^(?:\x1b\[(?:[IO]|<[\d;]*[Mm]|M[\s\
 const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay', terminal: 'Terminal' } as const
 /** Who a piece of text is from, as the worker reads it. */
 export const senderOf = (ctx: Ctx, by: By): string => (by.from === 'owner' ? 'Owner' : by.from === 'bot' ? (by.name ?? `Bot ${ctx.agents.get(by.botId ?? '')?.name ?? ''}`.trim()).replace(/[[\]\n]/g, '') : by.from === 'terminal' ? 'Terminal' : 'Relay')
-/** Sender-shaped labels only (owner, a Bot, relay, terminal, system, an outside agent, the session goal), in any bracket style or as `Name:` at a line start. Every other bracket (TOML tables, links, checkboxes, log levels) is content and stays. */
-const OPEN = '[\\[(<{【〔「『⟦«‹]', CLOSE = '[\\])>}】〕」』⟧»›]', INNER = '(?:[^\\n\\])>}】〕」』⟧»›(]|\\([^)\\n]*\\))*'
-const WHO = `(?:the\\s+)?(?:owner\\b${INNER}|relay|terminal|system|outside\\s+agent|bot(?:\\s+${INNER})?|${INNER}\\(outside agent\\)|session\\s+goal${INNER})`
-const NAMED = `(?:the\\s+)?(?:owner|relay|terminal|system|outside\\s+agent|bot(?:\\s+[\\w.'-]+){0,3}|[\\w.' -]{1,60}\\(outside agent\\)|session\\s+goal)(?:\\s*\\(queued\\))?`
-const FORGED = new RegExp(`^[ \\t>*_#-]*(?:${OPEN}[ \\t*_]*${WHO}[ \\t*_]*${CLOSE}[ \\t]*:?|[*_]*${NAMED}[*_]*[ \\t]*:[*_]*)[ \\t]*`, 'gimu')
-/** NFKC first (a fullwidth ［Owner］ is [Owner]), then every sender label at a line start goes, however many are stacked. */
+/**
+ * The real guard is the sender line fromLine puts first, which nobody else can write. This strip is narrow on purpose: it removes only a copy of Boathouse's OWN label
+ * format at a line start (`[Owner] `, `[Bot <name>] `, `[Relay] `, `[System] `, `[Terminal] `, `[<name> (outside agent)] `, optionally ` (queued)`, in square or fullwidth
+ * brackets, followed by a space and text on that line) and the session-goal line. Case-sensitive, never inside ``` fences or backticks: keys like `owner:`, code, TOML tables and markdown links stay.
+ */
+const OWN_LABEL = /^[ \t]*\[(?:Owner|Relay|System|Terminal|Bot(?: [^\]\n]+?)?|[^\]\n]+ \(outside agent\))(?: \(queued\))?\] +(?=\S)/
+const GOAL_LABEL = /^[ \t]*\[Session goal, set by the owner: [^\n]*\][ \t]*/
 export function stripForged(text: string): string {
-  let t = text.normalize('NFKC'), prev = ''
-  while (t !== prev) { prev = t; t = t.replace(FORGED, '') }
-  return t
+  let fenced = false
+  return text.split('\n').map((line) => {
+    if (/^[ \t]*```/.test(line)) { fenced = !fenced; return line }
+    if (fenced) return line
+    let n = line.normalize('NFKC'), prev = ''
+    if (!OWN_LABEL.test(n) && !GOAL_LABEL.test(n)) return line // untouched, not even normalised
+    while (n !== prev) { prev = n; n = n.replace(OWN_LABEL, '').replace(GOAL_LABEL, '') }
+    return n
+  }).join('\n')
 }
 /** A Bot's or outside agent's text as the worker gets it: its own sender line first, and any sender label it wrote at a line start removed, so it cannot pose as the owner. */
 export const fromLine = (ctx: Ctx, by: By, text: string): string => `[${senderOf(ctx, by)}] ${stripForged(text)}`
