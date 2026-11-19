@@ -7,6 +7,7 @@ import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { addBot } from './control.js'
 import { engineStatusOf, registeredEngine, type EngineStatus } from './engines.js'
+import { SCRATCH_REPO } from '@boathouse/protocol'
 import { create, liveRec, save } from './runner.js'
 import { redactSecrets } from '../../redact.js'
 import { config, repoOf, sessions } from './store.js'
@@ -46,7 +47,7 @@ export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView
 export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id)))
 
 const Start = z.object({
-  repoId: z.string().min(1).max(64), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
+  repoId: z.string().min(1).max(64), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(PERMISSION_STEPS.map((p) => p.id) as [PermissionStep, ...PermissionStep[]]).optional(),
   workspace: z.enum(['new', 'current']).default('new'), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional()
 })
@@ -66,8 +67,8 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const p = Start.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const b = p.data
-    const repo = repoOf(ctx, b.repoId)
-    if (!repo) throw new HttpError(400, 'That folder is not an approved repo. Add it first.')
+    const repo = b.scratch ? undefined : repoOf(ctx, b.repoId)
+    if (!repo && !b.scratch) throw new HttpError(400, 'That folder is not an approved repo. Add it first.')
     const eng = await engineView(ctx, b.engine) // only the chosen engine is probed
     if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)
     if (b.model && !eng.models.some((m) => m.id === b.model)) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
@@ -76,7 +77,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
     const startMode = b.mode && !eng.decides ? b.mode : undefined // the agent decides for Cursor and Other agents: a mode would promise what Boathouse cannot enforce
-    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo.id, worktree: b.workspace === 'current' ? 'none' : 'new', prompt: b.prompt, ...(model ? { model } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}) })
+    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : { worktree: b.workspace === 'current' ? 'none' : 'new' }), prompt: b.prompt, ...(model ? { model } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief

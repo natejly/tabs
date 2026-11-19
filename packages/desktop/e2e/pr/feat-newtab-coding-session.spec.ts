@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -84,8 +84,8 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
   await page.getByRole('menuitemcheckbox', { name: /Auto \(review/ }).click()
   await expect(ncs.getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
-  await expect(ncs.getByRole('combobox', { name: 'With', exact: true })).toContainText('nobody') // owner-only unless a Bot is picked
-  await expect(ncs.getByRole('combobox', { name: 'Workspace', exact: true })).toContainText('New worktree')
+  await expect(ncs.getByRole('button', { name: 'With: nobody' })).toBeVisible() // owner-only unless a Bot is picked
+  await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible()
   await shot('3-chosen')
 
   // Shift+Enter is a newline; Enter starts
@@ -104,7 +104,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await shot('4-started')
   // co-input: the owner drives their own session at once: no Take over, and a message goes straight in
   await expect(session.getByRole('button', { name: 'Take over' })).toHaveCount(0)
-  await expect(session.getByRole('button', { name: /^Permission: Review/ })).toBeVisible() // the tab's chip is about this session's picked mode, not the home Bot's
+  await expect(session.getByRole('button', { name: /^Permission: Auto/ })).toBeVisible() // the tab's chip is about this session's picked mode, not the home Bot's
   const reply = session.locator('.ct-composer textarea')
   await expect(reply).toBeEnabled()
   await reply.fill('also cover the 404 case'); await reply.press('Enter')
@@ -189,10 +189,41 @@ test('an engine that decides shows why, warns on the current checkout, and the c
   await expect(ncs.getByTestId('ncs-decides')).toBeVisible()
   await expect(ncs.getByRole('button', { name: /^Mode:/ })).toHaveCount(0) // no mode to promise
   await expect(ncs.getByTestId('ncs-warn')).toHaveCount(0) // a new worktree: no warning
-  await ncs.getByRole('combobox', { name: 'Workspace', exact: true }).click()
-  await page.getByRole('option', { name: 'Current checkout' }).click()
+  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click()
   await expect(ncs.getByTestId('ncs-warn')).toContainText("decides what it asks")
   await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
   await expect(ncs).toContainText("Approvals follow the mode you picked; cards appear in")
   await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
+})
+
+test('Scratch in the project select starts a scratch session (no repo), with the picked mode', async ({ page, env, theme, size }) => {
+  test.setTimeout(120_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
+  // scratch folders go to a temp root, never the owner's ~/boathouse-scratch
+  const root = join(realpathSync(mkdtempSync(join(tmpdir(), 'cc-ntc-scratch-'))), 'scratch')
+  await call(env, 'PUT', '/api/claude-code/config', { ...(await call(env, 'GET', '/api/claude-code/config')), scratchRoot: root })
+  await page.evaluate(() => localStorage.removeItem('boathouse.newtab.coding'))
+  await stubEngines(page, ENGINES)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  const ncs = page.getByTestId('ncs')
+  const project = ncs.getByRole('combobox', { name: 'Project', exact: true })
+  await project.click()
+  await page.getByRole('option', { name: 'Scratch (no project)' }).click()
+  await expect(ncs.getByRole('button', { name: /^Workspace:/ })).toHaveCount(0) // a scratch folder is its own workspace
+  await page.screenshot({ path: `${SHOTS}/8-scratch-${tag}.png` })
+  const box = ncs.getByRole('textbox', { name: 'Coding request' })
+  await box.fill('Try out a small idea'); await box.press('Enter')
+  await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
+  const sent = await page.evaluate(() => (window as any).__starts)
+  expect(sent[0]).toMatchObject({ repoId: 'scratch', scratch: true, engine: 'claude-code' })
+  expect(sent[0].workspace).toBeUndefined()
+  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Try out a small idea')
+  expect(made.scratch).toBe(true); expect(made.origin).toBe('user')
+  await expect(page.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toHaveCount(1)
+  for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })

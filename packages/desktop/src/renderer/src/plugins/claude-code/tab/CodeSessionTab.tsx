@@ -147,7 +147,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
   useEffect(() => { if (!live) setQueued(0) }, [live])
-  const hint = s ? `${engineLabel(s)} · ${s.repoId}` : undefined
+  const hint = s ? `${engineLabel(s)} · ${s.scratch ? 'scratch folder, no project' : s.repoId}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
   const title = s?.title
   useEffect(() => { if (title && tab.title === 'Coding session') stageDispatch({ t: 'patch', id: tab.id, patch: { title } }) }, [title, tab.id, tab.title]) // opened from a notification, before the title was known
@@ -194,6 +194,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         <div className="ct-row ct-meta">
           <span>{engineLabel(s)}</span>
           {s.model && <span>{s.model}</span>}
+          {s.scratch && <span title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder, no project</span>}
           {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
         </div>
         {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
