@@ -282,7 +282,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     onAsk: (approvalId) => {
       asked = true
       pending.set(pid = approvalId, { rec, toolName, input })
-      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: cardDetail(rec.cwd, toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
+      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
       push(ctx, rec, plan ? `${who} plan needs approval` : `${who} needs approval`, plan ? `${heading} needs your approval` : `${who}: ${given() ?? label} needs your approval`, `boathouse://chat/${rec.agentId}`, `approval:${approvalId}`)
