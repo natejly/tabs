@@ -5,7 +5,7 @@ import { pageUpload } from './pageContext'
 import { canShareLogin, HAND_TASK_DEFAULT } from './webTab'
 
 /**
- * Hand a page to a Bot, and take it back. One helper for every entry point (the toolbar's Hand to, dragging the page onto a Bot, the "@ this page" chip).
+ * Hand a page to a Bot, and take it back. One helper for every entry point (the toolbar's Hand to, dragging the page onto a Bot).
  *
  * The task is typed by the owner, so it is sent as the owner's own message in the Bot's Main chat (POST /api/sendPrompt: owner-authored, never wrapped as another Bot's).
  * The page rides as a web attachment (address and title only): the server marks it untrusted, so a Bot that reads it is tainted like for any page.
@@ -59,15 +59,9 @@ const realDeps = (o: Pick<HandOffDeps, 'move' | 'unmove' | 'toast'>): HandOffDep
   },
 })
 
-/** `handOff(pageRef, botId, task, shareLogin)`: PR A's toolbar, drag-onto-rail and "@ this page" call this. `move` swaps the page into the Bot's view. */
+/** `handOff(pageRef, botId, task, shareLogin)`: PR A's toolbar and drag-onto-rail call this. `move` swaps the page into the Bot's view. */
 export const handOff = (page: HandOffPage, botId: string, task: string, shareLogin: boolean, o: Pick<HandOffDeps, 'move' | 'unmove' | 'toast'> & { botName?: string; busy?: boolean } = {}): Promise<HandOffResult> =>
   handOffWith(realDeps(o), page, botId, task, shareLogin, o.botName, o.busy)
-
-/** "@this page find a cheaper flight" -> the task after the mention, or null when the text is not a page hand-off. */
-export function thisPageTask(text: string): string | null {
-  const m = /^\s*@\s?this page\b[\s,:-]*([\s\S]*)$/i.exec(text)
-  return m ? m[1]!.trim() : null
-}
 
 export interface TakeBackDeps {
   /** Copy the Bot browser's cookies for the site back into the owner's session (desktop main). */

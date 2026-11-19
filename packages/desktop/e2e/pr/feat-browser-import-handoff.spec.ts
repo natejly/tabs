@@ -62,7 +62,7 @@ test('hand-off sheet: task prefilled, Bot select, login checkbox on, Hand off po
   } finally { srv.close() }
 })
 
-test('@ this page chip shows while a page is open and fills the composer', async ({ page, size }) => {
+test('no "@ this page" chip in the composer while a page is open', async ({ page, size, theme }) => {
   const srv = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end('<title>Fixture</title><p>hi</p>') })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/`
@@ -73,10 +73,8 @@ test('@ this page chip shows while a page is open and fills the composer', async
     await gotoUrl(page, url)
     await expect(page.locator('.bs-tab', { hasText: 'Fixture' })).toBeVisible()
     await showChat(page) // 900px: the chat and the Stage take turns
-    const chip = page.getByRole('button', { name: '@ this page' })
-    if (size.width < 1000) { await expect(chip).toHaveCount(0); return } // 900px: the chip is for the page in front, and the chat in front means the Stage is hidden, so no page is
-    await expect(chip).toBeVisible()
-    await chip.click()
-    await expect(page.locator('textarea').last()).toHaveValue(/@this page /)
+    await expect(page.locator('textarea').last()).toBeVisible()
+    await expect(page.getByRole('button', { name: '@ this page' })).toHaveCount(0)
+    await shot(page, `composer-no-chip-${size.width}-${theme}`)
   } finally { srv.close() }
 })
