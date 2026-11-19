@@ -719,7 +719,7 @@ t('the profile is sent on start, resume and fork, and a missing activePermission
   await idle(x, id)
   assert.equal(x.get(id).state, 'idle')
   await stop(x.ctx, id)
-  await resume(x.ctx, id, 'again')
+  await resume(x.ctx, id, 'again', undefined, undefined, { from: 'owner' })
   await waitFor(() => lines().some((l) => l['thread/resume']), 10_000)
   const r = lines().find((l) => l['thread/resume'])!['thread/resume']
   assert.equal(r.permissions, 'boathouse'); assert.equal(r.sandbox, undefined)
