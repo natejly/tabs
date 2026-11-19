@@ -16,20 +16,21 @@ import { sessions, type Rec } from './store.js'
 registerEngine({ id: 'codex', hint: '', enforcesAsk: true, shipsItself: false, admit: () => {}, query: (() => { throw new Error('not run') }) as never, isProcess: () => false })
 registerEngine({ id: 'opencode', hint: '', enforcesAsk: true, admit: () => {}, query: (() => { throw new Error('not run') }) as never, isProcess: () => false })
 
-interface X { ctx: Ctx; fix: ReturnType<typeof fixture>; gh: ReturnType<typeof fakeGh>; task(n: string, o?: Partial<Rec> & { file?: string; content?: string }): Rec; get(id: string): Rec; remote(): string; prepare(s: Rec): Promise<Record<string, unknown>>; finish(s: Rec, o?: { approval?: boolean }): Promise<string> }
-function h(name: string, fn: (x: X) => Promise<void>): void {
+interface X { setRev(f: (r: unknown) => unknown): void; ctx: Ctx; fix: ReturnType<typeof fixture>; gh: ReturnType<typeof fakeGh>; task(n: string, o?: Partial<Rec> & { file?: string; content?: string }): Rec; get(id: string): Rec; remote(): string; prepare(s: Rec): Promise<Record<string, unknown>>; finish(s: Rec, o?: { approval?: boolean }): Promise<string> }
+function h(name: string, fn: (x: X) => Promise<void>, o: { gitHooks?: boolean } = {}): void {
   test(name, async () => {
-    const { ctx, cleanup } = makeCtx(new FakeClaude([], () => ({ subject: 'Add the thing', body: '' }) as never))
+    let rev: (r: unknown) => unknown = () => ({ subject: 'Add the thing', body: '' })
+    const { ctx, cleanup } = makeCtx(new FakeClaude([], ((r: unknown) => rev(r)) as never))
     const fix = fixture(), gh = fakeGh()
     const restoreGh = gh.install('gh')
     const level = mem.level
     mem.level = () => 50
-    setup(ctx, fix.repo, { repos: [{ id: 'r1', label: 'Repo', path: fix.repo, base: 'origin/main' }] })
+    setup(ctx, fix.repo, { repos: [{ id: 'r1', label: 'Repo', path: fix.repo, base: 'origin/main', ...(o.gitHooks ? { gitHooks: true } : {}) }] as never })
     const agent = ctx.agents.ensureMain()
     const tool = ctx.plugins.get('claude-code')!.tools.find((t) => t.name === 'code')!
     const tc = (approval?: boolean) => ({ ctx, source: 'user', signal: new AbortController().signal, authorizedBy: approval ? 'approval' : 'standing', widget: () => '', t: { agent: ctx.agents.get(agent.id)!, tAgentId: agent.id, tSessionId: ctx.agents.get(agent.id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const } }) as never
     const x: X = {
-      ctx, fix, gh,
+      ctx, fix, gh, setRev: (f) => { rev = f },
       get: (id) => sessions(ctx).get(id)!,
       remote: () => fix.g(fix.bare, 'branch', '--list').trim(),
       task(n, { file = `${n}.txt`, content = 'x\n', ...over } = {}) {
@@ -144,4 +145,109 @@ h('a Claude-class engine is unchanged: no Boathouse git, no card flag, the ship 
   await x.finish(s).catch(() => {})
   assert.equal(x.fix.g(s.cwd, 'log', '--oneline').trim().split('\n').length, 1, 'Boathouse committed nothing')
   assert.doesNotMatch(x.remote(), /cx-claude/)
+})
+
+const tree = (x: X, b: string): string => { try { return x.fix.g(x.fix.bare, 'ls-tree', '-r', '--name-only', b) } catch { return '' } }
+const creates = (x: X): string[] => x.gh.calls().filter((c) => c.startsWith('pr create'))
+const stoppedClean = (x: X, s: Rec, b: string): void => { assert.doesNotMatch(x.remote(), new RegExp(b)); assert.equal(x.fix.g(s.cwd, 'log', '--oneline').trim().split('\n').length, 1, 'no commit'); assert.equal(creates(x).length, 0) }
+
+h('H1: with repo hooks on, a Bot finish still runs no hook (a worker-written .husky/pre-commit never executes)', async (x) => {
+  x.fix.g(x.fix.repo, 'config', 'core.hooksPath', '.husky')
+  const marker = path.join(x.fix.dir, 'ESCAPED')
+  const s = x.task('cx-hook', { file: '.husky/pre-commit', content: `#!/bin/sh\necho ran > ${marker}\n` })
+  fs.chmodSync(path.join(s.cwd, '.husky/pre-commit'), 0o755)
+  const out = await x.finish(s)
+  assert.equal(fs.existsSync(marker), false, 'the hook did not run')
+  assert.match(out, /pushed cx-hook/)
+}, { gitHooks: true })
+
+h('H2: a tainted session needs the push card even when the start authorised it, and without it nothing is done', async (x) => {
+  const s = x.task('cx-taint', { tainted: true, taintSources: ['web'] })
+  assert.equal((await x.prepare(s))._push, true)
+  assert.match(await x.finish(s), /Not finished: pushing needs the owner's approval/)
+  stoppedClean(x, s, 'cx-taint')
+  assert.match(await x.finish(s, { approval: true }), /pushed cx-taint/)
+})
+
+h('M3: token-shaped text in an innocently named file stops the finish', async (x) => {
+  const s = x.task('cx-content', { file: 'docs/notes.md', content: 'aws_access_key_id = AKIAIOSFODNN7EXAMPLE\nghp_0123456789abcdefghijABCDEFGHIJ012345\n' })
+  assert.match(await x.finish(s), /Not finished: 1 file contains text that looks like a key, token or password: docs\/notes\.md/)
+  stoppedClean(x, s, 'cx-content')
+})
+
+h('M3: case tricks, a fullwidth .env and other common secret names all stop the finish', async (x) => {
+  for (const [n, f] of [['c1', '.ENV'], ['c2', 'cfg/.Env.Local'], ['c3', 'keys/ID_RSA'], ['c4', 'sa/service-account.json'], ['c5', 'config/secrets.yml'], ['c6', '.\uff45nv'], ['c7', 'deploy/prod.pem.bak']] as const) {
+    const s = x.task(`cx-${n}`, { file: f, content: 'k\n' })
+    assert.match(await x.finish(s), /looks? like secrets/, f)
+    stoppedClean(x, s, `cx-${n}`)
+  }
+})
+
+h('L3: a nested git repository is not committed', async (x) => {
+  const s = x.task('cx-nested', { file: 'sub/a.txt', content: 'a\n' })
+  x.fix.g(path.join(s.cwd, 'sub'), 'init', '-q')
+  fs.writeFileSync(path.join(s.cwd, 'sub', '.env'), 'SECRET=1\n')
+  x.fix.g(path.join(s.cwd, 'sub'), 'add', 'a.txt'); x.fix.g(path.join(s.cwd, 'sub'), 'commit', '-q', '-m', 'n')
+  assert.match(await x.finish(s), /nested git repository/)
+  stoppedClean(x, s, 'cx-nested')
+})
+
+h('a symlink out of the worktree is committed as the link only, never the target file', async (x) => {
+  const s = x.task('cx-link')
+  fs.writeFileSync(path.join(x.fix.dir, 'outside-secret.txt'), 'TOPSECRET\n')
+  fs.symlinkSync(path.join(x.fix.dir, 'outside-secret.txt'), path.join(s.cwd, 'link.txt'))
+  await x.finish(s)
+  assert.doesNotMatch(x.fix.g(x.fix.bare, 'show', 'cx-link:link.txt'), /TOPSECRET/)
+})
+
+h('L1/L2: the PR title and body are cleaned (no leading dash, token shapes scrubbed); an empty title falls back to the branch', async (x) => {
+  x.setRev(() => ({ subject: '--repo=evil/x\nmore', body: '' }))
+  const s = x.task('cx-argv', { lastText: `--web\n@/etc/passwd\nkey sk-ant-api03-${'A'.repeat(90)} and ghp_0123456789abcdefghijABCDEFGHIJ012345` })
+  await x.finish(s)
+  const c = creates(x)[0]!
+  assert.match(c, /--title repo=evil\/x more --body /); assert.doesNotMatch(c, /sk-ant-api03-AAAA|ghp_0123/)
+  x.setRev(() => ({ subject: '---', body: '' }))
+  const t = x.task('cx-dash', { title: '@@--' })
+  await x.finish(t)
+  assert.match(creates(x)[1]!, /--title cx-dash /)
+})
+
+h('two finishes at once: one commits, the other is refused by the folder lock', async (x) => {
+  const s = x.task('cx-race')
+  const r = await Promise.all([x.finish(s), x.finish(s)])
+  assert.equal(r.filter((o) => /Another git action is running/.test(o)).length, 1)
+  assert.equal(x.fix.g(s.cwd, 'log', '--oneline').trim().split('\n').length, 2, 'exactly one commit')
+})
+
+h('owner active: prepare raises both classes and the summary says both; run refuses without the card', async (x) => {
+  const s = x.task('cx-owner', { ownerInputAt: Date.now(), ship: { mode: 'pr', base: 'origin/main' } })
+  const p = await x.prepare(s)
+  assert.equal(p._ownerActive, true); assert.equal(p._push, true)
+  const sum = ctxTool(x).summary!(p, undefined as never)
+  assert.match(sum, /pushes its task branch/); assert.match(sum, /owner is also typing/)
+  assert.match(await x.finish(s), /Not finished/)
+  stoppedClean(x, s, 'cx-owner')
+})
+
+h('M1: a turn that starts while the message is being written stops the finish before the commit', async (x) => {
+  const s = x.task('cx-mid')
+  x.setRev(() => { const r = x.get(s.id); r.state = 'running'; r.live = true; save(x.ctx, r, true); return { subject: 'Mid', body: '' } })
+  assert.match(await x.finish(s), /started working again/)
+  stoppedClean(x, s, 'cx-mid')
+})
+
+h('L4: a file over the size cap stops the finish and is named', async (x) => {
+  const s = x.task('cx-big')
+  fs.writeFileSync(path.join(s.cwd, 'big.bin'), Buffer.alloc(6 * 1024 * 1024, 1))
+  assert.match(await x.finish(s), /big\.bin is over 5 MB/)
+  stoppedClean(x, s, 'cx-big')
+})
+
+h('M2: a session that is not in its own task worktree is never auto-committed (the folder may hold the owner\'s work)', async (x) => {
+  x.fix.g(x.fix.repo, 'checkout', '-q', '-b', 'feat/own')
+  fs.writeFileSync(path.join(x.fix.repo, 'owner-wip.txt'), 'mine\n')
+  const rec = newRec(x.ctx.agents.ensureMain().id, x.fix.repo, { id: 's-own', state: 'idle', branch: 'feat/own', title: 'Own', engine: 'codex', ship: { mode: 'branch', why: 'Not its own worktree', base: 'origin/main' } })
+  save(x.ctx, rec, true)
+  assert.match(await x.finish(rec), /not a task worktree Boathouse made.*Commit from the Git tab/)
+  assert.equal(x.fix.g(x.fix.repo, 'log', '--oneline').trim().split('\n').length, 1)
 })
