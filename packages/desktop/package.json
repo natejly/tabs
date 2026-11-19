@@ -59,7 +59,7 @@
     "unified": "11.0.5",
     "vite": "^5"
   },
-  "description": "Boathouse",
+  "description": "Tabs",
   "author": "natejly",
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",

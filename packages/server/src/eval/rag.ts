@@ -627,7 +627,7 @@ const PDFS: D[] = [
   note('pdf-lease', 'docs/office-lease.pdf', `--- page 1 ---
 COMMERCIAL LEASE AGREEMENT
 
-Between Harborview Properties (the Landlord) and Boathouse Labs Inc. (the Tenant).
+Between Harborview Properties (the Landlord) and Tabs Labs Inc. (the Tenant).
 
 The term is five years commencing on February 1. The premises are the entire fourth floor of the building at 220 Quay Street.
 

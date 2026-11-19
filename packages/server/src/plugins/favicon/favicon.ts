@@ -260,7 +260,7 @@ function httpGet(urlStr: string, pin: string, max: number, truncate: boolean): P
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: `${url.pathname}${url.search}` || '/',
       method: 'GET',
-      headers: { 'user-agent': 'Boathouse', accept: '*/*', 'accept-encoding': 'identity' },
+      headers: { 'user-agent': 'Tabs', accept: '*/*', 'accept-encoding': 'identity' },
       lookup: (_hostname, options, callback) => {
         const all = typeof options === 'object' && !!options && 'all' in options && options.all
         if (all) (callback as (err: null, addresses: { address: string; family: number }[]) => void)(null, [{ address: pin, family }])

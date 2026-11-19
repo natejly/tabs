@@ -163,7 +163,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
   useEffect(() => { if (!live) setQueued(0) }, [live])
-  useEffect(() => { // a turn row offers Fork only when the server holds that turn's checkpoint (a session worktree Boathouse made); nothing otherwise
+  useEffect(() => { // a turn row offers Fork only when the server holds that turn's checkpoint (a session worktree Tabs made); nothing otherwise
     if (!s || s.continuedFrom) return setCkpts(new Set())
     let off = false
     void codeApi.checkpoints(id).then((r) => { if (!off) setCkpts(new Set(r.turns.map((t) => t.turn))) }).catch(() => { if (!off) setCkpts(new Set()) })

@@ -12,7 +12,7 @@ export class Rpc {
   private pending = new Map<number, { resolve(v: any): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>()
   onNotification: (n: Notification) => void = () => undefined
   /** Answer a server request: resolve = its `result`, reject = a JSON-RPC error. A method nobody handles is an error answer, never silence. */
-  onRequest: (r: ServerRequest) => Promise<unknown> = async (r) => { throw new RpcError(-32601, `Boathouse does not handle ${r.method}`) }
+  onRequest: (r: ServerRequest) => Promise<unknown> = async (r) => { throw new RpcError(-32601, `Tabs does not handle ${r.method}`) }
 
   constructor(private server: Pick<Server, 'write' | 'onLine'>) {
     server.onLine((line) => {
@@ -53,6 +53,6 @@ export class Rpc {
 
 /** initialize + initialized: the handshake every connection starts with. */
 export async function handshake(rpc: Rpc, version: string, experimental = false): Promise<void> {
-  await rpc.request('initialize', { clientInfo: { name: 'boathouse', title: 'Boathouse', version }, capabilities: { experimentalApi: experimental, requestAttestation: false } }, 20_000)
+  await rpc.request('initialize', { clientInfo: { name: 'boathouse', title: 'Tabs', version }, capabilities: { experimentalApi: experimental, requestAttestation: false } }, 20_000)
   rpc.notify('initialized')
 }

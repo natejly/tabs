@@ -8,7 +8,7 @@ import { isPairableUrl, normalizeServerUrl } from './remote'
 export async function confirmServerSwitch(url: string): Promise<boolean> {
   let host = url
   try { host = new URL(url).host } catch { /* show raw */ }
-  const opts = { type: 'question' as const, message: `Switch this computer to ${host}?`, detail: `${url}\n\nBoathouse on this computer will use that server and run the commands it sends. Only continue if you set this up yourself.`, buttons: ['Switch', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const opts = { type: 'question' as const, message: `Switch this computer to ${host}?`, detail: `${url}\n\nTabs on this computer will use that server and run the commands it sends. Only continue if you set this up yourself.`, buttons: ['Switch', 'Cancel'], defaultId: 1, cancelId: 1 }
   const win = BrowserWindow.getFocusedWindow()
   return (await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response === 0
 }

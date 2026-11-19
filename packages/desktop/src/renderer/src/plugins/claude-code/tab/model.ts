@@ -101,7 +101,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         const m = /^(?:Owner|Bot|Relay|Terminal)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
         if (e.from === 'imported') rows.push({ kind: 'imported', seq: e.seq, text: e.text }) // a line from the native CLI's own history: shown as that, never as something the owner sent here
         else if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
-        else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Boathouse did not send it: not claimed as the owner's
+        else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break

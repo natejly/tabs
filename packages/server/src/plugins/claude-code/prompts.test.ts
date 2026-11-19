@@ -322,11 +322,11 @@ restarted('restart: a session waiting on an approval gets a resume card; Approve
   assert.equal(rec.live, false)
   const c = await card(x)
   assert.deepEqual([rec.waiting?.kind, rec.waiting?.entryId], ['resume', c.entryId])
-  assert.match((c.body.data as { title: string }).title, /^Before Boathouse restarted, Bash was waiting for you/)
+  assert.match((c.body.data as { title: string }).title, /^Before Tabs restarted, Bash was waiting for you/)
   await runWidgetAction(x.ctx, c.entryId, 'answer', answers({ decision: { options: ['approve'] } }))
   await waitFor(() => fake.fakes.length === 1)
   const sent = fake.fakes[0]!.pushed.map((m) => (m.message as { content: string }).content).join('\n')
-  assert.match(sent, /The owner approved "Bash" while Boathouse was restarting\. Run it now and continue/)
+  assert.match(sent, /The owner approved "Bash" while Tabs was restarting\. Run it now and continue/)
   assert.equal(sessions(x.ctx).get(x.rec.id)!.waiting, undefined)
   assert.deepEqual(x.audit().map((a) => [a.toolName, a.decision, a.decidedBy, a.restart]), [['Bash', 'allow', 'owner', true]])
 }, { waiting: { kind: 'approval', approvalId: 'gone', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'make deploy' } })
@@ -598,7 +598,7 @@ t('F1: halted, ask denies at once with the stopped message and creates no card',
   for (const [tool, input] of [['Bash', { command: 'touch /tmp/outside.txt' }], ['AskUserQuestion', QS], ['Read', { file_path: '/tmp/x' }]] as const) {
     const r = await x.ask(tool, input as Record<string, unknown>)
     assert.equal(r.behavior, 'deny')
-    assert.match((r as { message: string }).message, /Boathouse is stopped/)
+    assert.match((r as { message: string }).message, /Tabs is stopped/)
   }
   assert.equal(x.cards().length, 0)
   assert.equal(x.rec.waiting, undefined)
@@ -612,7 +612,7 @@ t('F1: a pending approval is denied with the stopped message when halt runs', as
   haltSessions(x.ctx)
   const r = await p
   assert.equal(r.behavior, 'deny')
-  assert.match((r as { message: string }).message, /Boathouse is stopped/)
+  assert.match((r as { message: string }).message, /Tabs is stopped/)
   assert.equal(x.rec.waiting, undefined)
 })
 
@@ -621,7 +621,7 @@ t('F1: a card denied by approvals.denyAll while halted also reports the stopped 
   await waitFor(() => !!x.rec.waiting?.approvalId)
   x.ctx.settings.setHalted(true)
   x.ctx.approvals.denyAll('Stop all')
-  assert.match(((await p) as { message: string }).message, /Boathouse is stopped/)
+  assert.match(((await p) as { message: string }).message, /Tabs is stopped/)
 })
 
 t('F1: halt flipping while a card waits never allows it, and Skip approves nothing while halted', async (x) => {

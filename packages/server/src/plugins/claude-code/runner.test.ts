@@ -337,7 +337,7 @@ t('co-input: messages queued by the owner and the Bot while a turn runs go out i
   await steer(x.ctx, id, 'bot one', 'next', undefined, undefined, { from: 'bot', botId: x.agentId })
   await steer(x.ctx, id, 'owner two', 'next')
   await new Promise((r) => setTimeout(r, 100))
-  assert.equal(x.fakes[0]!.pushed.length, before, 'held by Boathouse while the tool ran')
+  assert.equal(x.fakes[0]!.pushed.length, before, 'held by Tabs while the tool ran')
   gateBoth.open()
   await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
   assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /\[Owner\] owner one\n\n\[Bot [^\]]*\] bot one\n\n\[Owner\] owner two$/) // mixed senders: each piece says who sent it
@@ -357,7 +357,7 @@ t('co-input: steers from both sides interleave in order and each interrupts; onl
   assert.equal(x.get(id).ownerInputAt, x.h.now - 1000, 'a Bot message does not move the owner clock')
   await steer(x.ctx, id, 'owner up')
   await steer(x.ctx, id, 'bot down', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
-  assert.deepEqual(p.slice(n0).map((m) => [m.priority, String(m.message.content).replace(/^[\s\S]*\n\n/, '')]), [['now', 'owner left'], ['now', '[Bot Boathouse] bot right'], ['now', 'owner up'], ['now', '[Bot Boathouse] bot down']] /* a Bot's text carries its sender line (runner.fromLine) */)
+  assert.deepEqual(p.slice(n0).map((m) => [m.priority, String(m.message.content).replace(/^[\s\S]*\n\n/, '')]), [['now', 'owner left'], ['now', '[Bot Tabby] bot right'], ['now', 'owner up'], ['now', '[Bot Tabby] bot down']] /* a Bot's text carries its sender line (runner.fromLine) */)
   const notes = (events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot): /.test(e.text)) as { text: string; from?: string }[]).slice(-4) // the first brief is logged too
   assert.deepEqual(notes.map((n) => [n.text, n.from]), [['Owner: owner left', 'owner'], ['Bot: bot right', 'bot'], ['Owner: owner up', 'owner'], ['Bot: bot down', 'bot']])
 })
@@ -433,7 +433,7 @@ t('steer pushes a user message with priority; steering an idle session runs it a
   assert.equal(p[1]!.priority, 'now')
   assert.equal(p[1]!.parent_tool_use_id, null)
   await new Promise((r) => setTimeout(r, 100))
-  assert.equal(p.length, 2, 'a queued (next) message is held by Boathouse, not pushed into the running turn')
+  assert.equal(p.length, 2, 'a queued (next) message is held by Tabs, not pushed into the running turn')
   assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Owner (queued): then later'))
   assert.equal(x.get(id).state, 'running')
   assert.equal(x.get(id).step, 'Thinking')
@@ -491,7 +491,7 @@ t('resume passes the sdk session id and the same cwd; the first message is Conti
   await waitFor(() => x.fakes[2]!.pushed.length === 1)
   assert.equal(x.fakes[2]!.pushed[0]!.message.content, 'carry on with tests')
   assert.equal(x.fakes[0]!.options.resume, undefined)
-  assert.match(String(x.fakes[0]!.pushed[0]!.message.content), /^<boathouse>Boathouse asks the owner before each shell command.*<\/boathouse>\n\n/s) // only the new session's first message carries the hint
+  assert.match(String(x.fakes[0]!.pushed[0]!.message.content), /^<boathouse>Tabs asks the owner before each shell command.*<\/boathouse>\n\n/s) // only the new session's first message carries the hint
   assert.equal(x.fakes[0]!.options.systemPrompt, undefined)
 })
 
@@ -1128,7 +1128,7 @@ ti('interactive: the generated PermissionRequest shell command, run for real aga
   } finally { server.close(); (server as unknown as { closeAllConnections(): void }).closeAllConnections() }
 })
 
-ti('interactive: a Notification permission_prompt while a Boathouse card is pending says so instead of "in the terminal"', async (x, pty) => {
+ti('interactive: a Notification permission_prompt while a Tabs card is pending says so instead of "in the terminal"', async (x, pty) => {
   const id = await x.start()
   pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
   const ac = new AbortController()
@@ -1327,11 +1327,11 @@ t('E21: admit refuses the fifth live session naming the cap', [[init(), { wait: 
   await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p5', worktree: 'none' }), /limit of 4 concurrent sessions/)
 })
 
-t('E19: halted refuses start, resume and steer; status and stop stay open; resuming Boathouse restores them', [[init(), { wait: new Gate().promise }]], async (x) => {
+t('E19: halted refuses start, resume and steer; status and stop stay open; resuming Tabs restores them', [[init(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start()
   await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
   x.ctx.settings.setHalted(true)
-  const stopped = /Boathouse is stopped/
+  const stopped = /Tabs is stopped/
   await assert.rejects(() => create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'nope', prompt: 'go' }), stopped)
   await assert.rejects(() => steer(x.ctx, id, 'hi'), stopped)
   await assert.rejects(() => resume(x.ctx, id), stopped)
@@ -1368,10 +1368,10 @@ ti('F1: haltSessions sends Esc to a live pty and does not kill it; PreToolUse ho
   x.ctx.settings.setHalted(true)
   const out = (await hookDecision(x.ctx, id, pre))!.hookSpecificOutput as { permissionDecision: string; permissionDecisionReason: string }
   assert.equal(out.permissionDecision, 'deny')
-  assert.match(out.permissionDecisionReason, /Boathouse is stopped/)
+  assert.match(out.permissionDecisionReason, /Tabs is stopped/)
   const perm = (await hookDecision(x.ctx, id, { hook_event_name: 'PermissionRequest', tool_name: 'Read', tool_input: { file_path: '/tmp/x' } }))!.hookSpecificOutput as { decision: { behavior: string; message: string } }
   assert.equal(perm.decision.behavior, 'deny')
-  assert.match(perm.decision.message, /Boathouse is stopped/)
+  assert.match(perm.decision.message, /Tabs is stopped/)
   pty().writes.length = 0
   assert.equal(haltSessions(x.ctx), 1)
   assert.deepEqual(pty().writes, ['\x1b'])
@@ -1497,7 +1497,7 @@ t('steer now during a tool: the CLI abort result is not the end of the turn; the
   assert.equal(x.get(id).live, true, 'not closed')
   assert.equal(x.get(id).state, 'running')
   assert.equal(x.reports.length, 0)
-  assert.equal(x.fakes[0]!.pushed.at(-1)!.message.content, '[Bot Boathouse] also add a comment')
+  assert.equal(x.fakes[0]!.pushed.at(-1)!.message.content, '[Bot Tabby] also add a comment')
   steerGate.b.open()
   await waitFor(() => x.reports.length === 1)
   assert.match(x.reports[0]!.what, /^finished and was closed/)
@@ -1649,7 +1649,7 @@ ti('co-input (pty): a Bot message is held while a turn runs and typed only at id
   await steer(x.ctx, id, 'bot while running', 'now', undefined, undefined, bot)
   assert.deepEqual(pty().writes, [], 'a running turn: held, nothing typed')
   pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
-  await waitFor(() => pty().writes.includes('[Bot Boathouse] bot while running'))
+  await waitFor(() => pty().writes.includes('[Bot Tabby] bot while running'))
   await waitFor(() => pty().writes.at(-1) === '\r')
   pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done again' }) // the held message ran as the next turn; it ends too
   await idle(x, id)
@@ -1662,7 +1662,7 @@ ti('co-input (pty): a Bot message is held while a turn runs and typed only at id
   assert.equal(pty().writes.length, n, 'the owner is still typing: tick holds it')
   x.h.now += 60_000 // the owner stopped typing: the next tick types it
   tick(x.ctx)
-  await waitFor(() => pty().writes.slice(n).join('|') === '[Bot Boathouse] bot over the owner|\r')
+  await waitFor(() => pty().writes.slice(n).join('|') === '[Bot Tabby] bot over the owner|\r')
   // idle and the owner quiet: straight in
   await steer(x.ctx, id, 'bot at idle', 'now', undefined, undefined, bot)
 })
@@ -1692,7 +1692,7 @@ ti('co-input (pty): a held Bot message is NOT flushed at turn end while the owne
   assert.equal(x.reports.length >= 1, true, 'the turn is reported finished')
   x.h.now += 60_000
   tick(x.ctx)
-  await waitFor(() => pty().writes.includes('[Bot Boathouse] BOT-HELD'))
+  await waitFor(() => pty().writes.includes('[Bot Tabby] BOT-HELD'))
   await waitFor(() => pty().writes.at(-1) === '\r')
 })
 
@@ -1721,11 +1721,11 @@ t('structured: the first prompt is the owner row, init moves Starting to Thinkin
 const rowsOf = (x: H, id: string) => events(x.ctx, id, 0, 200).flatMap((e) => (e.kind === 'note' && e.from ? [`${e.from}${e.botId ? `:${e.botId}` : ''}|${e.text}`] : []))
 const settle = () => new Promise((r) => setTimeout(r, 80))
 
-ti('interactive: only an exact match of what Boathouse typed keeps its sender; anything else is "Typed in terminal", never the owner', async (x, pty) => {
+ti('interactive: only an exact match of what Tabs typed keeps its sender; anything else is "Typed in terminal", never the owner', async (x, pty) => {
   const id = await x.start({ prompt: 'first brief', origin: 'agent' })
   const p = pty()
   p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
-  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'first brief' }) // Boathouse's own argv prompt
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'first brief' }) // Tabs's own argv prompt
   liveRec(x.ctx, id)!.ownerInputAt = x.h.now // the owner is around, so the agent session stays open between turns
   p.hook({ hook_event_name: 'Stop', last_assistant_message: 'x' }) // idle: a Bot's text is typed straight in (while a turn runs it is held, see the co-input pty tests)
   await idle(x, id)

@@ -18,7 +18,7 @@ export const relayOpts = { graceMs: 5000, callMs: 30_000, pingMs: 10_000 }
 /** The desktop went away (or never answered) mid-call. tool.ts retries once, then falls back to headless and says so. */
 export class RelayLost extends Error {
   readonly relayLost = true
-  constructor(msg = 'Your desktop disconnected, so the tab in Boathouse is gone.') { super(msg) }
+  constructor(msg = 'Your desktop disconnected, so the tab in Tabs is gone.') { super(msg) }
 }
 export const isRelayLost = (e: unknown): e is RelayLost => !!e && typeof e === 'object' && (e as { relayLost?: unknown }).relayLost === true
 
@@ -93,7 +93,7 @@ export class Relay {
     if (!BOT_SAFE_ID.test(agentId)) throw new Error('Bad Bot id')
     if (!RELAY_METHODS.has(method)) throw new Error(`${method} is not available in the Bot's tab`)
     if (NAVIGATING_METHODS.has(method) && typeof params?.url === 'string' && params.url !== 'about:blank') await checkUrl(params.url) // the relay's own SSRF check, ahead of main's
-    if (this.ctx.settings.get().halted) throw new Error('Boathouse is halted')
+    if (this.ctx.settings.get().halted) throw new Error('Tabs is halted')
     if (!this.connected() && !(await this.reconnected())) throw new RelayLost()
     const ws = this.ws!
     const id = this.next++

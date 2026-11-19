@@ -928,12 +928,12 @@ test('strict tool schemas set additionalProperties:false on every object node', 
   })
 })
 
-test('main Bot: default name Boathouse; Grok/Stroke/aboathouse migrate, custom names kept', async () => {
+test('main Bot: default name Tabby; Grok/Stroke/aboathouse migrate, custom names kept', async () => {
   await withCtx([], async ({ ctx, main }) => {
-    assert.equal(main.name, 'Boathouse')
+    assert.equal(main.name, 'Tabby')
     for (const n of ['Grok', 'Stroke', 'aboathouse']) {
       ctx.agents.update(main.id, { name: n })
-      assert.equal(ctx.agents.ensureMain().name, 'Boathouse')
+      assert.equal(ctx.agents.ensureMain().name, 'Tabby')
     }
     ctx.agents.update(main.id, { name: 'Zed' })
     assert.equal(ctx.agents.ensureMain().name, 'Zed')

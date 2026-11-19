@@ -49,7 +49,7 @@ test('partitions are in-memory preview-* only', () => {
   for (const bad of ['persist:preview-x', 'default', undefined, 'preview-', 'preview-a b']) assert.equal(previewPartition(bad), 'preview-shared')
 })
 
-test('isAppRequest matches the Boathouse server origin only', () => {
+test('isAppRequest matches the Tabs server origin only', () => {
   assert.equal(isAppRequest('http://localhost:4000/api/x', ['http://localhost:4000']), true)
   assert.equal(isAppRequest('http://localhost:4001/', ['http://localhost:4000']), false)
   assert.equal(isAppRequest('garbage', ['http://localhost:4000']), false)

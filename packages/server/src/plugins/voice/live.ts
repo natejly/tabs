@@ -28,10 +28,10 @@ export const cleanKeywords = (ks: (string | undefined)[]): string[] =>
 
 export function liveSession(o: { botName?: string; keywords?: string[]; turns?: string[]; languages?: string[] }) {
   const recent = (o.turns ?? []).map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
-  const head = `A live voice call between the owner and their assistant${o.botName ? ` ${o.botName}` : ''} in the Boathouse app.`
+  const head = `A live voice call between the owner and their assistant${o.botName ? ` ${o.botName}` : ''} in the Tabs app.`
   let prompt = recent ? `${head}\nRecent turns:\n${recent}` : head
   if (prompt.length > PROMPT_MAX) prompt = `${head}\nRecent turns:\n${recent.slice(recent.length - (PROMPT_MAX - head.length - 16))}`
-  const keywords = cleanKeywords([o.botName, 'Boathouse', 'Claude Code', 'Cursor', ...(o.keywords ?? [])])
+  const keywords = cleanKeywords([o.botName, 'Tabs', 'Claude Code', 'Cursor', ...(o.keywords ?? [])])
   return {
     type: 'session.update',
     session: {

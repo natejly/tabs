@@ -231,7 +231,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.post('/api/apps/backup/restore', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = body.extend({ target: targetId, snapshot: snapId, dest: z.string().max(1000).optional(), repo: repoName }).parse(await json(c))
-    const dest = path.resolve(b.dest ?? path.join(deps.home, `Boathouse Restore ${new Date().toISOString().slice(0, 10)}`))
+    const dest = path.resolve(b.dest ?? path.join(deps.home, `Tabs Restore ${new Date().toISOString().slice(0, 10)}`))
     const root = path.resolve(ctx.cfg.dataRoot)
     if (b.dest && !path.isAbsolute(b.dest)) throw new HttpError(400, 'The restore folder must be an absolute path')
     if (dest === root || dest.startsWith(root + path.sep)) throw new HttpError(400, 'Restore into a new folder, not the live data folder')
@@ -248,7 +248,7 @@ function routes(app: Hono, ctx: Ctx): void {
 
 const manifest: PluginManifest = {
   id: 'backup', name: 'Backups', icon: 'archive', version: '1.0.0',
-  description: 'Encrypted, versioned backups of your Boathouse data',
+  description: 'Encrypted, versioned backups of your Tabs data',
   tools: [], hot: [], outbound: [], defaultEnabled: false,
   // No `suggestable: false`: that would hide it from Settings > Apps. With no tools the Bot is never offered it anyway.
   collections: ['backup_config'],

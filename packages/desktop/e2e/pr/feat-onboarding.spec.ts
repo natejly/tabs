@@ -36,7 +36,7 @@ deleteBotsItCreates()
 test.afterEach(async ({ env }) => { await done(env) }) // leave the shared worker as seeded
 
 test('Skip setup is visible on every step and ends the flow', async ({ page, env, boot }) => {
-  for (const [step, marker] of [['welcome', 'Welcome to Boathouse'], ['model', 'Connect a model'], ['browser', 'Bring your browser'], ['bot', 'Your first Bot']] as const) {
+  for (const [step, marker] of [['welcome', 'Welcome to Tabs'], ['model', 'Connect a model'], ['browser', 'Bring your browser'], ['bot', 'Your first Bot']] as const) {
     await openAt(page, env, boot, step)
     await expect(dlg(page).getByText(marker).first()).toBeVisible()
     await expect(dlg(page).getByText(`Step ${['welcome', 'model', 'browser', 'bot'].indexOf(step) + 1} of 4`)).toBeVisible()
@@ -146,7 +146,7 @@ test('Run setup again from Settings reopens Welcome on an onboarded install', as
   await done(env)
   await openSettingsPage(page, 'General')
   await page.getByRole('button', { name: 'Run setup again' }).click()
-  await expect(dlg(page).getByText('Welcome to Boathouse')).toBeVisible()
+  await expect(dlg(page).getByText('Welcome to Tabs')).toBeVisible()
   expect((await status(env)).done).toBe(false)
   await dlg(page).getByRole('button', { name: 'Skip setup', exact: true }).click()
   await expect(dlg(page)).toHaveCount(0)

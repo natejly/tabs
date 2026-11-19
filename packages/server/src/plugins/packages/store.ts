@@ -99,7 +99,7 @@ export interface StageInput { files: Files; origin: PackageOrigin; expectedSha25
 /** The one install policy, for stage and install alike: a bad signature always refuses; no signature needs the owner's switch. */
 function gate(ctx: Ctx, sig: SignatureState): void {
   if (sig.state === 'invalid') throw new HttpError(400, `This plugin's signature check failed: ${sig.reason}. It was not installed.`)
-  if (sig.state === 'unsigned' && !ctx.settings.get().allowUnsignedPlugins) throw new HttpError(400, 'This plugin is not signed by Boathouse. To install third-party plugins, turn on "Allow unsigned plugins" in Settings › Engines & plugins (Dev mode).')
+  if (sig.state === 'unsigned' && !ctx.settings.get().allowUnsignedPlugins) throw new HttpError(400, 'This plugin is not signed by Tabs. To install third-party plugins, turn on "Allow unsigned plugins" in Settings › Engines & plugins (Dev mode).')
 }
 
 /** Validate and (when it would change anything) stage a package. Nothing is installed; nothing is written if it is already up to date. */

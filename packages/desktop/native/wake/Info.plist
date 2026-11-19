@@ -5,7 +5,7 @@
   <key>CFBundleIdentifier</key>
   <string>com.natejly.boathouse.wake</string>
   <key>CFBundleName</key>
-  <string>Boathouse Wake</string>
+  <string>Tabs Wake</string>
   <key>CFBundleExecutable</key>
   <string>boathouse-wake</string>
   <key>CFBundlePackageType</key>
@@ -15,8 +15,8 @@
   <key>CFBundleShortVersionString</key>
   <string>1.0</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Boathouse listens on this Mac for the wake phrase Hey Boathouse. Audio stays on this Mac.</string>
+  <string>Tabs listens on this Mac for the wake phrase Hey Boathouse. Audio stays on this Mac.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Boathouse uses on-device speech recognition to notice Hey Boathouse. Audio stays on this Mac.</string>
+  <string>Tabs uses on-device speech recognition to notice Hey Boathouse. Audio stays on this Mac.</string>
 </dict>
 </plist>

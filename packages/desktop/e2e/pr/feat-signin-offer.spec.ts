@@ -83,7 +83,7 @@ test('sign-in offer: bring one site from Chrome, then fill; Not now hides it; Im
     const rail = page.locator('.top-rail')
     await rail.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: /Import sign-ins/ }).click()
-    await expect(page.getByRole('dialog', { name: 'Bring your Chrome into Boathouse' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })).toBeVisible()
     expect(await page.evaluate(() => (window as any).desktop.getDevMode())).toBe(false)
   } finally {
     await page.evaluate(() => (window as any).desktop.chromeOwner.removeAll()).catch(() => {})

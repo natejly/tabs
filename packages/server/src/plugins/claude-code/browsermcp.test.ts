@@ -814,12 +814,12 @@ test('B3: a session\'s preview_open never reuses the Bot\'s own current preview 
   } finally { await x.done() }
 })
 
-test('B3: preview_open refuses public, look-alike and Boathouse addresses in a session, with no card', async () => {
+test('B3: preview_open refuses public, look-alike and Tabs addresses in a session, with no card', async () => {
   const x = await previewRig()
   try {
     const c = await x.client(0)
     for (const url of ['https://example.com', 'http://127.0.0.1@evil.com/', 'http://localhost.evil.com:3000/', 'http://0x08080808/']) errs(await x.call(c, { action: 'preview_open', url }), /Preview only opens servers on this Mac/)
-    errs(await x.call(c, { action: 'preview_open', port: x.ctx.cfg.port }), /Boathouse itself/)
+    errs(await x.call(c, { action: 'preview_open', port: x.ctx.cfg.port }), /Tabs itself/)
     assert.equal(x.pending().length, 0); assert.equal(x.opened.length, 0)
   } finally { await x.done() }
 })

@@ -54,13 +54,13 @@ h('Codex finish: commit, push the task branch, open the PR through the forge, an
   x.gh.pr('https://github.com/o/r/pull/9', { url: 'https://github.com/o/r/pull/9', number: 9, state: 'OPEN', headRefName: 'cx-ship' })
   assert.equal((await x.prepare(s))._push, undefined, 'the start card authorised the push: no card')
   const out = await x.finish(s)
-  assert.match(out, /Boathouse committed [0-9a-f]+ "Add the thing" on cx-ship/)
-  assert.match(out, /Boathouse pushed cx-ship to origin/)
-  assert.match(out, /Boathouse opened pull request #9\. PR: https:\/\/github\.com\/o\/r\/pull\/9 · open/)
+  assert.match(out, /Tabs committed [0-9a-f]+ "Add the thing" on cx-ship/)
+  assert.match(out, /Tabs pushed cx-ship to origin/)
+  assert.match(out, /Tabs opened pull request #9\. PR: https:\/\/github\.com\/o\/r\/pull\/9 · open/)
   assert.match(x.remote(), /cx-ship/); assert.doesNotMatch(x.fix.g(x.fix.bare, 'log', '-1', '--format=%s', 'main'), /Add the thing/, 'main is untouched')
   assert.equal(x.fix.g(x.fix.bare, 'log', '-1', '--format=%s', 'cx-ship').trim(), 'Add the thing')
   const create = x.gh.calls().filter((c) => c.startsWith('pr create'))
-  assert.equal(create.length, 1); assert.match(create[0]!, /^pr create --base main --head cx-ship --title Add the thing --body Opened by Boathouse/)
+  assert.equal(create.length, 1); assert.match(create[0]!, /^pr create --base main --head cx-ship --title Add the thing --body Opened by Tabs/)
   assert.equal(x.gh.calls().filter((c) => /merge/.test(c)).length, 0, 'a Bot never merges')
   const r = x.get(s.id).result!
   assert.equal(r.commitsAhead, 1); assert.equal(r.pushed, true); assert.equal(r.dirty, false); assert.equal(r.pr?.number, 9)
@@ -74,7 +74,7 @@ h('an unauthorised push raises a card (prepare), and without the approved card n
   const p = await x.prepare(s)
   assert.equal(p._push, true); assert.equal(p._sensitive, 'send')
   const d = ctxTool(x).destructive!(p); assert.equal(d, true)
-  assert.match(ctxTool(x).summary!(p, undefined as never), /Boathouse commits all its changes .* pushes its task branch/)
+  assert.match(ctxTool(x).summary!(p, undefined as never), /Tabs commits all its changes .* pushes its task branch/)
   const refused = await x.finish(s) // run without the card's proof
   assert.match(refused, /Not finished: pushing needs the owner's approval/)
   assert.doesNotMatch(x.remote(), /cx-card/)
@@ -103,7 +103,7 @@ h('a refused push is reported with what was done (the commit stands), and no PR 
   const hook = path.join(x.fix.bare, 'hooks', 'pre-receive')
   fs.writeFileSync(hook, '#!/bin/sh\necho no >&2\nexit 1\n', { mode: 0o755 })
   const out = await x.finish(s)
-  assert.match(out, /Boathouse committed .* Not finished: The push did not go through/)
+  assert.match(out, /Tabs committed .* Not finished: The push did not go through/)
   assert.equal(x.get(s.id).result?.commitsAhead, 1)
   assert.equal(x.gh.calls().filter((c) => c.startsWith('pr create')).length, 0)
 })
@@ -138,12 +138,12 @@ h('a session still working is not finished', async (x) => {
   assert.equal(x.fix.g(s.cwd, 'log', '--oneline').trim().split('\n').length, 1)
 })
 
-h('a Claude-class engine is unchanged: no Boathouse git, no card flag, the ship contract goes to the worker', async (x) => {
+h('a Claude-class engine is unchanged: no Tabs git, no card flag, the ship contract goes to the worker', async (x) => {
   const s = x.task('cx-claude', { engine: 'opencode', ship: { mode: 'pr', base: 'origin/main' } })
   assert.equal((await x.prepare(s))._push, undefined, 'the worker pushes itself under its own rules')
   const c = x.get(s.id); c.state = 'stopped'; save(x.ctx, c, true) // not live: finish tries to resume it, which this stub engine cannot do
   await x.finish(s).catch(() => {})
-  assert.equal(x.fix.g(s.cwd, 'log', '--oneline').trim().split('\n').length, 1, 'Boathouse committed nothing')
+  assert.equal(x.fix.g(s.cwd, 'log', '--oneline').trim().split('\n').length, 1, 'Tabs committed nothing')
   assert.doesNotMatch(x.remote(), /cx-claude/)
 })
 
@@ -248,7 +248,7 @@ h('M2: a session that is not in its own task worktree is never auto-committed (t
   fs.writeFileSync(path.join(x.fix.repo, 'owner-wip.txt'), 'mine\n')
   const rec = newRec(x.ctx.agents.ensureMain().id, x.fix.repo, { id: 's-own', state: 'idle', branch: 'feat/own', title: 'Own', engine: 'codex', ship: { mode: 'branch', why: 'Not its own worktree', base: 'origin/main' } })
   save(x.ctx, rec, true)
-  assert.match(await x.finish(rec), /not a task worktree Boathouse made.*Commit from the Git tab/)
+  assert.match(await x.finish(rec), /not a task worktree Tabs made.*Commit from the Git tab/)
   assert.equal(x.fix.g(x.fix.repo, 'log', '--oneline').trim().split('\n').length, 1)
 })
 

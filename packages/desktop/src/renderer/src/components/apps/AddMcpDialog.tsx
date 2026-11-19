@@ -106,7 +106,7 @@ export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id
               </div>
             ))}
             {!locked && <div><Button type="button" onClick={() => setEnv([...env, { name: '', value: '' }])} size="sm">Add variable</Button></div>}
-            <p className="hint">Only these variables reach the program, stored encrypted. Boathouse's own keys never do.</p>
+            <p className="hint">Only these variables reach the program, stored encrypted. Tabs's own keys never do.</p>
           </section>
           <section aria-label="Folder access">
             <strong>Folder access</strong>

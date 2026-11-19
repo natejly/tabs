@@ -51,7 +51,7 @@ export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: strin
   kill: (pid: number): void => killPid(pid) }
 
 /** E19: Stop all also covers Claude Code. Start, resume and steer refuse while halted; stop, status and logs stay open. */
-export const HALTED = 'Boathouse is stopped. Resume in Settings.'
+export const HALTED = 'Tabs is stopped. Resume in Settings.'
 export const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
 
 export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
@@ -118,7 +118,7 @@ interface Live {
   rows?: number
   /** Interactive mode: the real `claude` TUI in a pty. `query` is a stub, so there are no events, no canUseTool gating and no turn-end signal (see spawnInteractive). */
   pty?: PtyProc
-  /** Interactive: texts Boathouse itself typed into the pty (steer, first prompt) and has already logged; the UserPromptSubmit hook for each is skipped, any other prompt was typed by the owner in the terminal. */
+  /** Interactive: texts Tabs itself typed into the pty (steer, first prompt) and has already logged; the UserPromptSubmit hook for each is skipped, any other prompt was typed by the owner in the terminal. */
   typed?: { text: string; at: number }[]
   /** Interactive: tool_use ids shown as running (a Stop or a denied call ends them). */
   open?: Set<string>
@@ -198,7 +198,7 @@ export function ttyEnv(e: Record<string, string | undefined>): Record<string, st
 }
 
 export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
-  const e = childEnv() // the session's shell must not inherit Boathouse's credentials
+  const e = childEnv() // the session's shell must not inherit Tabs's credentials
   if (auth === 'apiKey') {
     const k = resolveKey(ctx, 'anthropic')
     if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')
@@ -769,7 +769,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
   } else if (ev === 'Notification') {
     if (h.notification_type !== 'permission_prompt') return
-    if (s.waiting) { s.step = 'Waiting for your approval'; return save(ctx, s, true) } // a Boathouse card already asked (PermissionRequest hook)
+    if (s.waiting) { s.step = 'Waiting for your approval'; return save(ctx, s, true) } // a Tabs card already asked (PermissionRequest hook)
     s.step = 'Needs your approval in the terminal'
     setState(ctx, s, 'waiting')
     env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
@@ -777,7 +777,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     s.turns++ // no SDK result on this path: a Stop is one turn
     for (const id of l.open ?? []) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: id, tail: 'Did not finish', isError: true }) // denied or cut: no Post hook comes
     l.open?.clear()
-    l.typed = l.typed?.filter((x) => x.at >= (s.turnAt ?? 0)) // what Boathouse typed before this turn began and never arrived is stale
+    l.typed = l.typed?.filter((x) => x.at >= (s.turnAt ?? 0)) // what Tabs typed before this turn began and never arrived is stale
     s.tokens = transcriptTokens(h.transcript_path, claudeConfigRoot(ctx, s, os.homedir())) ?? s.tokens // transcript totals include earlier turns of a resumed session
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
       s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))

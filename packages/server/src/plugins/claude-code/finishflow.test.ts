@@ -122,7 +122,7 @@ h('autoCleanup on: a prefixed branch in a custom folder is removed after merge, 
   assert.equal(x.get(rec.id).result?.worktreeGone, true)
 })
 
-h('a worktree Boathouse did not record is not treated as its own outside the default layout', async (x) => {
+h('a worktree Tabs did not record is not treated as its own outside the default layout', async (x) => {
   const { rec, wt } = folderTask(x, 'bh/foreign', false)
   x.merged(rec)
   await pollPrs(x.ctx)

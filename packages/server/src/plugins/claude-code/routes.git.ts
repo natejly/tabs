@@ -157,12 +157,12 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   // The session's base, the repo's configured base and origin's own default branch are all protected, with the usual names.
   const originHead = baseName(await og(s.cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).then((x) => x.trim(), () => ''))
   const guarded = new Set([base, baseName(repo?.base), baseName(s.ship?.base), baseName(s.result?.base), originHead].filter(Boolean))
-  const prot = guarded.has(branch) || PROTECTED.test(branch) ? `${branch} is the base or a protected branch. Boathouse never commits or pushes there: work on a task branch.` : undefined
+  const prot = guarded.has(branch) || PROTECTED.test(branch) ? `${branch} is the base or a protected branch. Tabs never commits or pushes there: work on a task branch.` : undefined
   const other = sessions(ctx).list().find((o) => o.id !== s.id && real(o.cwd) === real(s.cwd) && !o.discardedAt && (o.live || o.state === 'queued'))
   const shared = other ? `Another session ("${other.title.slice(0, 60)}") is running in this folder. Stop it or wait for it first.` : undefined
   const pushUrl = await og(s.cwd, ['remote', 'get-url', '--push', 'origin']).then((x) => x.trim(), () => '')
   const fetchUrl = await og(s.cwd, ['remote', 'get-url', 'origin']).then((x) => x.trim(), () => '')
-  const split = pushUrl && fetchUrl && pushUrl !== fetchUrl ? 'origin pushes to a different URL than it fetches from (pushurl or pushInsteadOf). Boathouse only pushes where it fetches.' : undefined
+  const split = pushUrl && fetchUrl && pushUrl !== fetchUrl ? 'origin pushes to a different URL than it fetches from (pushurl or pushInsteadOf). Tabs only pushes where it fetches.' : undefined
   const gate = prot ?? shared
   const can: CodeGitView['can'] = {}
   can.commit = gate ?? (all.length > MAX_FILES ? `${all.length} changed files: too many to review here. Commit from a terminal.` : dirty ? undefined : 'Nothing to commit.')
@@ -285,7 +285,7 @@ export async function doPr(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, b: 
       if (have?.state === 'open') throw new HttpError(409, `${f.noun[0]!.toUpperCase()}${f.noun.slice(1)} #${have.number} is already open: ${have.url}`)
       const base = baseName(ship.base ?? s.ship?.base)
       const argv = createArgv(kind, base, v.branch!, b.title, b.body ?? '', !!b.draft)
-      if (!base || !argv || !createAllowed(f.create, argv, base, v.branch!)) throw new HttpError(409, `Boathouse cannot open a ${f.noun} on ${f.label}.`)
+      if (!base || !argv || !createAllowed(f.create, argv, base, v.branch!)) throw new HttpError(409, `Tabs cannot open a ${f.noun} on ${f.label}.`)
       let out: string
       try {
         const [bin, ...args] = argv
@@ -293,7 +293,7 @@ export async function doPr(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, b: 
       } catch (e) { throw new HttpError(409, `The ${f.noun} was not opened: ${firstLine(redactSecrets(String((e as { stderr?: unknown }).stderr || errMsg(e))), 'the CLI failed')}`) }
       const r = await remeasure(ctx, s.id, ship, { noPr: false, message: out })
       if (r.pr) return `${who} opened ${f.noun} #${r.pr.number}. ${prLine(r)}`
-      return `${who} ran the ${f.noun} command, but Boathouse could not confirm it: ${r.prNote ?? 'the forge was not reachable'}${r.claimedPrUrl ? ` (it printed ${r.claimedPrUrl})` : ''}`
+      return `${who} ran the ${f.noun} command, but Tabs could not confirm it: ${r.prNote ?? 'the forge was not reachable'}${r.claimedPrUrl ? ` (it printed ${r.claimedPrUrl})` : ''}`
 }
 
 export function gitRoutes(app: Hono, ctx: Ctx): void {

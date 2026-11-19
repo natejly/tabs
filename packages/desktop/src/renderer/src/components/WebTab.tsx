@@ -285,7 +285,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       void (async () => {
         const d = window.desktop
         const r = d.openInChrome ? await d.openInChrome(url) : (await d.openExternal(url), 'default')
-        toast(r === 'bad-url' ? 'That address cannot be opened outside Boathouse' : r === 'chrome' ? 'Opened in Chrome' : 'Opened in your browser')
+        toast(r === 'bad-url' ? 'That address cannot be opened outside Tabs' : r === 'chrome' ? 'Opened in Chrome' : 'Opened in your browser')
       })().catch(() => toast('Could not open the page'))
     },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
@@ -336,7 +336,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       )}
       {(google ? google.rejected : form) && !driver && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
         <SignInOffer key={offerHost} host={offerHost} saved={saved} google={google} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
-          onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Boathouse' : 'Opened in your browser') })().catch(() => toast('Could not open Chrome')) }}
+          onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Tabs' : 'Opened in your browser') })().catch(() => toast('Could not open Chrome')) }}
           onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}

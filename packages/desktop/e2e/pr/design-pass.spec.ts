@@ -53,14 +53,14 @@ test('design-pass screenshots', async ({ page, env, theme, boot }) => {
   await screen('onboarding-1', async () => {
     await settingsTab(page, 'General')
     await page.getByRole('button', { name: 'Run setup again' }).click()
-    await expect(page.getByRole('dialog').getByText('Welcome to Boathouse')).toBeVisible()
+    await expect(page.getByRole('dialog').getByText('Welcome to Tabs')).toBeVisible()
   })
   await fetch(`${env.url}/api/onboarding/complete`, { method: 'POST', headers: { authorization: `Bearer ${env.token}` } }) // 'Run setup again' left it incomplete
   await screen('onboarding-2', async () => {
     await settingsTab(page, 'General')
     await page.getByRole('button', { name: 'Run setup again' }).click()
     const dlg = page.getByRole('dialog')
-    await expect(dlg.getByText('Welcome to Boathouse')).toBeVisible()
+    await expect(dlg.getByText('Welcome to Tabs')).toBeVisible()
     await dlg.getByRole('button', { name: 'Skip setup', exact: true }).click()
     await expect(dlg).toHaveCount(0)
   })

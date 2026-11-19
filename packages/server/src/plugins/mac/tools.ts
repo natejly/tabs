@@ -212,7 +212,7 @@ export const hostTools: ToolDef[] = [
     detail: raw,
     async run(i, c) {
       const e = exec(c)
-      if (!e.restore) throw new Error('This computer cannot undo file writes yet; update Boathouse on it')
+      if (!e.restore) throw new Error('This computer cannot undo file writes yet; update Tabs on it')
       return e.restore(str(i.undoId, 'undoId'), c.authorizedBy, mid(i))
     },
   },

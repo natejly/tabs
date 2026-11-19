@@ -5,7 +5,7 @@ import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, SURFACE_TITLES, TOOL_SURFAC
 test('approvalTitle: every gated tool gets a specific title with the Bot name, no raw ids', () => {
   for (const [tool, surface] of Object.entries(TOOL_SURFACES)) {
     const t = approvalTitle({ title: SURFACE_TITLES[surface!], toolName: tool }, 'Wren')
-    assert.ok(!t.includes(tool) && !t.includes('Boathouse'), t)
+    assert.ok(!t.includes(tool) && !t.includes('Tabs'), t)
   }
   assert.equal(approvalTitle({ title: SURFACE_TITLES.box_shell, toolName: 'box_write_file' }, 'Wren'), "Write a file on Wren's computer")
   assert.equal(approvalTitle({ title: SURFACE_TITLES.box_shell, toolName: 'box_shell' }, 'Wren'), "Run a command on Wren's computer")
@@ -111,7 +111,7 @@ test('the two Always labels are the owner-facing words on every surface', () => 
   assert.equal(APPROVAL_CHAT_LABEL, 'Allow for this chat')
 })
 
-test('browser surface title names the Boathouse browser, not Chrome', () => {
+test('browser surface title names the Tabs browser, not Chrome', () => {
   assert.ok(!/chrome/i.test(SURFACE_TITLES.browser), SURFACE_TITLES.browser)
   assert.equal(approvalTitle({ title: 'Act in your Chrome' }, 'Wren'), 'Act in your Chrome') // old stored card still readable
 })

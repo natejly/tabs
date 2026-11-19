@@ -435,7 +435,7 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   const start = useCallback(async (agentId: string) => {
     if (!liveRef.current || callRef.current || opening.current) return
     const v = window.desktop?.voice
-    if (!v) return say('Talk mode needs the Boathouse desktop app')
+    if (!v) return say('Talk mode needs the Tabs desktop app')
     opening.current = true
     try {
       let mic = await v.micStatus()
@@ -456,7 +456,7 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
       callRef.current = c
       setCall({ agentId, startedAt: c.startedAt })
     } catch (e) {
-      say(e instanceof Error && /denied|permission/i.test(e.message) ? 'Microphone is off for Boathouse' : "Couldn't start the call")
+      say(e instanceof Error && /denied|permission/i.test(e.message) ? 'Microphone is off for Tabs' : "Couldn't start the call")
     } finally { opening.current = false }
   }, [])
   const end = useCallback((reason = 'owner') => {

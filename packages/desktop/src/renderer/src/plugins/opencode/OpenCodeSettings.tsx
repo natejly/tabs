@@ -50,9 +50,9 @@ export function OpenCodeSettings() {
             <Switch label="Use OpenCode models for Bots" checked={st.botModels} disabled={busy} onChange={(v) => void run(() => api.setOpenCodeBotModels(v), (s) => s).then(providersChanged)} />
           </SettingRow>
         )}
-        {st?.state === 'ready' && st.botModels && (st.models.length ? <p className="hint">{st.models.length} {st.models.length === 1 ? 'model' : 'models'} available: {st.models.slice(0, 6).map((m) => m.label).join(', ')}{st.models.length > 6 ? `, and ${st.models.length - 6} more` : ''}.</p> : <p className="hint">OpenCode lists no model that can run Boathouse's tools yet.</p>)}
+        {st?.state === 'ready' && st.botModels && (st.models.length ? <p className="hint">{st.models.length} {st.models.length === 1 ? 'model' : 'models'} available: {st.models.slice(0, 6).map((m) => m.label).join(', ')}{st.models.length > 6 ? `, and ${st.models.length - 6} more` : ''}.</p> : <p className="hint">OpenCode lists no model that can run Tabs's tools yet.</p>)}
         {st?.state === 'ready' && st.botModels && <BackgroundModelFix lead="OpenCode models only run chats you are watching. Routines and other background work run on your Background model instead." label="Background model for OpenCode Bots" />}
-        {st && st.saved ? <p className="hint">OpenCode has {st.saved} saved "always allow" {st.saved === 1 ? 'answer' : 'answers'}. They skip approvals, so Boathouse will not start OpenCode sessions next to them.</p> : null}
+        {st && st.saved ? <p className="hint">OpenCode has {st.saved} saved "always allow" {st.saved === 1 ? 'answer' : 'answers'}. They skip approvals, so Tabs will not start OpenCode sessions next to them.</p> : null}
         {st && (
           <div className="row gap">
             <Button disabled={busy} loading={busy} onClick={() => void run(() => api.opencodeStatus(true), (s) => s)} size="sm">Check again</Button>

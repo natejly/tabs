@@ -142,7 +142,7 @@ export class ConfigError extends Error {}
 export class NeedsUnattendedModel extends ConfigError { readonly code = NEEDS_UNATTENDED_MODEL }
 /** Spend cap reached: describeApiError shows the real text with code `budget`. */
 export class BudgetError extends Error {}
-/** Boathouse is stopped: describeApiError shows the real text with code `halted`. */
+/** Tabs is stopped: describeApiError shows the real text with code `halted`. */
 export class HaltedError extends Error {}
 
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
@@ -331,7 +331,7 @@ function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefin
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   const before = (agentId: string | undefined, source: string, model?: string): void => {
-    if (g.settings().halted) throw new HaltedError('Boathouse is stopped. Resume in Settings.')
+    if (g.settings().halted) throw new HaltedError('Tabs is stopped. Resume in Settings.')
     const over = g.usage.check(agentId, { source, model })
     if (!over) return
     if (source === 'activity' || source === 'botid' || source === 'crew-floor' || source === 'crew-novelty' || source === 'thread-title') throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert

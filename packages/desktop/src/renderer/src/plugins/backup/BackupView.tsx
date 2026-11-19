@@ -46,7 +46,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
   if (!snaps?.length) return null
   const restore = async (s: BackupSnapshot) => {
     setBusy(true); setMsg(null)
-    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Boathouse, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.` }); setPick(null) }
+    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Tabs, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.` }); setPick(null) }
     catch (e) { setMsg({ ok: false, text: errText(e) }) } finally { setBusy(false); setPp('') }
   }
   return (
@@ -59,7 +59,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
           {pick === s.id && (
             <div className="card stack">
               <Field label="Restore into a new folder (absolute path)">
-                {(id) => <input id={id} className="input mono" value={dest} placeholder="/Users/you/Boathouse Restore" spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
+                {(id) => <input id={id} className="input mono" value={dest} placeholder="/Users/you/Tabs Restore" spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
               </Field>
               {(mode === 'passphrase' || !s.current) && (
                 <Field label="Passphrase (optional)">{(id) => <input id={id} type="password" className="input" autoComplete="off" value={pp} onChange={(e) => setPp(e.target.value)} />}</Field>
@@ -111,7 +111,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
 
   return (
     <Sec title="Backups" setting={setting}>
-      <p className="hint desc">Encrypted, versioned copies of your Boathouse data (chats, memory, vault, files). Off by default.</p>
+      <p className="hint desc">Encrypted, versioned copies of your Tabs data (chats, memory, vault, files). Off by default.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="stack">
         <Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} />
@@ -124,7 +124,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
           <>
             <Field label="Passphrase (8+ characters)">{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
             <Field label="Confirm passphrase" error={confirm && pass !== confirm ? 'Does not match' : undefined}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}</Field>
-            <p className="hint">Keep this passphrase safe. Without it, a restore on a new Mac cannot open the backup. Boathouse does not store it.</p>
+            <p className="hint">Keep this passphrase safe. Without it, a restore on a new Mac cannot open the backup. Tabs does not store it.</p>
           </>
         )}
         <Field label="How often">

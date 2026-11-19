@@ -27,7 +27,7 @@ const message = (sha256: string): Buffer => Buffer.from(`boathouse-plugin-v1:${s
 export function verifySignature(sig: SigFile, contentSha256: string): { ok: true; keyId: string } | { ok: false; reason: string } {
   try {
     const key = trust.keys.find((k) => k.id === sig.key_id)
-    if (!key) return { ok: false, reason: 'signed with a key Boathouse does not trust' }
+    if (!key) return { ok: false, reason: 'signed with a key Tabs does not trust' }
     if (sig.algorithm !== key.algorithm) return { ok: false, reason: 'the signature uses the wrong algorithm for its key' } // the file never picks the algorithm
     if (sig.sha256 !== contentSha256) return { ok: false, reason: 'the files do not match the signature: the plugin was changed after it was signed' }
     const pub = crypto.createPublicKey({ key: Buffer.from(key.spki, 'base64'), format: 'der', type: 'spki' })

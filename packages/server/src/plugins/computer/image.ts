@@ -22,7 +22,7 @@ export function createImageBuilder(o: { exec?: Exec; context?: () => string; exi
   async function go(bin: string, force: boolean): Promise<void> {
     if (!force && (await run(bin, ['image', 'inspect', tag], { timeoutMs: 15_000 })).code === 0) { s = { state: 'ready', tag, lines: [] }; return }
     const dir = context()
-    if (!exists(path.join(dir, 'Dockerfile'))) { s = { state: 'error', tag, lines: [], error: 'The Bot computer files are missing from this install. Reinstall Boathouse.' }; return }
+    if (!exists(path.join(dir, 'Dockerfile'))) { s = { state: 'error', tag, lines: [], error: 'The Bot computer files are missing from this install. Reinstall Tabs.' }; return }
     s = { state: 'building', tag, lines: [] }
     const r = await run(bin, ['build', '-t', tag, dir], {
       timeoutMs: BUILD_MS,
