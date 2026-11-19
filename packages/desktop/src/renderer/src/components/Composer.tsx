@@ -22,7 +22,6 @@ import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/up
 import { askConfirm, Avatar, Banner, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ComposerModel } from './ComposerModel'
-import { ComposerEffort } from './ComposerEffort'
 import { ComposerMode } from './ComposerMode'
 import './composer-fidelity.css'
 import { modelOptions, useProviders } from './ModelSelect'
@@ -461,7 +460,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           </div>
         )}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
-        <div className="composer-row">
+        <div className={`composer-row${isCrew ? '' : ' has-foot'}`}>
           <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className="btn ghost icon" aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
             onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
@@ -493,6 +492,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           {attachMenu && <ContextMenu x={attachMenu.x} y={attachMenu.y} onClose={() => setAttachMenu(null)} items={attachItems} />}
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+          {!isCrew && (
+            <div className={`composer-meta${plan ? ' mode-plan' : ''}`} role="group" aria-label="Model and mode">
+              <ComposerModel agentId={agentId} />
+              <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
+              {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+            </div>
+          )}
           {voiceOn && !isCrew && (
             <Tip label={push ? 'Push to talk: hold the mic or fn' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
@@ -522,14 +528,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           )}
         </div>
       </form>
-      {!isCrew && (
-        <div className={`composer-meta${plan ? ' mode-plan' : ''}`} role="group" aria-label="Model and mode">
-          <ComposerModel agentId={agentId} />
-          <ComposerEffort agentId={agentId} />
-          <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
-          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
-        </div>
-      )}
     </div>
   )
 }
