@@ -2392,6 +2392,8 @@ export interface CodePermissions {
 export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
+  /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
+  scratchRoot?: string
   maxBudgetUsd: number
   idleCloseMin: number
   /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */

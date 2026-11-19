@@ -57,17 +57,32 @@ export function secretDest(dataRoot: string | undefined, abs: string): string | 
 }
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
-export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string, own?: string): boolean => {
-  const raw = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
-  const t = own ? raw.split(own).join('') : raw // a scratch session's own folder sits inside the data root: naming it is not naming owner data
+export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string, cwd?: string): boolean => {
+  const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
   // A session with a private HOME (Cursor): that folder holds its hook config and startup files, so naming it, `~` or $HOME is owner data too.
-  return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))
+  if (OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))) return true
+  // Not only the words: any argument that RESOLVES under the data root (`../../settings.json` from a folder nearby, a link, a glob) is owner data too.
+  const root = ctx.cfg.dataRoot ? [ctx.cfg.dataRoot, real(ctx.cfg.dataRoot)].map((d) => d.toLowerCase()) : []
+  if (!root.length) return false
+  const own = cwd ? [cwd, real(cwd)].map((d) => d.toLowerCase()) : [] // the session's own folder is its own, wherever it sits
+  const inRoot = (p: string): boolean => [p, real(p)].some((x) => root.some((d) => under(x.toLowerCase(), d)) && !own.some((o) => under(x.toLowerCase(), o)))
+  for (const tok of t.split(/[\s'"=;&|<>()`,:]+/)) {
+    if (!tok || !/[/.~]/.test(tok)) continue
+    const glob = /[*?[\]{}]/.exec(tok)
+    const base = glob ? tok.slice(0, glob.index).replace(/[^/]*$/, '') || './' : tok
+    const abs = path.resolve(cwd ?? '/', expand(base, home))
+    const lo = abs.toLowerCase().replace(/\/+$/, '')
+    if (inRoot(abs) || (glob && lo && root.some((d) => d !== lo && under(d, lo)))) return true // a glob over a folder that holds the data root can match it
+  }
+  return false
 }
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
 const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
 
 /** `~`, `$HOME` and `~me` are this user's home; any other `~name` is left as it is and asks (another user's home). */
 const expand = (p: string, home?: string): string => { const m = /^(~|\$HOME|\$\{HOME\}|~([\w.-]+))(?=\/|$)/.exec(p); return m && (!m[2] || m[2] === os.userInfo().username) ? path.join(home ?? os.homedir(), p.slice(m[0].length)) : p }
+/** A `.git` folder or file, or `.gitattributes`, anywhere in a path: what a worker could plant a hook, a filter or a redirect in. */
+const GIT_SEG = /(^|\/)(\.git|\.gitattributes)(\/|$)/i
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
 function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const q = expand(p, i.home)
@@ -80,7 +95,7 @@ function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const dir = secretDirOf(i, abs, rl)
   if (dir) return Q(`touches a folder of secrets or credentials (${dir})`)
   if (deep && secretBelow(i, abs, rl)) return Q('searches a folder that contains secrets or credentials')
-  if (inside(i.cwd, abs)) return A('inside the worktree')
+  if (inside(i.cwd, abs)) return write && GIT_SEG.test(path.relative(path.resolve(i.cwd), abs).split(path.sep).join('/')) ? Q('writes git config, hooks or attributes (they run commands later)') : A('inside the worktree')
   if (!write && i.repoRoot && inside(i.repoRoot, abs)) return A('inside the repo')
   return write ? Q(`writes outside the worktree (${q.slice(0, 80)})`) : G(`reads outside the worktree (${q.slice(0, 80)})`)
 }

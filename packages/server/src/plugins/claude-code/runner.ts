@@ -884,7 +884,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   let ship: CodeShip
   try {
     if (o.scratch) {
-      assertRoom(ctx)
+      await assertRoom(ctx)
       const made = await makeScratch(ctx, id)
       cwd = made.cwd; branch = SCRATCH_BRANCH; madeWt = made.cwd
       ship = { mode: 'branch', why: SCRATCH_WHY, baseSha: made.baseSha }

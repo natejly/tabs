@@ -9,6 +9,7 @@ const join = (a: string, b: string): string => `${a.replace(/[\\/]+$/, '')}/${b}
 
 /** Turn into project: the owner picks a folder to put the project in (the native picker) and names it. The server refuses secret folders, the data root and a folder that already has files. */
 export function TurnIntoProjectDialog({ s, onClose, onDone }: { s: Pick<CodeSession, 'id' | 'title' | 'live'>; onClose: () => void; onDone: (line: string) => void }) {
+  const { toast } = useApp()
   const [parent, setParent] = useState<string | null>(null)
   const [name, setName] = useState(() => slug(s.title))
   const [err, setErr] = useState<string | null>(null)
@@ -19,7 +20,7 @@ export function TurnIntoProjectDialog({ s, onClose, onDone }: { s: Pick<CodeSess
   const go = async () => {
     if (!parent || bad) return
     setBusy(true); setErr(null)
-    try { const r = await scratchApi.toProject(s.id, join(parent, clean), clean); onDone(`Moved to ${r.path} and added as the project ${r.label}`); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) }
+    try { const r = await scratchApi.toProject(s.id, join(parent, clean), clean); onDone(`Moved to ${r.path} and added as the project ${r.label}`); if (r.warning) toast(r.warning, { ms: 12000 }); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) }
   }
   return (
     <Dialog title="Turn into project" size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!parent || bad || s.live} onClick={() => void go()}>Move to project</Button></>}>
@@ -30,7 +31,7 @@ export function TurnIntoProjectDialog({ s, onClose, onDone }: { s: Pick<CodeSess
         <div className="gx-pick"><span className="gx-path truncate" title={parent ?? undefined}>{parent ?? 'No folder chosen'}</span><Button size="sm" onClick={() => void pick()}>Choose folder…</Button></div>
         <label className="gx-label" htmlFor="gx-pname">Project folder name</label>
         <input id="gx-pname" className="gx-field" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-        {parent && !bad && <p className="gx-hint">It will be created at <span className="gx-path">{join(parent, clean)}</span>. Nothing is pushed anywhere.</p>}
+        {parent && !bad && <p className="gx-hint">It will be created at <span className="gx-path">{join(parent, clean)}</span>. Boathouse's buttons never push; an agent's own push asks you.</p>}
         {err && <p className="gx-err" role="alert">{err}</p>}
       </div>
     </Dialog>
