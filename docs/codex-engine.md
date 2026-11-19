@@ -14,9 +14,9 @@ Codex is a third engine under the existing Claude Code sessions (see `docs/openc
 
 Flow (all in `query.ts`; wire plumbing in `rpc.ts`, spawn in `cli.ts`):
 
-1. Spawn `codex app-server -c analytics.enabled=false -c check_for_update_on_startup=false` in its own process group, cwd = the session folder, env through `childEnv` minus every OpenAI key (`cli.ts codexEnv`).
+1. Spawn `codex --disable plugins --disable apps --disable hooks app-server -c analytics.enabled=false -c check_for_update_on_startup=false` in its own process group, cwd = the session folder, env through `childEnv` minus every OpenAI key (`cli.ts codexEnv`), `TMPDIR` a private per-session folder. The `--disable` flags are left off when the owner turns on "Use my global Codex setup".
 2. `initialize` + `initialized`; `account/read` (signed in? ChatGPT or API key); `model/list`.
-3. `thread/start { cwd, approvalPolicy: "untrusted", sandbox: "workspace-write", model? }` or `thread/resume { threadId }` (the thread id is the session's `sdkSessionId`).
+3. `thread/start { cwd, approvalPolicy: "untrusted", sandbox: "workspace-write", model?, config, experimentalRawEvents: true }` or `thread/resume { threadId, ..., config }` (`config` = the /tmp exclusion and the MCP switches below) (the thread id is the session's `sdkSessionId`). The session's handshake sets `experimentalApi: true` for the raw events (see "The sandbox escape"); status and sign-in do not.
 4. Each user message: `turn/start { threadId, input }`, or `turn/steer` while a turn is running.
 5. Notifications become the SDK-shaped messages the runner reads: `item/started` (command, file change, MCP call, web search) to `tool_use`, `item/completed` to `tool_result` and agent text, `item/commandExecution/outputDelta` to the session terminal (streaming), `thread/tokenUsage/updated` to the session's tokens, `turn/completed` to `result` (completed, failed with Codex's own message, interrupted).
 
@@ -27,6 +27,7 @@ Codex sends a **server request** and waits. Every one goes to `options.canUseToo
 | Codex request | Gate call | Allow / deny answer |
 | --- | --- | --- |
 | `item/commandExecution/requestApproval` | `Bash` with the exact command (`cd <dir> && ...` when it runs outside the folder) | `accept` / `decline` |
+| same, when it may run outside the sandbox (below) | the same `Bash` call marked `_outsideSandbox`: a floor card of its own | same |
 | same, with a network context | `WebFetch` for the host | same |
 | `item/fileChange/requestApproval` | one call per file in the announced patch: `Write` (add), `Edit` (update), `Bash rm` (delete); an unannounced patch asks about `grantRoot` or `/` so it never reads as "inside the folder" | `accept` / `decline` (every file must be allowed; the first denial stops the asking) |
 | `mcpServer/elicitation/request` (an MCP tool call) | `mcp__<server>__<tool>`, never auto-allowed | `accept` / `decline` |
@@ -39,10 +40,37 @@ Boathouse never answers `acceptForSession`, an exec-policy amendment or a networ
 ## Sandbox and approval policy
 
 - `approvalPolicy: "untrusted"`: Codex asks before every command except its own short list of known read-only ones (`ls`, `cat`, `rg`, `git status` and the like), and before every patch. **Those read-only commands run without a card**, inside the sandbox. `on-request` would let the model decide when to ask, `never` would ask nothing, so neither is used. Exec-policy rules cannot force a prompt for all commands (a rule needs a first token) and live in `CODEX_HOME`, which is the owner's, so they are not used.
-- `sandbox: "workspace-write"`: an approved command still can only write inside the session folder and has no network.
+- `sandbox: "workspace-write"`: a command that stays in the sandbox writes only inside the session folder and the session's private `$TMPDIR` (`/tmp` is excluded, see below), and has no network. An approved command is **not guaranteed** to stay in it: see the next section.
 - The policy is set per thread (and again on resume), so it overrides the owner's `~/.codex/config.toml` and a repo's `.codex/config.toml` (Codex only loads a project's config once the owner trusts it).
 - **Never** `--dangerously-bypass-approvals-and-sandbox`, `danger-full-access` or `approval_policy = never`. A test pins this (`codex.test.ts`).
 - **Skip permissions** behaves exactly as for OpenCode: it is applied by the gate (it waives everything but the floors), not by a Codex flag. Codex keeps asking; Boathouse answers.
+
+## The sandbox escape: an approval can run a command outside the sandbox
+
+Found by the live baseline (`qa-live/BASELINE.md`, bug 2) and verified against Codex 0.164 with the generated protocol schema (`codex app-server generate-json-schema [--experimental]`), direct app-server probes and a red team.
+
+- A model tool call can carry `sandbox_permissions: "require_escalated"` (and optionally a `justification`, which arrives as the request's `reason`). In the stable schema the approval request has no escalation field; the experimental one has a nullable `additionalPermissions`. A reasonless escalation has exactly the shape of a plain request.
+- The only decisions are `accept`, `acceptForSession`, an exec-policy amendment, a network-policy amendment, `decline` and `cancel`. **There is no "approve inside the sandbox".** `accept` runs the command as the model asked, outside the file sandbox (probes wrote to `/Users/Shared`, `~` and a scratch path outside the session folder). Network stayed blocked.
+- The model's own tool call is visible only in raw Responses items (`rawResponseItem/completed`, opt in with `experimentalApi` plus `thread/start { experimentalRawEvents: true }`; Codex calls it internal). It streams before the approval request. A resumed thread cannot opt in.
+- **The check is best effort, not a guarantee.** Codex's default tool is a JavaScript `exec` that can build the escalation key at run time (`[k]: 'require_escalated'` with `k` and the value joined from pieces), or carry options over from an earlier turn with `store`/`load`. Both wrote outside the sandbox from a normal card in testing. Boathouse cannot see either.
+
+So **a normal approval card does not promise the command stays inside the sandbox**, and the cards say nothing about it. Boathouse marks the cases it can detect and makes them a different card and a floor:
+
+| The request | The card |
+| --- | --- |
+| a `reason`, a non-empty `additionalPermissions`, or a raw model CALL item (never an `_output`) in the same turn naming `sandbox_permissions` (not `use_default`), `require_escalated`, `with_escalated_permissions` or `with_additional_permissions` (escaped spellings such as `\x5f` are decoded) | `Codex: Bash (outside the sandbox)`: one warning line, then the exact command (line 2), the folder, and the model's reason (cleaned: one line, no bidi, 300 chars) or "no reason given" |
+| no raw model calls seen for the turn (a resumed thread, or a Codex that dropped the option) | `Codex: Bash (sandbox unconfirmed)`: the same layout, "Sandbox status unknown" |
+| anything else | the normal card, with no statement about the sandbox |
+
+The session card shows the first two lines of the detail, so every Codex approval card has the command on line 2, warning cards included. The resume card (after a server restart) shows the command too, with a visible `[command cut: N more characters]` marker when it is cut, and its key leaves the marker out; a marked call never rides an earlier approval and is asked every time.
+
+The marked card is a floor, handled as a force push is: no "Always allow for this session" button, no session allow, no Coding permission list, no repo "edits" mode, no Skip permissions (also not when Skip is turned on while it waits), no Auto, no chat rule, no quick check or model approval. Known limits: matching is per turn, not per call, so after one escalation every later command in that turn is marked; a resumed session marks every command; the match is text based. Stopping an escape completely would need `approvalPolicy: never` (nothing asked) or a Codex that answers "approve in the sandbox". The `granular` approval policy (`sandbox_approval: false` auto-rejects escalations) behaves like `on-request` for in-sandbox commands, so it would stop the per-command asks and break the network-needing worker pushes; it is not used here.
+
+## /tmp, $TMPDIR and the owner's own Codex setup
+
+- **/tmp.** Codex's `workspace-write` default makes `/tmp` and `$TMPDIR` writable. A shared `$TMPDIR` held a tsx compile cache that later code ran from with full rights, so a sandboxed write there was a way out. Every `thread/start` and `thread/resume` now passes `config: { sandbox_workspace_write: { exclude_slash_tmp: true } }`, and the app-server starts with `TMPDIR` set to a private per-session folder `<data root>/codex-tmp/<session id>` (0700, removed when the session ends; the sandbox still lets commands write it, so builds and tests run).
+- **The owner's plugins, apps, hooks and MCP servers** (Codex loads them from the owner's own config, so a Boathouse session had `unified-computer-use`, which controls native apps and is not a command, patch or MCP elicitation, so no card sees it). By default a session starts `codex --disable plugins --disable apps --disable hooks app-server`, then switches off every MCP server `mcpServerStatus/list` reports with a per-thread `config: { mcp_servers: { <name>: { enabled: false } } }`. A name Codex refuses the override for is dropped and the start retried; if the status call fails the session fails (it never runs with the tools on). Verified live: a session's tool list has no computer-use, `node_repl`, docs or connector tools. The owner's skills (text instructions) still load.
+- **Coding setting "Use my global Codex setup"** (`codexGlobalSetup`, default off; owner only, with the rest of `PUT /api/claude-code/config`, classified `owner` in `routeclass.test.ts`) turns the isolation off for new sessions. The /tmp lockdown stays.
 
 ## Stop, interrupt and process lifecycle
 
@@ -78,6 +106,6 @@ Images and file attachments, Codex sub-agents, the owner's MCP servers beyond pe
 
 ## Tests
 
-- `plugins/codex-cli/codex.test.ts`: message translation, the approval mapping, deny runs nothing, approve runs, patch gating, Skip permissions, permission list, taint, Stop kills the server and the command, boot recovery, resume, failure and sign-in messages, the attended-only refusal, admit errors, in-app sign-in. All against `fakecodex.mjs`, a scripted stand-in speaking the app-server shapes (no network, no Codex config).
+- `plugins/codex-cli/codex.test.ts`: message translation, the approval mapping, deny runs nothing, approve runs, the escalation floor card (a reasonless raw escalation, a reason, Skip, the permission list, a standing allow, `always`, a resumed thread, no raw events), patch gating, Skip permissions, permission list, taint, Stop kills the server and the command, boot recovery, resume, failure and sign-in messages, the attended-only refusal, admit errors, in-app sign-in. All against `fakecodex.mjs`, a scripted stand-in speaking the app-server shapes (no network, no Codex config).
 - `e2e/pr/feat-codex-engine.spec.ts`: tile, app page, Models card, Bot editor, session, approval card, streamed output, Computer tab, Stop.
 - Live probe (opt in): `BOATHOUSE_LIVE_CODEX=1 npx tsx --test src/plugins/codex-cli/live.test.ts` from `packages/server`. Needs no login: isolated HOME and CODEX_HOME, `initialize`, `account/read` and `model/list` against the real `codex`. It does not start a turn.

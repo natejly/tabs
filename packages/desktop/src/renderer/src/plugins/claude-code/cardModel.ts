@@ -12,6 +12,9 @@ export const PHASE_VOCAB: Record<CodePhase, { label: string; tone: Tone }> = {
   done: { label: 'Done', tone: undefined },
 }
 
+/** The chip a running session wears: Starting until it reports a step, else the phase word. The chat card and the coding tab both read this. */
+export const phaseChip = (phase: CodePhase, step?: string): { label: string; tone: Tone } => (phase === 'running' && (!step || step === 'Starting') ? { label: 'Starting', tone: PHASE_VOCAB.running.tone } : PHASE_VOCAB[phase])
+
 /** Cards stored before `phase` existed: derive it from the process state and the facts they carry. */
 export function phaseOfCard(d: Pick<CodeCardData, 'phase' | 'state' | 'live' | 'filesCount' | 'commitsAhead' | 'dirty' | 'pr'>): CodePhase {
   if (d.phase) return d.phase
@@ -102,7 +105,7 @@ export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel
   // the branch is noise until there is something to review
   // one word for one state: the step says Starting, so the chip does too
   const base = {
-    phase, chip: phase === 'running' && (!d.step || d.step === 'Starting') ? { label: 'Starting', tone: PHASE_VOCAB.running.tone } : PHASE_VOCAB[phase], title: d.title, where: d.branch && !['running', 'needs_you'].includes(phase) ? `${d.repo} · ${d.branch}` : d.repo, clock: false, steer: false, actions: [] as CardModel['actions'], menu: [] as CardModel['menu'],
+    phase, chip: phaseChip(phase, d.step), title: d.title, where: d.branch && !['running', 'needs_you'].includes(phase) ? `${d.repo} · ${d.branch}` : d.repo, clock: false, steer: false, actions: [] as CardModel['actions'], menu: [] as CardModel['menu'],
     ...(o.dev ? { dev: { costUsd: d.costUsd, turns: d.turns } } : {}),
   }
   const edits = d.editsAuto && (phase === 'running' || phase === 'needs_you' || phase === 'ready') ? { editsLine: 'Edits are approved automatically' } : {}

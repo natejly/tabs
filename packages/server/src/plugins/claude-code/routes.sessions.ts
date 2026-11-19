@@ -39,6 +39,7 @@ const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   ...SCALAR,
   interactive: z.boolean().optional(),
+  codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
   worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(),
   permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
@@ -151,6 +152,15 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (controlOf(s).holder !== 'owner') return c.json({ error: `The owner does not hold "${s.title}". Take control first.`, control: controlOf(s) } satisfies CodeControlRefusal, 409)
     const r = await ownerSend(ctx, s.id, b.text, b.steer === true)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
+  })
+  // The pending approval of a waiting session, as its card shows it (the gate's own entry: detail up to 4,096 chars with a truncation marker, secrets redacted). The wait record's copy is shorter and unmarked.
+  app.get('/api/claude-code/sessions/:id/approval', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const w = get(c.req.param('id')).waiting
+    if (w?.kind !== 'approval' || !w.approvalId) throw new HttpError(404, 'Nothing is waiting for approval')
+    const b = ctx.gate.pendingCard(w.approvalId)
+    if (!b) throw new HttpError(404, 'That approval is no longer pending')
+    return c.json(b)
   })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {

@@ -287,6 +287,8 @@ export interface TermEntry {
   /** Present only when the CLI runs in a real pty; headless sessions are watch-only. */
   write?(data: string): void
   resize?(cols: number, rows: number): void
+  /** The session may be typed into right now (the owner drives it). Missing = always. A watch-only holder's keys never reach the pty. */
+  canWrite?(): boolean
   /** Scrollback for a session that never wrote a buffer. */
   seed?(): string
 }

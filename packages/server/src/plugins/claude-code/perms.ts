@@ -51,7 +51,12 @@ export function cardDetail(cwd: string, toolName: string, i: Record<string, unkn
   const d = detailOf(toolName, i)
   if (toolName !== 'Bash') return d
   const segs = steps(d)
-  return `In ${cwd}\n${d}${segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''}`
+  const out = outsideSandbox(i)
+  const stepsText = segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''
+  if (!out) return `In ${cwd}\n${d}${stepsText}`
+  // The session card shows the first two lines: one warning line, then the exact command. Never more text above the command.
+  const warn = out === 'asked' ? 'Codex asked to run this OUTSIDE its sandbox: it can write anywhere in your home folder. Deny to make it retry inside.' : 'Sandbox status unknown (Boathouse cannot see this session\'s requests): it may run outside the sandbox and write anywhere in your home folder.'
+  return `${warn}\n${d}\nIn ${cwd}\nWhy Codex says it needs this: ${str(i.description).trim() || 'no reason given'}${stepsText}`
 }
 
 const READ = ['Read', 'Glob', 'Grep', 'LS']
@@ -121,6 +126,12 @@ export const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.re
 export function dangerous(toolName: string, input: Record<string, unknown>): boolean {
   return toolName === 'Bash' && forceOrReset(str(input.command))
 }
+
+/**
+ * Codex asked to run this command OUTSIDE its file sandbox, or Boathouse cannot tell (only the Codex plugin sets `_outsideSandbox`; the model's own input never reaches it).
+ * Its approval is a floor like a force push: no Always allow, no Skip, no Auto, no rule, no chat rule.
+ */
+export const outsideSandbox = (input: Record<string, unknown>): 'asked' | 'unverified' | undefined => (input._outsideSandbox === 'asked' || input._outsideSandbox === 'unverified' ? input._outsideSandbox : undefined)
 
 /** realpath, resolving only the part that exists (a file about to be created still lives under its real parent). */
 export const real = (p: string): string => {
