@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
-import { loadCheckpoint } from '../../checkpoint.js'
+import { loadCheckpoint, saveCheckpoint } from '../../checkpoint.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import steerplan from './index.js'
 
@@ -16,6 +16,8 @@ test('"nvm stop all" cancels the open plan on the card and the checkpoint; other
     const id = m.ctx.agents.ensureMain().id
     await m.ctx.loop.sendPrompt({ agentId: id, messageId: 'u1', text: 'go', initiator: 'user' })
     await m.ctx.loop.idle(id)
+    // the run's end clears the checkpoint, so seed the one a live run would hold
+    saveCheckpoint(m.ctx.db, id, { sessionId: m.ctx.agents.get(id)!.currentSessionId, source: 'user', effects: [], todos: todos.map((x) => ({ ...x, dependsOn: [] })) as never })
     assert.equal(route(m, id, 'cancel all my meetings'), undefined)
     assert.deepEqual(card(m, id)!.body.todos.map((t) => t.status), ['completed', 'in_progress', 'pending'])
     assert.match(route(m, id, 'nvm stop all')!.preface!, /already cancelled/)
