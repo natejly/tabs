@@ -11,6 +11,7 @@ import { assemble } from './attachmap.js'
 import { markSent, resolve } from './attach.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
+import { offerImport } from './importcard.js'
 import { assertAttended } from './attended.js'
 import { pickSession, readIntent } from './intent.js'
 import { contractFor } from './ship.js'
@@ -72,7 +73,7 @@ const TAKEOVER = { _takeover: true, _sensitive: 'takeover' } as const
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
 const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
 const decidesSentence = (who: string): string => `${who} decides what it asks before running commands or editing; Boathouse can't stop them beforehand.`
-const ACTIONS = ['start', 'message', 'finish', 'stop', ...CODE_CONTROL_ACTIONS] as const
+const ACTIONS = ['start', 'message', 'finish', 'stop', ...CODE_CONTROL_ACTIONS, 'import'] as const
 type Action = (typeof ACTIONS)[number]
 const actionOf = (i: Record<string, unknown>): Action => {
   const a = opt(i.action)
@@ -142,12 +143,12 @@ export const codeTools: ToolDef[] = [
     name: 'code',
     parentOnly: true,
     outboundWhenTainted: true, // ponytail: gated only once tainted (an always-outbound call would card every owner start)
-    taintGate: (i) => i.action !== 'stop' && i.action !== 'take' && i.action !== 'give', // stopping and moving control carry nothing out
+    taintGate: (i) => i.action !== 'stop' && i.action !== 'take' && i.action !== 'give' && i.action !== 'import', // stopping and moving control carry nothing out
     destructive: (i) => i._takeover === true || i._agentDecides === true, // a start on an engine that does not enforce asking is the same class: one card in every mode.   taking a session the owner drives: always one card, never waived by Skip, Act on its own or a tainted turn (same class as take_owner_tab)
-    surface: (i) => (i.action === 'stop' || i.action === 'give' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
+    surface: (i) => (i.action === 'stop' || i.action === 'give' || i.action === 'import' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
     description: "Coding sessions on the owner's Mac, run and steered by language. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay), take and give (control: the owner may take any session over in its tab, and while they drive it message, finish and stop from you are refused; you give a session to the owner, and take it back only when they ask, which needs their one approval). repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
     properties: {
-      action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop | take | give' },
+      action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop | take | give | import (offer the owner their earlier terminal sessions in a repo as a card they answer; you cannot see or import them)' },
       prompt: S('start: the brief. message: what to tell the session'),
       repo: S('start: repo name, or an absolute folder path (omit for the repo used last)'),
       title: S('start: short title (default: first line of the brief)'),
@@ -170,6 +171,7 @@ export const codeTools: ToolDef[] = [
         if (act === 'message') str(i.prompt, 'prompt')
         return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}` }
       }
+      if (act === 'import') return clean
       if (act === 'stop') { const s = pickSession(c.ctx, c.t.agent.id, opt(i.session), { live: true }); if ('s' in s) notDriving(c, s.s); return clean }
       if (act === 'take' || act === 'give') {
         const s = which(c, i.session)
@@ -202,6 +204,7 @@ export const codeTools: ToolDef[] = [
     },
     summary: (i, x) => {
       const act = actionOf(i)
+      if (act === 'import') return `Offer earlier coding sessions${i.repo ? ` in ${String(i.repo)}` : ''}`
       if (act === 'stop') return `Stop coding session ${String(i.session ?? '')}`.trim()
       if (act === 'take') return `Take over coding session ${String(i.about ?? i.session)} from ${String(i._holder ?? 'its holder')}, who is driving it`
       if (act === 'give') return `Give coding session ${String(i.about ?? i.session)} to the owner`
@@ -228,6 +231,7 @@ export const codeTools: ToolDef[] = [
         botTake(c.ctx, s, c.t.agent.id)
         return `You drive "${s.title}" now. The owner can take it back from its tab.`
       }
+      if (act === 'import') return offerImport(i, c)
       if (act === 'stop') {
         const s = which(c, i.session, { live: true })
         notDriving(c, s)

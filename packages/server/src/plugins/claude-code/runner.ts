@@ -22,6 +22,7 @@ import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { phaseOf } from './phase.js'
 import { syncInbox } from './codeinbox.js'
+import { noteChange } from './codenotify.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
@@ -160,6 +161,7 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
   s.phase = phaseOf(s)
   sessions(ctx).put(s)
   syncInbox(ctx, s) // the Inbox item follows the phase on every save
+  noteChange(ctx, s) // one banner/toast/push per state change (codenotify.ts)
   const now = clock.now()
   if (force || now - (lastSync.get(s.id) ?? -Infinity) >= SYNC_MS) {
     lastSync.set(s.id, now)
@@ -257,6 +259,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
   if (m.type === 'system' && m.subtype === 'init') {
     s.sdkSessionId = m.session_id
+    delete s.forkOnResume // the fork has its own id now
     s.model = m.model
     s.startedAt ??= clock.now()
     if (s.state !== 'waiting') setState(ctx, s, 'running')
@@ -660,7 +663,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     const input = new PushQueue<SDKUserMessage>()
     input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${eng?.hint ?? CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
-      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
+      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       ...isolation(useGlobalSetup(ctx)), env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
@@ -710,7 +713,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   if (ev !== 'Notification') delete l.blocked // any real progress means the terminal prompt was answered
   const running = () => { if (s.state === 'waiting' || s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running')) }
   if (ev === 'SessionStart') {
-    if (typeof h.session_id === 'string') s.sdkSessionId = h.session_id
+    if (typeof h.session_id === 'string') { s.sdkSessionId = h.session_id; delete s.forkOnResume }
     if (typeof h.model === 'string') s.model = h.model
     s.step = 'Thinking'
     delete s.error
@@ -784,7 +787,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined

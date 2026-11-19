@@ -5,10 +5,10 @@ import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
 import { emit, on } from '../../../lib/bus'
 import { showInline } from '../../../lib/inlineAsks'
-import { openItem, shownIds, stageDispatch, useStage } from '../../../lib/stage'
+import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { formatElapsed } from '../../../lib/talk/pill'
-import { Banner, Button, EmptyState, Skeleton, Spinner, Tip, useNow } from '../../../ui'
+import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner, Tip, useNow } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
@@ -19,6 +19,8 @@ import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import './GitActions'
 import { headerActions, secondaryViews } from './index'
+import { codeKey, stepSession, type CodeKey } from './keys'
+import { ShortcutsHelp } from './Shortcuts'
 import { approvalView, controlView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, routeMissing, todosOf } from './model'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
@@ -96,6 +98,25 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [busy, setBusy] = useState(false)
   const [hide, setHide] = useState(false)
   const [noControl, setNoControl] = useState(false)
+  const [keysOpen, setKeysOpen] = useState(false)
+  const mac = /Mac/.test(navigator.platform)
+  const keyAct = useRef<(k: CodeKey) => void>(() => {})
+  useEffect(() => { // the tab's keys: only while this tab is on screen and the key came from inside it (or from nowhere, while it is the front tab); never from another tab, the chat or a dialog
+    const onKey = (e: KeyboardEvent) => {
+      const el = root.current
+      if (!el || e.defaultPrevented) return
+      const st = stageGet()
+      if (!shownIds(st).includes(tab.id)) return
+      const t = e.target as HTMLElement | null
+      if (!t || !(el.contains(t) || (t === document.body && st.current === tab.id))) return
+      const k = codeKey(e, mac)
+      if (!k || (modalOpen() && k !== 'help')) return
+      e.preventDefault()
+      keyAct.current(k)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tab.id, mac])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); noEvents.current = false }, [id])
   const live = !!s?.live
@@ -128,6 +149,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   useEffect(() => { if (!live) setQueued(0) }, [live])
   const hint = s ? `${engineLabel(s)} · ${s.repoId}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
+  const title = s?.title
+  useEffect(() => { if (title && tab.title === 'Coding session') stageDispatch({ t: 'patch', id: tab.id, patch: { title } }) }, [title, tab.id, tab.title]) // opened from a notification, before the title was known
 
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
@@ -148,6 +171,16 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const send = (text: string, steer: boolean, extras?: CodeSendExtras) => act(async () => { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1) }, "This server can't take messages from here yet, so the tab is read-only.")
   const setGoal = (text: string | null) => act(() => tabApi.goal(id, text), "This server can't pin a goal yet.")
   const stop = () => void act(() => codeApi.stop(id), 'Stop is not available.')
+  const hasView = (v: string) => secondaryViews.some((x) => x.id === v && (!x.devOnly || devMode)) // Terminal is Dev mode only
+  keyAct.current = (k) => {
+    if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
+    else if (k === 'ask') root.current?.querySelector<HTMLElement>('.ct-ask :is(.approval.pending, .ct-askroot)')?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
+    else if (k === 'stop') { if (s.live) stop() }
+    else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
+    else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label) }
+    else if (k === 'tools') setHide((h) => !h)
+    else if (k === 'help') setKeysOpen((o) => !o)
+  }
   const w = s.waiting
   const planAsk = planAskId(s)
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
@@ -179,6 +212,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             {header.map((a) => a.Component ? <a.Component key={a.id} {...ctx} /> : <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
             {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
             {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
+            <ShortcutsHelp open={keysOpen} setOpen={setKeysOpen} mac={mac} have={(id) => (id === 'diff' || id === 'terminal' || id === 'files' ? hasView(id) : true)} />
             <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>
           </span>
         </div>
