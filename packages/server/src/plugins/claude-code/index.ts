@@ -8,7 +8,7 @@ import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { prune, startCheckpoints } from './checkpoint.js'
 import { codeRoutes } from './routes.js'
-import { haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
+import { dropJobFiles, haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
@@ -16,6 +16,8 @@ import { git } from './git.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
+import { importWidget } from './importcard.js'
+import { dropFromIndex, ensureSearch } from './search.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
 import { shellUpgrades } from './viewroutes.js'
@@ -81,6 +83,7 @@ const plugin: PluginManifest = {
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,
     'claude-code.questions': questionsWidget,
+    'claude-code.import': importWidget,
     'claude-code.session': {
       parse: parseCard,
       actions: {
@@ -100,6 +103,7 @@ const plugin: PluginManifest = {
   connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
   migrate: (ctx) => {
     syncCodeConfig(ctx)
+    ensureSearch(ctx) // optional: a SQLite without FTS5 only turns session search off
     pending = recoverQuick(ctx) // local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
   },
   start: (ctx) => {
@@ -132,6 +136,8 @@ const plugin: PluginManifest = {
       if (repo && ownWorktree(s, repo.path)) await prune(repo.path, s.id) // from the repo, even when the folder is already gone
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
+      dropJobFiles(ctx, s.id)
+      dropFromIndex(ctx, s.id)
     }
   },
   inbox: {

@@ -2,6 +2,7 @@ import type { Hono, MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { gitRoutes } from './routes.git.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
+import { importRoutes } from './routes.import.js'
 import { planRoutes } from './routes.plan.js'
 import { scratchRoutes } from './routes.scratch.js'
 import { sessionRoutes } from './routes.sessions.js'
@@ -14,6 +15,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   app.use('/api/claude-code/*', guard)
   viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
   sessionRoutes(app, ctx)
+  importRoutes(app, ctx)
   checkpointRoutes(app, ctx)
   planRoutes(app, ctx)
   gitRoutes(app, ctx)

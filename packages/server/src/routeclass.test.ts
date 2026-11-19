@@ -79,6 +79,9 @@ const CLASS: Record<string, Class> = {
   'PUT /api/claude-code/config': 'owner',
   'POST /api/claude-code/repos': 'owner',
   'POST /api/claude-code/sessions/:id/discard': 'owner',
+  'POST /api/claude-code/import/adopt': 'owner',
+  'POST /api/claude-code/sessions/:id/pin': 'owner',
+  'POST /api/claude-code/sessions/:id/settle': 'owner',
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
   'POST /api/claude-code/sessions/:id/steer': 'owner',
@@ -381,6 +384,15 @@ async function withServer<T>(fn: (h: { ctx: ReturnType<typeof boot>['ctx']; dev:
   const hit = (tok: string) => (m: string, p: string, b?: unknown) => fetch(base + p, { method: m, headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) })
   try { return await fn({ ctx, dev: hit('dev-token'), own: hit(ensureToken(root)), base, token: ensureToken(root) }) } finally { server.close(); cleanup() }
 }
+
+test('claude-code import and search read the owner\'s private transcripts: a paired device is refused on every one, the owner is not', async () => {
+  await withServer(async ({ dev, own }) => {
+    for (const p of ['/api/claude-code/import?repo=x', '/api/claude-code/import/transcript?engine=claude-code&id=11111111-aaaa-4bbb-8ccc-000000000001', '/api/claude-code/search?q=x']) {
+      assert.equal((await dev('GET', p)).status, 403, p)
+      assert.notEqual((await own('GET', p)).status, 403, p)
+    }
+  })
+})
 
 test('settings: a device cannot flip allowUnsignedPlugins, pluginCatalog, allowWebhooks or agentBox; the owner can; theme and the whole page back still work', async () => {
   await withServer(async ({ ctx, dev, own }) => {
