@@ -5,11 +5,12 @@ import { webLabel } from '../../../shared/webUrl'
 import { api } from '../api'
 import { useApp } from '../context'
 import { Avatar, Button } from '../ui'
-import { addBotWeb, botWebLayer, clearBotWebPresence, setBotWebPrompt, botWebSlot, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
 import { feedSend, useBrowserFeed } from '../lib/browserFeed'
 import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
+import { noteOwnerInput, useOwnerDriving } from '../lib/ownerDriving'
 import { openWebBeside } from '../lib/webTab'
 import './botweb.css'
 
@@ -59,8 +60,8 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     {createElement('webview', {
       ref: wv, partition: botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
       style: box ? { ...box } : { ...OFF },
-      // view-only unless the owner took over: no pointer, no focus (inert) so a stray click or Tab never reaches the Bot's page
-      ...(box && mine ? {} : { inert: '' }),
+      // Parked pages are inert (an invisible full-size page must not catch clicks). A shown page takes the owner's pointer and keys always: using it pauses the Bot (server soft hold).
+      ...(box ? {} : { inert: '' }),
     })}
     {box && <Overlay e={e} box={box} />}
   </>
@@ -70,7 +71,7 @@ const RING_MS = 2200
 /** What the Bot is doing on its page, drawn above the webview (the page is a separate surface, so this lives in the same layer): a Bot-colored ring on the element it acts on, one short caption, and the hint while you only watch. */
 function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number; width: number; height: number } }) {
   const { agents } = useApp()
-  const { acts, hover, held, down, prompt } = useBotWeb()
+  const { acts, held, down } = useBotWeb()
   const full = useStage().full
   const { state } = useBrowserFeed(e.agentId, true)
   const bot = agents.find((a) => a.id === e.agentId)
@@ -79,26 +80,19 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
   useEffect(() => { if (!act) return; const t = setTimeout(() => tick((n) => n + 1), Math.max(0, RING_MS - (Date.now() - act.at)) + 20); return () => clearTimeout(t) }, [act])
   const lit = !!state?.desktop && e.wc !== undefined && `t${e.wc}` === state.tabId // the tab the Bot last acted on
   const mine = !!held[e.key]
+  const you = useOwnerDriving(e.wc)
   const tab = e.wc !== undefined ? `t${e.wc}` : undefined
   const working = bot?.status === 'working' || bot?.status === 'thinking'
   const fresh = !!act && Date.now() - act.at < RING_MS
   const step = state?.steps.find((s) => s.state === 'current')
   // The action's own step names its target ("Clicking Add to cart"); a read after it must not hide that while the ring is up.
   const acting = fresh && act ? [...(state?.steps ?? [])].reverse().find((s) => (act.kind === 'click' ? /^Clicked /.test(s.text) : /^Typing/.test(s.text))) : undefined
-  const driving = lit && !mine && working && !down // presence: cursor, edge and pill while the Bot acts here and the relay is up
-  const caption = !down && lit && !mine && (fresh || working) ? (acting ? presentTense(acting.text) : step ? presentTense(step.text) : act ? act.caption : '') : ''
+  const driving = lit && !mine && working && !down && !you // presence: cursor, edge and pill while the Bot acts here and the relay is up
+  const caption = !down && lit && !mine && !you && (fresh || working) ? (acting ? presentTense(acting.text) : step ? presentTense(step.text) : act ? act.caption : '') : ''
   const rect = !down && lit && !mine && fresh && act ? { x: Math.max(0, act.rect.x - 2), y: Math.max(0, act.rect.y - 2), w: Math.min(box.width, act.rect.w + 4), h: Math.min(box.height, act.rect.h + 4) } : null
-  const hint = !!hover[e.key] && !mine && !!state?.desktop
-  const ask = prompt[e.key]
-  const takeOver = () => { setBotWebPrompt(e.key, null); feedSend(e.agentId, { t: 'control', on: true, ...(tab ? { tab } : {}) }) }
-  useEffect(() => { if (ask && !driving) setBotWebPrompt(e.key, null) }, [ask, driving, e.key]) // the Bot stopped or you took over: the prompt has nothing left to say
-  useEffect(() => {
-    if (!ask) return
-    const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.stopPropagation(); setBotWebPrompt(e.key, null) } }
-    document.addEventListener('keydown', k, true)
-    return () => document.removeEventListener('keydown', k, true)
-  }, [ask, e.key])
-  if (!caption && !rect && !hint && !driving) return null
+  const takeOver = () => { feedSend(e.agentId, { t: 'control', on: true, ...(tab ? { tab } : {}) }) }
+  const paused = you && lit && !mine && working && !down // you are on the page the Bot was acting on: it waits
+  if (!caption && !rect && !driving && !(paused && full)) return null
   const below = rect ? rect.y + rect.h + 40 < box.height : true
   const cap: CSSProperties = rect
     ? { left: Math.min(Math.max(0, rect.x), Math.max(0, box.width - 240)), top: below ? rect.y + rect.h + 8 : Math.max(0, rect.y - 32) }
@@ -115,17 +109,12 @@ function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number;
         {bot && <span className="bw-cursor-face"><Avatar agent={bot} size={12} /></span>}
       </div>}
       {caption && <div className="bw-cap" data-testid="act-caption" aria-hidden="true" style={cap}><span className="bw-cap-dot" />{caption}</div>}
-      {hint && !(driving && full) && <div className="bw-hint">You&apos;re watching. Take over to click.</div>}
+      {paused && full && <div className="bw-pill quiet" data-testid="you-driving" role="status">You&apos;re driving. {name} is paused.</div>}
       {driving && full && <div className="bw-pill" data-testid="stop-pill" role="group" aria-label={`${name} is driving`}>
         {bot && <Avatar agent={bot} size={16} />}
         <span className="bw-pill-t">{name} is driving</span>
         <Button size="sm" variant="secondary" onClick={takeOver}>Take over</Button>
         <Button size="sm" variant="secondary" aria-label={`Stop ${name}`} onClick={() => { api.interrupt(e.agentId).catch(() => {}) }}>Stop</Button>
-      </div>}
-      {ask && driving && <div className="bw-take" data-testid="take-over-prompt" role="group" aria-label={`${name} is driving`} style={{ left: Math.min(Math.max(0, ask.x), Math.max(0, box.width - 280)), top: Math.min(Math.max(0, ask.y), Math.max(0, box.height - 56)) }}>
-        <span className="bw-take-t">{name} is driving.</span>
-        <Button size="sm" variant="primary" autoFocus onClick={takeOver}>Take over</Button>
-        <Button size="sm" variant="ghost" onClick={() => setBotWebPrompt(e.key, null)}>Keep watching</Button>
       </div>}
     </div>
   )
@@ -163,6 +152,7 @@ export function BotWebHost() {
       d.onReveal((m) => stageDispatch({ t: 'focus', id: itemId('botweb', m.key) })),
       d.onAct((m) => setBotWebAct(m.key, m)),
       d.onRelayClosed(() => clearBotWebPresence()),
+      d.onOwnerInput((m) => noteOwnerInput(m.guestId)),
       d.onOpenOwner((m) => openWebBeside(m.agentId, m.url)), // a Bot handed its page back: it opens as the owner's tab
     ]
     return () => offs.forEach((f) => f())
