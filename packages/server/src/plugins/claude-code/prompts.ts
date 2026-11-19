@@ -149,6 +149,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  * vault). Deletes, host actions and tainted outbound calls are waived. WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
+  if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
   if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input) || outsideSandbox(input)) return false
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, input, rec.privateHome, rec.cwd) })
 }
@@ -321,7 +322,7 @@ async function relay(ctx: Ctx, rec: Rec, entryId: string, toolName: string, deci
   if (rec.waiting?.entryId === entryId) { delete rec.waiting; save(ctx, rec, true) }
   audit(ctx, rec, toolName, decision, 'owner', why, why === 'answered after a restart' ? { restart: true } : {})
   if (liveRec(ctx, rec.id)) return steer(ctx, rec.id, prompt, 'now', undefined, undefined, { from: 'system' })
-  const r = await resume(ctx, rec.id, prompt)
+  const r = await resume(ctx, rec.id, prompt, undefined, undefined, { from: 'system' })
   if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Answer again once memory is free.`)
 }
 

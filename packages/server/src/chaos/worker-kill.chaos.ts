@@ -91,7 +91,7 @@ test('headless SDK: the subprocess dying mid-stream fails the session; a clean e
     await waitFor(() => x.get(b.id).state === 'failed')
     assert.match(x.get(b.id).error ?? '', /ended unexpectedly/)
 
-    await resume(x.ctx, a.id, 'carry on')
+    await resume(x.ctx, a.id, 'carry on', undefined, undefined, { from: 'owner' })
     await waitFor(() => x.get(a.id).live === true && x.get(a.id).state === 'running')
     await stop(x.ctx, a.id)
     assert.equal(x.get(a.id).state, 'stopped')
