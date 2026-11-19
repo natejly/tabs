@@ -10,20 +10,17 @@ import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
 import { pickModel, type Listed } from './models.js'
 import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
+import { PROFILE, profileConfig } from './profile.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
 
-/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. `workspace-write`: an approved command stays in the sandbox (the session folder, plus /tmp and $TMPDIR, no network) UNLESS Codex asked to leave it: see perm.ts `outsideSandbox`, which makes that its own card. Never `never`, never full access. */
+/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
 /** Codex's MCP tool approval arrives as a question with this id prefix. */
 const MCP_APPROVAL = 'mcp_tool_call_approval'
 /** What a free-text question's two card options say; picking one as it is means no answer. */
 const STOCK = ['No preference', 'Decide for me']
 export const APPROVAL_POLICY = 'untrusted'
-export const SANDBOX = 'workspace-write'
-/**
- * Per thread, start and resume: /tmp is not a writable root (the sandbox keeps $TMPDIR, which is a private per-session folder, see below). A shared $TMPDIR held a compile cache
- * (tsx) that code later ran from with full rights, so a sandboxed write there was a way out.
- */
-export const THREAD_CONFIG = { sandbox_workspace_write: { exclude_slash_tmp: true } }
+/** The profile is not confirmed (no `activePermissionProfile`): nothing starts. */
+export const PROFILE_REFUSED = 'Boathouse did not start Codex: it did not confirm the Boathouse file-access profile (Codex answered without it, so a command it runs could reach any file). Update Codex (`brew upgrade codex`) and start the session again.'
 export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
 
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
@@ -45,7 +42,7 @@ export const deps = { resolve: resolveCodex, start: startServer }
 /**
  * The Codex engine as an SDK-shaped query: one `codex app-server` per session, its notifications turned into the messages the runner already reads.
  * Every approval Codex asks for goes to `options.canUseTool` (the gate); nothing is answered any other way. Codex runs with `approvalPolicy: untrusted`
- * in a workspace-write sandbox (see APPROVAL_POLICY): Skip permissions is the gate's to apply, never a Codex flag.
+ * under the `boathouse` permission profile (see APPROVAL_POLICY, profile.ts): Skip permissions is the gate's to apply, never a Codex flag.
  */
 export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query {
   const out = new Chan<SDKMessage>()
@@ -64,6 +61,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let turnAt = Date.now()
   let lastText = ''
   let interrupting = false
+  let profileOk = false // set only once Codex's own answer named the profile; until then every approval is treated as unsandboxed
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
@@ -87,7 +85,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   async function allowAll(calls: GateCall[], id: string, reqId?: number | string): Promise<boolean> {
     const key = JSON.stringify(calls)
     if (approved.get(id) === key) return true
-    for (const g of calls) if ((await gate(g, id, reqId)).behavior !== 'allow') return false
+    // No confirmed profile = a command would run unsandboxed: the call is marked like an outside-the-sandbox one, which Skip, the quick check, allow lists and rules never approve.
+    for (const g of calls) if ((await gate(profileOk ? g : { ...g, input: { ...g.input, _outsideSandbox: 'unverified' } }, id, reqId)).behavior !== 'allow') return false
     if (closed) return false
     approved.set(id, key)
     return true
@@ -237,16 +236,17 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         cursor = page.nextCursor
       }
     }
-    const start = async (): Promise<{ thread: { id: string } }> => {
-      const tc = { ...THREAD_CONFIG, ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
-      const base = { cwd, approvalPolicy: APPROVAL_POLICY, sandbox: SANDBOX, config: tc, ...(pick.model ? { model: pick.model } : {}) }
+    type Started = { thread: { id: string }; activePermissionProfile?: { id?: string } | null }
+    const start = async (): Promise<Started> => {
+      const tc = { ...profileConfig(ctx.cfg.dataRoot), ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
+      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
       return options.resume
-        ? await rpc!.request<{ thread: { id: string } }>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
-        : await rpc!.request<{ thread: { id: string } }>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
+        ? await rpc!.request<Started>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
+        : await rpc!.request<Started>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
     }
-    let t: { thread: { id: string } } | undefined
+    let t: Started | undefined
     for (let n = 0; !t; n++) {
       try { t = await start() } catch (e) {
         const bad = /mcp_servers\.([\w.-]+)/.exec(errMsg(e))?.[1]
@@ -254,6 +254,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         off = off.filter((x) => x !== bad)
       }
     }
+    if (t.activePermissionProfile?.id !== PROFILE) throw new Error(PROFILE_REFUSED) // never fall back to a legacy sandbox mode
+    profileOk = true
     tid = t.thread.id
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
