@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { engineLabel, type CodeWaiting } from '@boathouse/protocol'
+import { engineLabel, type Autonomy, type CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, mergeHit, ownerTexts, repoDeleteHit, skipFloor } from '../../gateapi.js'
 import { FORGE_VALUE_FLAGS } from '../../destructive.js'
@@ -16,6 +16,7 @@ import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInpu
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
 import { isBrowserCall } from './browsermcp.js'
+import { modeLevel, ownerWords, skipBlocked } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
@@ -90,7 +91,9 @@ const push = (ctx: Ctx, rec: Rec, title: string, message: string, click: string,
   }).catch(() => {})
 
 type Qs = { question?: string; options?: { label?: string }[]; multiSelect?: boolean }[]
-const autoOn = (ctx: Ctx): boolean => config(ctx).permissions.agentDecides && ctx.settings.get().autonomy !== 'careful'
+/** The level a session runs at: the mode the owner picked when they started it (New tab), else the global one. */
+const levelOf = (ctx: Ctx, rec: Rec): Autonomy => modeLevel(rec) ?? ctx.settings.get().autonomy
+const autoOn = (ctx: Ctx, level: Autonomy = ctx.settings.get().autonomy): boolean => config(ctx).permissions.agentDecides && level !== 'careful'
 // ---- AskUserQuestion: a durable card, answered from chat, the session view, or iOS ----
 interface QData extends Questions { sessionId: string; resume?: { toolName: string; title: string; key?: string }; /** The Bot answered for the owner: the card stays so they can override (answer) or Keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
 type Reply = { answers: string[] } | { dismissed: true }
@@ -151,7 +154,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
-  if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input) || outsideSandbox(input)) return false
+  if (rec.source !== 'user' || skipBlocked(rec) || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input) || outsideSandbox(input)) return false
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
@@ -215,7 +218,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (!plan && skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
-  const level = ctx.settings.get().autonomy
+  const level = levelOf(ctx, rec)
   const never = risky || toolName.startsWith('mcp__') // MCP tools are unknown
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
     || (!!rec.tainted && outbound(pi)) || leak
@@ -229,7 +232,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
   // E2: shell and network calls get the same classifier as Approvals before the agent may auto-allow them; unsure or no key = the owner's card.
-  const screened = !plan && autoOn(ctx) && ( !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
+  const screened = !plan && autoOn(ctx, level) && ( !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: rec.origin === 'user' ? ownerWords(ctx, rec) : ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
   if (screened) {
     const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))
     if (rule.r === 'allow' && !noAuto && !risky && !plan) return done('rule', rule.why)
@@ -265,7 +268,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
-    ...(plan ? { skip: false } : {}), // the Bot's Skip never accepts a plan
+    ...(plan || skipBlocked(rec) ? { skip: false } : {}), // the Bot's Skip never accepts a plan
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source,
     onAsk: (approvalId) => {
