@@ -38,6 +38,7 @@ test('the card’s Open shows the session as a watch-only tab; Take over lets ty
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await page.locator('.wg').filter({ hasText: 'refactor' }).getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.getByTestId('code-session')).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Terminal view is Dev mode only
   await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
   const head = page.getByTestId('code-session')
   const tab = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')

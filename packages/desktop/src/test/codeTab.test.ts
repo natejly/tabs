@@ -12,19 +12,20 @@ test('control: legacy record is the Bot driving; owner hold offers a hand back t
   const v = controlView(s({ control: { holder: 'owner', since: 2 } }), name)
   assert.equal(v.label, "You're driving"); assert.equal(v.actionLabel, 'Hand to Kite'); assert.equal(v.action, 'give')
 })
-test('rows: results fold into calls, text merges, edits and commands are named', () => {
+test('rows: results fold into calls, each text event is its own row, edits and commands are named', () => {
   const ev = [
-    { seq: 1, at: 1, kind: 'text', text: 'Hel' }, { seq: 2, at: 1, kind: 'text', text: 'lo' },
+    { seq: 1, at: 1, kind: 'text', text: 'First reply.' }, { seq: 2, at: 1, kind: 'text', text: 'Second reply.' },
     { seq: 3, at: 1, kind: 'tool_use', id: 'a', name: 'Bash', input: { command: 'pnpm test' } },
     { seq: 4, at: 1, kind: 'tool_result', toolUseId: 'a', tail: 'boom', isError: true },
     { seq: 5, at: 1, kind: 'tool_use', id: 'b', name: 'Edit', input: { file_path: 'src/a.ts' } },
     { seq: 6, at: 1, kind: 'status', state: 'running' },
   ] as CodeEvent[]
   const rows = buildRows(ev)
-  assert.equal(rows.length, 3)
-  assert.deepEqual(rows[0], { kind: 'text', seq: 1, text: 'Hello' })
-  assert.equal(rows[1]!.kind === 'tool' && rows[1]!.status, 'error')
-  assert.equal(rows[2]!.kind === 'tool' && rows[2]!.file, 'src/a.ts')
+  assert.equal(rows.length, 4)
+  assert.deepEqual(rows[0], { kind: 'text', seq: 1, text: 'First reply.' })
+  assert.deepEqual(rows[1], { kind: 'text', seq: 2, text: 'Second reply.' })
+  assert.equal(rows[2]!.kind === 'tool' && rows[2]!.status, 'error')
+  assert.equal(rows[3]!.kind === 'tool' && rows[3]!.file, 'src/a.ts')
 })
 test('phase, ask enforcement and queue', () => {
   assert.equal(phaseOf(s({ state: 'waiting' })), 'needs_you')
@@ -92,4 +93,11 @@ test('who sent a message is the server\'s `from`: only from=owner is a bubble; a
 test('clean: tag characters, Hangul fillers, separators and soft hyphens are shown too', () => {
   for (const c of ['\u00AD', '\u115F', '\u1160', '\u3164', '\uFFA0', '\u2028', '\u2029', '\u{E0041}', '\u{E007F}']) assert.match(visible(`a${c}b`), /^a‹U\+[0-9A-F]{4,5}›b$/, c.codePointAt(0)!.toString(16))
   assert.equal(visible('plain 日本語 👍🏽'), 'plain 日本語 👍🏽')
+})
+
+import { phaseChip } from '../renderer/src/plugins/claude-code/cardModel'
+test('chip: an idle live session is Idle, not Starting; Starting only while running with no step', () => {
+  assert.equal(phaseChip('running', undefined, 'idle').label, 'Idle')
+  assert.equal(phaseChip('running', undefined, 'running').label, 'Starting')
+  assert.equal(phaseChip('running', 'Thinking', 'running').label, 'Running')
 })

@@ -103,7 +103,7 @@ test('panels: empty', async ({ page, env }, info) => {
   await expect(tab.locator('.ct-title')).toBeVisible()
   await shot(page, 'tab-empty', info)
 })
-test('panels: diff and terminal beside the tab, chat card', async ({ page, env }, info) => {
+test('panels: diff beside the tab (no Terminal button), chat card', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   const { tab } = await boot(page, env, { holder: 'owner' })
@@ -112,10 +112,7 @@ test('panels: diff and terminal beside the tab, chat card', async ({ page, env }
   await expect(page.getByTestId('code-view-diff')).toContainText('src/greeting.ts', { timeout: 10_000 })
   await page.waitForTimeout(400)
   await shot(page, 'diff', info)
-  await tab.getByRole('button', { name: 'Terminal', exact: true }).click()
-  await expect(page.getByTestId('code-term-view')).toBeVisible()
-  await page.waitForTimeout(900)
-  await shot(page, 'terminal', info)
+  await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0) // rendered only: the terminal is a Dev mode tool
   await showChat(page)
   await page.waitForTimeout(300)
   await shot(page, 'chat-card', info)
