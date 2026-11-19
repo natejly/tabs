@@ -611,7 +611,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   live.activeAt = clock.now()
   livesOf(ctx).set(s.id, live)
   termRegister(ctx, {
-    id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
+    id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id), canWrite: () => ownerHolds(s),
     seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
     ...(live.pty ? { write: (d: string) => live.pty!.write(d), resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })

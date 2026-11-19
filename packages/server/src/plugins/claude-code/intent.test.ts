@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readIntent } from './intent.js'
 
-const r = (i: Record<string, string>, on: 'claude-code' | 'opencode' | 'codex' = 'claude-code') => readIntent(i, on)
+const r = (i: Record<string, string>, on: 'claude-code' | 'opencode' | 'codex' | 'cursor' = 'claude-code') => readIntent(i, on)
 
 test('engine words: names, spellings and brands map; an unknown word is a note, never an error', () => {
-  for (const [w, id] of [['codex', 'codex'], ['Use Codex', 'codex'], ['OpenAI', 'codex'], ['chatgpt', 'codex'], ['opencode', 'opencode'], ['open code', 'opencode'], ['claude', 'claude-code'], ['Claude Code', 'claude-code']] as const) assert.equal(r({ engine: w }).engine, id, w)
+  for (const [w, id] of [['codex', 'codex'], ['Use Codex', 'codex'], ['OpenAI', 'codex'], ['chatgpt', 'codex'], ['cursor', 'cursor'], ['Use Cursor', 'cursor'], ['cursor agent', 'cursor'], ['opencode', 'opencode'], ['open code', 'opencode'], ['claude', 'claude-code'], ['Claude Code', 'claude-code']] as const) assert.equal(r({ engine: w }).engine, id, w)
   for (const w of ['default', 'whatever', '']) assert.deepEqual([r({ engine: w }).engine, r({ engine: w }).notes], [undefined, []], w)
-  const u = r({ engine: 'cursor' })
+  const u = r({ engine: 'windsurf' })
   assert.equal(u.engine, undefined)
-  assert.match(u.notes[0]!, /did not know the engine "cursor".*uses the default/)
+  assert.match(u.notes[0]!, /did not know the engine "windsurf".*uses the default/)
 })
 
 test('effort words: levels, phrases, and the default; Claude Code only', () => {
@@ -18,6 +18,7 @@ test('effort words: levels, phrases, and the default; Claude Code only', () => {
   assert.match(r({ effort: 'sideways' }).notes[0]!, /did not know the effort "sideways"/)
   assert.deepEqual([r({ effort: 'high' }, 'codex').effort, r({ effort: 'high', engine: 'opencode' }).effort], [undefined, undefined])
   assert.match(r({ effort: 'high' }, 'codex').notes[0]!, /Codex has no effort setting/)
+  assert.match(r({ effort: 'high', engine: 'cursor' }).notes[0]!, /Cursor has no effort setting/)
 })
 
 test('model words: aliases and ids pass, another engine\'s ids pass, a Claude alias on another engine and junk are notes', () => {

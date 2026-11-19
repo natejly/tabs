@@ -60,6 +60,9 @@ export function codexVersion(bin: string, env: Record<string, string | undefined
   })
 }
 
+/** Codex 0.164 feature switches (`--disable`): the plugin-provided tools (computer use among them), the connector apps and hook scripts of the owner's setup. */
+export const ISOLATE = ['--disable', 'plugins', '--disable', 'apps', '--disable', 'hooks']
+
 export interface Server { pid: number; proc: ChildProcess; /** Resolves when the process has exited. */ exited: Promise<number | null>; kill(): void; write(line: string): void; onLine(f: (l: string) => void): void }
 const live = new Set<Server>()
 process.on('exit', () => { for (const s of live) killGroup(s.pid) })
@@ -68,8 +71,11 @@ process.on('exit', () => { for (const s of live) killGroup(s.pid) })
  * `codex app-server` on stdio (newline-delimited JSON-RPC), in its own process group. Analytics and the update check are off; the repo's and the owner's approval and sandbox
  * settings are overridden per thread (query.ts), never by a flag here. There is no `--dangerously-bypass-approvals-and-sandbox` anywhere.
  */
-export function startServer(bin: string, cwd: string, env: Record<string, string | undefined>, o: { onStderr?: (d: string) => void } = {}): Server {
-  const proc = spawn(bin, ['app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false'], { cwd, env: codexEnv(env), detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+export function startServer(bin: string, cwd: string, env: Record<string, string | undefined>, o: { onStderr?: (d: string) => void; isolate?: boolean; tmpdir?: string } = {}): Server {
+  // isolate: none of the owner's Codex plugins, apps (connectors) or hooks load. Their MCP servers are switched off per thread (query.ts), by name.
+  const e = codexEnv(env)
+  if (o.tmpdir) e.TMPDIR = o.tmpdir
+  const proc = spawn(bin, [...(o.isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false'], { cwd, env: e, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const pid = proc.pid
   if (!pid) throw new Error('Codex did not start')
   const exited = new Promise<number | null>((r) => proc.once('exit', (code) => r(code)))
