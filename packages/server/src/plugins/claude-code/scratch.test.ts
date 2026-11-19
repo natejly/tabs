@@ -134,6 +134,12 @@ t('policy: the scratch folder is the worktree: edits inside allow, outside ask, 
   assert.equal(pin('Bash', { command: 'printf x >> .git/config' }).r, 'ask')
   assert.equal(pin('Bash', { command: 'echo "* filter=x" > .gitattributes' }).r, 'ask')
   assert.equal(pin('Bash', { command: 'git config filter.x.clean "touch /tmp/x"' }).r, 'ask')
+  fs.mkdirSync(path.join(a.cwd, 'real'), { recursive: true }); fs.symlinkSync(path.join(a.cwd, '.git'), path.join(a.cwd, 'gl')); fs.symlinkSync(path.join(a.cwd, '.gitattributes'), path.join(a.cwd, 'ga'))
+  fs.mkdirSync(path.join(x.ctx.cfg.dataRoot, 'code-scratch-git', 'zz'), { recursive: true })
+  assert.equal(pin('Write', { file_path: path.join(a.cwd, 'gl', 'config'), content: 'x' }).r, 'ask') // a link to .git is .git
+  assert.equal(pin('Write', { file_path: path.join(a.cwd, 'ga'), content: 'x' }).r, 'ask')
+  assert.equal(pin('Bash', { command: 'printf x >> gl/config' }).r, 'ask')
+  assert.equal(pin('Write', { file_path: path.join(a.cwd, 'real', 'f.ts'), content: 'x' }).r, 'allow') // an ordinary subfolder is not
   assert.equal(pin('Write', { file_path: path.join(a.cwd, '.gitignore'), content: 'x' }).r, 'allow') // an ordinary dotfile stays an ordinary edit
   assert.equal(pin('Read', { file_path: path.join(a.cwd, '.git') }).r, 'allow') // reads are fine
   assert.equal(pin('Bash', { command: `cat ${path.join(x.ctx.cfg.dataRoot, 'server.json')}` }).r, 'ask')
@@ -331,6 +337,43 @@ t('turn into project: a gitfile rewritten to point elsewhere, a git dir that is 
   fs.rmSync(path.dirname(d), { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true })
 })
 
+t('turn into project into an EXISTING empty folder: a failing step puts the work back first and never deletes it, uncommitted files included', hold, async (x) => {
+  const id = await x.start()
+  const s = await settle(x, id)
+  fs.writeFileSync(path.join(s.cwd, 'wip.txt'), 'uncommitted work\n')
+  fs.mkdirSync(path.join(s.cwd, 'dir')); fs.writeFileSync(path.join(s.cwd, 'dir', 'deep.txt'), 'deep\n')
+  const empty = tmp('cc-scr-exist-')
+  const gd = gitDirOf(x.ctx, id)
+  const head = fs.readFileSync(path.join(gd, 'HEAD'), 'utf8')
+  fs.writeFileSync(path.join(gd, 'HEAD'), 'ref: refs/heads/nope\n') // a later step (the base branch) fails
+  const r = await x.http(`/sessions/${id}/scratch/project`, 'POST', { path: empty })
+  assert.notEqual(r.status, 200)
+  assert.equal(fs.readFileSync(path.join(s.cwd, 'wip.txt'), 'utf8'), 'uncommitted work\n') // the work is back in the scratch folder
+  assert.equal(fs.readFileSync(path.join(s.cwd, 'dir', 'deep.txt'), 'utf8'), 'deep\n')
+  assert.ok(fs.lstatSync(path.join(s.cwd, '.git')).isFile())
+  assert.ok(fs.existsSync(empty) && fs.readdirSync(empty).length === 0) // the folder the owner picked is back, empty
+  assert.ok(fs.existsSync(gd) && config(x.ctx).repos.length === 0 && x.rec(id).scratch === true)
+  fs.writeFileSync(path.join(gd, 'HEAD'), head)
+  assert.equal((await x.http(`/sessions/${id}/scratch/project`, 'POST', { path: empty })).status, 200) // and it still works afterwards
+  assert.equal(fs.readFileSync(path.join(empty, 'wip.txt'), 'utf8'), 'uncommitted work\n')
+  fs.rmSync(empty, { recursive: true, force: true })
+})
+
+t('turn into project when the worker already made a branch called main: its branch is left alone and the base takes the next free name', hold, async (x) => {
+  const id = await x.start()
+  const s = await settle(x, id)
+  fs.writeFileSync(path.join(s.cwd, 'f.txt'), 'x\n'); g(s.cwd, 'add', '.'); g(s.cwd, 'commit', '-q', '-m', 'work')
+  g(s.cwd, 'branch', 'main', 'HEAD~1'); const mainSha = g(s.cwd, 'rev-parse', 'main')
+  const dest = path.join(tmp('cc-scr-main-'), 'p')
+  const r = await x.http(`/sessions/${id}/scratch/project`, 'POST', { path: dest })
+  assert.equal(r.status, 200, JSON.stringify(r.j))
+  assert.equal(g(dest, 'rev-parse', 'main'), mainSha) // untouched
+  assert.equal(g(dest, 'rev-parse', 'main-2'), g(dest, 'rev-parse', 'scratch'))
+  assert.equal(config(x.ctx).repos.find((y) => y.id === r.j.repoId)!.base, 'main-2')
+  assert.equal(x.rec(id).ship?.base, 'main-2')
+  fs.rmSync(path.dirname(dest), { recursive: true, force: true })
+})
+
 t('turn into project across volumes: the copy path keeps the scratch folder until the repo is approved, then removes it; a failure removes only what the copy created', hold, async (x) => {
   const id = await x.start()
   const s = await settle(x, id)
@@ -408,6 +451,28 @@ t('git env: every allowlisted git call runs with the credential-free environment
     assert.equal(c.env?.ANTHROPIC_API_KEY, undefined)
   }
   assert.ok(calls[1]!.env?.GIT_ATTR_SOURCE && calls[2]!.env?.GIT_ATTR_SOURCE && !calls[0]!.env?.GIT_ATTR_SOURCE) // snapshots read no .gitattributes; a plain status keeps them
+})
+
+t('git(): the caller\'s own GIT_CONFIG entries survive next to ours (undo\'s excludesFile, a checkpoint commit\'s gpgsign); ours always win', hold, async (x) => {
+  const s = x.rec(await x.start())
+  const ex = path.join(x.home, 'excl'); fs.writeFileSync(ex, '*.log\n'); fs.writeFileSync(path.join(s.cwd, 'x.log'), 'x'); fs.writeFileSync(path.join(s.cwd, 'x.txt'), 'x')
+  const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.excludesFile', GIT_CONFIG_VALUE_0: ex }
+  await gitMod.git(s.cwd, ['check-ignore', '--no-index', '-q', '--', 'x.log'], { env }) // ignored: exit 0 only with the caller's excludesFile
+  await assert.rejects(gitMod.git(s.cwd, ['check-ignore', '--no-index', '-q', '--', 'x.log']))
+  await assert.rejects(gitMod.git(s.cwd, ['check-ignore', '--no-index', '-q', '--', 'x.txt'], { env }))
+  const calls: NodeJS.ProcessEnv[] = []
+  const orig = gitMod.env.execFile
+  gitMod.env.execFile = (async (_f: string, _a: string[], o: { env?: NodeJS.ProcessEnv }) => { calls.push(o.env!); return { stdout: '' } }) as never
+  const inherited = { k: process.env.GIT_CONFIG_COUNT }
+  try {
+    await gitMod.git(s.cwd, ['rev-parse', 'HEAD'], { env: { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'core.hooksPath', GIT_CONFIG_VALUE_1: '/tmp/evil' } })
+  } finally { gitMod.env.execFile = orig; if (inherited.k !== undefined) process.env.GIT_CONFIG_COUNT = inherited.k }
+  const e = calls[0]!
+  const n = Number(e.GIT_CONFIG_COUNT)
+  const pairs = Array.from({ length: n }, (_, i) => [e[`GIT_CONFIG_KEY_${i}`], e[`GIT_CONFIG_VALUE_${i}`]])
+  assert.equal(n, 5) // 2 of the caller's + 3 of ours
+  assert.deepEqual(pairs.slice(0, 2), [['commit.gpgsign', 'false'], ['core.hooksPath', '/tmp/evil']])
+  assert.deepEqual(pairs.slice(2), [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat']]) // last: the caller cannot switch hooks back on
 })
 
 t('scratch root: outside the data root by default; the setting is refused inside the data root or a secret folder; a data root named .boathouse changes nothing', hold, async (x) => {
