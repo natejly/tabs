@@ -135,14 +135,49 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   await expect(sheet).toHaveCount(0)
   // the page is now the Bot's, in place: no new tab; the owner's same tab shows "Bot 05 is driving" with Take back
   // 900px: a hand-off brings the Bot's chat back first (the Stage had the window), so open the Stage again to see the tab
+  await page.waitForTimeout(1000) // the chat has followed the page and the Stage has settled
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
   await expect(page.locator('.bs-tab[data-kind="browser"]')).toHaveCount(0)
+  // The page belongs to the Bot that drives it (per-Bot tab sets) and the chat followed it: the tab is in the strip, in front, and its banner and Take back are reachable (not in a hidden, inert item).
+  await expect(page.locator('.top-rail').getByText('Bot 05', { exact: true }).first()).toBeVisible() // the chat follows the page to the Bot that drives it
+  await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
+  await expect(page.locator('.top-rail .bs-tab.on[data-kind="web"]')).toHaveCount(1)
+  await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)')).toHaveCount(1)
   const banner = page.locator('.wtb-drive')
   await expect(banner).toContainText('Bot 05 is driving')
+  await expect(banner.getByRole('button', { name: 'Take back' })).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-driving-${theme}.png` })
+  // per-Bot tab sets still hold: another Bot's view does not list this page, and Bot 05's view brings it back
+  const other = page.locator(`.rail .rail-bot:not([data-id="${target.id}"])`).first()
+  await other.click()
+  await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(0)
+  await row.click()
+  await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
+  await expect(banner).toContainText('Bot 05 is driving')
   await banner.getByRole('button', { name: 'Take back' }).click()
   await expect(banner).toHaveCount(0) // the page is yours again
+  await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
   await expect(page.locator('.web-view').first()).not.toHaveAttribute('inert', '')
+})
+
+test('hand-off from the toolbar to the Bot that is open: the page stays in the strip with the driving banner and a reachable Take back', async ({ page, env }) => {
+  test.setTimeout(90_000)
+  await openPage(page)
+  await call(env, 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
+  const wtb = page.locator('.wtb')
+  await wtb.locator('.wtb-agent').click()
+  await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
+  const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole('button', { name: 'Hand off' }).click()
+  await expect(sheet).toHaveCount(0)
+  await page.waitForTimeout(1000)
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
+  await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
+  const banner = page.locator('.wtb-drive')
+  await expect(banner).toContainText('is driving')
+  await banner.getByRole('button', { name: 'Take back' }).click()
+  await expect(banner).toHaveCount(0)
 })
 
 test('needs-you: the switcher shows the Bot\'s face with an amber dot, and a toast at the Stage\'s bottom-left says what it needs; Open goes there', async ({ page, env, theme, size: vp }) => {
