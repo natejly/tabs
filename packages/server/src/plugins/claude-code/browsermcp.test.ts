@@ -14,7 +14,7 @@ import { claudeArgs } from './interactive.js'
 import { Gate, init, installFake, newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
 import { hookDecision } from './policy.js'
-import { liveRec, startSession, stop } from './runner.js'
+import { liveRec, resume, startSession, stop } from './runner.js'
 import { events, sessions, type Rec } from './store.js'
 
 const OK = 'http://allowed.example/' // an allowed site (its name resolves to a public address through the stub below)
@@ -138,6 +138,21 @@ test('auth: no bearer, a wrong bearer, another session\'s bearer and a call afte
     assert.equal(after.isError, true)
     assert.notEqual(await post(a.url, a.headers.Authorization), 200)
     assert.ok(!x.log.some((l) => l.startsWith('Page.navigate')), 'nothing ran after the session ended')
+  } finally { await x.done() }
+})
+
+test('resume: a stopped session\'s resume gets a new host and bearer; the old bearer presented to the new host is refused (every engine reads these per start)', async () => {
+  const x = await rig(1)
+  try {
+    const old = x.server(0)!
+    await stop(x.ctx, x.ids[0]!)
+    await waitFor(() => !liveRec(x.ctx, x.ids[0]!))
+    await resume(x.ctx, x.ids[0]!, 'again', undefined, undefined, { from: 'owner' })
+    const now = x.server(1)!
+    assert.notEqual(now.headers.Authorization, old.headers.Authorization)
+    const post = (url: string, auth: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: auth }, body: '{}' }).then((r) => r.status, () => 0)
+    assert.equal(await post(now.url, old.headers.Authorization!), 401, 'the old bearer does not open the new host')
+    assert.notEqual(await post(now.url, now.headers.Authorization!), 401)
   } finally { await x.done() }
 })
 
