@@ -5,10 +5,12 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 
-// ⌘T > Coding session: pick project, engine, model and mode, type, Enter: the New tab becomes the coding tab with the first message. Fake provider (no real claude, codex or model); engines are listed from a
+// Sessions panel composer (moved from the New tab, feat/sessions-tab-composer): pick project, engine, model and mode, type, Enter: the session's coding tab opens with the first message. Fake provider (no real claude, codex or model); engines are listed from a
 // stub of GET /api/claude-code/engines (the unit tests cover the real readiness), the start itself is the real owner-only POST against the throwaway server and temp git repos.
 test.use({ keys: false })
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/newtab-code'
+// the composer is at the top of the Bot's Sessions panel
+const openComposer = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i'); await page.locator('.top-rail [data-pin="sessions"]').click(); await expect(page.getByTestId('ncs').or(page.getByTestId('ncs-empty'))).toBeVisible() }
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const mkRepo = (name: string) => {
   const d = join(mkdtempSync(join(tmpdir(), 'cc-ntc-')), name); mkdirSync(d)
@@ -50,14 +52,9 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
 
-  await page.keyboard.press(`${MOD}+t`)
-  const newtab = page.getByTestId('newtab')
-  await expect(newtab).toBeVisible()
-  await newtab.getByRole('radio', { name: 'Coding session' }).click()
+  await openComposer(page)
   const ncs = page.getByTestId('ncs')
   await expect(ncs).toBeVisible()
-  await expect(newtab.getByTestId('omnibox')).toHaveCount(0) // the box is the composer now
-  await expect(ncs.getByRole('textbox', { name: 'Coding request' })).toBeFocused()
   await shot('1-composer')
 
   // engine + model picker (the chat composer's card): the rail lists engines, only ready ones can be picked
@@ -98,7 +95,6 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
 
   const tab = page.locator('.stage-item[data-kind="code"]')
   await expect(tab).toHaveCount(1)
-  await expect(page.locator('.stage-item[data-kind="newtab"]')).toHaveCount(0) // the New tab became the coding tab
   const session = page.getByTestId('code-session')
   await expect(session.locator('.ct-owner .ct-bubble')).toContainText('Add a /health route')
   await shot('4-started')
@@ -115,14 +111,20 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   expect(made.source).toBe('user'); expect(made.origin).toBe('user'); expect(made.parent.agentId).toBe('owner')
   expect(made.cwd).not.toBe(beta) // its own worktree
 
+  // back on the Sessions panel: the box was cleared by the send and the new session is in the list
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await expect(page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })).toHaveValue('')
+  await expect(page.getByTestId('sessions-panel').locator('[data-session]', { hasText: 'Add a /health route' })).toHaveCount(1)
   // remembered: project, engine, model and mode come back on the next one
-  await page.keyboard.press(`${MOD}+t`)
-  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await openComposer(page)
   await expect(page.getByTestId('ncs').getByRole('combobox', { name: 'Project', exact: true })).toHaveValue('beta-api')
   await expect(page.getByTestId('ncs').getByRole('button', { name: /^Engine and model/ })).toContainText('Sonnet')
   await expect(page.getByTestId('ncs').getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
-  await page.keyboard.press('Escape') // back to Search
-  await expect(page.getByTestId('newtab').getByTestId('omnibox')).toBeVisible()
+  await page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' }).focus()
+  await page.keyboard.press('Escape') // just blurs: there is no mode to go back to
+  await expect(page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })).not.toBeFocused()
   for (const s of await call(env, 'GET', '/api/claude-code/sessions')) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
 })
 
@@ -132,8 +134,7 @@ test('Coding session with no engine set up says where to set one up', async ({ p
   await stubEngines(page, ENGINES.map((e) => ({ ...e, ready: false, models: [], hint: 'Not set up' })))
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
-  await page.keyboard.press(`${MOD}+t`)
-  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  await openComposer(page)
   const empty = page.getByTestId('ncs-empty')
   await expect(empty).toContainText('Set up Claude Code or Codex in Settings → Models')
   await expect(page.getByTestId('ncs')).toHaveCount(0)
@@ -156,8 +157,7 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   // Looking at the window, not at the session: pinned like feat-code-notify-keys so the run does not depend on real focus
   await page.evaluate(() => { (Document.prototype as unknown as { hasFocus(): boolean }).hasFocus = () => true })
   await env.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!; (w as unknown as { isFocused(): boolean }).isFocused = () => true })
-  await page.keyboard.press(`${MOD}+t`)
-  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  await openComposer(page)
   const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
   await box.fill('Finish me quickly'); await box.press('Enter')
   await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
@@ -184,8 +184,7 @@ test('an engine that decides shows why, warns on the current checkout, and the c
   await stubEngines(page, ENGINES.map((e) => (e.id === 'cursor' ? { ...e, ready: true, models: [{ id: 'm', label: 'Composer', isDefault: true }] } : e)))
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
-  await page.keyboard.press(`${MOD}+t`)
-  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  await openComposer(page)
   const ncs = page.getByTestId('ncs')
   await ncs.getByRole('button', { name: /^Engine and model/ }).click()
   const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
@@ -217,8 +216,7 @@ test('Scratch in the project select starts a scratch session (no repo), with the
   await stubEngines(page, ENGINES)
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
-  await page.keyboard.press(`${MOD}+t`)
-  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  await openComposer(page)
   const ncs = page.getByTestId('ncs')
   const project = ncs.getByRole('combobox', { name: 'Project', exact: true })
   await project.click()
@@ -234,5 +232,58 @@ test('Scratch in the project select starts a scratch session (no repo), with the
   const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Try out a small idea')
   expect(made.scratch).toBe(true); expect(made.origin).toBe('user')
   await expect(page.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toHaveCount(1)
+  for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
+})
+
+test('With: another Bot starts the session with that Bot and is not remembered; Act on its own asks first and is never persisted', async ({ page, env, theme, size }) => {
+  test.setTimeout(120_000)
+  mkdirSync(SHOTS, { recursive: true })
+  await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('with-app') })
+  await page.evaluate(() => localStorage.removeItem('boathouse.newtab.coding'))
+  await stubEngines(page, ENGINES)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await openComposer(page)
+  const ncs = page.getByTestId('ncs')
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('boathouse.newtab.coding') ?? '{}'))
+
+  // Act on its own: pick Ask first (remembered), then ask for Act: a confirmation, Cancel keeps Ask, Turn on sets it for this box only
+  await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
+  await page.getByRole('menuitemcheckbox', { name: /^Ask first/ }).click()
+  await expect(ncs.getByRole('button', { name: 'Mode: Ask first' })).toBeVisible()
+  await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
+  await page.getByRole('menuitemcheckbox', { name: /^Act on its own/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(ncs.getByRole('button', { name: 'Mode: Ask first' })).toBeVisible()
+  await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
+  await page.getByRole('menuitemcheckbox', { name: /^Act on its own/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn on', exact: true }).click()
+  await expect(ncs.getByRole('button', { name: 'Mode: Act on its own' })).toBeVisible()
+  expect((await stored()).mode).toBeUndefined() // never written down
+
+  // With: another Bot
+  const withChip = ncs.getByRole('button', { name: 'With: nobody' })
+  await withChip.click()
+  const opts = page.getByRole('menuitemcheckbox')
+  expect(await opts.count()).toBeGreaterThan(1)
+  await opts.nth(1).click()
+  await expect(ncs.getByRole('button', { name: 'With: nobody' })).toHaveCount(0)
+  const box = ncs.getByRole('textbox', { name: 'Coding request' })
+  await box.fill('Pair on this'); await box.press('Enter')
+  await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
+  const sent = await page.evaluate(() => (window as any).__starts)
+  expect(sent[0].botId).toBeTruthy()
+  expect(sent[0].mode).toBe('act')
+  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Pair on this')
+  expect(made.bots ?? []).toContain(sent[0].botId)
+  expect((await stored()).mode).toBeUndefined()
+
+  // neither is remembered
+  await stubEngines(page, ENGINES)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await openComposer(page)
+  await expect(page.getByTestId('ncs').getByRole('button', { name: 'With: nobody' })).toBeVisible()
+  expect((await stored()).mode).toBeUndefined()
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })
