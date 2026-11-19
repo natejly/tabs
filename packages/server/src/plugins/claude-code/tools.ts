@@ -20,6 +20,7 @@ import { contractFor } from './ship.js'
 import { git } from './git.js'
 import { forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
 import { measuredLine, prLine } from './facts.js'
+import { factsText, reviewFacts } from './reviewguide.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
 import { addBot, clashOf, goalOf, joinable, ownerActive, startCwd, visibleTo } from './control.js'
 import { config, events, sessions, type Rec } from './store.js'
@@ -304,7 +305,7 @@ export const codeTools: ToolDef[] = [
     name: 'code_status',
     readOnly: true,
     poll: true,
-    description: "How the coding sessions are going. wait 'any' or 'all' blocks (up to timeoutSec, at most 540) until one or every session that is running right now reaches needs_you, ready, failed or done, so you do not poll; with no session running it returns at once. Without a session: this Bot's sessions, each as id · title · state · cost · step, then who started it and the last brief. With one (an id, or words from its title or repo): its details, last message, files, measured result (phase, commits, pull request) and recent activity.",
+    description: "How the coding sessions are going. wait 'any' or 'all' blocks (up to timeoutSec, at most 540) until one or every session that is running right now reaches needs_you, ready, failed or done, so you do not poll; with no session running it returns at once. Without a session: this Bot's sessions, each as id · title · state · cost · step, then who started it and the last brief. With one (an id, or words from its title or repo): its details, last message, files, measured result (phase, commits, pull request), review facts (files by area, tests changed, risky paths, files outside the plan) and recent activity.",
     properties: {
       session: S('Session id, or words from its title, repo or engine (optional)'),
       wait: { type: 'string', enum: ['any', 'all'], description: 'Block until any one / all running sessions settle (optional)' },
@@ -330,6 +331,7 @@ export const codeTools: ToolDef[] = [
         `Files (${s.files.length}): ${s.files.slice(0, 30).join(', ') || 'none'}`, `Last message: ${s.lastText ?? '(none yet)'}`,
         ...(s.phase ? [`Phase: ${s.phase}`] : []), ...(s.result ? [measuredLine(s.result), ...[prLine(s.result)].filter((x): x is string => !!x)] : []),
         ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [await evidenceOfAsync(s)] : []),
+        `Review facts (measured from git, no model; the Bot never gets the owner's written guide): ${factsText(await reviewFacts(c.ctx, s), 1800)}`,
         'Recent activity:', ...recent,
       ].join('\n')
     },
