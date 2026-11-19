@@ -15,6 +15,7 @@ import { getSites } from '../web/gate.js'
 import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
+import { isBrowserCall } from './browsermcp.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
@@ -186,6 +187,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
   }
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
+  if (isBrowserCall(ctx, rec, toolName)) return { behavior: 'allow', updatedInput: input } // one card, not two: browsermcp's handler runs the real gate on this call
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'
   const outside = outsideSandbox(input) // Codex may run this outside its sandbox: a floor, like a force push
