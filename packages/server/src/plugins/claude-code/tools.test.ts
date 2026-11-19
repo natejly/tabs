@@ -146,6 +146,8 @@ t('status with an id, steer and stop through the tools', hold, async (x) => {
   assert.match(st, /Halfway there/)
   assert.match(st, /Files \(1\): a\.ts/)
   assert.match(st, /state: running/)
+  assert.match(st, /Review facts \(measured from git/) // the facts part of the review guide; the model narrative has no Bot route
+  assert.ok(!/Review guide|narrative/i.test(st.replace(/Review facts[^\n]*/, '')))
   assert.match(await x.call(x.agentId, 'code', { action: 'message', session: id, prompt: 'use vitest' }), /Sent/)
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
   assert.equal(x.fakes[0]!.pushed[1]!.message.content, '[Bot Boathouse] use vitest') // a Bot's text carries its sender line
