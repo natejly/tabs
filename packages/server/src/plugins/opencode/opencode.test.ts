@@ -245,7 +245,7 @@ t('steering a live session starts a new turn; stop then resume continues the sam
   await stop(x.ctx, id)
   assert.equal(x.get(id).live, false)
   const before = x.get(id).turns
-  await resume(x.ctx, id, 'say hello again')
+  await resume(x.ctx, id, 'say hello again', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
   assert.equal(x.get(id).sdkSessionId, ses)
   assert.equal(x.get(id).error, undefined)
