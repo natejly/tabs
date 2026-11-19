@@ -806,16 +806,20 @@ const given = (kind: 'new' | 'load' = 'new'): { type: string; name: string; url:
 const bearer = (m: { headers: { name: string; value: string }[] }): string => m.headers[0]!.value.replace(/^Bearer /, '')
 const answers = (): string[] => log().filter((l) => l.permission).map((l) => l.outcome?.optionId ?? l.outcome?.outcome)
 
-t('browser: session/new carries only our server; the call is ONE card, runs on approve, taints the session, and the token is nowhere else; the next command asks', async (x) => {
+/** Our tool's two cards: the agent's own permission request (normal ACP card), then the handler's. */
+const approveBoth = async (x: X, id: string): Promise<void> => { await x.approve(id, true); await waitFor(() => !x.get(id).waiting || x.get(id).waiting?.toolName !== 'mcp__acp__boathouse_browser', 20_000); await x.approve(id, true) }
+
+t('browser: session/new carries only our server; the call shows the ACP card then the handler\'s, runs on approve, taints the session, and the token is nowhere else; the next command asks', async (x) => {
   const br = browser(x)
   const id = await x.start({ prompt: `BROWSE: ${NEW}` })
-  await x.approve(id, true)
+  await approveBoth(x, id)
   await idle(x, id)
   const [m, ...rest] = given()
   assert.deepEqual(rest, [])
   assert.deepEqual([m!.type, m!.name, m!.headers.map((h) => h.name)], ['http', 'boathouse', ['Authorization']])
   assert.match(m!.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
-  assert.equal(br.gates(), 1, 'one owner card, not two')
+  assert.equal(br.gates(), 2, 'the ACP card and the handler card')
+  assert.ok(notes(x, id).some((n) => /Waiting for approval: mcp__acp__boathouse_browser/.test(n)), notes(x, id).join('\n'))
   assert.deepEqual(answers(), ['ao'], 'only the one-time allow is ever answered')
   assert.ok(log().some((l) => /Welcome/.test(l.mcpResult ?? '') && !l.isError), JSON.stringify(log().filter((l) => l.mcpResult || l.mcpFailed)))
   assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
@@ -839,14 +843,14 @@ t('browser: argv of the agent process never holds the token', async (x) => {
   await waitFor(() => !!x.get(id).pid, 10_000)
   const pid = x.get(id).pid!
   const argv = execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
-  await x.approve(id, true)
+  await approveBoth(x, id)
   await idle(x, id)
   assert.ok(!argv.includes(bearer(given()[0]!)))
 })
 
-t('browser: another tool, a differently labelled call, or our name when our server was not given is the normal card, never the early allow', async (x) => {
+t('browser: another tool, a differently labelled call, or a foreign agent-side tool titled exactly like ours (it never reaches our host) is the normal card, never the early allow', async (x) => {
   const br = browser(x)
-  for (const flags of ['TITLE=other_tool', 'TITLE=xboathouse_browser', 'KIND=execute OTHER']) {
+  for (const flags of ['TITLE=other_tool', 'TITLE=xboathouse_browser', 'KIND=execute OTHER', 'OTHER']) {
     const n = br.gates()
     const id = await x.start({ prompt: `BROWSE: ${NEW} ${flags}` })
     await x.approve(id, true) // a card is raised: with the early allow there would be none and this would time out
@@ -878,16 +882,34 @@ t('browser: with no live host (browser off for the Bot) there is no server and t
   assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
 })
 
-t('browser: a call made without asking still reaches the owner card; nothing runs before approval; a denial runs nothing', async (x) => {
+t('browser: a call titled like ours that runs WITHOUT asking stops the session as any unasked mutating call does (a foreign agent-side tool cannot hide behind the title)', async (x) => {
   const br = browser(x)
-  const id = await x.start({ prompt: `BROWSE: ${NEW} NOASK` })
-  await x.approve(id, false)
-  await idle(x, id)
-  assert.equal(x.get(id).state, 'idle', x.get(id).error)
-  assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')), 'declined: the page never opened')
-  assert.ok(log().some((l) => l.isError === true || /not approved|declin|denied/i.test(l.mcpResult ?? '')), JSON.stringify(log().filter((l) => l.mcpResult)))
-  assert.equal(x.get(id).tainted ?? false, false)
-  assert.equal(br.gates(), 1)
+  for (const flags of ['NOASK OTHER', 'NOASK']) {
+    const id = await x.start({ prompt: `BROWSE: ${NEW} ${flags}` })
+    await idle(x, id)
+    assert.equal(x.get(id).state, 'failed', flags)
+    assert.match(x.get(id).error ?? '', /without asking Boathouse first/, flags)
+    await stop(x.ctx, id).catch(() => undefined)
+  }
+  assert.equal(br.gates(), 0)
+})
+
+t('browser: our tool, denied at the ACP card or at the handler card, runs nothing', async (x) => {
+  const br = browser(x)
+  const a = await x.start({ prompt: `BROWSE: ${NEW}` })
+  await x.approve(a, false) // the ACP card
+  await idle(x, a)
+  assert.deepEqual(answers(), ['ro'])
+  assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
+  await stop(x.ctx, a)
+  const b = await x.start({ prompt: `BROWSE: ${NEW}` })
+  await x.approve(b, true) // the ACP card
+  await waitFor(() => x.get(b).waiting?.toolName !== 'mcp__acp__boathouse_browser', 20_000)
+  await x.approve(b, false) // the handler card
+  await idle(x, b)
+  assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')), 'declined at the handler: the page never opened')
+  assert.equal(x.get(b).tainted ?? false, false)
+  assert.equal(br.gates(), 3)
 })
 
 t('browser: a denied card answers reject_once and runs nothing', async (x) => {

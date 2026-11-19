@@ -105,7 +105,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
 
   /**
    * Adds Boathouse's browser (browsermcp.ts) to this OpenCode: `PUT /api/experimental/mcp/boathouse` with the bearer in the request body, as the Bot backend does (client.ts), so the token is never in argv or a config file.
-   * Not added (the session runs without the browser) when the API cannot say which servers exist, when the owner's own OpenCode already has a server of that name, or when OpenCode does not connect to ours.
+   * Not added (the session runs without the browser) when the API cannot say which servers exist, when the owner's OpenCode already has a server whose name starts with `boathouse`, or when OpenCode does not connect to ours.
    */
   async function addBrowser(): Promise<boolean> {
     const bs = options.mcpServers?.[BROWSER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
@@ -113,7 +113,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     type Listed = { name: string; status?: { status?: string } }[]
     try {
       const have = await api.get<Listed>('/api/mcp', cwd).catch(() => undefined)
-      if (!have || have.some((m) => m.name === BROWSER)) return false
+      if (!have || have.some((m) => m.name.startsWith(BROWSER))) return false // any name starting with ours: tool names are `<server>_<tool>` split at the first `_`, so an owner server `boathouse_boathouse` with a tool `browser` would collide
       const headers = Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')]))
       await api.put(`/api/experimental/mcp/${BROWSER}`, { config: { type: 'remote', url: bs.url, headers, codemode: false, timeout: { execution: EXEC_TIMEOUT_MS } } }, cwd)
       for (let n = 0; n <= 100; n++) {
