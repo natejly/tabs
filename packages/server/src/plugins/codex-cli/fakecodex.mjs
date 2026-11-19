@@ -14,6 +14,7 @@ const disabled = []
 while (args[0] === '--disable') { disabled.push(args[1]); args.splice(0, 2) }
 if (args[0] !== 'app-server') { console.error('fakecodex: only app-server is supported'); process.exit(2) }
 
+if (process.env.FAKE_CODEX_HOME_LOG) fs.appendFileSync(process.env.FAKE_CODEX_HOME_LOG, JSON.stringify({ codexHome: process.env.CODEX_HOME }) + '\n') // which CODEX_HOME each server was started with (engine accounts)
 const log = (o) => { if (process.env.FAKE_CODEX_LOG) fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(o) + '\n') }
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const note = (method, params) => send({ method, params })
@@ -27,7 +28,7 @@ let rawOn = false
 let cwd = process.cwd()
 let turn = null // { id, child?, interrupted }
 const marker = path.join(process.env.CODEX_HOME ?? '/nonexistent', 'fake-auth') // a login in this home (or a test seeding it) wins over the env default
-const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (process.env.FAKE_CODEX_AUTH ?? 'chatgpt'))
+const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (process.env.CODEX_HOME?.includes('engine-profiles') ? 'none' : (process.env.FAKE_CODEX_AUTH ?? 'chatgpt'))) // an engine account's own home is signed out until it logs in
 
 async function runTurn(text) {
   const t = turn
