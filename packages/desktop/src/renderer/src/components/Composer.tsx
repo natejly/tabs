@@ -10,7 +10,6 @@ import { consumeAttach, emit, on } from '../lib/bus'
 import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
-import { interceptSend } from '../lib/composerHooks'
 import { PluginPanels } from './PluginSurfaces'
 import { pageUpload, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
 import { useStage } from '../lib/stage'
@@ -364,8 +363,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || failed) return
     if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
-    const hooked = images.length === 0 && ready.length === 0 && !pageCtx ? interceptSend(agentId, t) : null // a plugin took the text over ("@ this page")
-    if (hooked) { setText(''); setChips([]); void hooked.catch((e) => setError(errText(e))); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
