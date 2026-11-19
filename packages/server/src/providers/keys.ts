@@ -161,7 +161,10 @@ export async function usableModels(ctx: Ctx, f?: typeof fetch): Promise<string[]
 export const allProviders = (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => Promise.all([...PROVIDER_IDS, ...ctx.settings.get().customProviders.map((c) => c.id)].map((p) => providerInfo(ctx, p, f)))
 /** Model ids last listed for a provider, or undefined when nothing is cached. */
 export const cachedModels = (ctx: Ctx, p: AnyProviderId): string[] | undefined => cache.get(cacheKey(ctx, p))?.models?.map((m) => m.id)
-export const forgetModels = (ctx: Ctx, p: AnyProviderId): boolean => cache.delete(cacheKey(ctx, p))
+const changed = new Set<(ctx: Ctx) => void>()
+/** Run `fn` whenever a provider's key or model list is forgotten (a key was added, removed or replaced). Returns the unsubscribe. */
+export const onProvidersChanged = (fn: (ctx: Ctx) => void): (() => void) => { changed.add(fn); return () => { changed.delete(fn) } }
+export const forgetModels = (ctx: Ctx, p: AnyProviderId): boolean => { const had = cache.delete(cacheKey(ctx, p)); for (const f of changed) { try { f(ctx) } catch { /* a listener must never break a key change */ } } return had }
 
 /** PUT: check the key against the provider first; only a working key is stored. */
 export async function connect(ctx: Ctx, p: ProviderId, key: string, f?: typeof fetch): Promise<ProviderInfo> {

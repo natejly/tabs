@@ -31,7 +31,7 @@ async function row(page: Page, _dev: boolean) {
   expect(s.x - (m.x + m.width)).toBeLessThan(20)
   expect(Math.abs(m.width - s.width)).toBeLessThan(2)
   expect(Math.abs(m.height - s.height)).toBeLessThan(2)
-  // The row is bottom-aligned (owner decision, align-items: flex-end): the controls sit on the field's bottom edge as it grows.
+  // T3 layout: the field takes the top line; plus, the chips, mic and send share the line under it, centred on one another.
   expect(Math.abs(mid(p) - mid(m))).toBeLessThan(8) // plus, mic and send share the bottom line
   expect(Math.abs(mid(m) - mid(s))).toBeLessThan(2)
   expect(m.y).toBeGreaterThanOrEqual(t.y + t.height - 1) // mic and send sit on the controls line under the field
