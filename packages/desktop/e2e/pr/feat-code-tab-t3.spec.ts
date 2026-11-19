@@ -51,6 +51,8 @@ async function boot(page: any, env: any, o: { dev?: boolean; empty?: boolean; wa
       if (p === '/api/claude-code/sessions/s1') return json(session())
       if (p === '/api/claude-code/sessions/s1/events') return json(ev.filter((e) => e.seq > Number(u.searchParams.get('after') ?? 0)))
       if (p === '/api/claude-code/sessions/s1/approval') return json({ kind: 'approval', approvalId: 'a1', toolUseId: 'u', surface: 'host_shell', title: 'Claude Code: Bash', toolName: 'claude_code.Bash', summary: 'Run a command', intent: 'Install dependencies and build the project', detail: 'In /repo\npnpm install && pnpm build', status: 'pending', actionHash: 'a'.repeat(64), remember: 'Always allow for this session' })
+      // the header's git toolbar polls this; a 404 here logged a console error that raced the tests' own 404 allowance
+      if (p.startsWith('/api/claude-code/sessions/s1/git')) return json({ branch: 'cc/add-greeting-helper', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null })
       if (p === '/api/claude-code/sessions/s1/diff') return json({ base: 'origin/main', files: DIFF })
       if (p === '/api/claude-code/sessions/s1/term') return json({ text: '$ pnpm test --filter greeting\r\n\x1b[32m PASS \x1b[0m src/greeting.test.ts\r\nTests: 1 passed, 1 total\r\n', next: 99, reset: false, source: 'log' })
       if (/\/api\/coding\/terminals/.test(p)) return json(p === '/api/coding/terminals' ? [] : { ok: true })
