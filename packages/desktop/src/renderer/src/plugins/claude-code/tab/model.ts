@@ -65,7 +65,7 @@ export type Row =
   | ToolRow
   | PlanRow
   | { kind: 'owner'; seq: number; text: string; queued: boolean }
-  | { kind: 'bot'; seq: number; text: string; botId?: string }
+  | { kind: 'bot'; seq: number; text: string; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string }
   | { kind: 'note'; seq: number; text: string }
   | { kind: 'turn'; seq: number; text: string }
 
@@ -117,7 +117,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
         const m = /^(?:Owner|Bot|Relay)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
         if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1] })
-        else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}) })
+        else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}) })
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
       }

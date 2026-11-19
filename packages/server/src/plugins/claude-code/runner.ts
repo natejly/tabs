@@ -170,7 +170,7 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
     } catch { /* ctx closed */ }
   }, SYNC_MS).unref())
 }
-export const note = (ctx: Ctx, s: Rec, text: string, by?: { from: 'owner' | 'bot' | 'system'; botId?: string }): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}) } : {}) })
+export const note = (ctx: Ctx, s: Rec, text: string, by?: { from: 'owner' | 'bot' | 'system'; botId?: string; name?: string }): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}) } : {}) })
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
@@ -922,7 +922,7 @@ const need = (ctx: Ctx, id: string): Rec => {
 /** The word before a logged message: who sent it (the structured `from` on the event is what the UI trusts). */
 const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay' } as const
 
-export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: { from: 'owner' | 'bot' | 'system'; botId?: string } = { from: 'owner' }): Promise<void> {
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: { from: 'owner' | 'bot' | 'system'; botId?: string; name?: string } = { from: 'owner' }): Promise<void> {
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)

@@ -106,7 +106,7 @@ Status: have / partial / missing, judged against `origin/build`. Size is for the
 | 39 | Keyboard shortcuts, palette | configurable keybindings | none for coding | missing | tab shortcuts: focus composer, approve/deny, switch session | S | Built (feat/code-notify-keys): `tab/keys.ts`, help popover; approve is ⌘↵ on the focused card only (⌘⇧A focuses it); not configurable (T3's keybindings.json is out of scope) |
 | 40 | Usage and cost | cost per thread, limits (`docs/user/usage.md`) | cost and tokens per session (`CodeSession.costUsd/tokens`), `maxBudgetUsd` | partial | cost chip in tab header | S | |
 | 41 | Remote and phone | `npx t3`, T3 Connect, phone apps | Boathouse daemon and iOS exist; coding session views on phone not checked | partial | out of scope here | | |
-| 42 | Outside agents via MCP | `/mcp` endpoint (`docs/user/outside-agents.md`) | not applicable: the Bot is the orchestrator | missing | non-goal | | |
+| 42 | Outside agents via MCP | `/mcp` endpoint (`docs/user/outside-agents.md`) | loopback `/mcp` with owner-made tokens | have | start, message, finish, stop and watch sessions from Claude Code / Codex / Cursor in a terminal | M | Built (feat/outside-agents-mcp): `plugins/claude-code/outside.ts`; Settings → Connections → Claude Code → Outside agents (token + snippet once, hashed, scopes per repo and action, activity, rename, revoke). Loopback peer, no Origin, Host checked. Untrusted participant `<name> (outside agent)`, never `source:'user'`: starts card the owner unless set to start without asking (attended-only engines refuse, ask-less engines always card), sessions run tainted, no approval/plan/question tools, worker text wrapped as untrusted, 30 calls/min per token. Owner-driven sessions refuse it (build rule; co-input #1078 swaps in the owner-active card) |
 | 43 | Scheduled / webhook tasks | `scheduledTasks` | routines can start sessions (`origin: 'agent'`) | partial | none needed now | | |
 | 44 | Titles, branch names, commit text generated | text-generation models | title and branch from the brief (`intent.ts`) | have | none | | |
 | 45 | Delegation / orchestrator tools for agents | orchestrator MCP: `delegate_task`, wait, interrupt, schedule (`docs/orchestration-v2/orchestrator-mcp-server.md`) | `code` start/message/finish/stop, `code_status` (`tools.ts`) | partial | add `wait`, take/give (section 5) | M | minimal tools |
@@ -179,7 +179,7 @@ Rule: plugin code only. The only core touches are one line in `packages/protocol
 
 Order: 0, then 1, 2, 3, 4, 9 in parallel; then 5, 6, 7, 8, 10; then 11, 12. PRs 1 and 2 touch different trees (server vs renderer), PR 3 a new plugin, PR 4 mostly new files, so they do not collide; PR 5, 6, 7, 8 each add a file under `tab/` and only touch `Composer`/toolbar by agreed extension points set in PR 2.
 
-Non-goals (with reason): scratch no-project threads (Bots do quick file work directly), outside agents over MCP (the Bot is the orchestrator), T3 Connect / hosted web, voice, `/goal`, guest links.
+Non-goals (with reason): scratch no-project threads (Bots do quick file work directly), T3 Connect / hosted web, voice, `/goal`, guest links.
 
 ## 7. Open questions for the owner
 
