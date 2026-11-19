@@ -357,7 +357,7 @@ t('co-input: steers from both sides interleave in order and each interrupts; onl
   assert.equal(x.get(id).ownerInputAt, x.h.now - 1000, 'a Bot message does not move the owner clock')
   await steer(x.ctx, id, 'owner up')
   await steer(x.ctx, id, 'bot down', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
-  assert.deepEqual(p.slice(n0).map((m) => [m.priority, String(m.message.content).replace(/^[\s\S]*\n\n/, '')]), [['now', 'owner left'], ['now', 'bot right'], ['now', 'owner up'], ['now', 'bot down']])
+  assert.deepEqual(p.slice(n0).map((m) => [m.priority, String(m.message.content).replace(/^[\s\S]*\n\n/, '')]), [['now', 'owner left'], ['now', '[Bot Boathouse] bot right'], ['now', 'owner up'], ['now', '[Bot Boathouse] bot down']] /* a Bot's text carries its sender line (runner.fromLine) */)
   const notes = (events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot): /.test(e.text)) as { text: string; from?: string }[]).slice(-4) // the first brief is logged too
   assert.deepEqual(notes.map((n) => [n.text, n.from]), [['Owner: owner left', 'owner'], ['Bot: bot right', 'bot'], ['Owner: owner up', 'owner'], ['Bot: bot down', 'bot']])
 })
@@ -1496,7 +1496,7 @@ t('steer now during a tool: the CLI abort result is not the end of the turn; the
   assert.equal(x.get(id).live, true, 'not closed')
   assert.equal(x.get(id).state, 'running')
   assert.equal(x.reports.length, 0)
-  assert.equal(x.fakes[0]!.pushed.at(-1)!.message.content, 'also add a comment')
+  assert.equal(x.fakes[0]!.pushed.at(-1)!.message.content, '[Bot Boathouse] also add a comment')
   steerGate.b.open()
   await waitFor(() => x.reports.length === 1)
   assert.match(x.reports[0]!.what, /^finished and was closed/)
@@ -1648,7 +1648,7 @@ ti('co-input (pty): a Bot message is held while a turn runs and typed only at id
   await steer(x.ctx, id, 'bot while running', 'now', undefined, undefined, bot)
   assert.deepEqual(pty().writes, [], 'a running turn: held, nothing typed')
   pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
-  await waitFor(() => pty().writes.includes('bot while running'))
+  await waitFor(() => pty().writes.includes('[Bot Boathouse] bot while running'))
   await waitFor(() => pty().writes.at(-1) === '\r')
   pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done again' }) // the held message ran as the next turn; it ends too
   await idle(x, id)
@@ -1661,7 +1661,7 @@ ti('co-input (pty): a Bot message is held while a turn runs and typed only at id
   assert.equal(pty().writes.length, n, 'the owner is still typing: tick holds it')
   x.h.now += 60_000 // the owner stopped typing: the next tick types it
   tick(x.ctx)
-  await waitFor(() => pty().writes.slice(n).join('|') === 'bot over the owner|\r')
+  await waitFor(() => pty().writes.slice(n).join('|') === '[Bot Boathouse] bot over the owner|\r')
   // idle and the owner quiet: straight in
   await steer(x.ctx, id, 'bot at idle', 'now', undefined, undefined, bot)
 })
@@ -1691,7 +1691,7 @@ ti('co-input (pty): a held Bot message is NOT flushed at turn end while the owne
   assert.equal(x.reports.length >= 1, true, 'the turn is reported finished')
   x.h.now += 60_000
   tick(x.ctx)
-  await waitFor(() => pty().writes.includes('BOT-HELD'))
+  await waitFor(() => pty().writes.includes('[Bot Boathouse] BOT-HELD'))
   await waitFor(() => pty().writes.at(-1) === '\r')
 })
 
@@ -1732,7 +1732,7 @@ ti('interactive: only an exact match of what Boathouse typed keeps its sender; a
   await steer(x.ctx, id, 'from the tab and more words', 'now', undefined, undefined, { from: 'bot', botId: 'b1' })
   p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'from the tab' }) // a prefix of it: typed in the TUI, not that send
   p.hook({ hook_event_name: 'UserPromptSubmit', prompt: '   ' }) // empty matches nothing
-  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'from  the tab and more\nwords' }) // whitespace-normalised equality is the one match
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: '[Bot] from  the tab and more\nwords' }) // whitespace-normalised equality is the one match (a Bot's text is typed with its sender line)
   p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'hello' })
   await waitFor(() => rowsOf(x, id).length >= 4)
   await settle()
