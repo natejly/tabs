@@ -182,6 +182,7 @@ function globLeak(dir: string, rest: string[], own: string, budget = { n: 4000 }
 /** One operand through the path rule. A glob is judged by where it can reach: a secret folder its segments could match, or a symlink out of the worktree among its matches; `deep` for a tree walk; `follow` for a walk that enters links. */
 function opRule(i: PolicyInput, x: string, write: boolean, deep: boolean, follow = false): R {
   const e = expand(x, i.home) // ${HOME} before the brace of a glob is looked for
+  if (/[$`]/.test(e)) return Q('path uses a shell variable or substitution') // `${CODEX_HOME}/auth.json` would otherwise read as a brace glob rooted at `.`
   const glob = /[*?[{]/.test(e)
   if (!glob) {
     const r = pathRule(i, e, write, deep)
