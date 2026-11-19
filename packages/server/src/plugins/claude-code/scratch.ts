@@ -4,7 +4,7 @@ import path from 'node:path'
 import { SCRATCH_BRANCH, type CodeScratchUsage } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { env as gitEnv } from './git.js'
+import { env as gitEnv, gitHasAttrSource } from './git.js'
 import { secretDest } from './policy.js'
 import { config, sessions } from './store.js'
 import { childEnv } from './term.js'
@@ -99,6 +99,7 @@ export async function g(cwd: string, args: string[], env: Record<string, string>
 /** Make the folder for session `id` and `git init` it on the `scratch` branch, its repository in a separate git dir outside the folder, with one empty commit (the diff base; checkpoints and undo need a HEAD). No remote. Removed again if anything fails. */
 export async function makeScratch(ctx: Ctx, id: string): Promise<{ cwd: string; baseSha: string }> {
   if (!ID.test(id)) throw new HttpError(400, 'Bad scratch id')
+  if (!(await gitHasAttrSource())) throw new HttpError(409, 'Scratch sessions need git 2.40 or newer (older git cannot keep a worker-written .gitattributes out of the checkpoints). Update git and try again.')
   const root = scratchRoot(ctx)
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   const cwd = path.join(real(root), id)
