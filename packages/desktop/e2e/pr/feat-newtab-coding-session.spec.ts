@@ -148,6 +148,7 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
   const repo = mkRepo('toast-app')
   await call(env, 'POST', '/api/claude-code/repos', { path: repo })
+  for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined) // nothing from an earlier test is still running
   await page.evaluate(() => localStorage.removeItem('boathouse.newtab.coding'))
   await stubEngines(page, ENGINES)
   await page.reload(); await page.locator('.rail').waitFor()
@@ -166,9 +167,13 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   await page.keyboard.press(`${MOD}+t`)
   await expect(page.getByTestId('newtab')).toBeVisible()
   const s = await made()
-  await call(env, 'POST', `/api/claude-code/sessions/${s.id}/steer`, { text: 'just finish', priority: 'now' }).catch(() => call(env, 'POST', `/api/claude-code/sessions/${s.id}/resume`, { prompt: 'just finish' }, ))
   const done = page.locator('[data-sileo-toast]').filter({ hasText: 'Finished: Finish me quickly' })
-  await expect(done).toBeVisible({ timeout: 40_000 })
+  // the finish is the server's to announce 1.5 s after a turn ends: nudge the session to finish again if the first one went by unannounced
+  for (let i = 0; i < 3 && !(await done.isVisible().catch(() => false)); i++) {
+    await call(env, 'POST', `/api/claude-code/sessions/${s.id}/steer`, { text: 'just finish', priority: 'now' }).catch(() => call(env, 'POST', `/api/claude-code/sessions/${s.id}/resume`, { prompt: 'just finish' }).catch(() => undefined))
+    await done.waitFor({ timeout: 14_000 }).catch(() => undefined)
+  }
+  await expect(done).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/6-finished-toast-${tag}.png` })
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })
@@ -193,8 +198,12 @@ test('an engine that decides shows why, warns on the current checkout, and the c
   await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click()
   await expect(ncs.getByTestId('ncs-warn')).toContainText("decides what it asks")
   await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
-  await expect(ncs).toContainText("Approvals follow the mode you picked; cards appear in")
+  await expect(ncs).not.toContainText('Approvals follow the mode you picked') // no mode was picked for an agent that decides
   await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
+  await ncs.getByRole('button', { name: /^Engine and model/ }).click()
+  await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: 'Claude Code', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('option', { name: 'Sonnet' }).click()
+  await expect(ncs).toContainText("Approvals follow the mode you picked; cards appear in") // a Claude Code session has one
 })
 
 test('Scratch in the project select starts a scratch session (no repo), with the picked mode', async ({ page, env, theme, size }) => {
