@@ -1117,6 +1117,8 @@ export type EntryBody =
       review?: { type: string; data: unknown }
       /** Label of a "remember" button (e.g. "Always allow example.com"): resolves 'always' without changing the surface mode. */
       remember?: string
+      /** The server cut `detail` (head and tail kept). Structured on purpose: worker text must not be able to fake or hide it. */
+      detailCut?: true
       /** What "Allow for this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
       chatScope?: string
       /** A muted info line from a plugin (e.g. which accounts the Bot is signed in to). Never changes whether the card is shown. */
@@ -2402,7 +2404,7 @@ export interface CodeConfig {
   autoCleanup?: boolean
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
-export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
+export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The server cut `detail` (its cap), as opposed to worker text that merely looks cut. */ detailCut?: true; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 /** The task's stored phase (plugins/claude-code/phase.ts derives it; `state` stays the process state). */
@@ -2497,7 +2499,7 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }
-    | { kind: 'note'; text: string }
+    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system'; botId?: string }
   )
 export interface CodeMergeJob {
   id: string

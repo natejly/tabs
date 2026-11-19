@@ -29,11 +29,33 @@ final class CodeCardTests: XCTestCase {
         XCTAssertEqual(ap.actions.map(\.action), ["approve", "deny"])
         XCTAssertEqual(ap.actions.filter(\.primary).map(\.label), ["Approve"])
         XCTAssertTrue(ap.lines.contains("Run npm test?"))
-        XCTAssertTrue(ap.lines.contains("npm test\nsecond"))
-        XCTAssertFalse(ap.lines.joined().contains("third"))
+        XCTAssertTrue(ap.lines.contains("npm test\nsecond\nthird")) // a short plain command is shown whole: that is what Approve answers
         let q = code(#""phase":"needs_you","state":"waiting","waiting":{"kind":"question","entryId":"e1","title":"Which branch?"}"#)
         XCTAssertEqual(q.actions, []) // the question card is its own widget; the phone says where to answer
         XCTAssertTrue(q.lines.contains("Answer it on your Mac."))
+    }
+
+    func testCodeCardOffersApproveOnlyWhenTheWholeCommandIsShownPlainAscii() {
+        func approval(_ detail: String, cut: Bool = false) -> WidgetCardModel {
+            let esc = detail.unicodeScalars.map { c -> String in
+                switch c.value {
+                case 0x5C: return "\\\\"
+                case 0x22: return "\\\""
+                case 0x0A: return "\\n"
+                case 0..<0x20: return String(format: "\\u%04x", c.value)
+                default: return String(c)
+                }
+            }.joined()
+            return code(#""phase":"needs_you","state":"waiting","live":true,"waiting":{"kind":"approval","approvalId":"a1","title":"Run?","detail":"\#(esc)"\#(cut ? #","detailCut":true"# : "")}"#)
+        }
+        XCTAssertEqual(approval("npm test").actions.map(\.action), ["approve", "deny"])
+        let bad = [String(repeating: "x", count: 300), "a\nb\nc\nd\ne", "git clone https://\u{0456}github.com/x", "echo e\u{0301}", "echo \u{FE0F}", "echo\u{034F}x", "echo\u{180E}x", "echo \u{2800}", "echo\u{0085}x", "echo\u{0007}x", "echo \u{202E}x"]
+        for d in bad {
+            let m = approval(d)
+            XCTAssertEqual(m.actions.map(\.action), ["deny"], d)
+            XCTAssertTrue(m.lines.contains { $0.contains("Open the session on your Mac") }, d)
+        }
+        XCTAssertEqual(approval("echo ok", cut: true).actions.map(\.action), ["deny"]) // cut by the server
     }
 
     func testCodeCardReadyShowsMeasuredFactsApartFromTheWorkersSummaryAndOpensThePR() {
