@@ -13,7 +13,8 @@ import './git.css'
 export interface GitView {
   branch?: string; base?: string
   forge: { kind: CodeForge; label: string; noun: string }
-  dirty: boolean; changed: { path: string; status: string }[]; changedCount: number
+  dirty: boolean; changed: { path: string; status: string; from?: string; secret: boolean }[]; changedCount: number
+  working: boolean; hooks: boolean
   upstream: boolean; ahead: number; behind: number; pushed: boolean
   pr?: CodeResult['pr']; prNote?: string
   can: { commit?: string; push?: string; pr?: string }
@@ -23,8 +24,8 @@ type Key = 'commit' | 'push' | 'pr'
 const B = (id: string) => `/api/claude-code/sessions/${encodeURIComponent(id)}/git`
 export const gitApi = {
   view: (id: string, q = '') => req<GitView>('GET', `${B(id)}${q}`),
-  message: (id: string) => req<{ message: string; generated: boolean }>('POST', `${B(id)}/message`),
-  commit: (id: string, message: string) => req<{ line: string }>('POST', `${B(id)}/commit`, { message }),
+  message: (id: string, paths: string[]) => req<{ message: string; generated: boolean }>('POST', `${B(id)}/message`, { paths }),
+  commit: (id: string, b: { message: string; paths: string[]; seen: string[]; confirmWorking?: boolean }) => req<{ line: string }>('POST', `${B(id)}/commit`, b),
   push: (id: string) => req<{ line: string }>('POST', `${B(id)}/push`, {}),
   pr: (id: string, b: { title: string; body: string; draft: boolean }) => req<{ line: string }>('POST', `${B(id)}/pr`, b),
 }
@@ -39,23 +40,32 @@ function Running({ label, since }: { label: string; since: number }) {
 }
 
 function CommitDialog({ id, v, onClose, onDone }: { id: string; v: GitView; onClose: () => void; onDone: (line: string) => void }) {
+  const seen = useRef(v.changed.map((f) => f.path)) // the list as the owner saw it: the server refuses a commit if the folder changed since
+  const files = useRef(v.changed).current
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(files.filter((f) => !f.secret).map((f) => f.path))) // likely secrets start unticked
   const [msg, setMsg] = useState('')
-  const [gen, setGen] = useState(true)
+  const [gen, setGen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const typed = useRef(false)
-  useEffect(() => { void gitApi.message(id).then((r) => { if (!typed.current) setMsg(r.message) }).catch(() => {}).finally(() => setGen(false)) }, [id])
-  const go = async () => { setBusy(true); setErr(null); try { onDone((await gitApi.commit(id, msg)).line); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) } }
+  const [okWorking, setOkWorking] = useState(false)
+  const secrets = files.filter((f) => f.secret)
+  const changed = v.changed.map((f) => f.path).sort().join('\n') !== [...seen.current].sort().join('\n')
+  const paths = [...picked]
+  const suggest = async () => { setGen(true); setErr(null); try { setMsg((await gitApi.message(id, paths)).message) } catch (e) { setErr((e as Error).message) } finally { setGen(false) } }
+  const go = async () => { setBusy(true); setErr(null); try { onDone((await gitApi.commit(id, { message: msg, paths, seen: seen.current, ...(v.working ? { confirmWorking: true } : {}) })).line); onClose() } catch (e) { setErr((e as Error).message); setBusy(false) } }
+  const toggle = (p: string, on: boolean) => setPicked((s) => { const n = new Set(s); if (on) n.add(p); else n.delete(p); return n })
   return (
-    <Dialog title="Commit changes" size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!msg.trim()} onClick={() => void go()}>Commit</Button></>}>
+    <Dialog title="Commit changes" size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!msg.trim() || !paths.length || changed || (v.working && !okWorking)} onClick={() => void go()}>Commit {paths.length} file{paths.length === 1 ? '' : 's'}</Button></>}>
       <div className="gx-body">
-        <p className="gx-lead">{v.changedCount} changed file{v.changedCount === 1 ? '' : 's'} on <strong>{v.branch}</strong> will be committed.</p>
+        <p className="gx-lead">Commit the ticked files on <strong>{v.branch}</strong>. Nothing else is staged.{v.hooks ? ' Git hooks will run (a repo setting).' : ''}</p>
+        {secrets.length > 0 && <p className="gx-warn" role="alert">{secrets.length} file{secrets.length === 1 ? ' looks' : 's look'} like secrets or credentials ({secrets.slice(0, 3).map((f) => f.path.split('/').pop()).join(', ')}{secrets.length > 3 ? ', …' : ''}). {secrets.length === 1 ? 'It is' : 'They are'} unticked: tick only if you mean to commit {secrets.length === 1 ? 'it' : 'them'}.</p>}
+        {v.working && <div className="gx-warn" role="alert"><p>The session is still working, so a file may be half-written.</p><Checkbox checked={okWorking} onChange={setOkWorking} label="Commit anyway" /></div>}
+        {changed && <p className="gx-warn" role="alert">The files changed since this opened. Close it and open it again.</p>}
         <ul className="gx-files" aria-label="Changed files">
-          {v.changed.slice(0, 8).map((f) => <li key={f.path}><span className={`gx-st st-${f.status}`}>{f.status}</span><span className="truncate" title={f.path}>{f.path}</span></li>)}
-          {v.changedCount > 8 && <li className="gx-more">and {v.changedCount - 8} more</li>}
+          {files.map((f) => <li key={f.path}><Checkbox checked={picked.has(f.path)} onChange={(on) => toggle(f.path, on)} label={<span className="gx-row"><span className={`gx-st st-${f.status}`}>{f.status}</span><span className="truncate" title={f.path}>{f.path}</span>{f.secret && <span className="gx-flag">secret?</span>}</span>} /></li>)}
         </ul>
-        <label className="gx-label" htmlFor="gx-msg">Commit message {gen && <span className="hint"><Spinner label="Writing a message" /> writing one…</span>}</label>
-        <textarea id="gx-msg" className="gx-field" rows={5} value={msg} placeholder={gen ? '' : 'Describe the change'} onChange={(e) => { typed.current = true; setMsg(e.target.value) }} maxLength={5000} />
+        <div className="gx-label"><label htmlFor="gx-msg">Commit message</label><Button size="sm" variant="ghost" loading={gen} disabled={!paths.length} onClick={() => void suggest()} tip="Sends a trimmed copy of the ticked changes (secrets removed) to your background model">Suggest message</Button></div>
+        <textarea id="gx-msg" className="gx-field" rows={4} value={msg} placeholder="Describe the change" onChange={(e) => setMsg(e.target.value)} maxLength={5000} />
         {err && <p className="gx-err" role="alert">{err}</p>}
       </div>
     </Dialog>
@@ -120,19 +130,20 @@ export function GitActions({ session }: TabCtx) {
   const primaryWhy = primary === 'view' ? undefined : v.next ? undefined : v.can.commit && v.can.push && v.can.pr ? (v.can.pr?.includes('already') ? undefined : v.can.commit === 'Nothing to commit.' ? 'Nothing to commit, push or open. Everything is up to date.' : v.can.commit) : v.can.commit
   const label = primary === 'view' ? `View ${n}` : primary === 'pr' ? `Open ${n}` : LABEL[primary]
   const items: MenuEntry[] = [
-    ...(['commit', 'push', 'pr'] as const).map((k): MenuEntry => ({ label: k === 'pr' ? `Open ${n}` : LABEL[k], icon: ICON[k], disabled: !!v.can[k] || !!run, ...(v.can[k] ? { desc: v.can[k] } : {}), onSelect: () => press(k) })),
+    ...(['commit', 'push', 'pr'] as const).map((k): MenuEntry => ({ label: k === 'pr' ? `Open ${n}` : LABEL[k], icon: ICON[k], disabled: !!v.can[k] || !!run, ...(v.can[k] ? { desc: v.can[k] } : k === 'push' ? { desc: `${v.branch} to origin` } : {}), onSelect: () => press(k) })),
     ...(v.pr ? ['sep' as const, { label: `View ${n} #${v.pr.number}`, icon: 'share' as const, onSelect: view }] : []),
   ]
   const sync = v.upstream ? (v.ahead || v.behind ? `${v.ahead ? `↑${v.ahead}` : ''}${v.ahead && v.behind ? ' ' : ''}${v.behind ? `↓${v.behind}` : ''}` : '') : v.ahead ? 'not pushed' : ''
   const syncTip = v.upstream ? `${v.ahead} ahead, ${v.behind} behind origin/${v.branch}` : `${v.branch} is not on origin yet (${v.ahead} commit${v.ahead === 1 ? '' : 's'} ahead of ${v.base})`
   const disabled = primary !== 'view' && (!!primaryWhy || !!run)
+  const tipFor = disabled && primaryWhy ? primaryWhy : primary === 'push' ? `Push ${v.branch} to origin${v.hooks ? ' (git hooks will run)' : ''}` : primary === 'commit' ? `Commit changes on ${v.branch}` : primary === 'pr' ? `Open a ${v.forge.noun} for ${v.branch} into ${v.base}` : v.pr ? `${v.forge.noun} #${v.pr.number} on ${v.forge.label}` : undefined
   const main = <Button size="sm" variant="secondary" icon={ICON[primary]} disabled={disabled} className="gx-main" onClick={() => (primary === 'view' ? view() : press(primary))}>{label}</Button>
   return (
     <span className={`gx${run ? ' running' : ''}`} role="group" aria-label="Git actions" data-testid="git-actions" data-next={v.next ?? 'none'}>
       {run ? <Running label={run.key === 'push' ? 'Pushing…' : 'Working…'} since={run.since} /> : (
         <>
           <span className="gx-split">
-            {disabled && primaryWhy ? <Tooltip label={primaryWhy}><span className="gx-tipwrap" tabIndex={0}>{main}</span></Tooltip> : main}
+            <Tooltip label={tipFor}><span className="gx-tipwrap" tabIndex={0}>{main}</span></Tooltip>
             <MenuTrigger label="Git actions" items={items} align="end">{(p) => <Button {...p} size="sm" variant="secondary" icon="chevron" className="gx-chev" aria-label="More git actions" />}</MenuTrigger>
           </span>
           {sync && <Tip label={syncTip}><span className="gx-sync tnum" tabIndex={0}>{sync}</span></Tip>}
