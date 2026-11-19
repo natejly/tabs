@@ -2470,6 +2470,8 @@ export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conf
 import type { CodeAttachmentRef, CodeGoal, CodeLink } from './codeSession.js'
 import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
+/** A browser page a live coding session opened (owner view only): the tab's id, whether it is a Preview or a web page, its title and its address without query or fragment. Page-controlled text. */
+export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
 export interface CodeSession {
   id: string
   agentId: string
@@ -2532,6 +2534,8 @@ export interface CodeSession {
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   settledAt?: number
+  /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
+  pages?: CodePage[]
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &

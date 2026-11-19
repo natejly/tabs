@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
-import { engineLabel, SURFACE_TITLES, type AuthorizedBy } from '@boathouse/protocol'
+import { engineLabel, SURFACE_TITLES, type AuthorizedBy, type CodePage } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { auditView, dangerHit, EXPIRED_REASON, skipFloor } from '../../gateapi.js'
@@ -41,6 +41,23 @@ const hosts = (ctx: Ctx): Map<string, Host> => hostsOf.get(ctx) ?? hostsOf.set(c
 
 /** The engine's permission flow lets this one call through (see prompts.ask): the handler below is the decision point. Only while this session's own host is up. */
 export const isBrowserCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === MCP_TOOL && hosts(ctx).has(rec.id)
+
+/** The pages this live session opened, for the owner's tab header: read-only, from its own tab set, never another session's or an owner tab. No host, no browser or a failed lookup: none. Titles and addresses are page data (query and fragment dropped, capped). */
+export async function sessionPages(ctx: Ctx, id: string): Promise<CodePage[]> {
+  const h = hosts(ctx).get(id)
+  if (!h?.tabs.size) return []
+  try {
+    const { B } = await load()
+    const sess = B.browsersOf(ctx).sessions.get(h.botId)
+    if (!sess) return []
+    const all = await Promise.race([B.pages(sess), new Promise<never>((_, no) => setTimeout(() => no(new Error('slow')), 1500).unref())])
+    return all.filter((t) => !t.owner && h.tabs.has(t.targetId)).map((t) => {
+      let url = ''
+      try { const u = new URL(t.url ?? ''); url = u.origin === 'null' ? u.protocol : u.origin + u.pathname } catch { /* not an address */ }
+      return { id: t.targetId, kind: t.preview || t.targetId === h.preview ? 'preview' as const : 'web' as const, title: (t.title ?? '').slice(0, 120), url: url.slice(0, 200) }
+    })
+  } catch { return [] }
+}
 
 /** The Bot the session's browser belongs to, or undefined when the session must not get one (Bot gone, browser plugin off for it, or blocked in Apps). */
 const botOf = (ctx: Ctx, rec: Pick<Rec, 'agentId'>) => {
