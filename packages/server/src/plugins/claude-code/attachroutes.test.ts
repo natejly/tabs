@@ -10,12 +10,12 @@ import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, mintTestDevice, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import { Gate, init, installFake, say, done } from './fakesdk.js'
+import { Gate, init, installFake, newRec, say, done } from './fakesdk.js'
 import { listMeta } from './attach.js'
 import { deflateSync, crc32 } from 'node:zlib'
 import crypto from 'node:crypto'
 import { mem } from './memory.js'
-import { liveRec, stop } from './runner.js'
+import { liveRec, startSession, stop } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 import { WAIT } from './tools.js'
 
@@ -48,12 +48,11 @@ function t(name: string, fn: (x: X) => Promise<void>, gate?: Gate): void {
     const tc = (id: string) => ({ ctx, source: 'user', signal: new AbortController().signal, widget: () => assert.fail('no card'), t: { agent: ctx.agents.get(id)!, tAgentId: id, turnId: 't' }, turn: { tainted: false, sources: new Set<string>() } }) as never
     const x: X = {
       ctx, repo, agentId, other, fakes: fake.fakes,
-      start: async () => {
-        const def = ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
-        const out = await def.run({ action: 'start', repo: 'r1', prompt: 'x', branch: `b-${sessions(ctx).list().length}`, worktree: 'none' }, tc(agentId))
-        const s = sessions(ctx).get(/session (\S+)/.exec(out)![1]!)!
+      start: async () => { // an owner-opened session with its Bot taking part: it stays open between turns, as the owner's own tab does
+        const r = newRec(agentId, repo, { origin: 'user', bots: [agentId], branch: 'main' })
+        await startSession(ctx, r)
         await waitFor(() => fake.fakes.length > 0)
-        return s
+        return sessions(ctx).get(r.id)!
       },
       http: async (p, method = 'GET', body, token = 'tok') => app.request(`/api/claude-code${p}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
       up: async (id, bytes, name = 'f.png', token = 'tok', headers = {}) => app.request(`/api/claude-code/sessions/${id}/attachments?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream', ...headers }, body: new Uint8Array(bytes) }),
@@ -79,7 +78,7 @@ t('upload then send: an image reaches Claude as an image block, a text file as f
   const content = x.fakes[0]!.pushed.at(-1)!.message.content as { type: string; text?: string; source?: { media_type: string } }[]
   assert.equal(content[0]!.type, 'text'); assert.match(content[0]!.text!, /^look at these/); assert.match(content[0]!.text!, /<attachment name="n.txt">\nnotes here\n<\/attachment>/)
   assert.equal(content[1]!.type, 'image'); assert.equal(content[1]!.source!.media_type, 'image/png')
-  const ev = (await (await x.http(`/sessions/${s.id}/events`)).json() as { kind: string; text?: string; from?: string; attachments?: { id: string }[] }[]).find((e) => e.kind === 'note' && e.from === 'owner')!
+  const ev = (await (await x.http(`/sessions/${s.id}/events`)).json() as { kind: string; text?: string; from?: string; attachments?: { id: string }[] }[]).find((e) => e.kind === 'note' && e.from === 'owner' && e.attachments)! // the first owner note is the start brief
   assert.match(ev.text!, /^Owner( \(queued\))?: look at these$/, 'the log says the words, not the file text')
   assert.deepEqual(ev.attachments!.map((f) => f.id), [a.id, b.id])
   const bytes = await x.http(`/sessions/${s.id}/attachments/${a.id}`)
