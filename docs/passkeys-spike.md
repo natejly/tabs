@@ -8,7 +8,7 @@ Written 2026-11-17 for `docs/browser-mode-design.md` row 0.3. This is a written 
 
 - Passkeys are real on Electron 45, but they need a **properly signed app with a provisioning profile**. Our current signing (the self-signed "Grain Local Signing" identity, no Team ID) cannot get them. This is a Developer ID plus Apple Developer account job, not a code job.
 - Touch ID passkeys and iCloud passkeys are **two separate switches** with **different entitlement needs**. Touch ID is the cheaper one, and it still needs a Team ID.
-- Google sign-in in an embedded browser is blocked by policy. The plan "send Google sign-in to Chrome" is the right one and nothing here changes it.
+- Google sign-in in an embedded browser was blocked, and this spike recommended sending it to Chrome. **Reversed as of 2026-11-19:** a sandboxed preload stub that fills `window.chrome` (app/csi/loadTimes) gets past the check (the UA is not what Google checks), so sign-in works in the tab. Chrome import stays as the fallback for Google's rejected page.
 - DRM (Netflix, Spotify web) does not work in stock Electron and I confirmed it still fails on 45. The only path is the castLabs fork, which is a separate decision for later.
 
 **Recommendation.** Keep passkeys out of the escape-hatch list only if we commit to real signing. Until then, ship nothing for passkeys and let "Open in Chrome" cover them (it already covers Google sign-in and DRM). Do not call `configureWebAuthn` in unsigned or locally signed builds. Revisit passkeys when a Developer ID identity exists for releases.
@@ -100,7 +100,7 @@ A dev Electron is also unsigned. The Electron docs describe a developer-mode rou
 
 ### The fallback
 
-Do not fight this with UA spoofing or Client Hints tricks. That is the design doc's current plan (section 4) and the evidence supports it:
+**Superseded 2026-11-19:** the plan below (no spoofing, send Google sign-in to Chrome) is reversed. The `window.chrome` stub gets past the check; the UA was never the issue. Chrome import remains the fallback when Google shows its rejected page. Original plan, kept for the record:
 
 - On an owner tab, detect a sign-in host (the same list `homeSites()` skips: `accounts.google.com`, `login.microsoftonline.com`, `appleid.apple.com`, `*.okta.com`, `*.auth0.com`) and show a banner: "This site blocks sign-in here. Open in Chrome."
 - **Open in Chrome** hands the URL to the system browser. The owner signs in there. Sessions do **not** carry back, because the built-in browser has its own cookie jar (`persist:boathouse-web`). So "sign in with Google" on a third-party site still fails inside our browser when it needs the Google account chooser. That is a known gap.

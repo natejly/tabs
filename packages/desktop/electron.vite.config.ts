@@ -11,6 +11,7 @@ const deps = () => externalizeDepsPlugin({ exclude: ['@boathouse/protocol', 'ele
 
 export default defineConfig({
   main: { plugins: [deps()], build: { rollupOptions: { output: cjs } } },
+  // The two preloads must never share an imported module: code-splitting would emit a chunk that sandboxed preloads cannot require.
   preload: { plugins: [deps()], build: { rollupOptions: { input: { index: here('src/preload/index.ts'), googleSignin: here('src/preload/googleSignin.ts') }, output: cjs } } },
   renderer: {
     plugins: [
