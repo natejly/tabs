@@ -33,16 +33,24 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       const g = /^\/goal (.+)$/s.exec(t.trim()) // Claude Code's own /goal reports the goal it keeps with an active_goal message
       if (g) push({ ...base, type: 'active_goal', value: /^clear$/i.test(g[1]!) ? null : { condition: g[1]!, iterations: 0, set_at: Date.now(), tokens_at_start: 0 } } as unknown as SDKMessage)
       const web = /^browse (\S+)/i.exec(t.trim()) // e2e: "browse <url>" drives the session's Boathouse browser server like the engine would (permission check, then navigate and read_page over MCP)
+      const pv = /^preview (\d+)/i.exec(t.trim()) // e2e: "preview <port>" opens that dev server in the session's own preview tab and clicks its first control over MCP
       const srv = (options?.mcpServers as Record<string, { url: string; headers: Record<string, string> }> | undefined)?.boathouse
-      if (web && srv && options?.canUseTool) {
-        const ok = await options.canUseTool('mcp__boathouse__boathouse_browser', { action: 'navigate', url: web[1] }, { signal: options.abortController!.signal, toolUseID: 'fake-browse' } as never)
+      if ((web || pv) && srv && options?.canUseTool) {
+        const ok = await options.canUseTool('mcp__boathouse__boathouse_browser', pv ? { action: 'preview_open', port: +pv[1]! } : { action: 'navigate', url: web![1] }, { signal: options.abortController!.signal, toolUseID: 'fake-browse' } as never)
         const c = new Client({ name: 'fake-claude', version: '1' })
         try {
           await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: Object.fromEntries(Object.entries(srv.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => String(options.env?.[n] ?? ''))])) } })) // the header names a variable of the session's env, as Claude Code expands it
           const call = async (args: Record<string, unknown>): Promise<string> => ((await c.callTool({ name: 'boathouse_browser', arguments: args })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join('\n')
-          const nav = ok?.behavior === 'allow' ? await call({ action: 'navigate', url: web[1] }) : 'not allowed'
+          if (pv) {
+            const open = ok?.behavior === 'allow' ? await call({ action: 'preview_open', port: +pv[1]! }) : 'not allowed'
+            push(say(`Fake preview: ${open.split('\n')[0]!.slice(0, 120)}`))
+            const snap = /snapshotId: (\S+)/.exec(await call({ action: 'read_page' }))?.[1]
+            push(say(`Fake preview click: ${snap ? (await call({ action: 'click', ref: 'e1', snapshotId: snap })).slice(0, 120) : 'no snapshot'}`))
+          } else {
+          const nav = ok?.behavior === 'allow' ? await call({ action: 'navigate', url: web![1] }) : 'not allowed'
           push(say(`Fake browse: ${nav.split('\n')[0]!.slice(0, 120)}`))
           push(say(`Fake browse read: ${(await call({ action: 'read_page' })).replace(/\n+/g, ' ').slice(0, 160)}`))
+          }
         } catch (e) { push(say(`Fake browse failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
       if (!/needs approval/i.test(t)) push(done())
