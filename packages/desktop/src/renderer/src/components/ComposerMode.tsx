@@ -29,7 +29,7 @@ export function ComposerMode({ mode, plan, mac, onMode, onPlan }: { mode: Mode; 
         <Icon name={skip ? 'warn' : 'lock'} size={14} /><span className="mode-text">{label}</span>
       </Button>
       {/* Narrow composer: the chip folds into this "…" button, which opens the same menu. */}
-      <Button variant="ghost" size="sm" className={`mode-more composer-chip${open ? ' on' : ''}`} aria-label={`More: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={openFrom}><Icon name="moreH" size={14} /></Button>
+      <Button variant="ghost" size="sm" className={`mode-label mode-more composer-chip${open ? ' on' : ''}`} aria-label={`More: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={openFrom}><Icon name="moreH" size={14} /></Button>
       {open && <Menu anchor={anchor as RefObject<HTMLElement>} side="top" align="start" label="Permission mode" items={items} onClose={() => setOpen(false)} />}
     </>
   )
