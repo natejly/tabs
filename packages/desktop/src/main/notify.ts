@@ -2,7 +2,7 @@ import { codeDelivery, type CodeNote, type Entry } from '@boathouse/protocol'
 import { app, Notification, type BrowserWindow, type NotificationConstructorOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { clickTarget, codeNoteTarget, dropKeys, groupNotes, handledKeys, notificationFor, parseSeen, remember, shouldNotify, type DeskNote } from './logic'
+import { clickTarget, codeBanner, codeNoteTarget, dropKeys, groupNotes, handledKeys, notificationFor, parseSeen, remember, shouldNotify, type DeskNote } from './logic'
 import { getDevMode } from './local-settings'
 import { agentName, state } from './state'
 import { guardNote, type NoteInfo } from './noteFailLogic'
@@ -99,7 +99,7 @@ export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null,
 export function notifyCode(note: CodeNote, getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
   const w = getWindow()
   const how = codeDelivery({ focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), viewing: state.viewingCode.includes(note.sessionId) })
-  if (how !== 'native' || !Notification.isSupported()) return
+  if (!codeBanner(state.notify, how) || !Notification.isSupported()) return
   const id = note.approvalId ?? `code:${note.sessionId}` // an approval's own banner (keyed by its id) is replaced by this one: one banner, and it opens the tab
   shown.get(id)?.n.close() // else one banner per session: a newer state replaces the older
   const n = nativeNote({ title: agentName(note.agentId), body: note.text }, { approval: !!note.approvalId })

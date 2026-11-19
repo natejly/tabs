@@ -23,7 +23,7 @@ test('setting gating', () => {
 
 test('words are fixed per state; the title is the only variable', () => {
   assert.equal(codeNoteText('needs', 'approval', 'T'), 'Needs your approval: T')
-  assert.equal(codeNoteText('needs', 'plan', 'T'), 'Plan ready for review: T')
+  assert.equal(codeNoteText('needs', 'plan', 'T'), 'Needs you to review a plan: T')
   assert.equal(codeNoteText('needs', 'question', 'T'), 'Has a question for you: T')
   assert.equal(codeNoteText('needs', undefined, 'T'), 'Needs you: T')
   assert.equal(codeNoteText('merged', undefined, ''), 'Pull request merged')
