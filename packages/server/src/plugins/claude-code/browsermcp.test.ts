@@ -32,6 +32,7 @@ async function rig(n = 1, o: { plugins?: boolean; recs?: Partial<Rec>[] } = {}) 
   const tabs = new Map<string, Tab>([['t1', { targetId: 't1', type: 'page', title: 'Bot chat tab', url: OK + 'chat' }], ['o9', { targetId: 'o9', type: 'page', title: 'Owner mail', url: 'https://mail.example.net/', owner: true }]])
   const log: string[] = []
   let next = 100, failOnce = false
+  let facts: Record<string, unknown> = { text: 'More', type: '' }
   const cdp = {
     async send(method: string, params: any) {
       log.push(`${method}${params?.url ? ' ' + params.url : ''}`)
@@ -42,7 +43,7 @@ async function rig(n = 1, o: { plugins?: boolean; recs?: Partial<Rec>[] } = {}) 
         case 'Target.attachToTarget': return { sessionId: 'sid-' + params.targetId }
         case 'Accessibility.getFullAXTree': return { nodes: [{ role: { value: 'link' }, name: { value: 'More' }, backendDOMNodeId: 7 }] }
         case 'DOM.resolveNode': return { object: { objectId: 'o1' } }
-        case 'Runtime.callFunctionOn': return { result: { value: { text: 'More', type: '' } } }
+        case 'Runtime.callFunctionOn': return { result: { value: facts } }
         case 'DOM.getContentQuads': return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
         case 'Page.captureScreenshot': return { data: 'AAAA' }
         case 'Runtime.evaluate': return { result: { value: String(params.expression).includes('readyState') ? 'complete' : String(params.expression).includes('innerText') && !String(params.expression).includes('captcha') ? PAGE : null } }
@@ -87,7 +88,7 @@ async function rig(n = 1, o: { plugins?: boolean; recs?: Partial<Rec>[] } = {}) 
     ;(dns.promises as any).lookup = lookup
     fake.restore(); mem.level = origLevel; cleanup()
   }
-  return { ctx, bot, ids, fake, tabs, log, server, raw, gated, setFail: () => { failOnce = true }, client, call, pending, done, root }
+  return { ctx, bot, ids, fake, tabs, log, server, raw, gated, setFail: () => { failOnce = true }, setFacts: (f: Record<string, unknown>) => { facts = f }, client, call, pending, done, root }
 }
 const allow = (x: { ctx: Ctx; pending(): { approvalId: string }[] }): void => void x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'allow-once')
 const cur = (x: { ctx: Ctx; bot: { id: string } }): string | undefined => B.browsersOf(x.ctx).sessions.get(x.bot.id)!.current
@@ -549,5 +550,41 @@ test('D: a Stop all while the card waits reads as stopped, not as the owner decl
     await waitFor(() => x.pending().length === 1)
     x.ctx.settings.setHalted(true)
     try { x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); const r = await p; errs(r, /stopped/i); assert.doesNotMatch(r.text, /declined/) } finally { x.ctx.settings.setHalted(false) }
+  } finally { await x.done() }
+})
+
+// ---- #1097 (tainted Skip) ----
+
+test('Skip permissions, tainted session: waived and carded exactly as for a tainted attended Bot turn (only the floors card; nothing else browser-side does)', async () => {
+  const x = await rig()
+  try {
+    x.ctx.agents.update(x.bot.id, { skipPermissions: true })
+    const c = await x.client(0)
+    // taint the session with a page read
+    assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false)
+    const rp = await x.call(c, { action: 'read_page' })
+    assert.equal(liveRec(x.ctx, x.ids[0]!)!.tainted, true)
+    void rp
+    // Waived for the Bot (loop.ts passes `skip`; approvals.gate waives everything but a floor, and boathouse_browser's taint is never a floor): a navigation to a site that is not allowed
+    const w = await x.call(c, { action: 'navigate', url: NEW })
+    assert.equal(w.isError, false, w.text)
+    const waived = x.gated.at(-1)!
+    assert.equal(waived.skip, true); assert.equal(waived.floor, undefined); assert.equal(waived.taint, false)
+    assert.equal(x.pending().length, 0, 'waived for the session')
+    const bot = await x.ctx.approvals.gate({ ...waived, toolUseId: 'bot-1', toolEntryId: 'bot-1e' } as never) // the same call as a Bot turn would make it
+    assert.equal(bot.ok, true); assert.equal(x.pending().length, 0, 'waived for the Bot too')
+    // A floor still cards under Skip, tainted or not: a click the page labels as a payment
+    x.setFacts({ text: 'Pay now', type: 'button' })
+    const snap2 = /snapshotId: (\S+)/.exec((await x.call(c, { action: 'read_page' })).text)![1]! // the navigation voided the first snapshot
+    const k = x.call(c, { action: 'click', ref: 'e1', snapshotId: snap2 })
+    await waitFor(() => x.pending().length === 1)
+    const floored = x.gated.at(-1)!
+    assert.equal(floored.skip, true); assert.equal(floored.floor, 'payment')
+    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await k, /declined/)
+    const botP = x.ctx.approvals.gate({ ...floored, toolUseId: 'bot-2', toolEntryId: 'bot-2e' } as never)
+    await waitFor(() => x.pending().length === 1) // the Bot's identical call cards too
+    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny')
+    assert.equal((await botP).ok, false)
+    assert.ok(!x.log.includes('Input.dispatchMouseEvent'), 'the carded click did not run')
   } finally { await x.done() }
 })
