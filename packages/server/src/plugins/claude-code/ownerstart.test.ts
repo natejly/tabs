@@ -17,7 +17,7 @@ import { modeLevel, ownerWords } from './startmode.js'
 import { ask } from './prompts.js'
 import { newRec } from './fakesdk.js'
 import { stop } from './runner.js'
-import { DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
+import { config, DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
 
 /** A registered engine with a scripted status: no test spawns the owner's own CLIs. */
 const stubEngine = (id: 'codex' | 'cursor' | 'opencode' | 'acp', enforcesAsk: boolean, status: () => Promise<EngineStatus>) => registerEngine({
@@ -219,4 +219,47 @@ test('Scratch: no repo needed; the session is a scratch one with the picked mode
   assert.equal(s.scratch, true); assert.equal(s.startMode, 'ask'); assert.deepEqual(s.bots, [])
   assert.ok(s.cwd.startsWith(fs.realpathSync(path.dirname(root))))
   assert.equal((await w.post(w.as('device'), body({ repoId: 'scratch', scratch: true }))).status, 403)
+}))
+
+const trust = (w: { ctx: Ctx }, trusted: boolean) => saveConfig(w.ctx, { ...config(w.ctx), repos: config(w.ctx).repos.map((r) => ({ ...r, trusted })) })
+
+test('a trusted repo starts at Act on its own when no mode is picked; a pick wins; an untrusted repo follows the Bot as before', opts, () => world(async (w) => {
+  const startMode = async (b: Record<string, unknown>) => sessions(w.ctx).get(((await (await w.post(w.as('owner'), body({ ...b }))).json()) as { id: string }).id)!.startMode
+  assert.equal(await startMode({}), undefined) // untrusted: unchanged
+  trust(w, true)
+  assert.equal(await startMode({}), 'act')
+  assert.equal(await startMode({ mode: 'ask' }), 'ask')
+}))
+
+test('Skip permissions on a session: the owner-only pick, runs at the Act level, waives routine cards but never the floors; effort rides a Claude Code start', opts, () => world(async (w) => {
+  const main = w.ctx.agents.ensureMain()
+  const r = await w.post(w.as('owner'), body({ mode: 'skip', effort: 'high', workspace: 'current' }))
+  assert.equal(r.status, 200, await r.clone().text())
+  const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
+  assert.equal(s.startMode, 'skip'); assert.equal(modeLevel(s), 'high'); assert.equal(s.effort, 'high')
+  assert.ok(!w.ctx.agents.get(main.id)!.skipPermissions) // the Bot's own switch is off: the session's pick is what skips
+  const rec = newRec(main.id, w.repo, { state: 'running', live: true, source: 'user', origin: 'user', bots: [], startMode: 'skip' } as never)
+  sessions(w.ctx).put(rec)
+  const run = (input: Record<string, unknown>) => Promise.race([ask(w.ctx, rec, 'Bash', input, new AbortController().signal), new Promise((res) => setTimeout(() => res('CARD'), 1500))])
+  assert.equal(((await run({ command: 'touch /tmp/ownerstart-skip.txt' })) as { behavior: string }).behavior, 'allow')
+  assert.equal(await run({ command: 'git push --force origin main' }), 'CARD', 'a force push is a floor: Skip never waives it')
+  for (const e of w.ctx.tx.page(main.id)) if (e.body.kind === 'approval' && (e.body as { status?: string }).status === 'pending') w.ctx.approvals.resolve((e.body as unknown as { approvalId: string }).approvalId, 'deny' as never)
+}))
+
+test('the session chip can move to Skip and back (owner only), and Skip is refused from a non-owner', opts, () => world(async (w) => {
+  const a = await w.post(w.as('owner'), body({ mode: 'ask', workspace: 'current' }))
+  const id = ((await a.json()) as { id: string }).id
+  const patch = (app: Hono, b: unknown) => app.request(`/api/claude-code/sessions/${id}/mode`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
+  assert.equal((await patch(w.as('device'), { mode: 'skip' })).status, 403)
+  assert.equal(sessions(w.ctx).get(id)!.startMode, 'ask')
+  assert.equal((await patch(w.as('owner'), { mode: 'skip' })).status, 200)
+  assert.equal(sessions(w.ctx).get(id)!.startMode, 'skip')
+  assert.equal((await patch(w.as('owner'), { mode: 'review' })).status, 200)
+  assert.equal(sessions(w.ctx).get(id)!.startMode, 'review')
+}))
+
+test('Claude Code lists efforts to pick; the other engines list none', opts, () => world(async (w) => {
+  const v = await engineViews(w.ctx)
+  assert.deepEqual(v.find((e) => e.id === 'claude-code')!.efforts, ['low', 'medium', 'high'])
+  assert.equal(v.find((e) => e.id === 'codex')!.efforts, undefined)
 }))

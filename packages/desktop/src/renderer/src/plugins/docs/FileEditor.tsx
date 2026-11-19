@@ -15,6 +15,7 @@ import { apply, type Shortcut } from '../../lib/mdShortcuts'
 import { findExt, highlight, mdKeys, runSel, showFind, theme } from './cm'
 import { FileBody } from './FileBody'
 import { FindBar } from './FindBar'
+import { docDir } from '../../lib/embeds'
 import { LiveDoc, type LiveApi } from './LiveDoc'
 import { Button } from '../../ui'
 
@@ -289,12 +290,12 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
       <SelectionBar root={rootEl} agentId={agentId} format={format} />
       {live ? (
         <div className="lp-scroll">
-          <LiveDoc embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
+          <LiveDoc embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
         </div>
       ) : (
         <div className={`editor-panes${view === 'split' ? ' split' : ''}`}>
           <div className="editor-src" ref={host} />
-          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} embeds={isMd ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /></div>}
+          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} embeds={isMd ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) } : undefined} /></div>}
         </div>
       )}
     </div>

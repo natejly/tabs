@@ -1,4 +1,5 @@
 import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
+import { nextFollow, wheelUp } from '../../../lib/followScroll'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { PreviewCard } from '../../../components/PreviewCard'
@@ -63,6 +64,7 @@ export function Transcript({ events, hideTools, botName, session, waitingPlan, o
   const end = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  const lastTop = useRef(0)
   useEffect(() => { if (stick.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [rows.length, hideTools])
   // A plan the session is waiting on is the ask at the foot of the tab, not a row here.
   const all: Row[] = drawable(rows, waitingPlan).filter((r) => !(hideTools && r.kind === 'tool'))
@@ -75,7 +77,7 @@ export function Transcript({ events, hideTools, botName, session, waitingPlan, o
   const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   const turnNo = useMemo(() => new Map(rows.filter((r) => r.kind === 'turn').map((r, i) => [r.seq, i + 1])), [rows]) // the nth turn row is checkpoint turn n
   return (
-    <div className="ct-scroll" ref={box} onScroll={() => { const b = box.current!; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 48 }}>
+    <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; stick.current = nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: b.scrollHeight - b.scrollTop - b.clientHeight, slack: 48 }); lastTop.current = b.scrollTop }}>
       <div className="ct-lane">
         {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
         {all.length > shown.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - shown.length)} earlier ({(all.length - shown.length).toLocaleString('en-US')} not shown)</Button></div>}
