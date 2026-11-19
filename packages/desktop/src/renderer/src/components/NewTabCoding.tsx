@@ -63,7 +63,7 @@ function EnginePicker({ engines, engine, model, onPick, onSetup }: { engines: Co
         </Button>
       </Tip>
       {open && (
-        <Popover anchor={trigger} onClose={() => setOpen(false)} side="bottom" align="start" role="dialog" label="Choose an engine and model" className="mp-card ncs-pop">
+        <Popover anchor={trigger} onClose={() => setOpen(false)} side="bottom" align="start" role="dialog" label="Choose an engine and model" className="mp-card ncs-sheet">
           <div className="mp-rail" role="group" aria-label="Coding engine">
             {engines.map((e) => (
               <Tip key={e.id} label={e.ready ? e.label : `${e.hint ?? 'Not set up'} Set up in Settings.`} side="right">

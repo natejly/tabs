@@ -1,3 +1,4 @@
+import { HOME_SECRET_DIRS } from './secretpaths.js'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -10,11 +11,10 @@ export class FileRefused extends Error { constructor(readonly status: 400 | 403 
 export const MAX_ENTRIES = 2000
 export const MAX_PREVIEW = 256 * 1024
 /** Matched on the folded name (see `fold`): lower case, NFKC. A case-insensitive disk (APFS) serves `.ENV` as `.env`. */
-const NAME_SECRET = /(^|\/)\.env($|\.(?!(example|sample|template)$)[^/]*$)|\.env$|(^|\/)\.envrc$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.npmrc|\.pgpass|credentials(\.json)?|server\.json|secrets\.json|\.dev\.vars|\.git-credentials|\.pypirc)$|(^|\/)\.netrc(\.[^/]*)?$|\.tfvars(\.json)?$/
+// The home-folder list is secretpaths.ts's HOME_SECRET_DIRS, the one policy.ts uses for tools (a superset of what this file once kept; a link into any of them is refused).
+const NAME_SECRET = /(^|\/)\.env($|\.(?!(example|sample|template)$)[^/]*$)|\.env$|(^|\/)\.envrc$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.npmrc|\.pgpass|credentials(\.json)?|server\.json|secrets\.json|\.dev\.vars|\.git-credentials|\.pypirc)$|(^|\/)\.netrc(\.[^/]*)?$|\.tfvars(\.json)?$|(^|\/)service-account[^/]*\.json$|(^|\/)secrets\.ya?ml$|\.pem\.[^/]*$/
 const DIR_SECRET = new Set(['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.password-store', '.boathouse', '.grokbot-clone'])
 const GH_DIR = /(^|\/)\.config\/(gh|glab-cli|tea)(\/|$)/
-/** Folders under the home folder that hold credentials, and the server's data folder: nothing under them is served even by a link (policy.ts keeps the same list for tools). */
-const HOME_SECRET = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone', '.cursor', '.codex', '.claude', '.config/opencode', '.local/share/opencode', '.gemini', '.t3']
 /** Case- and width-folded: `.ENV`, `.Env` and a long-s `.ſſh` all become what the disk treats them as. */
 const fold = (n: string): string => n.normalize('NFKC').toUpperCase().toLowerCase()
 const real = (p: string): string => { try { return fs.realpathSync.native(p) } catch { return p } }
@@ -48,7 +48,7 @@ export function resolveIn(c: Confine, rel: string): Resolved {
   const back = path.relative(root, abs).split(path.sep).join('/')
   const again = secretReason(back) // a link inside the worktree that points at .git or a secret
   if (again) throw new FileRefused(403, again)
-  const secrets = [...HOME_SECRET.map((d) => path.join(os.homedir(), d)), ...(c.dataRoot ? [c.dataRoot] : [])].flatMap((d) => [d, real(d)])
+  const secrets = [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ...(c.dataRoot ? [c.dataRoot] : [])].flatMap((d) => [d, real(d)])
   if (!under(abs, root) || (secrets.some((d) => under(abs, d)) && !secrets.some((d) => under(root, d)))) throw new FileRefused(403, 'Hidden: a folder of secrets or credentials')
   return { abs, rel: back, root }
 }

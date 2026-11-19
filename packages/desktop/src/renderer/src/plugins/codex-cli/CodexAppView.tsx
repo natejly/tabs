@@ -76,7 +76,7 @@ export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean };
   const ready = st?.state === 'ready'
   return (
     <div className="stack gap-4">
-      <section className="card stack gap-2" aria-label="Codex status" data-setting="apps.view.codex-cli">
+      <section className="card stack gap-2" aria-label="Codex status">
         <div className="row gap"><strong className="grow">Codex CLI</strong>{b && <span className={`badge ${b.cls}`.trim()}>{b.text}</span>}</div>
         <p className="hint">Runs coding sessions with your own Codex sign-in. Every shell command and file change still waits for your approval here.</p>
         {!st && <Skeleton lines={1} />}
