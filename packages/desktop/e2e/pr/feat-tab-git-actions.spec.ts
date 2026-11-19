@@ -157,5 +157,6 @@ test('repo hooks on: the commit dialog shows the hooks warning in an alert, visi
   const warn = dlg.getByRole('alert').filter({ hasText: 'Repo hooks will run, including any the agent wrote' })
   await expect(warn).toBeVisible()
   await expect(warn).toBeInViewport({ ratio: 1 })
+  await page.waitForTimeout(400) // the dialog's open transition
   await shot(page, 'hooks-dialog', info)
 })
