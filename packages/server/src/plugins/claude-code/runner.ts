@@ -20,6 +20,7 @@ import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { phaseOf } from './phase.js'
 import { syncInbox } from './codeinbox.js'
+import { noteChange } from './codenotify.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
@@ -151,6 +152,7 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
   s.phase = phaseOf(s)
   sessions(ctx).put(s)
   syncInbox(ctx, s) // the Inbox item follows the phase on every save
+  noteChange(ctx, s) // one banner/toast/push per state change (codenotify.ts)
   const now = clock.now()
   if (force || now - (lastSync.get(s.id) ?? -Infinity) >= SYNC_MS) {
     lastSync.set(s.id, now)
