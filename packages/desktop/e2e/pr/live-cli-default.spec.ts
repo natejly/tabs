@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 import { openStagePanel } from '../stage'
 
-test('Session terminal defaults to Live in Settings', async ({ page }) => {
+test('Session terminal defaults to Headless in Settings (structured mode is the default since #1075)', async ({ page }) => {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), true)
   await page.reload()
   await page.locator('.rail').waitFor()
@@ -11,7 +11,7 @@ test('Session terminal defaults to Live in Settings', async ({ page }) => {
   await page.getByRole('button', { name: /Claude Code/ }).click()
   const sel = page.getByRole('combobox', { name: 'Session terminal' })
   await expect(sel).toBeVisible()
-  await expect(sel).toHaveValue('live')
+  await expect(sel).toHaveValue('headless')
 })
 
 test('switching from Computer to another tab while Screen is shown works', async ({ page, env }) => {

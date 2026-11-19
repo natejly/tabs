@@ -2,6 +2,9 @@ import { expect, test } from '../fixtures'
 
 // A session's terminal opens from its card's Log into the side viewer. Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page. The pty websocket is stubbed down so the view polls.
 async function stub(page: import('@playwright/test').Page, agentId: string, sessionId: string, t: { live: boolean; interactive: boolean }) {
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only; the page reads it at load
+  await page.reload()
+  await page.locator('.rail').waitFor()
   await page.evaluate(([id, sid, term]) => {
     const w = window as unknown as { __sent: string[] }
     w.__sent = []
@@ -19,6 +22,9 @@ async function stub(page: import('@playwright/test').Page, agentId: string, sess
       if (path === '/api/coding/terminals/s-tui/term' || path === '/api/claude-code/sessions/s-tui/term') return json({ text: '\x1b[1mhello\x1b[0m\r\n', next: 15, reset: false, source: 'pty' })
       if (path === '/api/coding/terminals/s-tui/input') { w.__sent.push(typeof init?.body === 'string' ? init.body : ''); return json({ ok: true }) }
       if (path.startsWith('/api/coding/terminals/s-tui/')) return json({ ok: true })
+      if (path === '/api/claude-code/sessions/s-tui/git') return json({ branch: 'cc/tui', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null })
+      if (path === '/api/claude-code/sessions/s-tui/checkpoints') return json({ turns: [], latest: null, redo: null })
+      if (path === '/api/claude-code/sessions/s-tui/scripts') return json({ pm: 'pnpm', pmPath: null, scripts: [], baseKnown: true, changed: [] })
       if (path.endsWith('/events')) return json([]) // the session tab's transcript
       if (path === '/api/claude-code/sessions') return json([session])
       if (path === '/api/claude-code/sessions/s-tui') return json(session)
