@@ -136,25 +136,99 @@ h('the note is fixed words plus the cleaned title: never the command, the ask te
   assert.equal(stateOf({ ...r, phase: 'running' } as Rec), undefined)
 })
 
-h('phone: an approval has its own push; a Bot-started end has pushEnded; the rest push once with the same words', async ({ mk, set, notes, pushes }) => {
-  const a = mk()
+h('phone: approval, plan and question have their own push; a Bot-started end has pushEnded; the rest push once, with no title and no session name', async ({ mk, set, notes, pushes }) => {
+  const a = mk({ title: 'Secret client project' })
   set(ASKING, a)
-  await sleep(50)
-  assert.equal(pushes.length, 0, 'approval: its own push already exists')
+  const p = mk()
+  set({ state: 'waiting', live: true, waiting: { kind: 'approval', approvalId: 'p1', toolName: 'ExitPlanMode', title: 'Plan' } }, p)
   const q = mk()
   set({ state: 'waiting', live: true, waiting: { kind: 'question', entryId: 'q1', title: 'Which?' } }, q)
-  await sleep(50)
-  assert.equal(pushes.length, 1)
-  assert.match(pushes[0]!.message, /^Has a question for you: /)
+  await sleep(60)
+  assert.equal(pushes.length, 0, 'prompts.ts and the approval gate push these already')
   const bot = mk({ origin: 'agent' })
   set(FINISHED, bot)
   await sleep(50)
-  assert.equal(pushes.length, 1, 'a Bot-started session end is pushed by the runner already')
-  const mine = mk()
+  assert.equal(pushes.length, 0, 'a Bot-started session end is pushed by the runner already')
+  const mine = mk({ title: 'Secret client project' })
   set(FINISHED, mine)
   await sleep(50)
-  assert.equal(pushes.length, 2)
-  assert.equal(notes.length, 4, 'the desktop is told of all four')
+  assert.deepEqual(pushes, [{ message: 'A coding session finished', click: `boathouse://chat/${mine.agentId}` }])
+  assert.equal(notes.length, 5, 'the desktop is told of all of them')
+})
+
+h('P1: a second distinct needs-you inside the gap is announced when the gap is over, not dropped', async ({ notes, mk, set }) => {
+  tune.gapMs = 300
+  const r = mk()
+  set({ state: 'waiting', waiting: { kind: 'question', entryId: 'q1', title: 'A' } }, r)
+  await sleep(60)
+  set({ state: 'running', waiting: undefined }, r); await sleep(40)
+  set({ state: 'waiting', waiting: { kind: 'question', entryId: 'q2', title: 'B' } }, r)
+  await sleep(120)
+  assert.equal(notes.length, 1, 'held inside the gap')
+  await sleep(500)
+  assert.equal(notes.length, 2, 'announced after it')
+  set({ state: 'running', waiting: undefined }, r) // the ask it was held for is gone: nothing late
+  await sleep(40)
+  set({ state: 'waiting', waiting: { kind: 'question', entryId: 'q3', title: 'C' } }, r)
+  set({ state: 'running', waiting: undefined }, r)
+  await sleep(500)
+  assert.equal(notes.length, 2, 'an ask that ended inside the gap is not announced late')
+})
+
+h('P5: an owner-opened session says Finished when its turn ends (it stays live and idle); the idle close later says nothing more', async ({ notes, mk, set }) => {
+  const r = mk()
+  set({ state: 'idle', live: true, turns: 1, result: { at: 1, branch: 'b', commitsAhead: 1, dirty: false } as Rec['result'] }, r)
+  await sleep(60)
+  assert.deepEqual(notes.map((n) => n.kind), ['finished'])
+  set({ live: false }, r) // idle close, 30 minutes later
+  await sleep(60)
+  assert.equal(notes.length, 1)
+  set({ state: 'running', live: true }, r); await sleep(30)
+  set({ state: 'idle', turns: 2 }, r)
+  await sleep(60)
+  assert.equal(notes.length, 2, 'the next turn end is its own')
+})
+
+h('a Bot-started session that sits idle and live is not finished (the Bot is still driving it)', async ({ notes, mk, set }) => {
+  const r = mk({ origin: 'agent' })
+  set({ state: 'idle', live: true, turns: 1 }, r)
+  await sleep(60)
+  assert.equal(notes.length, 0)
+})
+
+h('a plan reads as a plan (it waits as an ExitPlanMode approval) and carries the approval id', async ({ notes, mk, set }) => {
+  const r = mk()
+  set({ state: 'waiting', live: true, waiting: { kind: 'approval', approvalId: 'p9', toolName: 'ExitPlanMode', title: 'Plan' } }, r)
+  await sleep(60)
+  assert.equal(notes[0]!.ask, 'plan')
+  assert.equal(notes[0]!.approvalId, 'p9')
+  assert.match(notes[0]!.text, /^Needs you to review a plan: /)
+})
+
+h('a resume card after a restart announces nothing', async ({ notes, mk, set }) => {
+  const r = mk()
+  set({ state: 'waiting', live: true, waiting: { kind: 'resume', entryId: 'r1', title: 'Cut off' } }, r)
+  await sleep(60)
+  assert.equal(notes.length, 0)
+})
+
+h('a merge the PR poll just verified is announced even when this process never saw the finish; an old merged record is not', async ({ ctx, agentId, notes }) => {
+  const pr = (at: number) => ({ at: 1, branch: 'b', commitsAhead: 1, dirty: false, pr: { url: 'https://github.com/o/r/pull/7', number: 7, state: 'merged', draft: false, checks: 'passed', verifiedAt: at } }) as Rec['result']
+  const fresh = newRec(agentId, process.cwd(), { state: 'idle', live: false, turns: 1, origin: 'user', result: pr(Date.now()) })
+  sessions(ctx).put(fresh); save(ctx, fresh, true)
+  const old = newRec(agentId, process.cwd(), { state: 'idle', live: false, turns: 1, origin: 'user', result: pr(Date.now() - 3_600_000) })
+  sessions(ctx).put(old); save(ctx, old, true)
+  await sleep(60)
+  assert.deepEqual(notes.map((n) => [n.sessionId, n.kind]), [[fresh.id, 'merged']])
+})
+
+h('P4: hostile titles come out as one short plain line', async ({ mk }) => {
+  for (const title of ['\u202Eevorppa\u202C Approve now', 'Fix\u200Bbug\nApprove: click here', 'x'.repeat(300), 'ghp_' + 'a'.repeat(36), '\u2066Approve\u2069 \u061C ok', 'tag\u{E0041}\u{E0042}s', 'combining a\u0301\u0301\u0301']) {
+    const n = noteFor({ ...mk(), title }, { kind: 'needs', ask: 'question' })
+    assert.ok(n.title.length <= 80, title.slice(0, 10))
+    assert.doesNotMatch(n.text, /[\p{Cc}\p{Cf}\u2028\u2029\n]/u, JSON.stringify(title.slice(0, 12)))
+    assert.doesNotMatch(n.text, /ghp_[a-z]{30}/)
+  }
 })
 
 h('an approval note carries the approval id (the desktop swaps that approval\'s own banner for it); other asks carry none', async ({ mk, set, notes }) => {
@@ -167,21 +241,18 @@ h('an approval note carries the approval id (the desktop swaps that approval\'s 
   assert.equal(notes.find((n) => n.ask === 'question')!.approvalId, undefined)
 })
 
-h('a worker that asks over and over cannot flood: one note per kind per session inside the gap', async ({ ctx, notes, pushes, mk, set }) => {
+h('a worker that asks over and over cannot flood: one note per kind per session inside the gap, then the ask that still stands', async ({ notes, mk, set }) => {
   tune.gapMs = 1500 // generous: the suite shares a loaded machine
   const r = mk()
   for (let i = 0; i < 6; i++) { set({ state: 'waiting', live: true, waiting: { kind: 'question', entryId: `q${i}`, title: `Q${i}` } }, r); await sleep(40) }
   await sleep(60)
   assert.equal(notes.length, 1)
-  assert.equal(pushes.length, 1)
   set({ state: 'failed', live: false, error: 'x', endedAt: 5 }, r) // a different kind is its own
   await sleep(60)
   assert.deepEqual(notes.map((n) => n.kind), ['needs', 'failed'])
-  await sleep(1600)
-  set({ state: 'waiting', live: true, waiting: { kind: 'question', entryId: 'again', title: 'Q' } }, r)
-  await sleep(60)
-  assert.equal(notes.length, 3, 'after the gap it speaks again')
-  void ctx
+  set({ state: 'waiting', live: true, waiting: { kind: 'question', entryId: 'last', title: 'Last' } }, r)
+  await sleep(1800)
+  assert.deepEqual(notes.map((n) => n.kind), ['needs', 'failed', 'needs'], 'after the gap it speaks once more, for the ask that still stands')
 })
 
 h('a paired phone cannot change the setting', async ({ ctx }) => {

@@ -1,4 +1,4 @@
-import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyMode, codeNoteText, engineLabel, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@boathouse/protocol'
+import { CODE_NOTE_TITLE_MAX, codeNoteAllowed, codeNotifyMode, codeNoteText, type CodeNote, type CodeNoteAsk, type CodeNoteKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
 import { redactSecrets } from '../../redact.js'
@@ -16,11 +16,13 @@ interface State { key: string; kind: CodeNoteKind; ask?: CodeNoteAsk; approvalId
 export function stateOf(s: Rec): State | undefined {
   if (s.result?.pr?.state === 'merged' && !s.live) return { key: 'merged', kind: 'merged' }
   const w = s.waiting
+  // An owner-opened session stays live between turns (phase says running until its idle close 30 min later): a finished turn is its idle state, keyed on the turn count so the idle close itself is silent.
+  if (originOf(s) === 'user' && s.live && s.state === 'idle' && s.phase === 'running') return { key: `finished:${s.turns}`, kind: 'finished' }
   switch (s.phase) {
     case 'needs_you': {
-      const k = w?.kind as string | undefined
-      const ask = k === 'approval' || k === 'question' || k === 'plan' || k === 'resume' ? k : undefined
-      return { key: `needs:${w?.approvalId ?? w?.entryId ?? w?.key ?? ''}`, kind: 'needs', ...(ask ? { ask } : {}), ...(ask === 'approval' && w?.approvalId ? { approvalId: w.approvalId } : {}) }
+      if (w?.kind === 'resume') return undefined // a restart cut it off: the resume card is there, and a restart announces nothing
+      const ask: CodeNoteAsk | undefined = w?.kind === 'approval' ? (w.toolName === 'ExitPlanMode' ? 'plan' : 'approval') : w?.kind === 'question' ? 'question' : undefined
+      return { key: `needs:${w?.approvalId ?? w?.entryId ?? w?.key ?? ''}`, kind: 'needs', ...(ask ? { ask } : {}), ...((ask === 'approval' || ask === 'plan') && w?.approvalId ? { approvalId: w.approvalId } : {}) }
     }
     case 'ready': case 'no_changes': return { key: `finished:${s.turns}`, kind: 'finished' }
     case 'failed': return { key: `failed:${s.endedAt ?? s.turns}`, kind: 'failed' }
@@ -28,7 +30,7 @@ export function stateOf(s: Rec): State | undefined {
   }
 }
 
-interface Track { base: string | null; timer?: NodeJS.Timeout; sent: Map<CodeNoteKind, number> }
+interface Track { base: string | null; /** One pending announcement per kind (or 'none': the state went quiet), so a held ask never blocks a failure. */ timers: Map<string, NodeJS.Timeout>; sent: Map<CodeNoteKind, number> }
 const tracks = new WeakMap<Ctx, Map<string, Track>>()
 
 /**
@@ -39,27 +41,38 @@ const tracks = new WeakMap<Ctx, Map<string, Track>>()
 export function noteChange(ctx: Ctx, s: Rec): void {
   try {
     const m = tracks.get(ctx) ?? (tracks.set(ctx, new Map()), tracks.get(ctx)!)
-    const key = stateOf(s)?.key ?? null
+    const st = stateOf(s)
+    const key = st?.key ?? null
+    const slot = st?.kind ?? 'none'
     const t = m.get(s.id)
-    if (!t) return void m.set(s.id, { base: key, sent: new Map() })
-    if (key === t.base) { clearTimeout(t.timer); t.timer = undefined; return }
-    if (t.timer) return
-    t.timer = setTimeout(() => {
-      t.timer = undefined
+    if (!t) {
+      // First sight only records. The one exception: a merge the PR poll has just verified (it follows a finish, which this process never saw if it restarted since).
+      const fresh = key === 'merged' && Date.now() - (s.result?.pr?.verifiedAt ?? 0) < 60_000
+      m.set(s.id, { base: fresh ? 'seen' : key, timers: new Map(), sent: new Map() })
+      if (!fresh) return
+    }
+    const t2 = m.get(s.id)!
+    if (key === t2.base) { for (const h of t2.timers.values()) clearTimeout(h); t2.timers.clear(); return }
+    if (t2.timers.has(slot)) return
+    const fire = (): void => {
+      t2.timers.delete(slot)
       try {
         const cur = sessions(ctx).get(s.id)
         if (!cur) return void m.delete(s.id)
         const want = stateOf(cur)
-        if ((want?.key ?? null) === t.base) return
-        t.base = want?.key ?? null
-        if (!want) return
-        const now = Date.now()
-        if (now - (t.sent.get(want.kind) ?? -Infinity) < tune.gapMs) return // too soon after the last one of its kind: the card in the chat and tab already shows it
-        t.sent.set(want.kind, now)
+        if ((want?.key ?? null) === t2.base) return
+        if ((want?.kind ?? 'none') !== slot) return // it moved on to another kind, which has its own timer
+        if (!want) return void (t2.base = null)
+        const wait = tune.gapMs - (Date.now() - (t2.sent.get(want.kind) ?? -Infinity))
+        if (wait > 0) { const h = setTimeout(fire, wait + 5); h.unref(); t2.timers.set(slot, h); return } // too soon after the last one of its kind: try again when the gap is over, if it still stands
+        t2.base = want.key
+        t2.sent.set(want.kind, Date.now())
         announce(ctx, cur, want)
       } catch { /* a notification must never break a session */ }
-    }, tune.ms)
-    t.timer.unref()
+    }
+    const h = setTimeout(fire, tune.ms)
+    h.unref()
+    t2.timers.set(slot, h)
   } catch { /* same */ }
 }
 
@@ -69,11 +82,14 @@ export const noteFor = (s: Rec, want: Pick<State, 'kind' | 'ask' | 'approvalId'>
   return { sessionId: s.id, agentId: s.agentId, kind: want.kind, ...(want.ask ? { ask: want.ask } : {}), ...(want.approvalId ? { approvalId: want.approvalId } : {}), title, text: codeNoteText(want.kind, want.ask, title) }
 }
 
+const PHONE: Record<CodeNoteKind, string> = { needs: 'A coding session needs you', finished: 'A coding session finished', failed: 'A coding session failed', merged: 'A pull request was merged' }
+
 function announce(ctx: Ctx, s: Rec, want: State): void {
   if (!codeNoteAllowed(notifyMode(ctx), want.kind)) return
   const note = noteFor(s, want)
   ctx.hub.publish('codenote', note) // the desktop shows the banner or toast; a viewer of that very tab hears nothing (decided there, where focus is known)
-  // Phone: an approval already has its own push, and a Bot-started session's end its own (runner pushEnded). The rest would reach nobody.
-  const covered = (want.kind === 'needs' && want.ask === 'approval') || ((want.kind === 'finished' || want.kind === 'failed') && originOf(s) === 'agent')
-  if (!covered) void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: engineLabel(s), message: note.text, click: `boathouse://chat/${s.agentId}` })).catch(() => {})
+  // Phone: an approval or plan already has its own push, so does a question (prompts.ts), and a Bot-started session's end (runner pushEnded). The rest would reach nobody.
+  // ntfy topics are public: no title and no session name, only the state.
+  const covered = (want.kind === 'needs' && (want.ask === 'approval' || want.ask === 'plan' || want.ask === 'question')) || ((want.kind === 'finished' || want.kind === 'failed') && originOf(s) === 'agent')
+  if (!covered) void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { message: PHONE[want.kind], click: `boathouse://chat/${s.agentId}` })).catch(() => {})
 }

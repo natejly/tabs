@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { codeNoteTarget, validCodeNote } from './logic'
+import { codeBanner, codeNoteTarget, validCodeNote } from './logic'
 
 test('a codenote frame is checked before it reaches the lock screen', () => {
   const ok = { sessionId: 's1', agentId: 'a1', kind: 'needs', ask: 'approval', title: 'T', text: 'Needs your approval: T' }
@@ -16,4 +16,12 @@ test('a codenote frame is checked before it reaches the lock screen', () => {
 
 test('clicking a coding note opens that session tab', () => {
   assert.equal(codeNoteTarget({ agentId: 'a1', sessionId: 's1' }), 'code:a1/s1')
+})
+
+test('the global Notifications switch holds banners back; a toast or silence is never a banner', () => {
+  assert.equal(codeBanner(true, 'native'), true)
+  assert.equal(codeBanner(undefined, 'native'), true)
+  assert.equal(codeBanner(false, 'native'), false)
+  assert.equal(codeBanner(true, 'toast'), false)
+  assert.equal(codeBanner(true, 'none'), false)
 })
