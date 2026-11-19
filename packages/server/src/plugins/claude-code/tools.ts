@@ -7,6 +7,9 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
 import { HttpError, errMsg } from '../../util.js'
 import { guardQuickFile } from './quickfile.js'
+import { assemble } from './attachmap.js'
+import { commandRefusal } from './goal.js'
+import { markSent, resolve } from './attach.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
 import { matchProfile } from './profiles.js'
@@ -86,10 +89,17 @@ const actionOf = (i: Record<string, unknown>): Action => {
 const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.branch ? contractFor(s.ship, s.branch) : 'Commit what is done, then end by naming the branch and what changed.'}`
 
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
-async function deliver(c: ToolCtx, s: Rec, text: string, queue = false): Promise<string> {
+async function deliver(c: ToolCtx, s: Rec, text: string, queue = false, attachmentIds: string[] = []): Promise<string> {
   await assertAttended(c.ctx, c.source, s)
+  // A Bot sends words. A leading `/command` (`/goal`, `/compact`) is the owner's to give from the tab: it would act on the engine itself, not read as a request.
+  const cmd = commandRefusal(text)
+  if (cmd) throw new Error(`Not sent: ${cmd}`)
   mark(c, s)
+  // Files go by id only: ones the owner attached to this session, or this Bot's own chat uploads (attach.ts resolve). Never a path.
+  const items = attachmentIds.length ? await resolve(c.ctx, s.id, attachmentIds, c.t.agent.id) : []
+  const extra = assemble(s.engine, items, [], c.t.agent.name || 'A Bot')
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
+    if (extra) throw new Error('Not sent: the session has closed and cannot take attachments. Send the words alone to wake it, then attach.')
     const r = await resume(c.ctx, s.id, text, undefined, undefined, { from: 'bot', botId: c.t.agent.id })
     if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
     return `Resumed "${s.title}" with the message (it had finished and closed). The owner is notified when it ends.`
@@ -97,8 +107,10 @@ async function deliver(c: ToolCtx, s: Rec, text: string, queue = false): Promise
   const busy = s.state === 'running' || s.state === 'waiting'
   const hold = queue || (busy && ownerActive(liveRec(c.ctx, s.id) ?? s)) // while the owner is typing in it a Bot queues, never interrupts
   queue = hold
-  await steer(c.ctx, s.id, text, queue ? 'next' : 'now', undefined, undefined, { from: 'bot', botId: c.t.agent.id }) // an idle session starts the turn either way
-  return queue && busy ? `Queued for "${s.title}": it goes out as its own message when the current turn ends.` : `Sent to "${s.title}".`
+  await steer(c.ctx, s.id, text, queue ? 'next' : 'now', undefined, undefined, { from: 'bot', botId: c.t.agent.id }, extra) // an idle session starts the turn either way
+  markSent(c.ctx, items)
+  const withFiles = items.length ? ` with ${items.length} attachment${items.length === 1 ? '' : 's'}` : ''
+  return queue && busy ? `Queued for "${s.title}"${withFiles}: it goes out as its own message when the current turn ends.` : `Sent to "${s.title}"${withFiles}.`
 }
 
 /** Test seam: the poll interval and the longest wait. */
@@ -156,6 +168,7 @@ export const codeTools: ToolDef[] = [
       profile: S("start: which of the owner's signed-in accounts for that engine, in their words, e.g. work, personal ('use my work claude' = engine claude, profile work). Omit for the default account. An unknown name is refused, never swapped."),
       worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
+      attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along (at most 6): ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
       queue: { type: 'boolean', description: 'message: true to hold it until the current turn ends instead of interrupting the turn (the owner may be typing too)' },
       session: S('message, finish, stop, join: the session id, or words from its title, repo or engine (omit for the one running session)'),
     },
@@ -163,6 +176,7 @@ export const codeTools: ToolDef[] = [
     // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR. Anything unclear is refused here, before a card.
     async prepare(i, c) {
       const act = actionOf(i)
+      if ((act === 'start' || act === 'message') && typeof i.prompt === 'string') { const cmd = commandRefusal(i.prompt); if (cmd) throw new Error(`Not ${act === 'start' ? 'started' : 'sent'}: ${cmd}`) } // before any card is raised
       const { _sensitive: _never, _ownerActive: _no, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, ...clean } = i // the model never supplies a card class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
@@ -211,7 +225,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'join') return `Let ${String(i._who ?? 'this Bot')} take part in coding session ${String(i.about ?? i.session)}: message, steer, finish and stop it alongside you. It keeps running under ${String(i._home ?? 'its home Bot')}'s approval modes, not ${String(i._who ?? 'this Bot')}'s`
       if (act === 'finish' && i._ownerActive === true) return `Finish coding session ${String(i.about ?? i.session)} while the owner is typing in it (input in the last 10 minutes): commit, push its task branch and open the pull request when allowed`
       if (act === 'stop') return i._ownerActive === true ? `Stop coding session ${String(i.about ?? i.session)}, which you sent a message in the last 10 minutes` : `Stop coding session ${String(i.session ?? '')}`.trim()
-      if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}`
+      if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}${Array.isArray(i.attachments) && i.attachments.length ? ` with ${i.attachments.length} file${i.attachments.length === 1 ? '' : 's'}` : ''}`
       if (act === 'finish') return `Finish coding session ${String(i.about ?? i.session)}: commit, push its task branch and open the pull request when allowed`
       const base = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
       const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined // the configured agent and the command that will run, not just "Other agent"
@@ -238,7 +252,7 @@ export const codeTools: ToolDef[] = [
         await stop(c.ctx, s.id)
         return `Stopped "${s.title}".`
       }
-      if (act === 'message') { const s = which(c, i.session); return deliver(c, s, str(i.prompt, 'prompt'), i.queue === true) }
+      if (act === 'message') { const s = which(c, i.session); return deliver(c, s, str(i.prompt, 'prompt'), i.queue === true, Array.isArray(i.attachments) ? i.attachments.filter((x): x is string => typeof x === 'string').slice(0, 12) : []) }
       if (act === 'finish') {
         const s = which(c, i.session)
         if (ownerActive(liveRec(c.ctx, s.id) ?? s) && c.authorizedBy !== 'approval') return `Not finished: the owner sent "${s.title}" input in the last 10 minutes, so finishing it needs their approval card. Ask again to raise it.`
@@ -249,6 +263,8 @@ export const codeTools: ToolDef[] = [
       const resume = opt(i.resume)
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const prompt = str(i.prompt, 'prompt')
+      const cmd = commandRefusal(prompt) // also for a resume: the prompt is the first message the CLI reads
+      if (cmd) throw new Error(`Not started: ${cmd}`)
       const engine = opt(i.engine) as CodeEngineId | undefined // already mapped by prepare; a direct call (owner click, test) is read the same way
       const eff = engine ?? pickEngine(c.ctx, c.t.agent.id)
       if (engineFor({ engine: eff })?.enforcesAsk === false && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[eff])} Starting it needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, never a flag prepare set
