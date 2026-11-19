@@ -274,17 +274,19 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   let asked = false
   let mine: CodeWaiting | undefined
   let pid = ''
+  const fullDetail = plan && typeof input.plan === 'string' ? input.plan : cardDetail(rec.cwd, toolName, input)
+  const detailCut = fullDetail.length > 4096 // the gate's cap below keeps head and tail; this flag, not the text, tells the card
   const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
     input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome), ...(outside ? { floor: 'force-push' as const } : {}), // floor: Skip, Auto and an always-allow surface never waive it (the gate reads only whether it is set)
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
-    card: { folded: true, ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
+    card: { folded: true, ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
     signal, source: rec.source,
     onAsk: (approvalId) => {
       asked = true
       pending.set(pid = approvalId, { rec, toolName, input })
-      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
+      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), ...(cardDetail(rec.cwd, toolName, input).length > 1000 ? { detailCut: true as const } : {}), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
       push(ctx, rec, plan ? `${who} plan needs approval` : `${who} needs approval`, plan ? `${heading} needs your approval` : `${who}: ${given() ?? label} needs your approval`, `boathouse://chat/${rec.agentId}`, `approval:${approvalId}`)
@@ -324,7 +326,7 @@ const live = (ctx: Ctx, id: string): Rec => {
 async function relay(ctx: Ctx, rec: Rec, entryId: string, toolName: string, decision: 'allow' | 'deny', prompt: string, why = 'answered after a restart'): Promise<void> {
   if (rec.waiting?.entryId === entryId) { delete rec.waiting; save(ctx, rec, true) }
   audit(ctx, rec, toolName, decision, 'owner', why, why === 'answered after a restart' ? { restart: true } : {})
-  if (liveRec(ctx, rec.id)) return steer(ctx, rec.id, prompt)
+  if (liveRec(ctx, rec.id)) return steer(ctx, rec.id, prompt, 'now', undefined, undefined, { from: 'system' })
   const r = await resume(ctx, rec.id, prompt)
   if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Answer again once memory is free.`)
 }

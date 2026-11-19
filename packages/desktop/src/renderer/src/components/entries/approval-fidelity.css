@@ -43,3 +43,4 @@
 /* the card takes the focus ring only from the keyboard, never because it just appeared */
 .approval:focus:not(:focus-visible) { outline: none; }
 .approval-cut { margin: 0; font-size: 13px; line-height: 20px; color: var(--warn); font-weight: 500; }
+.approval-tail { margin-top: var(--s-1); }

@@ -6,9 +6,9 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { startCheckpoints } from './checkpoint.js'
-import { done, init, installFake, newRec, say, setup } from './fakesdk.js'
-import { startSession, stop } from './runner.js'
-import { codeBus, sessions } from './store.js'
+import { done, Gate, init, installFake, newRec, say, setup, toolUse } from './fakesdk.js'
+import { startSession, steer, stop, timing } from './runner.js'
+import { codeBus, sessions, type Rec } from './store.js'
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' })
 const hasEnd = (cwd: string, sid: string): boolean => g(cwd, 'for-each-ref', `refs/boathouse/checkpoints/${sid}/1-end`).trim().length > 0
@@ -39,3 +39,70 @@ for (const origin of ['user', 'agent'] as const) {
     } finally { codeBus.off('event', watch as never); off(); fake.restore(); for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {}); cleanup() }
   })
 }
+
+// ---- the seal is only a hold: a stop, a steer or a hung git call during it must not be overwritten by idle ----
+const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+function slowGit(): { flag: string; seconds: string; restore(): void } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-slowgit-'))
+  const flag = path.join(dir, 'slow'), seconds = path.join(dir, 'secs')
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\nif [ -f ${flag} ]; then case " $* " in *for-each-ref*) sleep $(cat ${seconds});; esac; fi\nexec ${real} "$@"\n`, { mode: 0o755 })
+  const prev = process.env.PATH
+  process.env.PATH = `${dir}:${prev}`
+  return { flag, seconds, restore: () => void (process.env.PATH = prev) }
+}
+async function slowRig(script: Parameters<typeof installFake>[0], fn: (x: { ctx: Parameters<typeof startSession>[0]; id: string; wt: string; flag: string; seconds: string; gate: Gate; get: () => Rec }) => Promise<void>, gate: Gate): Promise<void> {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bh-seal2-')))
+  g(repo, 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(repo, 'a.txt'), 'a1\n'); g(repo, 'add', '-A'); g(repo, 'commit', '-q', '-m', 'init')
+  const wt = path.join(repo, '.claude', 'worktrees', 'task')
+  g(repo, 'worktree', 'add', '-q', '-b', 'task', wt, 'main')
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  setup(ctx, repo, {}, true)
+  const fake = installFake(script)
+  const off = startCheckpoints(ctx)
+  const sg = slowGit(), prevMs = timing.sealMs
+  try {
+    const rec = newRec(ctx.agents.ensureMain().id, wt, { origin: 'user', branch: 'task', madeWt: wt })
+    await startSession(ctx, rec)
+    await waitFor(() => sessions(ctx).get(rec.id)!.step !== undefined || sessions(ctx).get(rec.id)!.state === 'running', 5000)
+    await new Promise((r) => setTimeout(r, 400)) // the turn-begin snapshot is taken (fast, before the shim is slow)
+    await fn({ ctx, id: rec.id, wt, flag: sg.flag, seconds: sg.seconds, gate, get: () => sessions(ctx).get(rec.id)! as Rec })
+  } finally { timing.sealMs = prevMs; sg.restore(); off(); fake.restore(); for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {}); cleanup() }
+}
+
+test('a stop during the end-of-turn seal stays stopped: the late idle does not overwrite it', async () => {
+  const gate = new Gate()
+  await slowRig([[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gate.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+    fs.writeFileSync(x.flag, ''); fs.writeFileSync(x.seconds, '1')
+    gate.open() // the turn ends; the seal now takes about a second
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(x.get().state, 'running', 'still held by the seal')
+    await stop(x.ctx, x.id)
+    assert.equal(x.get().state, 'stopped')
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.equal(x.get().state, 'stopped', 'not overwritten to idle')
+  }, gate)
+})
+
+test('a now steer during the seal is not labelled idle: the session stays running', async () => {
+  const gate = new Gate()
+  await slowRig([[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gate.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+    fs.writeFileSync(x.flag, ''); fs.writeFileSync(x.seconds, '1')
+    gate.open()
+    await new Promise((r) => setTimeout(r, 300))
+    await steer(x.ctx, x.id, 'one more thing', 'now')
+    await new Promise((r) => setTimeout(r, 1600))
+    assert.equal(x.get().state, 'running')
+  }, gate)
+})
+
+test('a hung git call cannot hold idle: the seal gives up after timing.sealMs', async () => {
+  const gate = new Gate()
+  await slowRig([[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gate.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+    fs.writeFileSync(x.flag, ''); fs.writeFileSync(x.seconds, '6')
+    timing.sealMs = 400
+    const t0 = Date.now()
+    gate.open()
+    await waitFor(() => x.get().state === 'idle', 4000)
+    assert.ok(Date.now() - t0 < 3000, `idle came after ${Date.now() - t0} ms, not after the 6 s git call`)
+  }, gate)
+})
