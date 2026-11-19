@@ -194,10 +194,14 @@ test('keys: focus the composer, next and previous session, diff, terminal, tool 
   await chord('ControlOrMeta+Shift+Period')
   await expect.poll(async () => (await byTitle(env, `${tag}bravo`)).live, { timeout: 15_000 }).toBe(false)
   // Diff and Terminal open as views beside the transcript.
+  await chord('ControlOrMeta+Shift+KeyJ') // Terminal is Dev mode only: the key does nothing outside it
+  await page.waitForTimeout(500)
+  await expect(page.getByRole('tab', { name: /^Terminal/ })).toHaveCount(0)
   await chord('ControlOrMeta+Shift+KeyD')
   await expect(page.getByTestId('code-view-diff')).toBeVisible({ timeout: 10_000 })
-  await chord('ControlOrMeta+Shift+KeyJ')
-  await expect(page.getByTestId('code-view-terminal')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByTestId('code-view-diff')).toBeVisible()
+  await chord('ControlOrMeta+Shift+KeyO')
+  await expect(page.getByTestId('code-view-files')).toBeVisible({ timeout: 10_000 })
   await shot('views')
 
   await stopAll(env)

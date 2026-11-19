@@ -152,8 +152,15 @@ h('phone: approval, plan and question have their own push; a Bot-started end has
   const mine = mk({ title: 'Secret client project' })
   set(FINISHED, mine)
   await sleep(50)
-  assert.deepEqual(pushes, [{ message: 'A coding session finished', click: `boathouse://chat/${mine.agentId}` }])
-  assert.equal(notes.length, 5, 'the desktop is told of all of them')
+  assert.equal(pushes.length, 0, 'an owner session finishing a turn is not pushed to the phone: they are usually at the Mac')
+  set({ state: 'failed', live: false, error: 'x', endedAt: 9 }, mine)
+  await sleep(50)
+  assert.deepEqual(pushes, [{ message: 'A coding session failed', click: `boathouse://chat/${mine.agentId}` }], 'no title, no session name')
+  assert.deepEqual(notes.filter((n) => n.sessionId === mine.id).map((n) => n.kind), ['finished', 'failed'], 'the desktop still hears Finished')
+  const merged = mk()
+  set({ ...FINISHED, result: { ...FINISHED.result!, pr: { url: 'https://github.com/o/r/pull/7', number: 7, state: 'merged', draft: false, checks: 'passed', verifiedAt: 1 } } as Rec['result'] }, merged)
+  await sleep(50)
+  assert.deepEqual(pushes.map((x) => x.message), ['A coding session failed', 'A pull request was merged'], 'a merge pushes')
 })
 
 h('P1: a second distinct needs-you inside the gap is announced when the gap is over, not dropped', async ({ notes, mk, set }) => {
