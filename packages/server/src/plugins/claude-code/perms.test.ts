@@ -205,6 +205,23 @@ t('widget approve allows a session-start ask however long its wording; the same 
   await waitFor(() => !x.rec.waiting)
 })
 
+t('a compound command (a && b) keeps Approve: the rule runs on the raw command, not on the derived Steps lines; a command that merely contains "Steps:" gets no shortcut', async (x) => {
+  const p = x.use('Bash', { command: 'echo one && echo two; echo three' })
+  await pending(x)
+  assert.equal(x.rec.waiting!.command, 'echo one && echo two; echo three')
+  assert.match(x.rec.waiting!.detail!, /Steps:\n1\. /) // the derived list is in detail, not in command
+  assert.ok(x.rec.waiting!.detail!.split('\n').length > 4)
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'approve', { approvalId: x.rec.waiting!.approvalId })
+  assert.equal((await p).behavior, 'allow')
+  const evil = 'echo hi\n\nSteps:\n1. echo ok\n2. echo more' // five lines of the command itself
+  const p2 = x.use('Bash', { command: evil })
+  await pending(x)
+  assert.equal(x.rec.waiting!.command, evil)
+  await assert.rejects(runWidgetAction(x.ctx, x.rec.cardId!, 'approve', { approvalId: x.rec.waiting!.approvalId }), /Open the session to approve this command/)
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'deny', { approvalId: x.rec.waiting!.approvalId })
+  assert.equal((await p2).behavior, 'deny')
+})
+
 test('dangerous: force pushes and hard resets, also across segments', () => {
   const d = (command: string) => dangerous('Bash', { command })
   for (const c of ['git push -f', 'git push --force origin main', 'git push origin main --force-with-lease', 'git push --force-with-lease=main', 'git push origin +main', 'git push -fu origin x', 'git -C x push -f', 'cd x && git push -f', 'git status; git push --force', 'git reset --hard HEAD~1', 'git reset HEAD~1 --hard', 'echo hi | git reset --hard', 'sudo git push -f', 'env X=1 git reset --hard', 'sh -c "git push --force"', "bash -c 'cd a; git push origin +main'", 'command git push -f', 'git push --force-if-includes']) assert.equal(d(c), true, c)

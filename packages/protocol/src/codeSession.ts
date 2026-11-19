@@ -32,11 +32,11 @@ export const isSessionStartAsk = (toolName?: string): boolean => /^mcp__[\w-]+__
 /**
  * A command may be approved from a card (chat card, phone, any client) only when the whole of it is on that card: at most 240 characters and 4 lines, not cut by the server,
  * and printable ASCII plus tab and newline. Anything else (a homoglyph like a Cyrillic i, a combining mark, a variation selector, U+034F, U+180E, U+2800, NEL, a C0 control)
- * can look like something else, so it is read in the session tab first. The server enforces the same rule on the widget's approve action.
+ * The rule runs on the structured `command` (the raw command; `detail` only for records that have none). It can look like something else, so it is read in the session tab first. The server enforces the same rule on the widget's approve action.
  */
-export const wholeCommandShown = (w: { detail?: string; detailCut?: boolean; toolName?: string }): boolean => {
+export const wholeCommandShown = (w: { command?: string; detail?: string; detailCut?: boolean; toolName?: string }): boolean => {
   if (isSessionStartAsk(w.toolName)) return true // the card's text is Boathouse's own wording, not a command: judged as before #1066
-  const d = w.detail ?? ''
+  const d = w.command ?? w.detail ?? '' // the raw command, never the detail's derived lines (`In <dir>`, `Steps:`)
   return !w.detailCut && d.length <= 240 && d.split('\n').length <= 4 && /^[\t\n\x20-\x7E]*$/.test(d)
 }
 /** What the server answers when the rule above fails. */

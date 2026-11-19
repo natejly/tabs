@@ -178,3 +178,12 @@ test('session card: a session-start ask has no command, so it keeps Approve howe
   assert.deepEqual(ids(waitCard({ toolName: 'Bash', detail: long })), ['open', 'deny'])
   assert.deepEqual(ids(waitCard({ toolName: 'mcp__cursor__start_session_evil', detail: long })), ['open', 'deny'])
 })
+
+test('session card: the rule runs on the raw command; derived Steps lines in detail do not cost Approve, but a command with many lines still does', () => {
+  const w = (o: Partial<NonNullable<CodeCardData['waiting']>>) => cardModel(waitCard(o))
+  const compound = w({ command: 'echo a && echo b', detail: 'In /repo\necho a && echo b\n\nSteps:\n1. echo a\n2. echo b' })
+  assert.deepEqual(compound.actions.map((a) => a.id), ['approve', 'deny', 'open'])
+  assert.equal(compound.wait!.detail, 'echo a && echo b') // the command itself, not the derived lines
+  const many = w({ command: 'echo hi\n\nSteps:\n1. x\n2. y', detail: 'In /repo\necho hi' })
+  assert.deepEqual(many.actions.map((a) => a.id), ['open', 'deny']) // the command's own lines count
+})

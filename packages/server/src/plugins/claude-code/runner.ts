@@ -518,7 +518,7 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   delete s.step
   delete l.toolSince
   l.idleAt = clock.now()
-  if (originOf(s) === 'agent' && !s.error && !l.queuedNext?.length) {
+  if (originOf(s) === 'agent' && !ownerHolds(s) && !s.error && !l.queuedNext?.length) { // an owner who took the session over is talking to it: it stays open between their messages
     finish(ctx, l, 'idle', undefined, oneLine(s.lastText), () => env.report(ctx, s, 'finished and was closed; code message continues it'))
     return shut(l)
   }
@@ -987,7 +987,7 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   delete s.step
   denyWaiting(ctx, s)
   l.idleAt = clock.now()
-  await new Promise<void>((done) => sealThen(ctx, l, () => (setState(ctx, s, 'idle'), done()), done))
+  await new Promise<void>((done) => sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!ctx.settings.get().halted) flushQueued(ctx, l); done() }, done)) // messages the owner queued still go out as the next turn (not after Stop all)
 }
 
 export async function stop(ctx: Ctx, id: string): Promise<void> {

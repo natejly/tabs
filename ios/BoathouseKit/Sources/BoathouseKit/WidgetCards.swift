@@ -289,8 +289,9 @@ public enum CodeCard {
             m.lines.append(lines(s(w?["title"]), 1) ?? "It is waiting for you")
             let isApproval = s(w?["kind"]) == "approval" && s(w?["approvalId"]) != nil
             // Approve is offered only when the whole command is on the card (same rule as the Mac and the server).
-            let whole = !isApproval || wholeCommandShown(detail: s(w?["detail"]), cut: w?["detailCut"]?.boolValue == true, toolName: s(w?["toolName"]))
-            if let det = lines(s(w?["detail"]), whole ? 4 : 2) { m.lines.append(det) }
+            let cmd = s(w?["command"]) ?? s(w?["detail"]) // the raw command; `detail` adds derived lines (where it runs, Steps:)
+            let whole = !isApproval || wholeCommandShown(detail: cmd, cut: w?["detailCut"]?.boolValue == true, toolName: s(w?["toolName"]))
+            if let det = lines(cmd, whole ? 4 : 2) { m.lines.append(det) }
             if isApproval {
                 if whole { m.actions = [.init(label: "Approve", action: "approve", primary: true), .init(label: "Deny", action: "deny")] }
                 else {

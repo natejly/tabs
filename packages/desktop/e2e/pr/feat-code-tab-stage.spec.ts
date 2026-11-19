@@ -57,17 +57,19 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   const msg = tab.getByLabel('Message to the session')
   await msg.fill('hello engine')
   await tab.getByRole('button', { name: 'Queue' }).click()
-  await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: hello engine', { timeout: 15_000 })
-  await expect(tab.getByTestId('ct-queue')).toHaveText('1 queued')
+  await expect(tab.getByTestId('ct-queue')).toHaveText('1 queued') // held while the turn runs: Boathouse sends it as its own turn once this one ends
+  await expect(tab.locator('.ct-scroll')).not.toContainText('Fake session got: hello engine')
   await msg.fill('steer now')
-  await msg.press('ControlOrMeta+Enter')
+  await msg.press('ControlOrMeta+Enter') // steering ends the running turn; the queued message then goes out as the next one
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: steer now', { timeout: 15_000 })
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: hello engine', { timeout: 20_000 })
+  await expect(tab.getByTestId('ct-queue')).toHaveCount(0, { timeout: 15_000 })
   await same()
   await shot('you-driving')
 
   // An approval the session raises: shown in the tab, answered there, and the chat card clears.
   await msg.fill('this needs approval')
-  await tab.getByRole('button', { name: 'Queue' }).click()
+  await tab.getByRole('button', { name: /^(Send|Queue)$/ }).click() // the turn ended: the session is idle, so this is a Send
   await expect(tab.getByTestId('ct-needs')).toBeVisible({ timeout: 20_000 })
   await expect(card.locator('.wg-chip')).toHaveText('Needs you')
   const ask = tab.locator('.approval.pending')
@@ -133,7 +135,7 @@ test('an ask in a background session of the same Bot still raises the toast, abo
   // Bravo's tab is in front. The ask is raised by alpha, which no tab in front shows.
   await expect(page.getByTestId('code-session').locator('.ct-title')).toHaveText('bravo', { timeout: 20_000 })
   await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/take`)
-  await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/send`, { text: 'this needs approval' })
+  await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/send`, { text: 'this needs approval', steer: true }) // steered: the brief's turn never ends in the fake, so a queued message would be held
   const toast = page.getByTestId('needs-toast')
   if (await page.locator('.chat-stage[data-narrow]').count()) { // the chat is behind the Stage: the ask is raised as a toast, above the front tab's composer
     await expect(toast).toBeVisible({ timeout: 25_000 })

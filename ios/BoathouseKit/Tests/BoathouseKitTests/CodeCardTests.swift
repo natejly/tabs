@@ -67,6 +67,15 @@ final class CodeCardTests: XCTestCase {
         XCTAssertEqual(ask("Bash").actions.map(\.action), ["deny"])
     }
 
+    func testCodeCardRuleRunsOnTheRawCommandNotTheDerivedStepsLines() {
+        let ok = code(#""phase":"needs_you","state":"waiting","waiting":{"kind":"approval","approvalId":"a1","title":"Run?","command":"echo a && echo b","detail":"In /repo\necho a && echo b\n\nSteps:\n1. echo a\n2. echo b"}"#)
+        XCTAssertEqual(ok.actions.map(\.action), ["approve", "deny"])
+        XCTAssertTrue(ok.lines.contains("echo a && echo b"))
+        XCTAssertFalse(ok.lines.joined().contains("Steps:"))
+        let many = code(#""phase":"needs_you","state":"waiting","waiting":{"kind":"approval","approvalId":"a1","title":"Run?","command":"echo hi\n\nSteps:\n1. x\n2. y","detail":"In /repo\necho hi"}"#)
+        XCTAssertEqual(many.actions.map(\.action), ["deny"])
+    }
+
     func testCodeCardReadyShowsMeasuredFactsApartFromTheWorkersSummaryAndOpensThePR() {
         let m = code(#""phase":"ready","commitsAhead":3,"filesChanged":5,"insertions":120,"deletions":14,"pushed":true,"dirty":false,"message":"**Added** `greet()`.","pr":{"url":"https://github.com/o/r/pull/7","number":7,"state":"open","draft":false,"checks":"passed","verifiedAt":1}"#)
         XCTAssertEqual(m.lines, ["api · cc/greet", "Measured: 3 commits · 5 files · +120 −14 · pushed", "PR #7 · open · checks passed", "Worker's summary: Added greet()."])
