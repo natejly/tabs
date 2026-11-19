@@ -12,7 +12,7 @@ import { adopt, listFor } from './import.js'
 import { importWidget, offerImport, type ImportData } from './importcard.js'
 import { dropFromIndex, searchSessions, matchOf, ensureSearch } from './search.js'
 import { resume, stop } from './runner.js'
-import { addEvent, events, sessions } from './store.js'
+import { addEvent, events, sessions, type Rec } from './store.js'
 
 // Fake HOME in the temp folder: the real ~/.claude and ~/.codex are never read.
 const ID1 = '11111111-aaaa-4bbb-8ccc-000000000001', ID2 = '22222222-aaaa-4bbb-8ccc-000000000002', CX = '33333333-aaaa-4bbb-8ccc-000000000003'
