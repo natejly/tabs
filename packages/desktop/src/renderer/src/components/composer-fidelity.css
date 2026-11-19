@@ -18,15 +18,32 @@
 [data-theme='light'] .composer .btn.primary.icon.send.voice:hover:not(:disabled), [data-theme='light'] .composer .ui-btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(0.97); }
 .voice-mic .boat-live { left: 14px; bottom: 9px; }
 
-/* Meta row: right-aligned, 28px items, 13px/500, 4px apart; effort dimmer than the model; warning colors stay on the mode label. */
-.composer-meta.composer-meta { gap: 4px; padding-inline: 0; margin-top: 4px; }
-.composer-meta .mode-label { padding: 0 8px; border-radius: 8px; font-weight: 500; color: var(--text-2); }
-.composer-meta .mode-label:hover { background: var(--surface-hover); }
-.composer-meta .mode-chip { gap: 4px; }
-.composer-meta .ui-btn.mode-label { font-size: var(--t-13); line-height: 20px; transition: none; } /* the chip turns red at once when Skip is on */
-.composer-meta .mode-chip.on { background: var(--surface-hover); color: var(--text); }
-.composer-meta .mode-chip.skip, .composer-meta .mode-chip.skip:hover { color: var(--bad); }
+/* Chip row inside the card's bottom line, left of mic and send: [+] [chips ...] [mic] [send]. The text field takes the full line above. Crews keep the single line. */
+.composer-row.has-foot { flex-wrap: wrap; align-items: center; row-gap: 2px; }
+.composer.composer .composer-row.has-foot textarea, .composer.composer .composer-row.has-foot textarea:hover:not(:disabled) { order: -1; flex: 1 0 100%; }
+.composer-meta.composer-meta { flex: 1 1 0; min-width: 0; justify-content: flex-start; gap: 4px; padding-inline: 0; margin: 0; }
+.composer-meta .ctx { margin-left: auto; }
+/* Chips (composer controls): 28px, 13px/500 at ~80% of the text colour, muted icons, hover fill, 0.97 press. Set or not, every chip has the same strength; only the value tells. */
+.composer-meta.composer-meta .composer-chip { flex: none; min-width: 0; height: 28px; padding: 0 8px; gap: 6px; border-radius: 8px; font-size: var(--t-13); line-height: 20px; font-weight: 500; color: color-mix(in srgb, var(--text) 80%, var(--surface-2)); }
+.composer-meta.composer-meta .composer-chip svg { color: var(--text-3); }
+.composer-meta.composer-meta .composer-chip:hover:not(:disabled), .composer-meta.composer-meta .composer-chip.on { background: var(--surface-hover); color: var(--text); }
+.composer-meta.composer-meta .composer-chip:hover:not(:disabled) svg, .composer-meta.composer-meta .composer-chip.on svg { color: var(--text-2); }
+.composer-meta.composer-meta .composer-chip:focus-visible { outline: 1px solid var(--text-3); outline-offset: -1px; } /* subtle, not the 2px indigo ring */
+@media (prefers-reduced-motion: no-preference) { .composer-meta.composer-meta .composer-chip { transition: background-color .12s, color .12s, transform .08s; } .composer-meta.composer-meta .composer-chip:active:not(:disabled):not([aria-haspopup='dialog'][aria-expanded='true']) { transform: scale(.97); } }
+.composer-meta .mp { flex: 0 1 auto; min-width: 0; }
+.composer-meta .mp-name { min-width: 0; }
+.composer-meta .mp-effort { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--text-3); }
+.composer-meta .mp-effort svg { color: inherit; }
+.composer-meta.composer-meta .composer-chip.dead { color: var(--warn, var(--text-2)); }
+.composer-meta .mode-chip { gap: 6px; }
+.composer-meta .mode-chip.skip, .composer-meta .mode-chip.skip:hover, .composer-meta .mode-chip.skip svg { color: var(--bad); } /* the chip turns red at once when Skip is on */
+.composer-meta .ui-btn.mode-chip { transition: none; }
+.composer-meta .mode-more { display: none; }
 .composer-meta .ctx-btn { height: 28px; padding: 0 8px; border-radius: 8px; }
 .composer-meta .ctx-btn.ok { --c: var(--bot-strong); }
 .ctx-ring { position: relative; display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--c) 0 var(--pct), var(--border-strong) 0); }
 .ctx-ring::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg); }
+/* Narrow card: words fold into icons, then the mode chip folds into a "…" menu. */
+@container (max-width: 560px) { .composer-meta .mp-effort-word, .composer-meta .mode-text { display: none; } .composer-meta.composer-meta .composer-chip { padding: 0 6px; } }
+@container (max-width: 420px) { .composer-meta .mp-name { display: none; } .composer-meta .mode-chip { display: none; } .composer-meta .mode-more { display: inline-flex; } .composer-meta .ctx { display: none; } }
+.composer .queue-btn { flex: none; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--t-13); color: var(--text-2); }

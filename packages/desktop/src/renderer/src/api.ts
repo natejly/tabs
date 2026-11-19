@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, speechSpeed, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, speechSpeed, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { HealthSummary } from './lib/health'
 import type {
@@ -230,6 +230,9 @@ export const api = {
   failedChats: async () => (isMock() ? {} : req<Record<string, { sessionId: string; seq: number }>>('GET', '/api/agents/failed')),
   createAgent: (input: AgentInput) => req<Agent>('POST', '/api/agents', input),
   updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
+  /** This chat's own model and effort (owner-only to write); null clears a pick so the chat follows the Bot again. */
+  chatPrefs: (id: string) => req<ChatPrefsView>('GET', `/api/agents/${id}/chatprefs`),
+  setChatPrefs: (id: string, patch: { [K in keyof ChatPrefs]: ChatPrefs[K] | null }) => req<ChatPrefsView>('PUT', `/api/agents/${id}/chatprefs`, patch),
   /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
   botidSuggest: (description: string) => req<BotIdSuggestion>('POST', '/api/botid/suggest', { description }),
   /** Add a job to an existing Bot's instructions. */
