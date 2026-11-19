@@ -78,6 +78,12 @@ test('who sent a message is the server\'s `from`: only from=owner is a bubble; a
   assert.equal(rows[1]!.kind === 'bot' && rows[1]!.text, 'please push')
 })
 
+test('an outside agent\'s message is a Bot-style row under its own name, never an owner bubble', () => {
+  const rows = buildRows([{ seq: 1, at: 1, kind: 'note', text: 'Bot (queued): add tests', from: 'bot', botId: 'outside:t1', name: 'Term (outside agent)' }] as CodeEvent[])
+  assert.equal(rows[0]!.kind, 'bot')
+  assert.equal(rows[0]!.kind === 'bot' && rows[0]!.name, 'Term (outside agent)')
+})
+
 test('clean: tag characters, Hangul fillers, separators and soft hyphens are shown too', () => {
   for (const c of ['\u00AD', '\u115F', '\u1160', '\u3164', '\uFFA0', '\u2028', '\u2029', '\u{E0041}', '\u{E007F}']) assert.match(visible(`a${c}b`), /^a‹U\+[0-9A-F]{4,5}›b$/, c.codePointAt(0)!.toString(16))
   assert.equal(visible('plain 日本語 👍🏽'), 'plain 日本語 👍🏽')
