@@ -1,0 +1,68 @@
+import { execFileSync } from 'node:child_process'
+import { createServer, type Server } from 'node:http'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, openBotChat, test } from '../fixtures'
+import { showChat } from '../stage'
+
+// The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
+// A Claude Code session (real server, fake SDK) drives Boathouse's browser through its own MCP server: the call asks the owner on a card in the Bot's chat, then the page opens as a tab the owner can see.
+// 127.0.0.1 fixture only (the e2e server allows loopback for the browser tool); the fake engine runs the same permission check and MCP calls the real one would.
+const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-browser-tools'
+const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-bt-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
+const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
+}
+let srv: Server, port = 0
+test.beforeAll(async () => {
+  srv = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<title>Session page</title><body style="font:20px sans-serif"><h1>Opened by the coding session</h1><a href="/next">More</a>') })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  port = (srv.address() as AddressInfo).port
+})
+test.afterAll(() => { srv.close() })
+
+test('a coding session opens a page in its own browser tab: the owner approves on a card, then sees the page as a tab', async ({ page, env }, info) => {
+  test.setTimeout(240_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${info.project.name}-${n}.png` })
+  const repo = mkRepo('bt-repo')
+  await call(env, 'POST', '/api/claude-code/repos', { path: repo })
+  await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autonomy: 'careful', skipPermissions: false, autoMode: false })
+  writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-bt', tool: 'code', input: { action: 'start', repo: 'bt-repo', prompt: 'Look at the page', title: 'Browse check', worktree: 'none' } } }))
+  await openBotChat(page, 'Throwaway')
+  await showChat(page)
+  const box = page.locator('.composer textarea')
+  await box.fill('zz-bt'); await box.press('Enter')
+  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
+  const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
+  await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Browse check') }, { timeout: 30_000 }).toBe(true)
+  const s = (await sessions()).find((x) => x.title === 'Browse check')
+  const tab = page.getByTestId('code-session')
+  await expect(tab).toBeVisible({ timeout: 20_000 })
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
+
+  // The owner asks the session to look at a page; the fake engine does what the real one does: the permission check, then navigate over MCP.
+  const msg = tab.getByLabel('Message to the session')
+  await msg.fill(`browse http://127.0.0.1:${port}/`)
+  await msg.press('ControlOrMeta+Enter')
+  const card = page.locator('.approval.pending')
+  await expect(card).toHaveCount(1, { timeout: 30_000 }) // one card, in the Bot's chat: not a second one from the engine's own permission flow
+  await expect(card).toContainText("Use the Bot's browser?")
+  await expect(card).toContainText('127.0.0.1')
+  await shot('approval-card')
+  expect((await call(env, 'GET', '/api/approvals')).length).toBe(1)
+  await card.getByRole('button', { name: /^Approve/ }).first().click()
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake browse: Session page', { timeout: 30_000 })
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake browse read:')
+  // The page is a tab of the Bot's own browser in the app, which the owner can see, watch and take over.
+  await expect(page.getByTestId('pages-chip')).toContainText('1 page', { timeout: 20_000 })
+  await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getType() === 'webview' && w.getURL().includes('127.0.0.1'))), { timeout: 20_000 }).toBe(true)
+  await shot('session-page-open')
+  expect(s.id).toBeTruthy()
+})
