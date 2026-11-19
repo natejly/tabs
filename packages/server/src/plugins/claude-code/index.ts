@@ -8,12 +8,13 @@ import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { prune, startCheckpoints } from './checkpoint.js'
 import { codeRoutes } from './routes.js'
-import { haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
+import { haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git } from './git.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
+import { botsOf, rehome } from './control.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
 import { needsHuman } from './afterthefact.js'
@@ -118,6 +119,14 @@ const plugin: PluginManifest = {
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
+      const others = botsOf(s).filter((b) => b !== agentId && ctx.agents.get(b))
+      if (others.length) { // another Bot takes part in it: it is not this Bot's to delete or stop; the first other participant becomes its home
+        const r = liveRec(ctx, s.id) ?? s
+        r.bots = botsOf(r).filter((b) => b !== agentId)
+        rehome(ctx, r, others[0]!)
+        save(ctx, r, true)
+        continue
+      }
       if (s.live) await stop(ctx, s.id).catch(() => {})
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)

@@ -46,6 +46,7 @@ async function boot(page: any, env: any, cfg: Cfg) {
       if (p === '/api/claude-code/sessions/s1/approval') return json({ kind: 'approval', approvalId: 'a1', toolUseId: 'u', surface: 'host_shell', title: 'Claude Code: Bash', toolName: 'claude_code.Bash', summary: 'Run a command', intent: 'Run the unit tests', detail: cfg.noFlag ? LONG : LONG, ...(cfg.noFlag ? {} : { detailCut: true }), status: 'pending', actionHash: 'a'.repeat(64) })
       if (/\/api\/approvals\/[^/]+\/resolve$/.test(p)) { w.__rt.posts.push({ p }); await new Promise((r) => setTimeout(r, 300)); return json({ ok: true }) }
       if (/\/sessions\/s1\/send$/.test(p)) { w.__rt.posts.push({ p }); return cfg.sendStatus ? json({ error: 'Only 9% of memory is free. Send again once memory is free.' }, cfg.sendStatus) : json({ ok: true, queued: false }) }
+      if (p.startsWith('/api/claude-code/sessions/s1/git')) return json({ branch: 'cc/x', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: true, ahead: 0, behind: 0, pushed: true, can: { commit: 'Nothing to commit.', push: 'Nothing to push.', pr: 'Nothing to open.' }, next: null }) // the git buttons poll this on every tab (#1072)
       return orig(input, init)
     }
   }, { agentId: env.throwaway, sessionId, cfg, LONG })

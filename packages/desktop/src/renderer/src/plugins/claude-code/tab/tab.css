@@ -12,7 +12,7 @@
 .ct-meta > * + *::before { content: '·'; margin-right: var(--s-2); color: var(--text-3); }
 .ct-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-full); font-size: var(--t-12); color: var(--text-2); background: var(--surface); min-width: 0; flex: none; white-space: nowrap; }
 .ct-ctl { flex-wrap: wrap; row-gap: var(--s-1); padding-top: var(--s-1); }
-.ct-shared { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); min-width: 0; font-size: var(--t-13); color: var(--text-2); }
+.ct-shared { flex: 1 1 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); min-width: 0; font-size: var(--t-13); color: var(--text-2); }
 .ct-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
 .ct-actions > .btn, .ct-actions > .ui-btn { flex: none; }
 
