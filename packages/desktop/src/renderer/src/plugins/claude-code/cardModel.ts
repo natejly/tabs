@@ -121,9 +121,12 @@ export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel
       const w = d.waiting
       // Approve is offered only when the whole command is on the card: short, whole (the server did not cut it) and without hidden characters. Otherwise the session tab shows it in full.
       const whole = w?.kind === 'approval' && w.approvalId ? detailShown(w) : true
-      const act: CardModel['actions'] = w?.kind === 'approval' && w.approvalId ? (whole ? [{ id: 'approve', label: 'Approve', primary: true }, { id: 'deny', label: 'Deny' }, { id: 'open', label: 'Open' }] : [{ id: 'open', label: 'Open', primary: true }, { id: 'deny', label: 'Deny' }]) : [{ id: 'answer', label: 'Answer', primary: true }, { id: 'open', label: 'Open' }]
+      // A plan is a compact card here: the first lines, Accept and Reject when the whole plan is on the card; the tab holds the full plan, Edit and the reason.
+      const plan = w?.toolName === 'ExitPlanMode' && w.kind === 'approval' && !!w.approvalId
+      const act: CardModel['actions'] = plan ? (whole ? [{ id: 'approve', label: 'Accept', primary: true }, { id: 'deny', label: 'Reject' }, { id: 'open', label: 'Open plan' }] : [{ id: 'open', label: 'Read plan', primary: true }, { id: 'deny', label: 'Reject' }])
+        : w?.kind === 'approval' && w.approvalId ? (whole ? [{ id: 'approve', label: 'Approve', primary: true }, { id: 'deny', label: 'Deny' }, { id: 'open', label: 'Open' }] : [{ id: 'open', label: 'Open', primary: true }, { id: 'deny', label: 'Deny' }]) : [{ id: 'answer', label: 'Answer', primary: true }, { id: 'open', label: 'Open' }]
       const shown = visible(lines(w?.command ?? w?.detail, whole ? 4 : 2) ?? '') // the command itself; the derived `In <dir>` and `Steps:` lines are the tab's
-      return { ...b, ...(w ? { wait: { title: visible(lines(w.title, 1) ?? 'It is waiting for you'), ...(shown ? { detail: shown } : {}), ...(whole ? {} : { note: 'This command is long or has hidden characters. Open the session to read all of it before approving.' }) } } : {}), actions: act, menu: [LOG] }
+      return { ...b, ...(w ? { wait: { title: visible(lines(w.title, 1) ?? 'It is waiting for you'), ...(shown ? { detail: shown } : {}), ...(whole ? {} : { note: plan ? 'This plan is long or has hidden characters. Open the plan to read all of it before accepting.' : 'This command is long or has hidden characters. Open the session to read all of it before approving.' }) } } : {}), actions: act, menu: [LOG] }
     }
     case 'ready': {
       const pr = d.pr

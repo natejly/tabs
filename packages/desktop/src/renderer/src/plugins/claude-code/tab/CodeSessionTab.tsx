@@ -18,7 +18,10 @@ import { tabApi } from './api'
 import { CodeComposer } from './Composer'
 import './GitActions'
 import { headerActions, secondaryViews } from './index'
-import { approvalView, controlView, needsYou, phaseOf, queueAfter, routeMissing } from './model'
+import { approvalView, controlView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, routeMissing, todosOf } from './model'
+import { PlanCard } from './PlanCard'
+import { QuestionCard } from './QuestionCard'
+import { Todos } from './Todos'
 import { Transcript } from './Transcript'
 import './tab.css'
 
@@ -31,6 +34,14 @@ function InlineApproval({ s }: { s: CodeSession }) {
   const { data } = usePoll(() => tabApi.approval(s.id), 2000, w.approvalId)
   if (!data || data.approvalId !== w.approvalId) return <p className="hint">Loading the request…</p>
   return <ApprovalCard key={w.approvalId} approval={approvalView(data)} agentId={s.agentId} fullPreview />
+}
+
+/** The plan the session waits on, answered here (Accept, Edit, Reject): the full text comes from the plan event, else from the gate's own card. */
+function LivePlan({ s, askId, text, onDone }: { s: CodeSession; askId: string; text?: string; onDone(): void }) {
+  const { data } = usePoll(() => (text ? Promise.resolve(null) : tabApi.approval(s.id)), 2000, askId)
+  const t = text ?? data?.command ?? data?.detail
+  if (t === undefined) return <p className="hint">Loading the plan…</p>
+  return <PlanCard key={askId} s={s} text={t} askId={askId} onDone={onDone} />
 }
 
 /** The one muted line above the composer while a turn runs: what it is doing and for how long. */
@@ -120,6 +131,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const ctl = controlView(s, botName)
+  const todos = todosOf(events)
   const phase = phaseOf(s)
   const chip = phaseChip(phase, s.step)
   const base = s.result?.base ?? s.ship?.base
@@ -135,6 +147,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const send = (text: string, steer: boolean) => act(async () => { const r = await tabApi.send(id, text, steer); if (r.queued) setQueued((q) => q + 1) }, "This server can't take messages from here yet, so the tab is read-only.")
   const stop = () => void act(() => codeApi.stop(id), 'Stop is not available.')
   const w = s.waiting
+  const planAsk = planAskId(s)
+  const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
   const header = headerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <div className="ct" ref={root} data-testid="code-session" data-holder={ctl.mine ? 'owner' : 'bot'} data-phase={phase}>
@@ -174,14 +188,17 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript events={events} hideTools={hide} botName={botName} />
+      <Transcript events={events} hideTools={hide} botName={botName} session={s} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
       {s.error && <Banner kind="error">{s.error}</Banner>}
       {needsYou(s) && w && (
         <div className="ct-ask">
-          {w.kind === 'approval' && w.approvalId ? <InlineApproval s={s} />
+          {planAsk ? <LivePlan s={s} askId={planAsk} text={planTextFor(events, w.toolUseId)} onDone={afterAnswer} />
+            : w.kind === 'approval' && w.approvalId ? <InlineApproval s={s} />
+            : (w.kind === 'question' || w.kind === 'resume') && w.entryId ? <QuestionCard sessionId={s.id} entryId={w.entryId} onDone={afterAnswer} />
             : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>Answer in chat</Button>}
         </div>
       )}
+      <Todos todos={todos} />
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
       <CodeComposer s={s} ctl={ctl} queued={queued} busy={busy} readOnly={noControl} onSend={send} />
     </div>
