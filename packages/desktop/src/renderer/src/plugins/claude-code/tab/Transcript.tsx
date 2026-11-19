@@ -1,4 +1,4 @@
-import type { CodeEvent, CodeSession } from '@boathouse/protocol'
+import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { Button, Spinner } from '../../../ui'
@@ -78,6 +78,7 @@ export function Transcript({ events, hideTools, botName, session, waitingPlan, o
           : b.kind === 'group' ? <Group key={b.seq} tools={b.tools} live={i === lastGroup && i === list.length - 1} />
           : b.kind === 'tool' ? <Tool key={b.seq} r={b} />
           : b.kind === 'owner' ? <div key={b.seq} className="ct-owner"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : 'Steer'}</span></div>
+          : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <p key={b.seq} className="ct-botsent"><strong>{b.botId && botName ? botName(b.botId) : 'A Bot'} sent</strong> {visible(capped(b.text, 4000))}</p>
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
           : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span></div>

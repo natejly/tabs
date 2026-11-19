@@ -13,6 +13,7 @@ import { BrowserStrip } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
 import { useWebBar } from '../lib/webBar'
 import { useStageScope } from './useStageScope'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import './toprail.css'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
@@ -41,9 +42,11 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   const hasComputer = !!bot && (!bot.plugins || bot.plugins.includes('computer'))
   const box = useBoxState(hasComputer ? owner : null, layout !== 'hidden')
   const sessions = useCodingSessions(bot ? owner : null, layout !== 'hidden')
+  const codingOn = useDesktopPlugins().enabled.includes('coding') // the Sessions list is the coding plugin's
   const pins: { name: PanelName; icon: IconName }[] = [
     { name: 'Details', icon: 'info' },
     ...((hasComputer && boxExists(box.state)) || sessions.length > 0 ? [{ name: 'Computer' as const, icon: 'computer' as const }] : []),
+    ...(bot && codingOn ? [{ name: 'Sessions' as const, icon: 'tasks' as const }] : []),
     { name: 'Library', icon: 'library' },
   ]
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
