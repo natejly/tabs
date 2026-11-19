@@ -40,6 +40,30 @@ export const wholeCommandShown = (w: { command?: string; detail?: string; detail
 /** What the server answers when the rule above fails. */
 export const OPEN_SESSION_TO_APPROVE = 'Open the session to approve this command'
 
+/** Outside agents (row 42): a coding agent elsewhere on this Mac (Claude Code, Codex or Cursor in the owner's own terminal) that reaches Boathouse's loopback `/mcp` with a token the owner made. Never the owner: an untrusted participant with its own name. */
+export const OUTSIDE_CLIENTS = ['claude', 'codex', 'cursor', 'other'] as const
+export type OutsideClient = (typeof OUTSIDE_CLIENTS)[number]
+export const OUTSIDE_CLIENT_LABELS: Record<OutsideClient, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', other: 'Another MCP client' }
+/** Whether it may start sessions: never, with the owner's card each time, or without asking (engines that must be attended still refuse). */
+export const OUTSIDE_START_MODES = ['off', 'ask', 'auto'] as const
+export type OutsideStart = (typeof OUTSIDE_START_MODES)[number]
+export const OUTSIDE_START_LABELS: Record<OutsideStart, string> = { off: 'Not allowed', ask: 'Ask me each time', auto: 'Start without asking' }
+export interface OutsideScopes { /** Repo ids it may use, or every repo. */ repos: 'all' | string[]; start: OutsideStart; message: boolean; finish: boolean; stop: boolean }
+export const OUTSIDE_DEFAULT_SCOPES: OutsideScopes = { repos: 'all', start: 'ask', message: true, finish: false, stop: true }
+export interface OutsideActivity { at: number; tool: string; ok: boolean; note: string; sessionId?: string }
+/** One connected agent as Settings shows it. The token itself is shown once, at creation; the server keeps only its hash. */
+export interface OutsideAgent { id: string; name: string; client: OutsideClient; /** The token's last 4 characters, to tell tokens apart. */ hint: string; createdAt: number; lastUsedAt?: number; scopes: OutsideScopes; activity: OutsideActivity[] }
+export interface OutsideAgentsRes { agents: OutsideAgent[]; /** The MCP endpoint, e.g. http://127.0.0.1:4100/mcp. */ url: string }
+export interface OutsideAgentCreated { agent: OutsideAgent; token: string; url: string }
+/** Where each client's snippet goes. */
+export const OUTSIDE_SNIPPET_WHERE: Record<OutsideClient, string> = { claude: 'Run this in a terminal.', codex: 'Add this to ~/.codex/config.toml.', cursor: 'Add this to ~/.cursor/mcp.json (or the project\'s .cursor/mcp.json).', other: 'Add a Streamable HTTP MCP server with this URL and header.' }
+/** The ready-to-paste setup for each client. `token` is the raw token (only known right after creation). */
+export function outsideSnippet(client: OutsideClient, url: string, token: string, name = 'boathouse'): string {
+  if (client === 'claude') return `claude mcp add --transport http ${name} ${url} --header "Authorization: Bearer ${token}"`
+  if (client === 'codex') return `[mcp_servers.${name}]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${token}" }`
+  return JSON.stringify({ mcpServers: { [name]: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)
+}
+
 // ---- switch engine and fork (docs/coding-orchestration.md rows 7 and 15) ----
 
 /** A link between two sessions: the one a session was continued on, came from, or forked from. Stored on the record, so it survives a restart. */
@@ -55,6 +79,7 @@ export interface CodeContinueReq { engine: CodeEngineId; model?: string; /** An 
 export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: string; profile?: string; prompt?: string }
 /** Both answer the new session's id (the tab opens it). */
 export interface CodeHandoffRes { sessionId: string; session: CodeSession }
+
 /** Review guide (docs/coding-orchestration.md row 23). The facts are measured by the server from git; the narrative is a model's, written only when the owner presses "Write guide". */
 export const CODE_REVIEW_FLAGS = ['auth', 'policy', 'migration', 'secrets', 'ci', 'lockfile', 'scripts'] as const
 export type CodeReviewFlag = (typeof CODE_REVIEW_FLAGS)[number]
