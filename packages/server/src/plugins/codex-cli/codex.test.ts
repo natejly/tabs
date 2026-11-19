@@ -16,7 +16,8 @@ import { killGroup, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { pickModel } from './models.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
-import { APPROVAL_POLICY, SANDBOX } from './query.js'
+import { APPROVAL_POLICY, PROFILE_REFUSED } from './query.js'
+import { denyPaths, PROFILE, profileConfig } from './profile.js'
 import { ask, resumeQuestion } from '../claude-code/prompts.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { callKey } from '../claude-code/prompts.js'
@@ -102,9 +103,10 @@ test('mcpCall: an MCP tool ask is gated as mcp__server__tool, never auto-allowed
   assert.equal(mcpApprovalCall({}, { question: 'Allow the x MCP server to run tool "t"?' }).toolName, 'mcp__server__t') // no announced item: the server is unknown, never trusted by name
 })
 
-test('the thread rules are untrusted + workspace-write, never full access or no approvals', () => {
+test('the thread rules are untrusted + the boathouse profile, never full access, no approvals or the legacy sandbox mode', () => {
   assert.equal(APPROVAL_POLICY, 'untrusted')
-  assert.equal(SANDBOX, 'workspace-write')
+  assert.equal(PROFILE, 'boathouse')
+  assert.ok(!/\bsandbox: /.test(fs.readFileSync(path.join(import.meta.dirname, 'query.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => /base = /.test(l)).join('')), 'no `sandbox` param on a thread call')
   const src = fs.readFileSync(path.join(import.meta.dirname, 'cli.ts'), 'utf8') + fs.readFileSync(path.join(import.meta.dirname, 'query.ts'), 'utf8')
   assert.ok(!/dangerously|danger-full-access|bypass-approvals/.test(src.replace(/Never `never`, never full access\./, '').replace(/`--dangerously-bypass-approvals-and-sandbox`/, '')), 'no bypass flag in the plugin')
 })
@@ -155,7 +157,10 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.ok(x.get(id).turns >= 1)
   assert.deepEqual(x.get(id).tokens, { input: 15, output: 10, cacheRead: 5, cacheWrite: 0 })
   const log = lines()
-  assert.deepEqual(log.find((l) => l['thread/start'])!['thread/start'], { approvalPolicy: 'untrusted', sandbox: 'workspace-write', cwd: x.proj, rawEvents: true, config: { sandbox_workspace_write: { exclude_slash_tmp: true }, mcp_servers: { node_repl: { enabled: false }, docs: { enabled: false } } }, disabled: ['plugins', 'apps', 'hooks'], tmpdir: log.find((l) => l['thread/start'])!['thread/start'].tmpdir })
+  const ts = log.find((l) => l['thread/start'])!['thread/start']
+  assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, rawEvents: true, disabled: ['plugins', 'apps', 'hooks'], tmpdir: ts.tmpdir, config: undefined })
+  assert.equal(ts.sandbox, undefined)
+  assert.deepEqual(ts.config.mcp_servers, { node_repl: { enabled: false }, docs: { enabled: false } })
   assert.ok(log.some((l) => l.approval === 'command' && l.decision === 'accept' && /echo hi/.test(l.command)))
 })
 
@@ -264,7 +269,8 @@ t('an adopted thread forks on its first resume: thread/fork, a new thread id, an
   const before = x.get(id).turns
   await resume(x.ctx, id, 'carry on')
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
-  assert.ok(lines().some((l) => l['thread/fork']))
+  const fk = lines().find((l) => l['thread/fork'])!['thread/fork']
+  assert.equal(fk.permissions, 'boathouse'); assert.equal(fk.sandbox, undefined); assert.equal(fk.config.default_permissions, 'boathouse') // a fork carries the profile too
   assert.notEqual(x.get(id).sdkSessionId, original) // the copy has its own id; the original thread is untouched
   assert.equal(x.get(id).forkOnResume, undefined)
   const forks = lines().filter((l) => l['thread/fork']).length
@@ -527,7 +533,10 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   const s = startLog()
   assert.deepEqual(s.disabled, ['plugins', 'apps', 'hooks'])
   assert.deepEqual(s.config.mcp_servers, { node_repl: { enabled: false }, docs: { enabled: false } })
-  assert.deepEqual(s.config.sandbox_workspace_write, { exclude_slash_tmp: true })
+  assert.equal(s.permissions, 'boathouse')
+  assert.equal(s.sandbox, undefined)
+  assert.deepEqual(s.config.permissions.boathouse.filesystem[':tmpdir'], 'write')
+  assert.equal(s.config.permissions.boathouse.filesystem['/tmp'], undefined) // /tmp is not writable
   const dir = path.join(x.ctx.cfg.dataRoot, 'codex-tmp', id)
   assert.equal(s.tmpdir, dir)
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700)
@@ -537,6 +546,8 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   await waitFor(() => lines().some((l) => l['thread/resume']), 10_000)
   const r = lines().find((l) => l['thread/resume'])!['thread/resume']
   assert.deepEqual(r.config, s.config) // the resume has the same rules
+  assert.equal(r.permissions, 'boathouse')
+  assert.equal(r.sandbox, undefined)
   assert.deepEqual(r.disabled, ['plugins', 'apps', 'hooks'])
   assert.notEqual(r.tmpdir, '/tmp')
 })
@@ -548,7 +559,7 @@ t('"Use my global Codex setup" (owner setting) loads the owner\'s plugins and MC
   const s = startLog()
   assert.deepEqual(s.disabled, [])
   assert.equal(s.config.mcp_servers, undefined)
-  assert.deepEqual(s.config.sandbox_workspace_write, { exclude_slash_tmp: true })
+  assert.equal(s.permissions, 'boathouse')
   assert.match(s.tmpdir, /codex-tmp/)
 })
 
@@ -681,3 +692,48 @@ t('serverRequest/resolved closes the open question card: Codex stopped waiting',
   await idle(x, id)
   assert.equal(x.get(id).waiting, undefined)
 })
+
+// ---- the permission profile: an approved command stays inside it ----
+test('denyPaths: the data root, the owner secret folders, the coding CLIs and the .env files, each absolute and realpath\'d once', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'deny-'))
+  const data = path.join(root, 'data')
+  const home = path.join(root, 'home')
+  fs.mkdirSync(data); fs.mkdirSync(path.join(home, '.ssh'), { recursive: true })
+  fs.symlinkSync(data, path.join(root, 'link'))
+  const d = denyPaths(path.join(root, 'link'), home)
+  assert.ok(d.includes(fs.realpathSync(data)) && d.includes(path.join(root, 'link')))
+  for (const p of [...['.ssh', '.aws', '.gnupg', '.netrc', '.config/gh', 'Library/Keychains', '.docker', '.kube', '.claude', '.codex', '.cursor'].map((x) => path.join(home, x))]) assert.ok(d.includes(p), p)
+  assert.ok(d.some((p) => p.endsWith(path.sep + '.env')), 'a .env file is denied')
+  assert.ok(d.every((p) => path.isAbsolute(p)) && new Set(d).size === d.length)
+  const c = profileConfig(data, home) as { default_permissions: string; permissions: Record<string, { filesystem: Record<string, unknown> }> }
+  const fs_ = c.permissions.boathouse!.filesystem
+  assert.equal(c.default_permissions, 'boathouse')
+  assert.deepEqual([fs_[':root'], fs_[':project_roots'], fs_[':tmpdir']], ['read', { '.': 'write' }, 'write'])
+  assert.equal(fs_[path.join(home, '.ssh')], 'none')
+  assert.equal(fs_[':minimal'], undefined)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+t('the profile is sent on start, resume and fork, and a missing activePermissionProfile refuses to start', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  assert.equal(x.get(id).state, 'idle')
+  await stop(x.ctx, id)
+  await resume(x.ctx, id, 'again')
+  await waitFor(() => lines().some((l) => l['thread/resume']), 10_000)
+  const r = lines().find((l) => l['thread/resume'])!['thread/resume']
+  assert.equal(r.permissions, 'boathouse'); assert.equal(r.sandbox, undefined)
+  assert.equal(r.config.default_permissions, 'boathouse')
+})
+
+for (const [name, v] of [['null', 'none'], ['another profile', ':danger-no-sandbox']] as const) {
+  t(`Codex answering ${name} instead of boathouse: the session fails with the refusal and nothing is approved`, async (x) => {
+    process.env.FAKE_CODEX_PROFILE = v
+    try {
+      const id = await x.start({ prompt: 'SHELL: echo x > x.txt' })
+      await waitFor(() => x.get(id).state === 'failed', 20_000)
+      assert.equal(x.get(id).error, PROFILE_REFUSED)
+      assert.ok(!lines().some((l) => l.approval))
+    } finally { delete process.env.FAKE_CODEX_PROFILE }
+  })
+}
