@@ -86,7 +86,12 @@ export function createFakeClaude(): ClaudeClient {
         usage: { input_tokens: 10, output_tokens: words.length, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
       } as unknown as BetaMessage
     },
-    review: async () => ({ verdict: 'allow', reason: 'fake provider' }),
+    // The review guide's narrative (plugins/claude-code/reviewguide.ts): a fixed answer that reads its own input, so a spec can see what was sent.
+    review: async (req) => {
+      if (req.source !== 'code-review-guide') return { verdict: 'allow', reason: 'fake provider' }
+      const paths = [...req.user.matchAll(/^Files: (.*)$/gm)].flatMap((m) => [...m[1]!.matchAll(/(?:^|; )[A-Z?] (\S+) \+\d+ -\d+/g)].map((x) => x[1]!))
+      return { summary: `Fake guide for ${paths.length} files. The agent's claims were ${/<agent_claims>/.test(req.user) ? 'labelled as claims' : 'missing'}.`, order: paths.slice(0, 3), checks: ['Fake check: run the tests.'] }
+    },
   }
 }
 
