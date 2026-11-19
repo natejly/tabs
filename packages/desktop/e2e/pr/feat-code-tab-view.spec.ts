@@ -1,6 +1,9 @@
 import { expect, test } from '../fixtures'
 import { showChat } from '../stage'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected, whenever it lands.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // Panels of the coding tab in a rich, STUBBED session (events, approval entry, diff, terminal), shot in both themes: PHASE=before|after names the files.
 const PHASE = process.env.SHOT_PHASE ?? 'after'
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-tab/view'

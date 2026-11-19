@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 import { showChat } from '../stage'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected, whenever it lands.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // The coding tab shows the rendered record only: events captured from a real structured Claude Code run (haiku, subscription login) are replayed into it.
 // Owner message, separate assistant rows, Idle (not Starting) and the cost show; there is no Terminal button outside Dev mode.
 const LIVE = JSON.parse(readFileSync(new URL('./fix-tab-rendered-sync.live.json', import.meta.url), 'utf8')) as { session: Record<string, unknown>; events: Record<string, unknown>[] }
