@@ -71,8 +71,8 @@ export function Transcript({ events, hideTools, botName, session, waitingPlan, o
   const tools = rows.length - rows.filter((r) => r.kind !== 'tool').length
   const files = editedFiles(rows)
   const lastGroup = list.findLastIndex((b) => b.kind === 'group')
-  // A dev server prints its address over and over: one "Open preview" per distinct address, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
-  const servers = useMemo(() => [...new Set(rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])))].slice(0, 4), [rows])
+  // A dev server prints its address over and over, and its pages link to each other: one "Open preview" per server (origin), the first address seen, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
+  const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   const turnNo = useMemo(() => new Map(rows.filter((r) => r.kind === 'turn').map((r, i) => [r.seq, i + 1])), [rows]) // the nth turn row is checkpoint turn n
   return (
     <div className="ct-scroll" ref={box} onScroll={() => { const b = box.current!; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 48 }}>
