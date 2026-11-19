@@ -5,9 +5,9 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
-import { ownerTake } from './control.js'
+import { addBot } from './control.js'
 import { engineStatusOf, registeredEngine, type EngineStatus } from './engines.js'
-import { create, liveRec, note, save } from './runner.js'
+import { create, liveRec, save } from './runner.js'
 import { modeLevel, type ModeRec } from './startmode.js'
 import { config, repoOf, sessions } from './store.js'
 
@@ -45,13 +45,13 @@ export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE
 const Start = z.object({
   repoId: z.string().min(1).max(64), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(PERMISSION_STEPS.map((p) => p.id) as [PermissionStep, ...PermissionStep[]]).optional(),
-  workspace: z.enum(['new', 'current']).default('new'), prompt: z.string().trim().min(1).max(50_000)
+  workspace: z.enum(['new', 'current']).default('new'), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional()
 })
 
 /**
  * The owner's own start (New tab, Coding session). The owner pressing Enter is the approval, so there is no start card; everything at run time is the same as a
  * Bot start: per-call cards by mode, attended-only engines, one worker per worktree, worktree provenance, secret-dir policy. Owner only: a paired phone is refused.
- * The record is hosted by the main Bot (approval cards land in its chat, usage counts there) but is `origin: 'user'` with parent `owner`; no other Bot is a participant.
+ * The record is hosted by the main Bot (approval cards land in its chat, usage counts there) but is `origin: 'user'` with parent `owner`; no Bot is a participant unless the owner picked "With" (`bots: []` at create, then addBot).
  */
 export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/engines', async (c) => {
@@ -69,15 +69,15 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)
     if (b.model && !eng.models.some((m) => m.id === b.model)) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
     const model = b.model && b.model !== 'default' ? b.model : b.engine === 'acp' ? eng.models[0]?.id : undefined // an Other agent's "model" is the agent itself
+    if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     const host = ctx.agents.ensureMain()
-    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', repoId: repo.id, worktree: b.workspace === 'current' ? 'none' : 'new', prompt: b.prompt, ...(model ? { model } : {}) })
+    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo.id, worktree: b.workspace === 'current' ? 'none' : 'new', prompt: b.prompt, ...(model ? { model } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions and try again.`)
     // ponytail: set right after create, before the worker's first tool call can arrive (a model round trip away); a durable create option if that race ever shows.
     const rec = (liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r) as ModeRec
     if (b.mode && !eng.decides) rec.startMode = b.mode
     save(ctx, rec)
-    ownerTake(ctx, rec) // the owner drives their own session: the tab opens ready to type, not read-only
-    note(ctx, rec, `Owner: ${b.prompt}`, { from: 'owner' })
+    if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief
     return c.json({ id: rec.id, agentId: rec.agentId, title: rec.title } satisfies CodeStartRes)
   })
 }

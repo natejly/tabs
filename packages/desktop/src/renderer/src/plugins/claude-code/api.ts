@@ -1,4 +1,4 @@
-import type { CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSession, CodeSummary } from '@boathouse/protocol'
+import type { CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, NativeEngine, NativeListing, NativeTranscript } from '@boathouse/protocol'
 import { req } from '../../api'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
@@ -33,5 +33,15 @@ export const codeApi = {
   /** Put back what `turn` changed (only that turn's files). Refuses whole when anything changed since. */
   undoTurn: (id: string, turn: number) => req<UndoPlan>('POST', `${B}/sessions/${id}/undo-turn`, { turn }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
+  /** Every coding session (all Bots), for the Stage's Sessions list. */
+  sessions: () => req<CodeSession[]>('GET', `${B}/sessions`),
+  /** Full-text search over Boathouse sessions (owner only). */
+  search: (q: string) => req<CodeSearchHit[]>('GET', `${B}/search?q=${encodeURIComponent(q)}`),
+  pin: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/pin`, { on }),
+  settle: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/settle`, { on }),
+  /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
+  nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),
+  nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
+  adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
 }
 export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path: string; reason: string }[]; conflicts?: { path: string; reason: string }[]; notes: string[] }

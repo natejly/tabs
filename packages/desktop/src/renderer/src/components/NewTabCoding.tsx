@@ -18,11 +18,12 @@ const MODE_OPTS = PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))
 
 /** The New tab's "Coding session" composer (T3 style): project, engine, model, mode and workspace chips under a multi-line box. Enter starts the session through the owner-only start route. */
 export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem): void; onBack(): void }) {
-  const { settings, navigate } = useApp()
+  const { settings, navigate, agents } = useApp()
   const [repos, setRepos] = useState<CodeRepo[] | null>(null)
   const [engines, setEngines] = useState<CodeEngineView[] | null>(null)
   const [prefs, setPrefs] = useState<Prefs>(load)
   const [workspace, setWorkspace] = useState<'new' | 'current'>('new')
+  const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -59,7 +60,7 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
     if (!can || !repo || !engine) return
     setBusy(true); setErr(null)
     try {
-      const r = await codeApi.start({ repoId: repo.id, engine: engine.id, ...(model ? { model } : {}), ...(!engine.decides ? { mode } : {}), workspace, prompt: text.trim() })
+      const r = await codeApi.start({ repoId: repo.id, engine: engine.id, ...(model ? { model } : {}), ...(!engine.decides ? { mode } : {}), workspace, prompt: text.trim(), ...(withBot !== 'none' ? { botId: withBot } : {}) })
       set({ repoId: repo.id, engine: engine.id, mode: engine.decides ? prefs.mode : mode, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
     } catch (e) { setErr(errText(e)); setBusy(false) }
@@ -92,6 +93,7 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
             ? <span className="ncs-decides" data-testid="ncs-decides">Agent decides what to ask</span>
             : <Select className="ncs-chip" label="Mode" value={mode} onChange={(v) => void pickMode(v)} options={MODE_OPTS} />}
           <Select className="ncs-chip" label="Workspace" value={workspace} onChange={(v) => setWorkspace(v as 'new' | 'current')} options={WORKSPACES} />
+          <Select className="ncs-chip" label="With" value={withBot} onChange={setWithBot} options={[{ value: 'none', label: 'With: nobody' }, ...agents.filter((a) => a.kind === 'bot').map((a) => ({ value: a.id, label: `With: ${a.name}` }))]} />
           <span className="grow" />
           <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip="Start (Enter)" loading={busy} disabled={!can} onClick={() => void go()} />
         </div>
