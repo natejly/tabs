@@ -68,5 +68,5 @@ export function view(ctx: Ctx, req: TurnRequest, at: number, full = false): Exac
   const messages = req.messages.map((m) => (typeof m.content === 'string' ? m : { ...m, content: m.content.map((b) => (b.type === 'tool_result' || b.type === 'image' || b.type === 'document' ? walk(b) : b)) }))
   const body = { model: req.model, system: req.system, tools: req.tools, messages }
   const clean = JSON.parse(scrubText(ctx, JSON.stringify(body))) as typeof body
-  return { ...clean, truncated, at }
+  return { ...clean, ...(req.effort ? { effort: req.effort } : {}), truncated, at }
 }
