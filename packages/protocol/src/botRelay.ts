@@ -21,15 +21,21 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Page.enable', 'Page.navigate', 'Page.reload', 'Page.captureScreenshot', 'Page.getLayoutMetrics', 'Page.getNavigationHistory', 'Page.navigateToHistoryEntry', 'Page.bringToFront',
   'Runtime.evaluate', 'Runtime.callFunctionOn',
   'Storage.getCookies', 'Storage.setCookies',
+  // Bot's own tabs only (see OWNER_TAB_METHODS): a file into a file input, answer a JS dialog, viewport and colour-scheme emulation.
+  'DOM.setFileInputFiles', 'Page.handleJavaScriptDialog', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia',
   'Boathouse.reveal',
+  // Page state main keeps for a Bot's tab: console and failed loads (drained), pending dialog and loading. Never a CDP call into the page, so a blocking alert() cannot hang them.
+  'Boathouse.console', 'Boathouse.status',
   // Owner tabs (see OWNER_TAB_METHODS): list what the owner has open (title and address only), take a tab the owner handed over, give it back, open a page in an owner tab, drop every grant of this Bot.
   'Boathouse.ownerTabs', 'Boathouse.takeTab', 'Boathouse.giveTab', 'Boathouse.openOwner', 'Boathouse.releaseAll',
 ])
 /**
  * What a Bot may do on a tab of the owner's own session while that tab is handed to it. A subset of RELAY_METHODS: the normal high-level browse actions
- * (read the page, click, type, scroll, navigate within the site). No cookie or storage method, no opening or closing tabs, none of the Boathouse.* calls.
+ * (read the page, click, type, scroll, navigate within the site). No cookie or storage method, no opening or closing tabs, none of the Boathouse.* calls,
+ * no file into a file input, no dialog answers and no viewport or colour-scheme change (those are the Bot's own tab only).
  */
-export const OWNER_TAB_METHODS: ReadonlySet<string> = new Set([...RELAY_METHODS].filter((m) => !m.startsWith('Storage.') && !m.startsWith('Boathouse.') && m !== 'Target.createTarget' && m !== 'Target.closeTarget'))
+const BOT_TAB_ONLY: ReadonlySet<string> = new Set(['DOM.setFileInputFiles', 'Page.handleJavaScriptDialog', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia'])
+export const OWNER_TAB_METHODS: ReadonlySet<string> = new Set([...RELAY_METHODS].filter((m) => !m.startsWith('Storage.') && !m.startsWith('Boathouse.') && m !== 'Target.createTarget' && m !== 'Target.closeTarget' && !BOT_TAB_ONLY.has(m)))
 /** Page script that touches cookies or storage: refused on an owner tab even though the tool's own scripts never do (defence in depth for the one method that runs arbitrary JS). */
 const STORAGE_JS = /cookie|localstorage|sessionstorage|indexeddb|cachestorage|\bcaches\b|serviceworker|navigator\.credentials/i
 /** Why a CDP call is refused on an owner tab, or null when it may run. */

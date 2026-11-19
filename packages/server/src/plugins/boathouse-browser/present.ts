@@ -19,6 +19,16 @@ export const label = (i: Record<string, unknown>): string => {
     case 'tab_switch': return 'Switch tabs'
     case 'handoff': return `Hand over to the owner${i.reason ? ` (${String(i.reason)})` : ''}`
     case 'scroll': return `Scroll ${String(i.direction ?? 'down')}${at}`
+    case 'hover': return `Hover over${at || ' an element'}`
+    case 'select': return `Choose "${short(i.text)}" in${at || ' a menu'}`
+    case 'drag': { const to = String(i._to ?? '').replace(/\s+/g, ' ').trim().slice(0, 40); return `Drag${at || ' an element'}${to ? ` onto "${to}"` : ''}` }
+    case 'upload': return `Upload ${i._file ? `"${short(i._file)}"` : 'a file'}${i._site ? ` to ${String(i._site)}` : ''}`
+    case 'wait_for': return 'Wait for the page'
+    case 'dialog': return i.accept === true ? 'Accept a page dialog' : 'Dismiss a page dialog'
+    case 'console': return 'Read the page console'
+    case 'status': return 'Check the tab'
+    case 'resize': return `Resize the page to ${short(i.text)}`
+    case 'appearance': return `Show the page in ${short(i.text)} colours`
     default: return String(i.action)
   }
 }
