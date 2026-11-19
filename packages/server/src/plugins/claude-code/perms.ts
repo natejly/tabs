@@ -85,6 +85,7 @@ export function parseSteps(cmd: string): { steps: string[]; complex: boolean } {
       while (s[j] === ' ' || s[j] === '\t') j++
       const m = /^(?:'([^'\n]+)'|"([^"\n]+)"|([A-Za-z_]\w*))/.exec(s.slice(j))
       if (!m) { complex = true; cur += c; continue }
+      if (!/^(?:[\s;|&<>)]|$)/.test(s.slice(j + m[0].length, j + m[0].length + 1))) complex = true // the tag continues in quotes or after a backslash (<<E"OF", <<E\OF): the real tag is not what was matched
       pend.push({ tag: m[1] ?? m[2] ?? m[3]!, dash })
       cur += s.slice(i, j + m[0].length)
       i = j + m[0].length - 1

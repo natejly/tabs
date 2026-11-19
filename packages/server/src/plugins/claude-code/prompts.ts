@@ -212,7 +212,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     note(ctx, rec, `Auto-denied: ${said()} — ${rule.why}`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', rule.why), { behavior: 'deny', message: `Auto-denied: ${rule.why}` })
   }
-  if (!risky && shipAllowed(rec, toolName, input, (part) => classify(policyInput(ctx, rec, toolName, { command: part })).r)) return (note(ctx, rec, redactSecrets(`Approved at start: ${intentOf()} (${brief(rec.cwd, toolName, { ...input, command: redactSecrets(String(input.command ?? '')) })})`)), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
+  if (!risky && !rec.tainted && (rule.r === 'allow' || !!rule.out) && (typeof input.command !== 'string' || redactSecrets(input.command) === input.command) && shipAllowed(rec, toolName, input, (part) => classify(policyInput(ctx, rec, toolName, { command: part })).r)) return (note(ctx, rec, redactSecrets(`Approved at start: ${intentOf()} (${brief(rec.cwd, toolName, { ...input, command: redactSecrets(String(input.command ?? '')) })})`)), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
   const ck = callKey(toolName, input)
   if (rec.once?.includes(ck)) { // the owner approved this exact call on the post-restart resume card
     rec.once = rec.once.filter((k) => k !== ck)
