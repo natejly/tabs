@@ -238,7 +238,7 @@ t('steering starts a new turn; stop then resume continues the same Codex thread'
   await stop(x.ctx, id)
   assert.equal(x.get(id).live, false)
   const before = x.get(id).turns
-  await resume(x.ctx, id, 'say hello again')
+  await resume(x.ctx, id, 'say hello again', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
   assert.equal(x.get(id).sdkSessionId, thread)
   assert.ok(lines().some((l) => l['thread/resume']?.cwd === x.proj))
@@ -279,7 +279,7 @@ t('resuming a Codex thread that no longer exists answers with the friendly messa
   await stop(x.ctx, id)
   for (const fork of [false, true]) {
     sessions(x.ctx).put({ ...x.get(id), sdkSessionId: 'thr-gone', state: 'idle', live: false, ...(fork ? { forkOnResume: true as const } : {}) })
-    await resume(x.ctx, id, 'carry on')
+    await resume(x.ctx, id, 'carry on', undefined, undefined, { from: 'owner' })
     await waitFor(() => x.get(id).state === 'failed', 30_000)
     assert.match(x.get(id).error ?? '', /That Codex session no longer exists in Codex\. Start a new session\./)
   }
@@ -292,14 +292,14 @@ t('an adopted thread forks on its first resume: thread/fork, a new thread id, an
   await stop(x.ctx, id)
   sessions(x.ctx).put({ ...x.get(id), forkOnResume: true })
   const before = x.get(id).turns
-  await resume(x.ctx, id, 'carry on')
+  await resume(x.ctx, id, 'carry on', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
   assert.ok(lines().some((l) => l['thread/fork']))
   assert.notEqual(x.get(id).sdkSessionId, original) // the copy has its own id; the original thread is untouched
   assert.equal(x.get(id).forkOnResume, undefined)
   const forks = lines().filter((l) => l['thread/fork']).length
   await stop(x.ctx, id)
-  await resume(x.ctx, id, 'and again')
+  await resume(x.ctx, id, 'and again', undefined, undefined, { from: 'owner' })
   await waitFor(() => lines().some((l) => l['thread/resume']), 30_000)
   assert.equal(lines().filter((l) => l['thread/fork']).length, forks) // later resumes continue the copy, never fork again
 })
@@ -472,7 +472,7 @@ t('a resumed thread cannot stream the model\'s calls, so every command there is 
   if (pid) await waitFor(() => !alive(pid), 10_000) // the old run's wind-down must not land on the resumed one
   await new Promise((r) => setTimeout(r, 300))
   const before = x.get(id).turns
-  await resume(x.ctx, id, 'SHELL: echo resumed > r.txt')
+  await resume(x.ctx, id, 'SHELL: echo resumed > r.txt', undefined, undefined, { from: 'owner' })
   await waitFor(() => !!x.get(id).waiting?.approvalId, 20_000).catch((e) => { throw new Error(`${e.message}: ${x.get(id).state} ${x.get(id).error ?? ''} ${JSON.stringify(lines())}`) })
   assert.ok(lines().some((l) => l['thread/resume'] && l['thread/resume'].rawEvents === false))
   assert.match(w(x, id).title, /Codex: Bash \(sandbox unconfirmed\)/)
@@ -575,7 +575,7 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700)
   await stop(x.ctx, id)
   await waitFor(() => !fs.existsSync(dir), 10_000)
-  await resume(x.ctx, id, 'again')
+  await resume(x.ctx, id, 'again', undefined, undefined, { from: 'owner' })
   await waitFor(() => lines().some((l) => l['thread/resume']), 10_000)
   const r = lines().find((l) => l['thread/resume'])!['thread/resume']
   assert.deepEqual(r.config, s.config) // the resume has the same rules
