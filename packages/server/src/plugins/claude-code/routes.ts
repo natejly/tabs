@@ -1,0 +1,16 @@
+import type { Hono, MiddlewareHandler } from 'hono'
+import type { Ctx } from '../../ctx.js'
+import { attachmentRoutes } from './attachments.js'
+import { mergeRoutes } from './merge.js'
+import { sessionRoutes } from './routes.sessions.js'
+import { termRoutes } from './termroutes.js'
+
+export function codeRoutes(app: Hono, ctx: Ctx): void {
+  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: 'Claude Code is off. Turn it on from the Apps page' }, 404) : next()
+  app.use('/api/claude-code', guard)
+  app.use('/api/claude-code/*', guard)
+  sessionRoutes(app, ctx)
+  attachmentRoutes(app, ctx)
+  termRoutes(app, ctx)
+  mergeRoutes(app, ctx)
+}

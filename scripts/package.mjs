@@ -1,0 +1,75 @@
+// pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (unsigned unless CSC_* set).
+import { build } from 'esbuild'
+import { execFileSync } from 'node:child_process'
+import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import { DECK_FILES, findJunk, keepFile } from './bundle-clean.mjs'
+
+const root = resolve(import.meta.dirname, '..')
+const stage = resolve(root, '.stage')
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root, ...opts })
+rmSync(stage, { recursive: true, force: true })
+
+// CJS deps inside an ESM bundle need require(); import.meta.dirname-style reads must not be used (use resourcePath()).
+const banner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" }
+const common = { bundle: true, platform: 'node', target: 'node20', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3', 'node-pty'] }
+await build({ ...common, entryPoints: { server: 'packages/server/src/main.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
+await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
+await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
+
+// better-sqlite3 is the only native module. The packaged server runs on Electron's Node (ABI differs from the dev Node), so fetch
+// its prebuilt Electron binary into the staged copy only; the workspace copy used by `pnpm dev`/tests is untouched.
+const electronVersion = createRequire(resolve(root, 'packages/desktop/package.json'))('electron/package.json').version
+const bsqlDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('better-sqlite3/package.json'), '..')
+const ptyVersion = JSON.parse(readFileSync(resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('node-pty/package.json')), 'utf8')).version
+const bsqlVersion = JSON.parse(readFileSync(resolve(bsqlDir, 'package.json'), 'utf8')).version
+mkdirSync(`${stage}/server`, { recursive: true })
+writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}')
+// The SDK require.resolve()s its native claude binary from the bundle's location, so stage it beside better-sqlite3 (same version as the SDK).
+const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk'), '..') // bare id: the SDK's exports hide ./package.json; sdk.mjs sits at the package root
+const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
+run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
+run('npx', ['--yes', 'prebuild-install@7.1.3', '-r', 'electron', '-t', electronVersion, '--arch', 'arm64', '--platform', 'darwin'], { cwd: `${stage}/server/node_modules/better-sqlite3` })
+// node-pty is N-API (one prebuilt pty.node serves Node and Electron), so --ignore-scripts is enough. Keep the darwin prebuilds only and make spawn-helper executable (npm drops the bit).
+for (const d of ['win32-x64', 'win32-arm64', 'darwin-x64']) rmSync(`${stage}/server/node_modules/node-pty/prebuilds/${d}`, { recursive: true, force: true })
+rmSync(`${stage}/server/node_modules/node-pty/third_party`, { recursive: true, force: true })
+chmodSync(`${stage}/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper`, 0o755)
+rmSync(`${stage}/server/node_modules/better-sqlite3/deps`, { recursive: true, force: true }) // sqlite sources: not needed at runtime
+rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, force: true })
+
+// pdf.js loads its own worker module by path relative to the bundle it was bundled into.
+const pdfjs = createRequire(createRequire(resolve(root, 'packages/server/package.json')).resolve('unpdf'))
+cpSync(resolve(pdfjs.resolve('pdfjs-dist/package.json'), '../legacy/build/pdf.worker.mjs'), `${stage}/server/pdf.worker.mjs`)
+cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
+cpSync(resolve(root, 'clients/browser-extension'), `${stage}/browser-extension`, { recursive: true }) // the app copies it to ~/Boathouse-extension on every launch
+cpSync(resolve(root, 'docs/skills'), `${stage}/docs/skills`, { recursive: true })
+for (const f of DECK_FILES) cpSync(resolve(root, 'packages/server/src/deck', f), `${stage}/deck/${f}`, { recursive: true, filter: keepFile }) // pinned toolchain locks + vendored render/check scripts for the deck plugin
+cpSync(resolve(root, 'packages/server/docker/box-display'), `${stage}/docker/box-display`, { recursive: true, filter: keepFile }) // the Bot computer image is built in-app from this
+mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
+
+run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
+run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
+for (const bin of ['boathouse-sck', 'boathouse-ptt', 'boathouse-render', 'boathouse-notch', 'boathouse-wake.app', 'boathouse-stt.app', 'boathouse-act.app']) { // built by the desktop build; signed with the app via Resources/bin
+  const src = resolve(root, 'packages/desktop/resources/native', bin)
+  if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
+}
+mkdirSync(`${stage}/canvas-kit`, { recursive: true })
+cpSync(resolve(root, 'packages/desktop/out/canvas-kit/runtime.js'), `${stage}/canvas-kit/runtime.js`) // read by the server for sandboxed canvas thumbnails
+const env = { ...process.env }
+if (!env.CSC_LINK && !env.CSC_NAME) env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
+
+// Post-build checks on the produced app: the SDK's native claude binary shipped (extraResources, outside app.asar), fuses as intended and (when signing) every Mach-O under Resources signed.
+const app = resolve(root, 'packages/desktop/release/mac-arm64/Boathouse.app')
+accessSync(`${app}/Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
+const junk = findJunk(app)
+if (junk.length) throw new Error(`bundle contains files that break the codesign seal:\n${junk.join('\n')}`)
+const fuses = execFileSync('pnpm', ['exec', 'electron-fuses', 'read', '--app', app], { cwd: resolve(root, 'packages/desktop'), encoding: 'utf8' })
+for (const want of ['RunAsNode is Disabled', 'EnableNodeOptionsEnvironmentVariable is Disabled', 'EnableNodeCliInspectArguments is Disabled', 'EnableEmbeddedAsarIntegrityValidation is Enabled', 'OnlyLoadAppFromAsar is Enabled'])
+  if (!fuses.includes(want)) throw new Error(`fuse check failed: expected "${want}"\n${fuses}`)
+if (env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') {
+  const machos = execFileSync('find', [`${app}/Contents/Resources`, '-type', 'f', '(', '-name', '*.node', '-o', '-name', '*.dylib', '-o', '-perm', '+111', ')'], { encoding: 'utf8' }).split('\n').filter(Boolean)
+  for (const f of machos) if (/Mach-O/.test(execFileSync('file', [f], { encoding: 'utf8' }))) run('codesign', ['--verify', '--strict', f])
+  run('codesign', ['--verify', '--deep', '--strict', app])
+}
