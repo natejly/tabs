@@ -1,5 +1,5 @@
 import { engineLabel, type CodeEvent, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
@@ -8,7 +8,7 @@ import { showInline } from '../../../lib/inlineAsks'
 import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { formatElapsed } from '../../../lib/talk/pill'
-import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner, Tip, useNow } from '../../../ui'
+import { Banner, Button, EmptyState, MenuTrigger, modalOpen, type MenuEntry, Skeleton, Spinner, Tip, useNow } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
@@ -58,6 +58,8 @@ function Working({ since, step }: { since: number; step?: string }) {
 export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view: string, label: string): void =>
   openItem({ kind: 'codeview', ref: `${view}:${s.id}`, botId: s.agentId, title: `${label} · ${s.title}` }, { beside: true })
 
+const NARROW_PX = 520
+
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
 export function CodeSessionTab({ tab }: TabViewProps) {
   usePanelOpen()
@@ -69,6 +71,17 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const front = shownIds(useStage()).includes(tab.id)
+  const [narrow, setNarrow] = useState(false) // under NARROW_PX the extra header actions fold into one "More actions" menu, so the row never wraps
+  const moreRef = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const set = () => setNarrow(el.getBoundingClientRect().width < NARROW_PX)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [!!run.data])
   const s = run.data
   const askId = s?.waiting?.kind === 'approval' ? s.waiting.approvalId : undefined
   useEffect(() => (front && askId ? showInline(askId) : undefined), [front, askId]) // this tab shows the ask itself while it is in front
@@ -180,6 +193,14 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const planAsk = planAskId(s)
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
   const header = headerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
+  const moreItems: MenuEntry[] = [
+    ...secondaryViews.filter((v) => !v.devOnly || devMode).map((v): MenuEntry => ({ label: v.label, onSelect: () => openView(s, v.id, v.label) })),
+    ...header.filter((a) => !a.Component).map((a): MenuEntry => ({ label: a.label, onSelect: () => void a.run(ctx) })),
+    ...(typeof window.desktop?.openInEditor === 'function' ? [{ label: 'Open in editor', onSelect: () => void window.desktop.openInEditor(s.cwd).catch(() => {}) } as MenuEntry] : []),
+    'sep',
+    { label: 'Hide tool calls', checked: hide, onSelect: () => setHide(!hide) },
+    { label: 'Keyboard shortcuts', onSelect: () => setKeysOpen(true) },
+  ]
   return (
     <div className="ct" ref={root} data-testid="code-session" data-phase={phase}>
       <header className="ct-head">
@@ -200,12 +221,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         <div className="ct-row ct-ctl">
           <Participants s={s} agents={agents} busy={busy} onAdd={(b) => void act(() => tabApi.addBot(id, b))} onRemove={(b) => void act(() => tabApi.removeBot(id, b))} />
           <span className="ct-actions">
-            {secondaryViews.filter((v) => !v.devOnly || devMode).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
-            {header.map((a) => a.Component ? <a.Component key={a.id} {...ctx} /> : <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
+            {!narrow && secondaryViews.filter((v) => !v.devOnly || devMode).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
+            {header.filter((a) => !narrow || a.Component).map((a) => a.Component ? <a.Component key={a.id} {...ctx} /> : <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
             {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
-            {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
-            <ShortcutsHelp open={keysOpen} setOpen={setKeysOpen} mac={mac} have={(id) => (id === 'diff' || id === 'terminal' || id === 'files' ? hasView(id) : true)} />
-            <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>
+            {!narrow && typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
+            <ShortcutsHelp open={keysOpen} setOpen={setKeysOpen} mac={mac} have={(id) => (id === 'diff' || id === 'terminal' || id === 'files' ? hasView(id) : true)} anchor={narrow ? moreRef : undefined} />
+            {!narrow && <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>}
+            {narrow && <MenuTrigger label="More actions" align="end" items={moreItems}>{(p) => <Button {...p} ref={(el) => { (p.ref as { current: HTMLButtonElement | null }).current = el; moreRef.current = el }} size="sm" variant="ghost" icon="moreH" aria-label="More actions" />}</MenuTrigger>}
           </span>
         </div>
       </header>

@@ -158,9 +158,9 @@ test('chat float buttons are 32px with a 16px glyph; slash rows are 32px', () =>
 // PR fix/bubbles-composer: composer, bubbles, column and type (measured by e2e/pr/fix-bubbles-composer.spec.ts).
 const composerCss = strip('components/composer-fidelity.css')
 const globalCss = strip('styles.css') + strip('glass.css') + strip('structure.css')
-test('type tokens are whole px and the column is 720', () => {
+test('type tokens are whole px and the column is 960', () => {
   for (const [, n] of strip('styles.css').matchAll(/--fs-\d+:\s*([\d.]+)px/g)) assert.ok(Number.isInteger(Number(n)), `--fs ${n}`)
-  assert.match(strip('styles.css'), /--col-w:\s*720px/)
+  assert.match(strip('styles.css'), /--col-w:\s*960px/)
   assert.match(strip('styles.css'), /--chat-col:\s*var\(--col-w\)/)
 })
 test('composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 buttons', () => {
