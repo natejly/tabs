@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { kvGet, kvSet } from '../../db.js'
 import { log } from '../../log.js';
 import { redactSecrets } from '../../redact.js'
-import { DEFAULT_CODE_PERMISSIONS, controlOf } from '@boathouse/protocol'
+import { CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, DEFAULT_CODE_NOTIFY, DEFAULT_CODE_PERMISSIONS, controlOf } from '@boathouse/protocol'
 import { codeEventText, termAppend, termIsPty } from './term.js'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
@@ -45,6 +45,7 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
   { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
   { key: 'defaultAgentId', kind: 'text', label: 'Default Bot', desc: 'Empty means none.', default: '' },
+  { key: 'notify', kind: 'select', label: 'Notifications', desc: 'Tell me when a coding session needs me, finishes, fails or its pull request is merged.', options: CODE_NOTIFY_MODES.map((value) => ({ value, label: CODE_NOTIFY_LABELS[value] })), default: DEFAULT_CODE_NOTIFY },
   { key: 'globalSetup', kind: 'toggle', label: 'Use my global Claude Code setup', desc: 'Off (default): coding sessions ignore your own ~/.claude settings, hooks, plugins, MCP servers and CLAUDE.md, and use only the project\'s (project MCP servers are not loaded either). Your Claude login still works either way.', default: false },
 ] }
 
