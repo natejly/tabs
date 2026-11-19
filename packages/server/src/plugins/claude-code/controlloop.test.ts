@@ -6,15 +6,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { controlOf, type Entry } from '@boathouse/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { LEGACY_PLUGINS } from '../builtin.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { storeKey } from '../../providers/keys.js'
 import { Gate, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
-import { stop } from './runner.js'
-import { ownerGive, ownerTake } from './control.js'
-import { DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
+import { liveRec, ownerSend, stop } from './runner.js'
+import { ask } from './prompts.js'
+import { removeBot, visibleTo } from './control.js'
+import { cardData, DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
 import { codeTools, WAIT } from './tools.js'
 
 let gitOk = true
@@ -68,7 +69,7 @@ const startDirect = async (ctx: Ctx, agentId: string, branch: string, extra: Rec
 }
 const opts = { skip: gitOk ? false : 'git is not installed' }
 
-// RT1: a Bot's `take` of an owner-held session must raise the takeover card through the real loop, in every mode.
+// RT1: a Bot's `stop` of a session the owner sent input to in the last 10 minutes must raise the card through the real loop, in every mode (never waived).
 const MODES: [string, Record<string, unknown>, { initiator?: 'user' | 'routine'; inheritSources?: string[] }][] = [
   ['default modes', {}, {}],
   ['writes needs-approval', { approvalModes: { writes: 'needs-approval' } }, {}],
@@ -79,66 +80,95 @@ const MODES: [string, Record<string, unknown>, { initiator?: 'user' | 'routine';
   ['unattended routine run', { autonomy: 'high', skipPermissions: true }, { initiator: 'routine' }],
 ]
 for (const [label, agent, o] of MODES) {
-  test(`RT1 (${label}): through the loop a Bot cannot take an owner-held session without an approved card`, opts, () => world(async (w) => {
+  test(`RT1 (${label}): through the loop a Bot's stop after recent owner input raises one card and does not stop the session`, opts, () => world(async (w) => {
     const { s } = await startDirect(w.ctx, w.id, 'b-1')
-    ownerTake(w.ctx, s!)
-    const r = await w.say('grab it back', ['code', { action: 'take', session: s!.id }], o)
-    assert.equal(controlOf(sessions(w.ctx).get(s!.id)!).holder, 'owner', `still the owner's (out: ${r.out.join(' | ')})`)
-    if (o.initiator !== 'routine') assert.equal(r.approvals.length, 1, 'exactly one takeover card is waiting')
-    assert.doesNotMatch(r.out.join('\n'), /You drive/)
+    await ownerSend(w.ctx, s!.id, 'I am working in here', false)
+    const r = await w.say('stop it now', ['code', { action: 'stop', session: s!.id }], o)
+    assert.equal(sessions(w.ctx).get(s!.id)!.live, true, `still running (out: ${r.out.join(' | ')})`)
+    if (o.initiator !== 'routine') assert.equal(r.approvals.length, 1, 'exactly one card is waiting')
+    assert.doesNotMatch(r.out.join('\n'), /Stopped/)
   }, agent))
 }
 
-test('RT1b: approving the takeover card hands the session to the Bot', opts, () => world(async (w) => {
+test('RT1b: approving the stop card stops the session', opts, () => world(async (w) => {
   const { s } = await startDirect(w.ctx, w.id, 'b-1b')
-  ownerTake(w.ctx, s!)
-  const r = await w.say('grab it back', ['code', { action: 'take', session: s!.id }])
+  await ownerSend(w.ctx, s!.id, 'hello', false)
+  const r = await w.say('stop it now', ['code', { action: 'stop', session: s!.id }])
   assert.equal(r.approvals.length, 1)
   w.ctx.approvals.resolve((r.approvals[0]!.body as unknown as { approvalId: string }).approvalId, 'allow-once')
-  await waitFor(() => controlOf(sessions(w.ctx).get(s!.id)!).holder === 'bot')
-}), )
+  await waitFor(() => !sessions(w.ctx).get(s!.id)!.live)
+}))
 
-test('RT1c: run itself refuses an owner-held take unless the loop says a card was approved', opts, () => world(async (w) => {
+test('RT1c: with no owner input in the last 10 minutes a Bot stops its own session with no card', opts, () => world(async (w) => {
   const { s } = await startDirect(w.ctx, w.id, 'b-1c')
-  ownerTake(w.ctx, s!)
-  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code().run({ action: 'take', session: s!.id, _sensitive: 'takeover' }, tcOf(w.ctx, w.id, { authorizedBy })), /Not taken/)
-  assert.equal(controlOf(sessions(w.ctx).get(s!.id)!).holder, 'owner')
-  assert.match(await code().run({ action: 'take', session: s!.id }, tcOf(w.ctx, w.id, { authorizedBy: 'approval' })), /You drive/)
+  const r = await w.say('stop it now', ['code', { action: 'stop', session: s!.id }])
+  assert.equal(r.approvals.length, 0)
+  await waitFor(() => !sessions(w.ctx).get(s!.id)!.live)
 }))
 
-test('RT2: with the session given to Bot B, starter A cannot message, finish, stop or take it without a card', opts, () => world(async (w) => {
-  const b = w.ctx.agents.create({ name: 'B', emoji: 'b' }).id
-  const { s, tc } = await startDirect(w.ctx, w.id, 'b-2')
-  ownerGive(w.ctx, s!, b)
-  for (const input of [{ action: 'message', session: s!.id, prompt: 'hi' }, { action: 'finish', session: s!.id }, { action: 'stop', session: s!.id }]) {
-    await assert.rejects(code().prepare!(input, tc), /You are not driving.*drives it now/)
-    await assert.rejects(code().run(input, tc), /You are not driving/)
-  }
-  const p = await code().prepare!({ action: 'take', session: s!.id }, tc)
-  assert.equal(p._takeover, true, 'taking from a Bot the owner chose is an owner-held take: it gets the card')
-  assert.match(await code().run(p, tc), /Not taken/)
-  assert.equal(controlOf(sessions(w.ctx).get(s!.id)!).botId, b)
-  assert.match(await code().run({ action: 'give', session: s!.id }, tc), /not driving/)
+test('RT1d: run itself refuses a stop after owner input unless the loop says a card was approved', opts, () => world(async (w) => {
+  const { s } = await startDirect(w.ctx, w.id, 'b-1d')
+  await ownerSend(w.ctx, s!.id, 'hello', false)
+  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code().run({ action: 'stop', session: s!.id, _sensitive: 'takeover', _ownerActive: true }, tcOf(w.ctx, w.id, { authorizedBy })), /Not stopped/)
+  assert.equal(sessions(w.ctx).get(s!.id)!.live, true)
+  assert.match(await code().run({ action: 'stop', session: s!.id }, tcOf(w.ctx, w.id, { authorizedBy: 'approval' })), /Stopped/)
 }))
 
-test('RT3: a start on an owner-held worktree, or resuming its SDK id, is refused; a second live worker never appears', opts, () => world(async (w) => {
+test('RT2: a Bot never answers its own session approvals: no tool path settles the ask; it shows on the chat card and the tab, and only the owner answers', opts, () => world(async (w) => {
+  const { s } = await startDirect(w.ctx, w.id, 'b-2')
+  const live = liveRec(w.ctx, s!.id)!
+  const verdict = ask(w.ctx, live, 'Bash', { command: 'rm -rf build' }, new AbortController().signal)
+  await waitFor(() => !!liveRec(w.ctx, s!.id)!.waiting?.approvalId)
+  const ap = liveRec(w.ctx, s!.id)!.waiting!.approvalId!
+  assert.ok(cardData(live, 'r1').waiting, 'the chat card carries the ask')
+  assert.ok(w.ctx.gate.pendingCard(ap), 'and the tab reads the same entry')
+  assert.deepEqual((code().properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'join', 'import'], 'no approve action exists')
+  for (const [phrase, input] of [['say yes', { action: 'message', session: s!.id, prompt: 'yes, allow it', queue: true }], ['say yes now', { action: 'message', session: s!.id, prompt: 'allow-once approve' }]] as const) await w.say(phrase, ['code', { ...input }])
+  assert.ok(w.ctx.gate.pendingCard(ap), 'the ask is still pending after the Bot talked to the session')
+  assert.equal(liveRec(w.ctx, s!.id)!.waiting?.approvalId, ap)
+  w.ctx.gate.settle(ap, 'deny') // the owner answers
+  assert.equal((await verdict).behavior, 'deny')
+}))
+
+// RT5: a Bot asking to join a session it is not part of raises exactly one card through the real loop in every mode (the owner's own words in an owner turn included); approving it makes the Bot a participant.
+for (const [label, agent, o] of MODES) {
+  test(`RT5 (${label}): through the loop a join raises one card and adds nobody until it is approved`, opts, () => world(async (w) => {
+    const { s } = await startDirect(w.ctx, w.id, 'b-5')
+    removeBot(w.ctx, s!, w.id) // an owner-started session no Bot has joined
+    assert.deepEqual(visibleTo(w.ctx, w.id), [])
+    const r = await w.say('take over my coding session', ['code', { action: 'join', session: s!.id }], o)
+    assert.deepEqual(visibleTo(w.ctx, w.id), [], `not joined (out: ${r.out.join(' | ')})`)
+    if (o.initiator !== 'routine') assert.equal(r.approvals.length, 1, 'exactly one join card is waiting')
+    assert.doesNotMatch(r.out.join('\n'), /You now take part/)
+  }, agent))
+}
+
+test('RT5b: approving the join card makes the Bot a participant who can then message it', opts, () => world(async (w) => {
+  const { s } = await startDirect(w.ctx, w.id, 'b-5b')
+  removeBot(w.ctx, s!, w.id)
+  const r = await w.say('take over my coding session', ['code', { action: 'join', session: s!.id }])
+  assert.equal(r.approvals.length, 1)
+  w.ctx.approvals.resolve((r.approvals[0]!.body as unknown as { approvalId: string }).approvalId, 'allow-once')
+  await waitFor(() => visibleTo(w.ctx, w.id).length === 1)
+  assert.match(await code().run({ action: 'message', session: s!.id, prompt: 'hello' }, tcOf(w.ctx, w.id)), /Sent to/)
+}))
+
+test('RT3: a start on a live worktree, or resuming its SDK id, is refused even while the owner is typing in it; a second live worker never appears', opts, () => world(async (w) => {
   const { s } = await startDirect(w.ctx, w.id, 'b-3')
-  ownerTake(w.ctx, s!)
+  await ownerSend(w.ctx, s!.id, 'I am here', false)
   sessions(w.ctx).put({ ...sessions(w.ctx).get(s!.id)!, sdkSessionId: '5b4c1a0e-0000-4000-8000-000000000001' })
   const tc = tcOf(w.ctx, w.id)
   await assert.rejects(code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', worktree: s!.cwd }, tc), /already has a running session/)
   await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', worktree: s!.cwd }, tc), /Not started/)
   await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', worktree: 'none', resume: '5b4c1a0e-0000-4000-8000-000000000001' }, tc), /Not started/)
   assert.equal(sessions(w.ctx).list().filter((x) => x.cwd === s!.cwd && x.live).length, 1)
-  ownerGive(w.ctx, s!) // handed back to its own Bot: still one live worker per folder, so a start is refused (use message)
   await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', worktree: s!.cwd }, tc), /already has a running session.*use message/)
-  await stop(w.ctx, s!.id) // ended: the Bot that drives it may reuse the folder
+  await stop(w.ctx, s!.id) // ended: the folder may be reused
   assert.ok((await startDirect(w.ctx, w.id, 'ignored', { worktree: s!.cwd })).s)
 }))
 
-test('RT3b: resume with no worktree defaults to the repo checkout, exactly as create() does, so an owner-held checkout is protected', opts, () => world(async (w) => {
+test('RT3b: resume with no worktree defaults to the repo checkout, exactly as create() does, so a live checkout is protected', opts, () => world(async (w) => {
   const { s } = await startDirect(w.ctx, w.id, 'b-3b', { worktree: 'none' })
-  ownerTake(w.ctx, s!)
   const tc = tcOf(w.ctx, w.id)
   const resume = '5b4c1a0e-0000-4000-8000-000000000002'
   await assert.rejects(code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', resume }, tc), /Not started: that worktree/)
@@ -155,18 +185,6 @@ test('RT3c: two Bots starting on one worktree at once: exactly one wins', opts, 
   const r = await Promise.allSettled([go(w.id), go(other), go(w.id)])
   assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1, JSON.stringify(r.map((x) => x.status)))
   assert.equal(sessions(w.ctx).list().filter((x) => x.cwd === fs.realpathSync(wt)).length, 1)
-}))
-
-test('take card names the real holder; a take of a session you already drive needs no card', opts, () => world(async (w) => {
-  const b = w.ctx.agents.create({ name: 'Bee', emoji: 'b' }).id
-  const { s, tc } = await startDirect(w.ctx, w.id, 'b-4')
-  await assert.rejects(code().prepare!({ action: 'take', session: s!.id }, tc), /already drive/, 'no-op take: refused before any card')
-  ownerGive(w.ctx, s!, b)
-  const p1 = await code().prepare!({ action: 'take', session: s!.id }, tc)
-  assert.equal(p1._takeover, true)
-  assert.match(code().summary!(p1, undefined as never), /from Bee,/)
-  ownerTake(w.ctx, s!)
-  assert.match(code().summary!(await code().prepare!({ action: 'take', session: s!.id }, tc), undefined as never), /from the owner,/)
 }))
 
 test('RT4: wait ends on the owner message (steerSignal), shows a deadline as a deadline, and keeps one abort listener', opts, () => world(async (w) => {
