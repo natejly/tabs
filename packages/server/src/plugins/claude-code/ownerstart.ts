@@ -8,8 +8,11 @@ import { HttpError } from '../../util.js'
 import { addBot } from './control.js'
 import { engineStatusOf, registeredEngine, type EngineStatus } from './engines.js'
 import { create, liveRec, save } from './runner.js'
-import { modeLevel, type ModeRec } from './startmode.js'
+import { redactSecrets } from '../../redact.js'
 import { config, repoOf, sessions } from './store.js'
+
+/** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
+export const ownerEnv = { fake: process.env.BOATHOUSE_FAKE_PROVIDER === '1' }
 
 export type EngineView = CodeEngineView
 
@@ -19,7 +22,7 @@ const SIGN_IN = 'Sign in to Claude Code, or add an Anthropic key, in Settings â†
 let cliState: ((ctx: Ctx) => Promise<boolean>) | undefined
 export const setClaudeCliState = (f: typeof cliState): void => void (cliState = f)
 async function claudeStatus(ctx: Ctx): Promise<EngineStatus> {
-  if (process.env.BOATHOUSE_FAKE_PROVIDER === '1') return { ready: true, models: CLAUDE_MODELS }
+  if (ownerEnv.fake) return { ready: true, models: CLAUDE_MODELS }
   const ok = config(ctx).auth === 'apiKey' ? !!resolveKey(ctx, 'anthropic') : await (cliState?.(ctx) ?? Promise.resolve(false)).catch(() => false)
   return ok ? { ready: true, models: CLAUDE_MODELS } : { ready: false, hint: SIGN_IN, models: [] }
 }
@@ -34,9 +37,9 @@ export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView
         e.admit(ctx) // plugin off, CLI missing or no agent set up: its own sentence
       }
       const s = await (id === 'claude-code' ? claudeStatus(ctx) : engineStatusOf(id)?.(ctx) ?? Promise.resolve<EngineStatus>({ ready: true, models: [] }))
-      return { ...base, ready: s.ready, ...(s.hint ? { hint: s.hint } : {}), models: s.ready ? s.models : [] }
+      return { ...base, ready: s.ready, ...(s.hint ? { hint: redactSecrets(s.hint) } : {}), models: s.ready ? s.models : [] }
     } catch (e) {
-      return { ...base, ready: false, hint: e instanceof Error ? e.message : 'Not available', models: [] }
+      return { ...base, ready: false, hint: redactSecrets(e instanceof Error ? e.message : 'Not available'), models: [] }
     }
   }
 }
@@ -45,7 +48,7 @@ export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE
 const Start = z.object({
   repoId: z.string().min(1).max(64), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(PERMISSION_STEPS.map((p) => p.id) as [PermissionStep, ...PermissionStep[]]).optional(),
-  workspace: z.enum(['new', 'current']).default('new'), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional()
+  workspace: z.enum(['new', 'current']).default('new'), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional()
 })
 
 /**
@@ -69,15 +72,27 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)
     if (b.model && !eng.models.some((m) => m.id === b.model)) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
     const model = b.model && b.model !== 'default' ? b.model : b.engine === 'acp' ? eng.models[0]?.id : undefined // an Other agent's "model" is the agent itself
-    if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     const host = ctx.agents.ensureMain()
-    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo.id, worktree: b.workspace === 'current' ? 'none' : 'new', prompt: b.prompt, ...(model ? { model } : {}) })
-    if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions and try again.`)
-    // ponytail: set right after create, before the worker's first tool call can arrive (a model round trip away); a durable create option if that race ever shows.
-    const rec = (liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r) as ModeRec
-    if (b.mode && !eng.decides) rec.startMode = b.mode
-    save(ctx, rec)
+    if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
+    if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
+    const startMode = b.mode && !eng.decides ? b.mode : undefined // the agent decides for Cursor and Other agents: a mode would promise what Boathouse cannot enforce
+    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo.id, worktree: b.workspace === 'current' ? 'none' : 'new', prompt: b.prompt, ...(model ? { model } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}) })
+    if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
+    const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief
     return c.json({ id: rec.id, agentId: rec.agentId, title: rec.title } satisfies CodeStartRes)
+  })
+  // The mode chip in the session tab: only a session the owner started with a mode (startMode set) takes this; others follow their Bot's mode (Settings, chat chip).
+  app.patch('/api/claude-code/sessions/:id/mode', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ mode: z.enum(PERMISSION_STEPS.map((x) => x.id) as [PermissionStep, ...PermissionStep[]]) }).safeParse(await c.req.json().catch(() => null))
+    if (!p.success) throw new HttpError(400, 'mode must be ask, review or act')
+    const s = sessions(ctx).get(c.req.param('id'))
+    if (!s) throw new HttpError(404, 'No such session')
+    if (!s.startMode) throw new HttpError(409, "This session follows its Bot's mode.")
+    const rec = liveRec(ctx, s.id) ?? s
+    rec.startMode = p.data.mode
+    save(ctx, rec, true)
+    return c.json({ startMode: rec.startMode })
   })
 }

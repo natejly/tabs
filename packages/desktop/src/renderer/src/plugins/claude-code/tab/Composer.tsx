@@ -1,11 +1,12 @@
 import { ACT_ON_OWN_CONFIRMATION_COPY, needsActConfirmation, PERMISSION_STEPS, type CodeSession, type PermissionStep } from '@boathouse/protocol'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { askConfirm, Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { composerActions } from './index'
 import { enforcesAsk } from './model'
+import { tabApi } from './api'
 
 /** Permission chip: the owning Bot's own three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. */
 function PermissionChip({ s }: { s: CodeSession }) {
@@ -13,14 +14,21 @@ function PermissionChip({ s }: { s: CodeSession }) {
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
+  const [picked, setPicked] = useState<PermissionStep | undefined>() // the answer to our own change, until the session read catches up
+  useEffect(() => setPicked(undefined), [s.startMode])
   if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Boathouse cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
   const me = agents.find((a) => a.id === s.agentId)
-  const mode: ComposerMode = modeOf(me, settings.autonomy)
+  const own = picked ?? s.startMode // an owner-started session carries the mode picked on the New tab: the chip is about this session, not the home Bot
+  const mode: ComposerMode = own ?? modeOf(me, settings.autonomy)
   const label = mode === 'skip' ? 'Skip permissions' : PERMISSION_STEPS.find((p) => p.id === mode)!.label
   const pick = async (m: PermissionStep) => {
     if (m === mode) return
     if (needsActConfirmation(mode === 'skip' ? 'act' : mode, m) && !(await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' }))) return
-    try { await api.updateAgent(s.agentId, modePatch(m)); await refreshAgents(); setErr(null) } catch (e) { setErr(errText(e)) }
+    try {
+      if (own) setPicked((await tabApi.setMode(s.id, m)).startMode)
+      else { await api.updateAgent(s.agentId, modePatch(m)); await refreshAgents() }
+      setErr(null)
+    } catch (e) { setErr(errText(e)) }
   }
   const items: MenuEntry[] = PERMISSION_STEPS.map((p): MenuEntry => ({ label: p.label, desc: p.desc, checked: mode === p.id, onSelect: () => void pick(p.id) }))
   return (

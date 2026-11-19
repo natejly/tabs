@@ -20,7 +20,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
   return r.json() as Promise<any>
 }
-const ENGINES = [
+const ENGINES: any[] = [
   { id: 'claude-code', label: 'Claude Code', ready: true, decides: false, models: [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }] },
   { id: 'codex', label: 'Codex', ready: true, decides: false, models: [{ id: 'gpt-5-codex', label: 'GPT-5 Codex', isDefault: true }, { id: 'gpt-5-mini', label: 'GPT-5 Mini' }] },
   { id: 'cursor', label: 'Cursor', ready: false, hint: 'Sign in to Cursor in Settings.', preview: true, decides: true, models: [] },
@@ -36,10 +36,6 @@ const stubEngines = (page: Page, engines: unknown[]) => page.addInitScript((list
     return orig(input, init)
   }
 }, engines)
-const pick = async (page: Page, label: string, option: string | RegExp) => {
-  await page.getByTestId('ncs').getByRole('combobox', { name: label, exact: true }).click()
-  await page.getByRole('option', { name: option }).click()
-}
 
 test('Coding session on the New tab: choose project, engine, model, mode, Enter starts it and the New tab becomes the coding tab; choices are remembered', async ({ page, env, theme, size }) => {
   test.setTimeout(180_000)
@@ -64,16 +60,18 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await expect(ncs.getByRole('textbox', { name: 'Coding request' })).toBeFocused()
   await shot('1-composer')
 
-  // engines: only ready ones can be picked; the others say where to set them up
-  await ncs.getByRole('combobox', { name: 'Engine', exact: true }).click()
-  await expect(page.getByRole('option', { name: /Cursor \(Preview\).*Set up in Settings/ })).toHaveAttribute('aria-disabled', 'true')
-  await expect(page.getByRole('option', { name: /OpenCode.*Set up in Settings/ })).toHaveAttribute('aria-disabled', 'true')
+  // engine + model picker (the chat composer's card): the rail lists engines, only ready ones can be picked
+  const chip = ncs.getByRole('button', { name: /^Engine and model/ })
+  await chip.click()
+  const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
+  await expect(card.getByRole('button', { name: 'Cursor, set up in Settings' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(card.getByRole('button', { name: 'OpenCode, set up in Settings' })).toHaveAttribute('aria-disabled', 'true')
   await shot('2-engines')
-  await page.getByRole('option', { name: 'Codex' }).click()
-  await ncs.getByRole('combobox', { name: 'Model', exact: true }).click()
-  await expect(page.getByRole('option', { name: 'GPT-5 Mini' })).toBeVisible() // the model chip follows the engine
-  await page.keyboard.press('Escape')
-  await pick(page, 'Engine', 'Claude Code')
+  await card.getByRole('button', { name: 'Codex', exact: true }).click()
+  await expect(card.getByRole('option', { name: 'GPT-5 Mini' })).toBeVisible() // the model list follows the rail
+  await card.getByRole('button', { name: 'Claude Code', exact: true }).click()
+  await card.getByRole('option', { name: 'Sonnet' }).click()
+  await expect(chip).toContainText('Sonnet')
 
   // project is a searchable select, never free text, with an add item
   const project = ncs.getByRole('combobox', { name: 'Project', exact: true })
@@ -83,8 +81,9 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await expect(page.getByRole('option')).toHaveCount(1)
   await page.getByRole('option', { name: 'beta-api' }).click()
   await expect(project).toHaveValue('beta-api')
-  await pick(page, 'Model', 'Sonnet')
-  await pick(page, 'Mode', /Review/)
+  await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
+  await page.getByRole('menuitem', { name: /Auto \(review/ }).click()
+  await expect(ncs.getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
   await expect(ncs.getByRole('combobox', { name: 'With', exact: true })).toContainText('nobody') // owner-only unless a Bot is picked
   await expect(ncs.getByRole('combobox', { name: 'Workspace', exact: true })).toContainText('New worktree')
   await shot('3-chosen')
@@ -105,6 +104,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await shot('4-started')
   // co-input: the owner drives their own session at once: no Take over, and a message goes straight in
   await expect(session.getByRole('button', { name: 'Take over' })).toHaveCount(0)
+  await expect(session.getByRole('button', { name: /^Permission: Review/ })).toBeVisible() // the tab's chip is about this session's picked mode, not the home Bot's
   const reply = session.locator('.ct-composer textarea')
   await expect(reply).toBeEnabled()
   await reply.fill('also cover the 404 case'); await reply.press('Enter')
@@ -119,8 +119,8 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await page.keyboard.press(`${MOD}+t`)
   await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
   await expect(page.getByTestId('ncs').getByRole('combobox', { name: 'Project', exact: true })).toHaveValue('beta-api')
-  await expect(page.getByTestId('ncs').getByRole('combobox', { name: 'Model', exact: true })).toContainText('Sonnet')
-  await expect(page.getByTestId('ncs').getByRole('combobox', { name: 'Mode', exact: true })).toContainText('Review')
+  await expect(page.getByTestId('ncs').getByRole('button', { name: /^Engine and model/ })).toContainText('Sonnet')
+  await expect(page.getByTestId('ncs').getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
   await page.keyboard.press('Escape') // back to Search
   await expect(page.getByTestId('newtab').getByTestId('omnibox')).toBeVisible()
   for (const s of await call(env, 'GET', '/api/claude-code/sessions')) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
@@ -171,4 +171,28 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   await expect(done).toBeVisible({ timeout: 40_000 })
   await page.screenshot({ path: `${SHOTS}/6-finished-toast-${tag}.png` })
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
+})
+
+test('an engine that decides shows why, warns on the current checkout, and the composer says where approvals go', async ({ page, theme, size }) => {
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
+  await stubEngines(page, ENGINES.map((e) => (e.id === 'cursor' ? { ...e, ready: true, models: [{ id: 'm', label: 'Composer', isDefault: true }] } : e)))
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  const ncs = page.getByTestId('ncs')
+  await ncs.getByRole('button', { name: /^Engine and model/ }).click()
+  const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
+  await card.getByRole('button', { name: 'Cursor', exact: true }).click()
+  await card.getByRole('option', { name: 'Composer' }).click()
+  await expect(ncs.getByTestId('ncs-decides')).toBeVisible()
+  await expect(ncs.getByRole('button', { name: /^Mode:/ })).toHaveCount(0) // no mode to promise
+  await expect(ncs.getByTestId('ncs-warn')).toHaveCount(0) // a new worktree: no warning
+  await ncs.getByRole('combobox', { name: 'Workspace', exact: true }).click()
+  await page.getByRole('option', { name: 'Current checkout' }).click()
+  await expect(ncs.getByTestId('ncs-warn')).toContainText("decides what it asks")
+  await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
+  await expect(ncs).toContainText("Approvals follow the mode you picked; cards appear in")
+  await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
 })
