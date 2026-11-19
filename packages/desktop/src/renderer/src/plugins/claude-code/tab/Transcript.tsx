@@ -1,32 +1,56 @@
 import type { CodeEvent } from '@boathouse/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/icons'
-import { Button } from '../../../ui'
+import { Button, Spinner } from '../../../ui'
 import { capped, visible } from './clean'
-import { buildRows, editedFiles, type Row, type ToolRow } from './model'
+import { buildRows, editedFiles, summarize, type Row, type ToolRow } from './model'
 import { PlainMarkdown } from './PlainMarkdown'
 
 const WINDOW = 300
+const GROUP_MIN = 4
 
+/** One flat work-log row: icon cell, muted one-line label, chevron when it has output. Only real output (stdout/stderr, a diff) earns a body. */
 function Tool({ r }: { r: ToolRow }) {
   const head = (
     <>
-      <Icon name={r.file ? 'edit' : r.command ? 'terminal' : 'tool'} size={14} />
+      <span className={`ct-ico ${r.status}`}><Icon name={r.status === 'error' ? 'x' : r.file ? 'edit' : r.command ? 'terminal' : 'tool'} size={14} /></span>
       <span className="ct-tool-sum truncate">{r.command ? <><span className="ct-prompt">$</span> {visible(r.summary)}</> : visible(r.summary)}</span>
-      <span className="ct-tool-st">{r.status === 'running' ? 'running' : r.status === 'error' ? 'failed' : 'ok'}</span>
+      {r.status === 'running' && <Spinner label="Running" />}
+      {r.status === 'error' && <span className="ct-tool-st">failed</span>}
     </>
   )
-  const out = r.tail?.trim() // only real output (stdout/stderr, a diff) earns a body; the summary already says the command or file
+  const out = r.tail?.trim()
   if (!out) return <div className={`ct-tool flat ${r.status}`}><div className="ct-tool-head">{head}</div></div>
   return (
     <details className={`ct-tool ${r.status}`}>
-      <summary>{head}</summary>
+      <summary>{head}<Icon name="chevron" size={12} /></summary>
       <pre className="ct-tail" tabIndex={0}>{visible(capped(out, 8000))}</pre>
     </details>
   )
 }
 
-/** The session's transcript: assistant text, collapsed tool rows, turn and note lines. `hideTools` folds the tool rows into one "N tool calls" line like an activity log. Only the latest rows are drawn; "Show earlier" adds more. */
+/** Consecutive tool rows fold under one summary line once there are enough of them; the live (last) group and any with a failure stay open. */
+function Group({ tools, live }: { tools: ToolRow[]; live: boolean }) {
+  const failed = tools.some((t) => t.status === 'error')
+  return (
+    <details className="ct-group" open={live || failed}>
+      <summary><Icon name="tool" size={14} /><span className="ct-group-sum truncate">{summarize(tools)}</span>{failed && <span className="ct-tool-st">1+ failed</span>}<Icon name="chevron" size={12} /></summary>
+      <div className="ct-group-rows">{tools.map((t) => <Tool key={t.seq} r={t} />)}</div>
+    </details>
+  )
+}
+
+type Block = Row | { kind: 'group'; seq: number; tools: ToolRow[] }
+function blocks(rows: Row[]): Block[] {
+  const out: Block[] = []
+  let run: ToolRow[] = []
+  const flush = () => { if (run.length >= GROUP_MIN) out.push({ kind: 'group', seq: run[0]!.seq, tools: run }); else out.push(...run); run = [] }
+  for (const r of rows) { if (r.kind === 'tool') run.push(r); else { flush(); out.push(r) } }
+  flush()
+  return out
+}
+
+/** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, hairline turn dividers. `hideTools` folds tool rows into one count. Only the latest rows are drawn; "Show earlier" adds more. */
 export function Transcript({ events, hideTools }: { events: CodeEvent[]; hideTools: boolean }) {
   const rows = useMemo(() => buildRows(events), [events])
   const [limit, setLimit] = useState(WINDOW)
@@ -36,17 +60,24 @@ export function Transcript({ events, hideTools }: { events: CodeEvent[]; hideToo
   useEffect(() => { if (stick.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [rows.length, hideTools])
   const all: Row[] = hideTools ? rows.filter((r) => r.kind !== 'tool') : rows
   const shown = all.slice(-limit)
+  const list = useMemo(() => blocks(shown), [shown])
   const tools = rows.length - rows.filter((r) => r.kind !== 'tool').length
   const files = editedFiles(rows)
+  const lastGroup = list.findLastIndex((b) => b.kind === 'group')
   return (
     <div className="ct-scroll" ref={box} onScroll={() => { const b = box.current!; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 48 }}>
-      {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
-      {all.length > shown.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - shown.length)} earlier ({(all.length - shown.length).toLocaleString('en-US')} not shown)</Button></div>}
-      {hideTools && tools > 0 && <p className="ct-folded">{tools} tool {tools === 1 ? 'call' : 'calls'} hidden{files.length ? ` · ${files.length} ${files.length === 1 ? 'file' : 'files'} edited` : ''}</p>}
-      {shown.map((r) => r.kind === 'text' ? <div key={r.seq} className="ct-text"><PlainMarkdown text={visible(capped(r.text))} /></div>
-        : r.kind === 'tool' ? <Tool key={r.seq} r={r} />
-        : <p key={r.seq} className={`ct-line ${r.kind}`}>{visible(r.text)}</p>)}
-      <div ref={end} />
+      <div className="ct-lane">
+        {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
+        {all.length > shown.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - shown.length)} earlier ({(all.length - shown.length).toLocaleString('en-US')} not shown)</Button></div>}
+        {hideTools && tools > 0 && <p className="ct-folded">{tools} tool {tools === 1 ? 'call' : 'calls'} hidden{files.length ? ` · ${files.length} ${files.length === 1 ? 'file' : 'files'} edited` : ''}</p>}
+        {list.map((b, i) => b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
+          : b.kind === 'group' ? <Group key={b.seq} tools={b.tools} live={i === lastGroup && i === list.length - 1} />
+          : b.kind === 'tool' ? <Tool key={b.seq} r={b} />
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : 'Steer'}</span></div>
+          : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span></div>
+          : <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>)}
+        <div ref={end} />
+      </div>
     </div>
   )
 }

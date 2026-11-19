@@ -1,43 +1,76 @@
-/* The coding session tab (CodeSessionTab.tsx). Flat, tokens only, no glows. */
+/* The coding session tab (CodeSessionTab.tsx), a thread view: one quiet header row, a centred 736 px lane, assistant text on the page,
+   flat work-log rows, the owner's messages as the only filled shapes. Flat, tokens only, no glows or gradients. */
 .ct { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
-.ct-head { flex: none; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); min-width: 0; }
+
+/* Header */
+.ct-head { flex: none; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) var(--s-4) var(--s-2); border-bottom: 1px solid var(--border); min-width: 0; }
 .ct-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex-wrap: wrap; }
 .ct-title { font-size: var(--t-15); font-weight: 600; min-width: 0; flex: 0 1 auto; max-width: 100%; }
-.ct-cost { font-size: var(--t-12); color: var(--text-2); }
-.ct-meta, .ct-ctl, .ct-actions { flex-wrap: nowrap; overflow: hidden; }
-.ct-driver { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ct-actions > .btn, .ct-actions > .ui-btn { flex: none; }
+.ct-cost { font-size: var(--t-12); color: var(--text-3); }
+.ct-meta { flex-wrap: nowrap; overflow: hidden; font-size: var(--t-12); color: var(--text-3); }
+.ct-meta > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.ct-meta > * + *::before { content: '·'; margin-right: var(--s-2); color: var(--text-3); }
 .ct-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-full); font-size: var(--t-12); color: var(--text-2); background: var(--surface); min-width: 0; flex: none; white-space: nowrap; }
-.ct-meta .ct-chip { flex: 0 1 auto; display: block; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
-.ct-driver { font-size: var(--t-13); color: var(--text-2); }
+.ct-ctl { flex-wrap: wrap; row-gap: var(--s-1); padding-top: var(--s-1); }
+.ct-driver { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-13); color: var(--text-2); }
 .ct-driver.me { color: var(--text); font-weight: 500; }
-.ct-ctl { padding-top: var(--s-1); }
-.ct-needs { flex: none; display: flex; gap: var(--s-2); align-items: center; padding: var(--s-2) var(--s-4); background: var(--surface-2); border-bottom: 1px solid var(--warn); font-size: var(--t-13); min-width: 0; }
+.ct-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
+.ct-actions > .btn, .ct-actions > .ui-btn { flex: none; }
+
+/* Needs-you banner and status line */
+.ct-needs { flex: none; display: flex; gap: var(--s-2); align-items: center; padding: var(--s-2) var(--s-4); background: var(--surface); border-bottom: 1px solid var(--warn); font-size: var(--t-13); min-width: 0; }
 .ct-needs strong { color: var(--warn); font-weight: 500; flex: none; }
-.ct-scroll { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s-3) var(--s-4); display: flex; flex-direction: column; gap: var(--s-2); }
+.ct-status { flex: none; display: flex; align-items: center; gap: var(--s-2); margin: 0 auto; padding: 0 var(--s-4) var(--s-2); width: 100%; max-width: 736px; box-sizing: border-box; font-size: var(--t-12); color: var(--text-3); }
+.ct-status .spinner { width: 12px; height: 12px; }
+
+/* Transcript lane */
+.ct-scroll { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s-4) var(--s-4) var(--s-2); }
+.ct-lane { width: 100%; max-width: 736px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .ct-empty, .ct-folded { margin: 0; font-size: var(--t-12); color: var(--text-3); }
-.ct-text { font-size: var(--t-13); line-height: var(--lh-2); min-width: 0; overflow-wrap: anywhere; }
-.ct-line { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; }
-.ct-tool { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); min-width: 0; }
-.ct-tool > summary { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); min-height: 28px; cursor: pointer; font-size: var(--t-12); color: var(--text-2); list-style: none; }
-.ct-tool > summary::-webkit-details-marker { display: none; }
-.ct-tool > summary:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
-.ct-tool-head { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); min-height: 28px; font-size: var(--t-12); color: var(--text-2); }
-.ct-tool-sum { flex: 1; min-width: 0; font-family: var(--mono); }
-.ct-prompt { color: var(--text-3); }
-.ct-tool-st { flex: none; color: var(--text-3); }
-.ct-tool.error .ct-tool-st { color: var(--bad); }
-.ct-tool.ok .ct-tool-st { color: var(--ok); }
-.ct-tail { margin: 0; padding: var(--s-2); border-top: 1px solid var(--border); font: var(--t-12)/var(--lh-1) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; color: var(--text-2); }
-.ct-ask { flex: none; padding: var(--s-2) var(--s-4); min-width: 0; max-height: 60%; overflow: auto; }
-@media (max-height: 700px) { .ct-ask { max-height: 42%; } .ct-ask .approval-preview-text { max-height: 72px; } }
-.ct-composer { flex: none; margin: var(--s-2) var(--s-4) var(--s-3); border: 1px solid var(--control-border); border-radius: var(--radius-lg); background: var(--surface); padding: var(--s-2); display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
-.ct-composer textarea { width: 100%; box-sizing: border-box; min-height: 40px; max-height: 160px; resize: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); padding: var(--s-1) var(--s-2); }
-.ct-composer textarea:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; border-radius: var(--radius-sm); }
-.ct-composer textarea:disabled { color: var(--text-3); }
-.ct-bar { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; min-width: 0; }
-.ct-perm { max-width: 100%; }
-.ct-err { font-size: var(--t-12); }
+.ct-text { font-size: var(--t-13); line-height: var(--lh-2); min-width: 0; overflow-wrap: anywhere; padding: 2px var(--s-1); }
 .ct-text .md { background: transparent; padding: 0; }
 .ct-link { text-decoration: underline dotted; text-underline-offset: 2px; }
+.ct-line { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; padding: 0 var(--s-1); }
+
+/* Owner messages: the only filled shapes */
+.ct-owner { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.ct-bubble { max-width: 80%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--radius-bubble); background: var(--surface-2); color: var(--text); font-size: var(--t-13); line-height: var(--lh-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ct-owner-meta { font-size: var(--t-11); color: var(--text-3); padding-right: var(--s-1); }
+
+/* Work-log rows: flat, one line, no border or fill */
+.ct-tool { min-width: 0; border-radius: var(--radius-sm); }
+.ct-tool > summary, .ct-tool-head, .ct-group > summary { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; padding: 0 var(--s-1); font-size: var(--t-13); color: var(--text-3); list-style: none; border-radius: var(--radius-sm); min-width: 0; }
+.ct-tool > summary, .ct-group > summary { cursor: pointer; }
+.ct-tool > summary::-webkit-details-marker, .ct-group > summary::-webkit-details-marker { display: none; }
+.ct-tool > summary:hover, .ct-group > summary:hover { background: var(--surface-hover); }
+.ct-tool > summary:focus-visible, .ct-group > summary:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.ct-tool > summary > svg:last-child, .ct-group > summary > svg:last-child { flex: none; margin-left: auto; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
+.ct-tool[open] > summary > svg:last-child, .ct-group[open] > summary > svg:last-child { transform: rotate(90deg); }
+.ct-ico { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-3); }
+.ct-ico.error { color: var(--bad); }
+.ct-tool-sum, .ct-group-sum { flex: 1; min-width: 0; }
+.ct-prompt { color: var(--text-3); }
+.ct-tool-st { flex: none; font-size: var(--t-12); color: var(--bad); }
+.ct-tool .spinner { width: 12px; height: 12px; flex: none; }
+.ct-tail { margin: 0 0 var(--s-1) 28px; padding: var(--s-1); font: var(--t-12)/var(--lh-1) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 256px; overflow: auto; color: var(--text-3); }
+.ct-group { min-width: 0; border-bottom: 1px solid var(--border); padding-bottom: var(--s-1); }
+.ct-group-rows { display: flex; flex-direction: column; padding-left: var(--s-3); }
+.ct-divider { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) 0; font-size: var(--t-12); color: var(--text-3); }
+.ct-divider::before, .ct-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+/* Approval ask */
+.ct-ask { flex: none; padding: var(--s-2) var(--s-4); min-width: 0; max-height: 60%; overflow: auto; width: 100%; max-width: 768px; margin: 0 auto; box-sizing: border-box; }
 .ct-ask .approval-preview-text { max-height: 168px; overflow: auto; } /* a long command scrolls inside the card, so Approve and Not now stay on screen */
+@media (max-height: 700px) { .ct-ask { max-height: 42%; } .ct-ask .approval-preview-text { max-height: 72px; } }
+
+/* Composer: card, text area, footer row of ghost chips and the send cluster */
+.ct-composer { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-1) auto var(--s-3); border: 1px solid var(--control-border); border-radius: var(--radius-lg); background: var(--surface); display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; }
+.ct-composer textarea { width: 100%; box-sizing: border-box; min-height: 52px; max-height: 180px; resize: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); padding: 14px var(--s-4) var(--s-2); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.ct-composer textarea:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.ct-composer textarea:disabled { color: var(--text-3); }
+.ct-bar { display: flex; align-items: center; gap: var(--s-1); flex-wrap: wrap; min-width: 0; padding: 0 var(--s-2) var(--s-2); }
+.ct-bar .btn, .ct-bar .ui-btn { font-size: var(--t-12); }
+.ct-perm { max-width: 100%; color: var(--text-2); }
+.ct-queue { font-size: var(--t-12); color: var(--text-3); padding: 0 var(--s-2); }
+.ct-send { border-radius: var(--radius-full); }
+.ct-err { font-size: var(--t-12); }
