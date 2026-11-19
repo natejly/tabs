@@ -1,4 +1,4 @@
-import type { CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
@@ -29,6 +29,10 @@ export const codeApi = {
   branches: async (repoId: string) => (await req<{ branches: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/branches`)).branches,
   /** The engines the New tab's coding composer offers, each with its readiness and models. */
   engines: async () => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/start-engines`)).engines,
+  /** The "/" menu's skills and commands for a repo (and the owner's own): names and one-line descriptions, read-only. */
+  commands: (repoId?: string) => req<CodeCommandsRes>('GET', `${B}/commands${repoId ? `?repoId=${encodeURIComponent(repoId)}` : ''}`),
+  /** The "@" list on the start page: files of a repo's checkout, secrets never in it. */
+  repoFiles: async (repoId: string, q: string) => (await req<{ files: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/files?q=${encodeURIComponent(q)}`)).files,
   /** Owner only: start a session from the New tab (no start card; the owner's Enter is the approval). */
   start: (b: CodeStartReq) => req<CodeStartRes>('POST', `${B}/sessions`, b),
   /** `pages`: the coding tab's own read also asks for the browser pages the session opened (owner only; one browser lookup). */

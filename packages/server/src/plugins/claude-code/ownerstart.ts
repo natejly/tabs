@@ -1,4 +1,4 @@
-import { CODE_ENGINES, CODE_ENGINE_LABELS, PERMISSION_STEPS, type CodeEngineId, type CodeEngineView, type CodeStartRes, type PermissionStep } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -10,6 +10,7 @@ import { addBot } from './control.js'
 import { registeredEngine, type EngineStatus } from './engines.js'
 import { SCRATCH_REPO } from '@boathouse/protocol'
 import { create, liveRec, save } from './runner.js'
+import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
 import { config, repoOf, sessions } from './store.js'
 
@@ -34,7 +35,7 @@ const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<Engi
 export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView> {
   {
     const e = registeredEngine(id)
-    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'cursor' ? { preview: true } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true }
+    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'cursor' ? { preview: true } : {}), ...(id === 'claude-code' ? { efforts: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true }
     try {
       if (id !== 'claude-code') {
         if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
@@ -51,7 +52,7 @@ export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE
 
 const Start = z.object({
   repoId: z.string().min(1).max(64), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
-  mode: z.enum(PERMISSION_STEPS.map((p) => p.id) as [PermissionStep, ...PermissionStep[]]).optional(),
+  mode: z.enum(CODE_MODES).optional(), effort: z.enum(['low', 'medium', 'high']).optional(),
   workspace: z.enum(['new', 'current']).default('new'), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional()
 })
 
@@ -79,8 +80,8 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const host = ctx.agents.ensureMain()
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
-    const startMode = b.mode && !eng.decides ? b.mode : undefined // the agent decides for Cursor and Other agents: a mode would promise what Boathouse cannot enforce
-    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : { worktree: b.workspace === 'current' ? 'none' : 'new' }), prompt: b.prompt, ...(model ? { model } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}) })
+    const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Boathouse cannot enforce; a trusted repo starts at Act on its own when none is picked
+    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : { worktree: b.workspace === 'current' ? 'none' : 'new' }), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief
@@ -89,14 +90,15 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
   // The mode chip in the session tab: only a session the owner started with a mode (startMode set) takes this; others follow their Bot's mode (Settings, chat chip).
   app.patch('/api/claude-code/sessions/:id/mode', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const p = z.object({ mode: z.enum(PERMISSION_STEPS.map((x) => x.id) as [PermissionStep, ...PermissionStep[]]) }).safeParse(await c.req.json().catch(() => null))
-    if (!p.success) throw new HttpError(400, 'mode must be ask, review or act')
+    const p = z.object({ mode: z.enum(CODE_MODES) }).safeParse(await c.req.json().catch(() => null))
+    if (!p.success) throw new HttpError(400, 'mode must be ask, review, act or skip')
     const s = sessions(ctx).get(c.req.param('id'))
     if (!s) throw new HttpError(404, 'No such session')
     if (!s.startMode) throw new HttpError(409, "This session follows its Bot's mode.")
     const rec = liveRec(ctx, s.id) ?? s
     rec.startMode = p.data.mode
     save(ctx, rec, true)
+    if (p.data.mode === 'skip') approveSkipped(ctx, rec.agentId, rec.id) // cards already waiting that Skip now waives (never a floor)
     return c.json({ startMode: rec.startMode })
   })
 }
