@@ -1,4 +1,5 @@
-import type { CodeCardData, CodePhase } from '@boathouse/protocol'
+import { wholeCommandShown, type CodeCardData, type CodePhase, type CodeWaiting } from '@boathouse/protocol'
+import { visible } from './tab/clean'
 
 /** The one vocabulary for a coding task's state: the chat card chip reads this table and nothing else. */
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | undefined
@@ -69,7 +70,7 @@ export interface CardModel {
   clock: boolean
   steer: boolean
   /** Needs you: what it is blocked on (the first lines). */
-  wait?: { title: string; detail?: string }
+  wait?: { title: string; detail?: string; /** Why Approve is not offered here. */ note?: string }
   error?: string
   /** Muted line while the repo's auto-approve edits mode is on and the task can still edit. */
   editsLine?: string
@@ -96,6 +97,9 @@ export function discardNote(d: Pick<CodeCardData, 'dirty' | 'commitsAhead' | 'pu
   return kept.length ? `Marks it done and stops it. Kept, not deleted: ${kept.join(' and ')}.` : 'Marks it done, stops it and removes its worktree and branch.'
 }
 
+/** The whole command is on the card (the shared rule, which the server enforces on the widget's approve action too). */
+export const detailShown = (w: Pick<CodeWaiting, 'detail' | 'detailCut'>): boolean => wholeCommandShown(w)
+
 const LOG: CardModel['menu'][number] = { id: 'log', label: 'Log' }
 const lines = (s: string | undefined, k = 2): string | undefined => s?.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, k).join('\n') || undefined
 
@@ -115,9 +119,11 @@ export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel
       return { ...b, ...(d.step ? { step: d.step } : {}), clock: true, steer: d.live, actions: [{ id: 'open', label: 'Open' }, { id: 'stop', label: 'Stop' }], menu: [LOG] }
     case 'needs_you': {
       const w = d.waiting
-      const act: CardModel['actions'] = w?.kind === 'approval' && w.approvalId ? [{ id: 'approve', label: 'Approve', primary: true }, { id: 'deny', label: 'Deny' }] : [{ id: 'answer', label: 'Answer', primary: true }]
-      act.push({ id: 'open', label: 'Open' })
-      return { ...b, ...(w ? { wait: { title: lines(w.title, 1) ?? 'It is waiting for you', ...(lines(w.detail) ? { detail: lines(w.detail) } : {}) } } : {}), actions: act, menu: [LOG] }
+      // Approve is offered only when the whole command is on the card: short, whole (the server did not cut it) and without hidden characters. Otherwise the session tab shows it in full.
+      const whole = w?.kind === 'approval' && w.approvalId ? detailShown(w) : true
+      const act: CardModel['actions'] = w?.kind === 'approval' && w.approvalId ? (whole ? [{ id: 'approve', label: 'Approve', primary: true }, { id: 'deny', label: 'Deny' }, { id: 'open', label: 'Open' }] : [{ id: 'open', label: 'Open', primary: true }, { id: 'deny', label: 'Deny' }]) : [{ id: 'answer', label: 'Answer', primary: true }, { id: 'open', label: 'Open' }]
+      const shown = visible(lines(w?.detail, whole ? 4 : 2) ?? '')
+      return { ...b, ...(w ? { wait: { title: visible(lines(w.title, 1) ?? 'It is waiting for you'), ...(shown ? { detail: shown } : {}), ...(whole ? {} : { note: 'This command is long or has hidden characters. Open the session to read all of it before approving.' }) } } : {}), actions: act, menu: [LOG] }
     }
     case 'ready': {
       const pr = d.pr
