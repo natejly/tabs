@@ -16,6 +16,7 @@ import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
+import { useForwardedKeys } from './lib/forwardedKeys'
 import { Icon } from './components/icons'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, PageFallback, Button } from './ui'
 
@@ -53,6 +54,7 @@ function RailReveal() {
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor, offline } = useApp()
   const railOff = useRailHidden()
+  useForwardedKeys()
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
