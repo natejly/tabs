@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { CODE_ENGINES, CODE_ENGINE_LABELS, OWNER_RECENT_MIN, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { assertAttended } from './attended.js'
 import { canCheckpoint, copyRefs, endTurn, refs, restoreTree, turnsOf } from './checkpoint.js'
-import { reserve, startHeld } from './control.js'
+import { botsOf, reserve } from './control.js'
+import { contractFor } from './ship.js'
 import { engineFor } from './engines.js'
 import { addWorktree, git, mergeBase, resolveBase, worktreeParent } from './git.js'
 import { admit, assertRunning, defaultBranch, env as runnerEnv, liveRec, save, settled, startSession, stop } from './runner.js'
@@ -129,6 +130,7 @@ export async function diffStat(cwd: string, base: string | undefined): Promise<s
 
 export interface DigestIn { src: Rec; evs: CodeEvent[]; cwd: string; kind: 'continue' | 'fork'; to: CodeEngineId; task?: string; /** The turn a fork was cut at. */ turn?: number; budget?: number }
 export const DIGEST_BUDGET = 16_000
+const NATIVE_FORK = 'Boathouse fork. This conversation is a copy of an earlier session, made with Codex\'s own fork; everything above happened there. You are now in a NEW worktree: the earlier folder and branch are not yours. Check the worktree first (git status, and git diff against the base).'
 export const DEFAULT_TASK = { continue: 'Carry on with the work above. The record can be incomplete, so first check the worktree (git status, and git diff against the base) and trust what you see there. If the work is already finished, say so plainly and wait.', fork: 'This is a new worktree forked from that work. Check it first (git status, and git diff against the base), then carry on from there unless told otherwise.' } as const
 
 /** The first message of a handoff or a fork. Deterministic: the same record gives the same digest (apart from the fence id). */
@@ -160,19 +162,6 @@ export async function buildDigest(i: DigestIn): Promise<{ text: string; entries:
   return { text, entries: sel.shown, omitted: sel.omitted }
 }
 
-// ---- who may have just been talking to it ----
-/** True when the owner wrote to this session in the last `minutes`. Read from the event log (`from` is stamped where the message was sent, never inferred from its text). */
-export function ownerSentRecently(ctx: Ctx, id: string, minutes = OWNER_RECENT_MIN, now = clock.now()): boolean {
-  const rows = ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? ORDER BY seq DESC LIMIT 80').all(id) as { data: string }[]
-  for (const r of rows) {
-    let e: CodeEvent
-    try { e = JSON.parse(r.data) as CodeEvent } catch { continue }
-    if (e.at < now - minutes * 60_000) return false // newest first: nothing older can be recent
-    if (e.kind === 'note' && e.from === 'owner') return true
-  }
-  return false
-}
-
 // ---- engines ----
 const CLAUDE_MODELS = [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
 const within = <T>(p: Promise<T>, ms: number, dflt: T): Promise<T> => Promise.race([p.catch(() => dflt), new Promise<T>((r) => setTimeout(() => r(dflt), ms).unref())])
@@ -195,7 +184,7 @@ export async function engineOptions(ctx: Ctx): Promise<CodeEngineOption[]> {
 }
 
 // ---- the two operations ----
-export interface By { source: Initiator; origin: 'user' | 'agent'; parent: Rec['parent']; tainted?: boolean; taintSources?: string[] }
+export interface By { source: Initiator; origin: 'user' | 'agent'; /** The Bot acting (origin 'agent'): it must take part in the session. */ botId?: string; parent: Rec['parent']; tainted?: boolean; taintSources?: string[] }
 export interface Seed { engine: CodeEngineId; model?: string; prompt?: string }
 
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
@@ -215,8 +204,12 @@ const fresh = (src: Rec, to: Seed, by: By): Omit<Rec, 'cwd' | 'branch' | 'ship' 
   agentId: src.agentId, repoId: src.repoId, title: src.title, prompt: src.prompt, ...(to.model ? { model: to.model } : {}), source: by.source, origin: by.origin, ...(to.engine !== 'claude-code' ? { engine: to.engine } : {}),
   state: 'queued', live: false, parent: by.parent, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, phase: 'running',
   ...(src.tainted || by.tainted ? { tainted: true as const, taintSources: [...new Set([...(src.taintSources ?? []), ...(by.taintSources ?? [])])] } : {}),
-  ...(src.handedTo ? { handedTo: [...src.handedTo] } : {}),
 })
+
+/** The owner may move or fork any session (an adopted one, `bots: []`, only they can). A Bot only one it takes part in. */
+function assertMay(src: Rec, by: By): void {
+  if (by.origin === 'agent' && !(by.botId && botsOf(src).includes(by.botId))) throw new HttpError(403, `Only the owner can do that to "${src.title}": this Bot does not take part in it.`)
+}
 
 const inFlight = new Set<string>()
 
@@ -224,6 +217,7 @@ const inFlight = new Set<string>()
 export async function continueOn(ctx: Ctx, srcId: string, to: Seed, by: By): Promise<Rec> {
   assertRunning(ctx)
   const src = need(ctx, srcId)
+  assertMay(src, by)
   if (src.discardedAt) throw new HttpError(409, `"${src.title}" was discarded.`)
   if (src.continuedOn) throw new HttpError(409, `"${src.title}" was already continued on ${CODE_ENGINE_LABELS[src.continuedOn.engine ?? 'claude-code']} (session ${src.continuedOn.sessionId}); continue that one.`)
   if (!fs.existsSync(src.cwd)) throw new HttpError(409, 'The working folder is gone, so there is nothing to continue in.')
@@ -244,12 +238,12 @@ export async function continueOn(ctx: Ctx, srcId: string, to: Seed, by: By): Pro
     await settled(src.id)
     const old = need(ctx, src.id)
     if (canCheckpoint(ctx, old)) await endTurn(old.cwd, old.id).catch(() => {}) // a turn the stop left open gets its end checkpoint before the refs are copied
-    const rec: Rec = { ...fresh(old, to, by), id: uid(), cwd: old.cwd, ...(old.branch ? { branch: old.branch } : {}), ...(old.madeWt !== undefined ? { madeWt: old.madeWt } : {}), files: [...old.files], createdAt: clock.now(), ...(old.ship ? { ship: { ...old.ship } as CodeShip } : {}), ...(old.editsAuto ? { editsAuto: true as const } : {}), ...startHeld(old, by.origin === 'user', true), continuedFrom: link(old) }
+    const rec: Rec = { ...fresh(old, to, by), id: uid(), cwd: old.cwd, ...(old.branch ? { branch: old.branch } : {}), ...(old.madeWt !== undefined ? { madeWt: old.madeWt } : {}), files: [...old.files], createdAt: clock.now(), ...(old.ship ? { ship: { ...old.ship } as CodeShip } : {}), ...(old.editsAuto ? { editsAuto: true as const } : {}), bots: [...botsOf(old)], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), continuedFrom: link(old) }
     const evs = events(ctx, old.id, 0, 5000)
     const digest = await buildDigest({ src: old, evs, cwd: old.cwd, kind: 'continue', to: to.engine, task: to.prompt })
     if (canCheckpoint(ctx, old)) await copyRefs(old.cwd, old.id, rec.id).catch(() => 0) // the new session's turns number on from the old one's, and Undo still sees them
     try { admit(ctx, true) } catch (e) { throw e }
-    try { await startSession(ctx, rec, digest.text) } catch (e) { addEvent(ctx, old.id, { kind: 'note', text: `Continue on ${CODE_ENGINE_LABELS[to.engine]} failed: ${errMsg(e).slice(0, 200)}. This session was stopped; Resume continues it.`, from: 'system' }); throw e }
+    try { await startSession(ctx, rec, digest.text, { from: 'system' }) } catch (e) { addEvent(ctx, old.id, { kind: 'note', text: `Continue on ${CODE_ENGINE_LABELS[to.engine]} failed: ${errMsg(e).slice(0, 200)}. This session was stopped; Resume continues it.`, from: 'system' }); throw e }
     const cur = need(ctx, old.id)
     cur.continuedOn = link(rec, to.engine)
     save(ctx, cur, true)
@@ -263,6 +257,7 @@ export async function continueOn(ctx: Ctx, srcId: string, to: Seed, by: By): Pro
 export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number }, by: By): Promise<Rec> {
   assertRunning(ctx)
   const src = need(ctx, srcId)
+  assertMay(src, by)
   if (src.discardedAt) throw new HttpError(409, `"${src.title}" was discarded.`)
   const repo = repoOf(ctx, src.repoId)
   if (!repo) throw new HttpError(404, `No such repo "${src.repoId}"`)
@@ -288,11 +283,14 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
     if (ckpt) await restoreTree(made.path, head, ckpt)
     const base: { base: string; sha?: string; hasOrigin: boolean } = src.ship?.base ? { base: src.ship.base, ...(src.ship.baseSha ? { sha: src.ship.baseSha } : {}), hasOrigin: src.ship.mode === 'pr' || !/no origin/i.test(src.ship.why ?? '') } : await resolveBase(repo.path, repo.base)
     const ship = await resolveShip({ freshBranch: true, hasOrigin: base.hasOrigin, base: base.base, baseSha: base.sha, cwd: made.path, forge: repo.forge }) // never authorised: a push from the fork asks the owner
-    const rec: Rec = { ...fresh(src, to, by), id: uid(), title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), ...startHeld(src, by.origin === 'user', false), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) } }
+    // Codex to Codex, from the current state of an idle session: Codex's own thread/fork copies the real history (reused from #1081's adopt path), so no digest is needed. A turn fork cannot use it (the thread has no checkpoint), and neither can another engine.
+    const native = !ckpt && to.engine === 'codex' && src.engine === 'codex' && !!src.sdkSessionId && !busy(src.state)
+    const rec: Rec = { ...fresh(src, to, by), id: uid(), title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), bots: by.origin === 'agent' && by.botId ? [by.botId] : [], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), ...(native ? { sdkSessionId: src.sdkSessionId, forkOnResume: true } : {}), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) } }
     let evs = events(ctx, src.id, 0, 5000)
     if (o.turn !== undefined) evs = eventsThroughTurn(evs, o.turn)
     const digest = await buildDigest({ src, evs, cwd: made.path, kind: 'fork', to: to.engine, task: to.prompt, ...(o.turn !== undefined ? { turn: o.turn } : {}) })
-    await startSession(ctx, rec, digest.text)
+    const first = native ? `${NATIVE_FORK}${rec.branch ? ` The new branch is ${rec.branch} in ${made.path}.` : ''}\n\nYour task (this is the instruction, from the owner): ${to.prompt?.trim() ? block(to.prompt, 8000) : DEFAULT_TASK.fork}${ship.mode ? `\n\n${contractFor(ship, made.branch)}` : ''}` : digest.text // a thread that is resumed gets no contract from the runner, so it rides here
+    await startSession(ctx, rec, first, { from: 'system' })
     addEvent(ctx, rec.id, { kind: 'note', text: `Forked from "${src.title}" (session ${src.id}) ${o.turn !== undefined ? `at the end of turn ${o.turn}` : 'at its current commit'}; ${digest.entries} transcript entries in the digest${digest.omitted ? `, ${digest.omitted} left out` : ''}. It works in its own worktree.`, from: 'system' })
     addEvent(ctx, src.id, { kind: 'note', text: `Forked into session ${rec.id} (${CODE_ENGINE_LABELS[to.engine]}).`, from: 'system' })
     return sessions(ctx).get(rec.id) ?? rec

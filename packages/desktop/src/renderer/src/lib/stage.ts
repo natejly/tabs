@@ -287,6 +287,8 @@ export function stageDispatch(a: StageAction): void {
 }
 export const stageGet = get
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
+/** Outside React: run `f` after every Stage change. Returns the unsubscribe. */
+export const stageSubscribe = subscribe
 export const useStage = (): StageState => useSyncExternalStore(subscribe, get)
 /** Test hook: replaces the window's state. */
 export function stageReset(s: StageState = stageInit): void { state = s; subs.forEach((f) => f()) }
@@ -297,8 +299,8 @@ export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boole
 export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({ t: 'replace', id, item })
 
 /** The panels a Bot has beside its pages. Details, Computer (the live screen, then the coding and terminal sessions) and Library are pinned in the top rail (icon tabs, never closed); Context (from the context ring), Meetings opens as an ordinary tab. All stay with their Bot. */
-export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Computer', 'Context'] as const
-export const PINNED_PANELS = ['Details', 'Computer', 'Library'] as const
+export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Computer', 'Context', 'Sessions'] as const
+export const PINNED_PANELS = ['Details', 'Computer', 'Sessions', 'Library'] as const
 export type PanelName = (typeof PANEL_NAMES)[number]
 
 // ---- layout: split (chat and Stage), full (the Stage fills the window), hidden (chat only) ----

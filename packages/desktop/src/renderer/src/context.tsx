@@ -20,7 +20,8 @@ import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey } from './lib/inEditor'
 import { setThreads } from './lib/threads'
-import { itemFor, openItem, stageDispatch, stageGet, useStage, viewingItem } from './lib/stage'
+import { itemFor, openItem, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
+import { deliveryHere, parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 import { showError, showToast, ToastLayer } from './lib/toast'
 
@@ -269,6 +270,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => noteSelected(selectedId), [selectedId])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
   useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
+  // The main process shows a banner for a coding note only while the owner is away; it needs to know which session tabs are on screen.
+  useEffect(() => {
+    let last = ''
+    const report = () => { const ids = viewingCodeIds(stageGet(), view); if (ids.join() === last) return; last = ids.join(); window.desktop.setViewingCode?.(ids)?.catch(() => {}) }
+    report()
+    return stageSubscribe(report)
+  }, [view])
 
   // Opening a crew: fetch its floor once; the 'crewfloor' channel keeps it current after that.
   const openCrewId = crews.crews.some((c) => c.id === selectedId) ? selectedId : null
@@ -297,8 +305,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     select(t.agentId, { open: true })
   }, [select])
 
+  const openCodeSession = useCallback((agentId: string, sessionId: string, title = 'Coding session') => { openItem(itemFor({ type: 'code', id: sessionId, title }, agentId)); select(agentId) }, [select])
   const navigate = useCallback((raw: string) => {
     const target = viewTarget(raw)
+    const code = parseCodeTarget(target) // a coding note was clicked: that session's tab
+    if (code) return openCodeSession(code.agentId, code.sessionId)
     if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
     if (target === 'chat') {
@@ -315,7 +326,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const p = settingsPage(target)
     if (p) { setPage(p); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
-  }, [select, setPage])
+  }, [select, setPage, openCodeSession])
+  const openCodeRef = useRef(openCodeSession)
+  openCodeRef.current = openCodeSession
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
@@ -406,7 +419,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
-      else if (m.channel === 'codecontrol') emit('code:update', { sessionId: m.data.sessionId }) // the coding tab refreshes on it; its polling is only the fallback
+      else if (m.channel === 'codenote') { // in-app toast; the owner looking at that session's tab hears nothing, an away window gets the main process's banner
+        const n = m.data
+        if (n.ask !== 'approval' && deliveryHere(n, { focused: document.hasFocus(), visible: document.visibilityState === 'visible', stage: stageGet(), view: viewRef.current.view }) === 'toast')
+          showToast(n.text, { ms: 10_000, action: { label: 'Open', run: () => openCodeRef.current(n.agentId, n.sessionId, n.title) } })
+      }
       else if (m.channel === 'settings') { if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
   }, [ready, devMode])

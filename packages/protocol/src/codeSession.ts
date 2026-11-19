@@ -1,30 +1,28 @@
 import type { CodeEngineId, CodeSession, CodeSessionState } from './index.js'
 
-/** Who may drive a coding session. The other side reads only. Missing on a record = the Bot that started it (see controlOf). */
-export interface CodeControl { holder: 'bot' | 'owner'; botId?: string; since: number }
-/** Legacy records have no `control`: the Bot holds. */
-export const controlOf = (s: Pick<CodeSession, 'agentId' | 'createdAt'> & { control?: CodeControl }): CodeControl => s.control ?? { holder: 'bot', botId: s.agentId, since: s.createdAt }
-
-/** `code` tool action names for taking and giving control (added to the existing start|message|finish|stop). */
-export const CODE_CONTROL_ACTIONS = ['take', 'give'] as const
-export type CodeControlAction = (typeof CODE_CONTROL_ACTIONS)[number]
+/** Participants (docs/coding-orchestration.md section 3): the Bots that may see, message, steer, wait on, finish and stop a session. A Bot-started session starts with that Bot; an owner-started one (the New tab) may start with none. Records from before this field read as the starting Bot. */
+export const codeBotsOf = (s: Pick<CodeSession, 'agentId'> & { bots?: string[] }): string[] => s.bots ?? [s.agentId]
+/** POST /api/claude-code/sessions/:id/bots { botId }: the owner (or a paired phone) hands the session to a Bot, no card. DELETE /sessions/:id/bots/:botId removes one. Both answer the participant list. */
+export interface CodeBotsReq { botId: string }
+export type CodeBotsRes = { bots: string[] }
 
 /** `code_status` blocks until one (`any`) or every (`all`) listed session reaches needs_you, ready, failed or done, or a capped timeout. */
 export type CodeStatusWait = 'any' | 'all'
 
-/** POST /api/claude-code/sessions/:id/take: the owner takes control (no card). Answers the new control. */
-export type CodeTakeRes = { control: CodeControl }
-/** POST /api/claude-code/sessions/:id/give: the owner hands control to a Bot (default: the one that started it). */
-export interface CodeGiveReq { botId?: string }
-export type CodeGiveRes = { control: CodeControl }
-/** POST /api/claude-code/sessions/:id/send: owner-typed message; `steer` interrupts the running turn, else it queues. 409 unless the owner holds control. */
+/** Co-input (docs/coding-orchestration.md section 3): the owner and the starting Bot may both send, queue and steer a session at any time; there is no holder. Old records may carry a `control` field; nothing reads it. */
+/** POST /api/claude-code/sessions/:id/send: owner-typed message (the owner's Mac or a paired phone); `steer` interrupts the running turn, else it queues behind it. */
 export interface CodeOwnerSendReq { text: string; steer?: boolean }
 export type CodeOwnerSendRes = { ok: true; queued: boolean }
-/** Why a Bot's message/finish/stop was refused while the owner holds control. */
-export interface CodeControlRefusal { error: string; control: CodeControl }
-
-/** SSE/bus event: the holder changed. `by` is who caused it. */
-export interface CodeControlChanged { sessionId: string; control: CodeControl; previous: CodeControl; by: 'owner' | 'bot' | 'system'; state?: CodeSessionState }
+/** POST /api/claude-code/sessions/:id/plan: the owner answers a proposed plan. `approvalId` names the ask the card showed (a late click never answers the next one); missing for an engine that does not wait on its plan (the answer is then a message to the session). `plan` is the owner's edited text with accept. */
+export interface CodePlanAnswerReq { decision: 'accept' | 'reject'; approvalId?: string; /** sha256 (hex) of the exact plan text the owner saw. A plain Accept of a waiting plan needs it to match the plan; a plan too long to show whole is accepted only through Edit. */ textHash?: string; plan?: string; reason?: string }
+/** `how`: 'gate' settled the waiting approval; 'message' sent the answer to a session that was not waiting on it . */
+export type CodePlanAnswerRes = { ok: true; how: 'gate' | 'message'; queued?: boolean }
+/** One pending question of a session (a Claude AskUserQuestion, a Codex question, or a post-restart resume card), as the tab draws it. */
+export interface CodeQuestionCard { entryId: string; title: string; questions: { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }[]; /** The Bot answered for the owner; the owner may override or keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
+/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string }>); `dismiss` closes it without answering. */
+export interface CodeQuestionAnswerReq { entryId: string; answers?: string; dismiss?: boolean }
+/** Plan and todo limits shared by the server's event cap and the tab. */
+export const CODE_PLAN_MAX = 20_000
 
 /** A session-start ask (`mcp__<engine>__start_session`, e.g. the Cursor "cannot prove every path is gated" card) carries no command, so the whole-command rule does not apply to it. Unknown tools stay under the rule. */
 export const isSessionStartAsk = (toolName?: string): boolean => /^mcp__[\w-]+__start_session$/.test(toolName ?? '')
@@ -57,6 +55,3 @@ export interface CodeContinueReq { engine: CodeEngineId; model?: string; prompt?
 export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: string; prompt?: string }
 /** Both answer the new session's id (the tab opens it). */
 export interface CodeHandoffRes { sessionId: string; session: CodeSession }
-
-/** How long after the owner last wrote to a session a Bot's switch of it needs the owner's card. */
-export const OWNER_RECENT_MIN = 10
