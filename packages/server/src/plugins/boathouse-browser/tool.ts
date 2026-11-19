@@ -33,8 +33,6 @@ const REF_ACTS = new Set(['click', 'type', 'hover', 'select', 'drag', 'upload'])
 /** Never on a tab the owner handed over (desktop main refuses the CDP calls too): they reach outside what the owner approved, or change the owner's own view. */
 const OWN_TAB_ONLY = new Set(['upload', 'dialog', 'console', 'resize', 'appearance', 'evaluate'])
 const OWNER_TAB_NO = "That is not available on a tab the owner handed to you: it is the owner's own page. Use tab_new for your own tab."
-/** Acts (not reads) on a preview: they ask in a tainted run. A dialog asks only when accepted. */
-const PREVIEW_ACTS = new Set(['click', 'type', 'key', 'select', 'drag', 'evaluate'])
 const EVAL_ONLY = "evaluate runs only on a preview tab you opened with preview_open. It is not available on web tabs or on a tab the owner handed to you."
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const isBlank = (u?: string): boolean => !u || u === 'about:blank'
@@ -102,8 +100,8 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   const keys = typeof input.keys === 'string' ? input.keys : undefined
   const as = classifyAs(action, input) // hover, select, drag, resize, appearance and dialog are judged as the click or scroll they are like
   const cl0 = blankPage ? { site: undefined, allowed: true, sensitive: undefined } : classify(as, { url, target, keys, sites: getSites(ctx) })
-  // A granted preview is the Bot's own dev page, held to approved localhost by the desktop: acts there need no card per click while the run is clean. Once it has read anything outside content (tainted), every act asks, as on a site that is not allowed: a dev server may forward a request to a real service. Reads never ask.
-  const cl = pv && url ? { ...cl0, site: new URL(url).host, allowed: PREVIEW_ACTS.has(action) || (action === 'dialog' && input.accept === true) ? !c.turn.tainted : true } : cl0
+  // A granted preview (the owner approved it for this run, the card says the page reaches whatever the dev server reaches) is treated like an allowed site: only the SITE check is satisfied by the grant, the sensitive classification (payment, send) still applies via cl0.sensitive. A script of its own (evaluate) asks once the run is tainted.
+  const cl = pv && url ? { ...cl0, site: new URL(url).host, allowed: action === 'evaluate' ? !c.turn.tainted : true } : cl0
   const sensitive = action === 'upload' ? 'takeover' : cl.sensitive ?? (blindAccept ? 'send' : undefined) ?? (toFacts ? classify('click', { url, target: toFacts, sites: getSites(ctx) }).sensitive : undefined) // a file into a page is always one card naming the file and the site: the same floor as taking the owner's tab
   const host = url ? grantHost(url) : undefined
   const granted = !pv && !!host && !sensitive && hasGrant(c.turn, host) && grantCovers(as, { url, keys, target })
