@@ -23,7 +23,7 @@ const pathArg: Pat = (a) => !!a && !a.startsWith('-') && !a.includes('\0')
 const SHAPES: Pat[][] = [
   ['status', '--porcelain'],
   ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'], ['rev-parse', '--git-path', 'index'],
-  ['merge-base', ref, 'HEAD'],
+  ['merge-base', ref, 'HEAD', '--'],
   ['worktree', 'list', '--porcelain'],
   ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', branchArg, pathArg, ref],
@@ -31,17 +31,17 @@ const SHAPES: Pat[][] = [
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
   ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)], ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a), (a) => /^(?!-)[\w./-]+$/.test(a)],
   // read-only facts for a finished task (phase.ts / facts.ts)
-  ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref], ['merge-base', '--is-ancestor', ref, ref],
-  ['diff', '--numstat', '--no-renames', ref],
-  ['diff', '--name-status', '--no-renames', '-z', ref],
-  ['diff', '--numstat', '-z', '-M', ref], ['diff', '--name-status', '-z', '-M', ref], // the result's per-file status: A, M, D, R (facts.ts)
+  ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref, '--'], ['merge-base', '--is-ancestor', ref, ref, '--'],
+  ['diff', '--numstat', '--no-renames', ref, '--'],
+  ['diff', '--name-status', '--no-renames', '-z', ref, '--'],
+  ['diff', '--numstat', '-z', '-M', ref, '--'], ['diff', '--name-status', '-z', '-M', ref, '--'], // the result's per-file status: A, M, D, R (facts.ts)
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
   ['diff', '--no-ext-diff', '--no-textconv', ref, '--', pathArg], // one file's patch with no configured diff driver or textconv program (the review guide)
   ['diff', '--no-ext-diff', '--no-textconv', '-U99999', ref, '--', pathArg], // the whole file in one patch: the review guide compares package.json scripts before and after
   ['ls-files', '--others', '--exclude-standard', '-z'],
   ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
-  ['diff', '--name-status', '--no-renames', '-z', ref, ref], ['diff', ref, ref, '--', pathArg],
+  ['diff', '--name-status', '--no-renames', '-z', ref, ref, '--'], ['diff', ref, ref, '--', pathArg],
   ['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', ref], ['rev-list', '--parents', '-n', '1', ref],
   ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(creatordate:unix)%09%(contents:subject)', (a) => CKPT_PREFIX.test(a)],
   ['update-ref', (a) => CKPT_REF.test(a), ref], ['update-ref', '-d', (a) => CKPT_REF.test(a)],
@@ -135,7 +135,7 @@ export async function addWorktree(repoPath: string, name: string, base: string, 
 export const isClean = async (cwd: string): Promise<boolean> => !(await git(cwd, ['status', '--porcelain'])).trim()
 /** Current branch name, or 'HEAD' when detached. */
 export const branchOf = async (cwd: string): Promise<string> => (await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-export const mergeBase = async (cwd: string, base: string): Promise<string> => (await git(cwd, ['merge-base', base, 'HEAD'])).trim()
+export const mergeBase = async (cwd: string, base: string): Promise<string> => (await git(cwd, ['merge-base', base, 'HEAD', '--'])).trim()
 
 const PATCH_MAX = 200 * 1024
 type Entry = { path: string; status: CodeDiffFile['status'] }
@@ -163,13 +163,13 @@ const parseNames = (raw: string): Entry[] => {
 /** Changed files since the merge-base with `base` (committed or not), plus untracked files, each with a capped patch. */
 export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile[]> {
   const mb = await mergeBase(cwd, base)
-  const files = parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', mb]))
+  const files = parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', mb, '--']))
   for (const e of (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
   return withPatches(files, (f) => (f.status === '?' ? git(cwd, ['diff', '--no-index', '--', '/dev/null', f.path]) : git(cwd, ['diff', mb, '--', f.path])))
 }
 /** Files that differ between two refs (checkpoints or commits), each with a capped patch. */
 export async function diffRange(cwd: string, from: string, to: string): Promise<CodeDiffFile[]> {
-  return withPatches(parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', from, to])), (f) => git(cwd, ['diff', from, to, '--', f.path]))
+  return withPatches(parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', from, to, '--'])), (f) => git(cwd, ['diff', from, to, '--', f.path]))
 }
 export interface CommitRow { sha: string; at: string; subject: string }
 /** Commits on the branch since the merge-base with `base`, newest first (at most 100). */
