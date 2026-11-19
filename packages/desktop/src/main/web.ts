@@ -35,6 +35,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     locked.add(ses)
     if (bot) botSessions.add(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
+    ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs') }) // Google sign-in only (the script checks the host): Electron's empty window.chrome is what it rejects
     ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
     ses.setPermissionCheckHandler(permissionCheck(bot))
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
