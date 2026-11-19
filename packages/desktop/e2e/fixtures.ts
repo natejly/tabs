@@ -29,6 +29,9 @@ process.env.BOATHOUSE_CURSOR_HOME = CURSOR_HOME
 process.env.FAKE_CURSOR_STATE = join(CURSOR_HOME, 'state') // the fake's sign-in marker and agent store (a session's own HOME is private)
 mkdirSync(process.env.FAKE_CURSOR_STATE, { recursive: true })
 
+/** Where an agent-driven preview's proxy points in e2e (production: nothing listens). feat-browser-preview-drive.spec.ts listens here and records what arrives. */
+export const PREVIEW_PROXY = '127.0.0.1:5198'
+
 /** The owner's native Claude Code and Codex transcript folders, faked: every worker's server (and app) reads sessions to import from here, never from the real ~/.claude or ~/.codex. Specs write their own transcripts into it. */
 export const IMPORT_HOME = mkdtempSync(join(tmpdir(), 'import-e2e-'))
 process.env.CLAUDE_CONFIG_DIR = join(IMPORT_HOME, '.claude')
@@ -122,7 +125,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
         env: {
           ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_CHROME_ROOT: join(desktopDir, 'e2e/chrome-fixture'),
-          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_OPEN_IN_CHROME_STUB: OPEN_LOG, ...keyEnv(keys),
+          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: loopback ? '1' : '', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_OPEN_IN_CHROME_STUB: OPEN_LOG, BOATHOUSE_PREVIEW_DEAD_PROXY: PREVIEW_PROXY, ...keyEnv(keys),
         },
       })
       await mainWindow(app)

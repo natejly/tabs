@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
 import { isPreviewNav } from '../shared/previewUrl'
-import { agentPreviews } from './previewGuard'
+import { agentPreviews, cappedExpression } from './previewGuard'
 
 /** The slice of Electron's WebContents the shim uses. */
 export interface BotWc {
@@ -312,9 +312,11 @@ export class BotShim {
         return { targetId }
       }
       case 'Boathouse.openPreview': {
+        if (agentId === 'shared') throw new Error('Previews belong to a Bot') // partition preview-shared gets no strict filter and no dead proxy
         const parsed = parsePreviewUrl(typeof p.url === 'string' ? p.url : '')
         if (!parsed.ok) throw new Error(parsed.reason)
-        if (this.host.isAppUrl?.(parsed.url)) throw new Error('That is Boathouse itself, not a dev server')
+        // Boathouse's own server (the relay is on it), the renderer's dev server, and the ports the server says are internal (its per-session MCP hosts): never a dev server.
+        if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(Number(new URL(parsed.url).port || 80)))) throw new Error('That is Boathouse itself, not a dev server')
         if (!this.host.openPreview || !this.host.previewSessionOf) throw new Error('Previews are not available')
         const key = previewKey(parsed.url)!
         const t = typeof p.targetId === 'string' ? this.own(agentId, p.targetId) : undefined
@@ -322,6 +324,7 @@ export class BotShim {
         agentPreviews.grant(agentId, key) // the server asked the owner before calling this; the grant ends with the run (Boathouse.releaseAll)
         if (t) {
           agentPreviews.dropTab(agentId, t.wc.id); agentPreviews.addTab(agentId, t.wc.id, key)
+          await agentPreviews.ready(agentId) // the approved keys are on the proxy before the page can ask for them
           if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3')
           await t.wc.debugger.sendCommand('Page.navigate', { url: parsed.url })
           return { targetId: `t${t.wc.id}` }
@@ -343,7 +346,7 @@ export class BotShim {
         if (typeof p.expression !== 'string' || !p.expression) throw new Error('evaluate needs an expression')
         if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3')
         let timer: ReturnType<typeof setTimeout> | undefined
-        try { return await Promise.race([t.wc.debugger.sendCommand('Runtime.evaluate', { expression: p.expression.slice(0, 20_000), returnByValue: true, awaitPromise: true, timeout: 5000 }), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('The script did not finish in 8 s')), 8000) })]) } finally { clearTimeout(timer) }
+        try { return await Promise.race([t.wc.debugger.sendCommand('Runtime.evaluate', { expression: cappedExpression(p.expression.slice(0, 20_000)), returnByValue: true, awaitPromise: true, timeout: 5000 }), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('The script did not finish in 8 s')), 8000) })]) } finally { clearTimeout(timer) }
       }
       case 'Target.getTargets': {
         const targetInfos = this.tabsOf(agentId).filter((t) => this.visible(agentId, t.targetId)).map((t) => ({ targetId: t.targetId, type: 'page', ...(this.targets.get(t.targetId)?.owner ? { owner: true } : {}), ...(this.targets.get(t.targetId)?.preview ? { preview: true } : {}), title: t.wc.getTitle(), url: t.wc.getURL(), attached: [...this.sids.values()].some((s) => s.targetId === t.targetId) }))
