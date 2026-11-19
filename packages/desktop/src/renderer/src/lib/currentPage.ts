@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { HandOffPage } from './handOff'
 
 /**
- * The page the owner has open right now (on the Stage), for the "@ this page" chip. Whatever shows a page calls `setCurrentPage` while it is showing and
+ * The page the owner has open right now (on the Stage), for the new-tab page and hand-offs. Whatever shows a page calls `setCurrentPage` while it is showing and
  * `setCurrentPage(null, key)` when it goes; today the Browser tab does, and the Stage mounts the same call. `key` stops a closing tab clearing another's page.
  */
 export interface CurrentPage extends HandOffPage { key: string }
