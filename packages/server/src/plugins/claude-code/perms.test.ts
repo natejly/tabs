@@ -195,6 +195,16 @@ t('widget approve refuses a command the card could not show whole (cut, long, ma
   assert.equal((await p).behavior, 'deny')
 })
 
+t('widget approve allows a session-start ask however long its wording; the same text as a command tool is refused', async (x) => {
+  const message = `Boathouse asks you before each command, but cannot prove every path is gated. ${'x'.repeat(300)} \u2014 Allow?`
+  const p = x.use('mcp__cursor__start_session', { message })
+  await pending(x)
+  assert.equal(x.rec.waiting!.toolName, 'mcp__cursor__start_session')
+  await runWidgetAction(x.ctx, x.rec.cardId!, 'approve', { approvalId: x.rec.waiting!.approvalId })
+  assert.equal((await p).behavior, 'allow')
+  await waitFor(() => !x.rec.waiting)
+})
+
 test('dangerous: force pushes and hard resets, also across segments', () => {
   const d = (command: string) => dangerous('Bash', { command })
   for (const c of ['git push -f', 'git push --force origin main', 'git push origin main --force-with-lease', 'git push --force-with-lease=main', 'git push origin +main', 'git push -fu origin x', 'git -C x push -f', 'cd x && git push -f', 'git status; git push --force', 'git reset --hard HEAD~1', 'git reset HEAD~1 --hard', 'echo hi | git reset --hard', 'sudo git push -f', 'env X=1 git reset --hard', 'sh -c "git push --force"', "bash -c 'cd a; git push origin +main'", 'command git push -f', 'git push --force-if-includes']) assert.equal(d(c), true, c)

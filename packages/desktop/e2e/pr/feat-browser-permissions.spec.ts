@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import type { Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -38,6 +39,9 @@ test.beforeEach(async ({ env, page }) => {
   await page.evaluate(async () => { const w = (window as any).desktop.web.sitePermissions; for (const o of Object.keys(await w.get())) await w.forget(o) }) // desktop settings outlive the test within the worker
 })
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
+
+/** Enter in the toolbar's address bar moves focus into the page (as Chrome), and a key pressed there goes to the page, not the bar. Take focus back to the app, then Escape. */
+const escape = async (page: Page): Promise<void> => { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('Escape') }
 
 const guestOf = (env: { app: any }, part: string, ses = ''): Promise<number> => (async () => {
   for (let t = 0; t < 25_000; t += 300) {
@@ -84,7 +88,7 @@ test('owner tab: prompt as a bar under the toolbar, Block and Allow are remember
   await expect.poll(() => ev('location.origin')).toBe(B)
   void ev('window.__p2 = __geo(); 0')
   await expect(pop).toBeVisible()
-  await page.keyboard.press('Escape')
+  await escape(page)
   await expect(pop).toBeHidden()
   expect(await ev('__p2')).toEqual({ code: 1 })
   void ev('window.__p3 = __geo(); 0')
@@ -111,7 +115,7 @@ test('owner tab: prompt as a bar under the toolbar, Block and Allow are remember
   await expect(pop).toBeHidden()
   void ev('window.__p5 = __cliprd(); 0')
   await expect(pop).toContainText('wants to read your clipboard')
-  await page.keyboard.press('Escape')
+  await escape(page)
   expect(await ev('__p5')).toBe('ERR NotAllowedError')
 
   // 6. Settings > General > Browser: one row per site with a Select per stored permission and Remove; Ask removes the key (and the row once empty).
@@ -241,7 +245,7 @@ test('owner tab: decisions follow the address bar; a cross-origin iframe is deni
   for (let i = 0; i < 3; i++) {
     void top('window.__n = __notif(); 0')
     await expect(pop).toBeVisible()
-    await page.keyboard.press('Escape')
+    await escape(page)
     await expect(pop).toBeHidden()
     expect(await top('__n')).toBe('denied')
   }

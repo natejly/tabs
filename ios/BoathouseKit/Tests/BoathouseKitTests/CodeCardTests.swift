@@ -58,6 +58,15 @@ final class CodeCardTests: XCTestCase {
         XCTAssertEqual(approval("echo ok", cut: true).actions.map(\.action), ["deny"]) // cut by the server
     }
 
+    func testSessionStartAskKeepsApproveHoweverLongItsWording() {
+        let long = String(repeating: "x", count: 300)
+        func ask(_ tool: String) -> WidgetCardModel {
+            code(#""phase":"needs_you","state":"waiting","live":true,"waiting":{"kind":"approval","approvalId":"a1","title":"Start?","toolName":"\#(tool)","detail":"\#(long)"}"#)
+        }
+        XCTAssertEqual(ask("mcp__cursor__start_session").actions.map(\.action), ["approve", "deny"])
+        XCTAssertEqual(ask("Bash").actions.map(\.action), ["deny"])
+    }
+
     func testCodeCardReadyShowsMeasuredFactsApartFromTheWorkersSummaryAndOpensThePR() {
         let m = code(#""phase":"ready","commitsAhead":3,"filesChanged":5,"insertions":120,"deletions":14,"pushed":true,"dirty":false,"message":"**Added** `greet()`.","pr":{"url":"https://github.com/o/r/pull/7","number":7,"state":"open","draft":false,"checks":"passed","verifiedAt":1}"#)
         XCTAssertEqual(m.lines, ["api · cc/greet", "Measured: 3 commits · 5 files · +120 −14 · pushed", "PR #7 · open · checks passed", "Worker's summary: Added greet()."])
