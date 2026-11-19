@@ -9,6 +9,7 @@ import { hookRoutes } from './policy.js'
 import { prune, startCheckpoints } from './checkpoint.js'
 import { codeRoutes } from './routes.js'
 import { haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
+import { removeScratchDir } from './scratch.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git } from './git.js'
 import { allowRepoWidget } from './allowrepo.js'
@@ -124,6 +125,7 @@ const plugin: PluginManifest = {
       if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
+      if (s.scratch) removeScratchDir(ctx, s.cwd) // its folder goes with its Bot (deleting the Bot is the confirm)
       if (repo && ownWorktree(s, repo.path)) await prune(repo.path, s.id) // from the repo, even when the folder is already gone
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
