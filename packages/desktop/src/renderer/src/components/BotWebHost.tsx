@@ -1,6 +1,7 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { botPartition } from '@boathouse/protocol'
+import { agentPartition } from '../../../shared/previewUrl'
 import { webLabel } from '../../../shared/webUrl'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -58,7 +59,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   const mine = !!held[e.key]
   return <>
     {createElement('webview', {
-      ref: wv, partition: botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
+      ref: wv, partition: e.preview ? agentPartition(e.agentId) : botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
       style: box ? { ...box } : { ...OFF },
       // Parked pages are inert (an invisible full-size page must not catch clicks). A shown page takes the owner's pointer and keys always: using it pauses the Bot (server soft hold).
       ...(box ? {} : { inert: '' }),

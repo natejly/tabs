@@ -7,9 +7,9 @@ import { classifyControl } from '../computer/password.js'
 
 export type Sensitive = 'payment' | 'send' | 'login' | 'password'
 export const READ_ONLY = new Set(['screenshot', 'read_page', 'find', 'get_text', 'tabs_list', 'console', 'status', 'wait_for'])
-/** The existing action a newer one is judged as: select, drag and accepting a dialog act like a click (ask on sites that are not allowed); hover, resize, appearance and dismissing a dialog like a scroll. Everything else is itself. */
+/** The existing action a newer one is judged as: select, drag, evaluate and accepting a dialog act like a click (ask on sites that are not allowed); hover, resize, appearance and dismissing a dialog like a scroll. Everything else is itself. */
 export const classifyAs = (action: string, i: { accept?: unknown } = {}): string =>
-  action === 'select' || action === 'drag' || (action === 'dialog' && i.accept === true) ? 'click' : action === 'hover' || action === 'resize' || action === 'appearance' || action === 'dialog' ? 'scroll' : action
+  action === 'select' || action === 'drag' || action === 'evaluate' || (action === 'dialog' && i.accept === true) ? 'click' : action === 'hover' || action === 'resize' || action === 'appearance' || action === 'dialog' ? 'scroll' : action
 /** Actions that touch no page (tab housekeeping inside the Boathouse group). */
 const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch', 'handoff'])
 

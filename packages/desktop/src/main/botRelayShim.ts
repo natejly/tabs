@@ -2,7 +2,9 @@
 // webContents.debugger of Boathouse tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
 import fs from 'node:fs'
 import path from 'node:path'
-import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
+import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, parsePreviewUrl, previewKey, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
+import { isPreviewNav } from '../shared/previewUrl'
+import { agentPreviews, boundedEval, cappedExpression } from './previewGuard'
 
 /** The slice of Electron's WebContents the shim uses. */
 export interface BotWc {
@@ -32,6 +34,12 @@ export interface ShimHost {
   sessionOf(agentId: string): unknown
   /** The renderer opens a Bot tab (background, not focused) and returns its webContents. */
   openTab(agentId: string, url: string): Promise<BotWc>
+  /** The renderer opens a Preview tab (loopback only) in the Bot's `agentpreview:<agentId>` session and returns its webContents. */
+  openPreview?(agentId: string, url: string): Promise<BotWc>
+  /** The Electron session of `agentpreview:<agentId>`. */
+  previewSessionOf?(agentId: string): unknown
+  /** Whether this address is the Boathouse server itself, on any loopback spelling. */
+  isAppUrl?(url: string): boolean
   closeTab(agentId: string, wc: BotWc): void
   reveal(agentId: string, wc: BotWc): void
   /** Throws for an address a Bot may not open (private, loopback, metadata, not http(s)). */
@@ -81,7 +89,7 @@ export const MAX_LOGS = 200
 export const MAX_LOG_CHARS = 400
 const oneLine = (v: unknown, n: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 
-interface Target { agentId: string; wc: BotWc; rect?: Rect; /** A tab of the owner's own session, driven under a grant. */ owner?: true }
+interface Target { agentId: string; wc: BotWc; rect?: Rect; /** A tab of the owner's own session, driven under a grant. */ owner?: true; /** A Preview tab (partition agentpreview:<agentId>, loopback only) the Bot opened. */ preview?: true }
 /** One owner tab handed to one Bot. The site is the registrable domain the tab was on at hand-over; every command and every navigation is held to it. */
 interface Grant { agentId: string; targetId: string; wc: BotWc; site: string; unlock(): void }
 const hostOf = (url: string): string => { try { const u = new URL(url); return u.protocol === 'http:' || u.protocol === 'https:' ? u.hostname.toLowerCase().replace(/\.$/, '') : '' } catch { return '' } }
@@ -185,6 +193,9 @@ export class BotShim {
   }
 
   private partitionOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && wc.session === this.host.sessionOf(agentId) }
+  /** A preview tab is this Bot's only while it sits in exactly `agentpreview:<agentId>` and shows a loopback page (or none yet): a page that got anywhere else fails every command. */
+  private previewOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && !!this.host.previewSessionOf && wc.session === this.host.previewSessionOf(agentId) && isPreviewNav(wc.getURL()) }
+  private tabOk(agentId: string, t: Target): boolean { return t.preview ? this.previewOk(agentId, t.wc) : this.partitionOk(agentId, t.wc) }
 
   /** The grant that lets `agentId` drive this owner tab right now, else null. Checked on every command: Bot, tab, session and site must all still match. */
   private grantOk(agentId: string, t: Target, targetId: string): Grant | null {
@@ -198,7 +209,7 @@ export class BotShim {
     const t = typeof targetId === 'string' ? this.targets.get(targetId) : undefined
     if (!t || t.agentId !== agentId || t.wc.isDestroyed()) throw new Error('No such tab')
     if (t.owner) { if (!this.grantOk(agentId, t, targetId as string)) throw new Error('That tab is not handed to you (any more)'); return t }
-    if (!this.partitionOk(agentId, t.wc)) throw new Error('That tab is not this Bot\'s') // the Bot can never reach another session, whatever the ids say
+    if (!this.tabOk(agentId, t)) throw new Error('That tab is not this Bot\'s') // the Bot can never reach another session, whatever the ids say
     return t
   }
 
@@ -243,7 +254,7 @@ export class BotShim {
   }
   /** The owner took the tab back (by its guest id). */
   revokeGuest(guestId: number, reason: string): void { for (const [id, g] of [...this.grants]) if (g.wc.id === guestId) this.revoke(id, reason) }
-  revokeAllGrants(reason: string): void { for (const id of [...this.grants.keys()]) this.revoke(id, reason, true) }
+  revokeAllGrants(reason: string): void { agentPreviews.endRun(); for (const id of [...this.grants.keys()]) this.revoke(id, reason, true) }
   revokeWc(wc: BotWc, reason: string): void { for (const [id, g] of this.grants) if (g.wc === wc) this.revoke(id, reason) }
   revokeAgent(agentId: string, reason: string): number { let n = 0; for (const [id, g] of [...this.grants]) if (g.agentId === agentId && this.revoke(id, reason)) n++; return n }
   /** Tabs handed over right now, by webContents id. */
@@ -257,7 +268,7 @@ export class BotShim {
 
   private visible(agentId: string, targetId: string): boolean {
     const t = this.targets.get(targetId)
-    return !!t && (t.owner ? !!this.grantOk(agentId, t, targetId) : this.partitionOk(agentId, t.wc))
+    return !!t && (t.owner ? !!this.grantOk(agentId, t, targetId) : this.tabOk(agentId, t))
   }
 
   /** The tabs this Bot has right now. */
@@ -270,7 +281,7 @@ export class BotShim {
     this.unwatch(wc)
     this.untrackPage(wc)
     this.emulated.delete(wc)
-    for (const [id, t] of this.targets) if (t.wc === wc) { this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
+    for (const [id, t] of this.targets) if (t.wc === wc) { if (t.preview) agentPreviews.dropTab(t.agentId, wc.id); this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
   }
   /** Drops everything of one Bot (its tabs are closed by the caller). */
   forgetAgent(agentId: string): void { for (const t of this.tabsOf(agentId)) this.forget(t.wc) }
@@ -280,7 +291,12 @@ export class BotShim {
     const p = (req.params ?? {}) as Record<string, unknown>
     if (typeof agentId !== 'string' || !BOT_SAFE_ID.test(agentId)) throw new Error('Bad Bot id')
     if (typeof method !== 'string' || !RELAY_METHODS.has(method)) throw new Error(`${method} is not available in the Bot's tab`)
-    if (NAVIGATING_METHODS.has(method) && typeof p.url === 'string' && p.url !== 'about:blank') await this.host.checkUrl(p.url)
+    const onPreview = !!req.sessionId && !!this.targets.get(this.sids.get(req.sessionId)?.targetId ?? '')?.preview
+    if (NAVIGATING_METHODS.has(method) && typeof p.url === 'string' && p.url !== 'about:blank') {
+      // A preview tab only ever goes to a loopback address the owner approved for this run (the public-address check below would refuse every one of them); anything else is refused here.
+      if (onPreview && method === 'Page.navigate') { if (!agentPreviews.granted(agentId, previewKey(p.url)) || this.host.isAppUrl?.(p.url)) throw new Error('A preview only opens a localhost address the owner approved: call preview_open') }
+      else await this.host.checkUrl(p.url)
+    }
     if (method === 'Input.dispatchKeyEvent') { const why = keyCommandsDenied(p); if (why) throw new Error(why) } // any tab, the owner's too
 
     switch (method) {
@@ -295,8 +311,44 @@ export class BotShim {
         this.host.note?.('create', agentId)
         return { targetId }
       }
+      case 'Boathouse.openPreview': {
+        const parsed = parsePreviewUrl(typeof p.url === 'string' ? p.url : '')
+        if (!parsed.ok) throw new Error(parsed.reason)
+        // Boathouse's own server (the relay is on it), the renderer's dev server, and the ports the server says are internal (its per-session MCP hosts): never a dev server.
+        if (this.host.isAppUrl?.(parsed.url) || (Array.isArray(p.internal) && p.internal.includes(Number(new URL(parsed.url).port || 80)))) throw new Error('That is Boathouse itself, not a dev server')
+        if (!this.host.openPreview || !this.host.previewSessionOf) throw new Error('Previews are not available')
+        const key = previewKey(parsed.url)!
+        const t = typeof p.targetId === 'string' ? this.own(agentId, p.targetId) : undefined
+        if (t && !t.preview) throw new Error('That is not a preview tab')
+        agentPreviews.grant(agentId, key) // the server asked the owner before calling this; the grant ends with the run (Boathouse.releaseAll)
+        if (t) {
+          agentPreviews.dropTab(agentId, t.wc.id); agentPreviews.addTab(agentId, t.wc.id, key)
+          await agentPreviews.ready(agentId) // the approved keys are on the proxy before the page can ask for them
+          if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3')
+          await t.wc.debugger.sendCommand('Page.navigate', { url: parsed.url })
+          return { targetId: `t${t.wc.id}` }
+        }
+        const wc = await this.host.openPreview(agentId, parsed.url)
+        if (!this.previewOk(agentId, wc)) { agentPreviews.dropTab(agentId, wc.id); try { this.host.closeTab(agentId, wc) } catch { /* gone */ } throw new Error('The preview opened in the wrong session and was closed') }
+        const targetId = `t${wc.id}`
+        this.targets.set(targetId, { agentId, wc, preview: true })
+        agentPreviews.addTab(agentId, wc.id, key)
+        this.watch(agentId, wc)
+        this.trackPage(wc)
+        this.host.note?.('preview', agentId)
+        return { targetId }
+      }
+      case 'Boathouse.evaluate': {
+        // The one script the Bot writes itself: on its own preview tab only (the tool refuses elsewhere too). Never an owner tab, never a Bot web tab.
+        const t = this.own(agentId, p.targetId)
+        if (!t.preview) throw new Error('evaluate is only available on a preview tab')
+        if (typeof p.expression !== 'string' || !p.expression) throw new Error('evaluate needs an expression')
+        if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3')
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try { return boundedEval(await Promise.race([t.wc.debugger.sendCommand('Runtime.evaluate', { expression: cappedExpression(p.expression.slice(0, 20_000)), returnByValue: true, awaitPromise: true, timeout: 5000 }), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('The script did not finish in 8 s')), 8000) })])) } finally { clearTimeout(timer) }
+      }
       case 'Target.getTargets': {
-        const targetInfos = this.tabsOf(agentId).filter((t) => this.visible(agentId, t.targetId)).map((t) => ({ targetId: t.targetId, type: 'page', ...(this.targets.get(t.targetId)?.owner ? { owner: true } : {}), title: t.wc.getTitle(), url: t.wc.getURL(), attached: [...this.sids.values()].some((s) => s.targetId === t.targetId) }))
+        const targetInfos = this.tabsOf(agentId).filter((t) => this.visible(agentId, t.targetId)).map((t) => ({ targetId: t.targetId, type: 'page', ...(this.targets.get(t.targetId)?.owner ? { owner: true } : {}), ...(this.targets.get(t.targetId)?.preview ? { preview: true } : {}), title: t.wc.getTitle(), url: t.wc.getURL(), attached: [...this.sids.values()].some((s) => s.targetId === t.targetId) }))
         return { targetInfos }
       }
       case 'Target.attachToTarget': {
@@ -340,7 +392,7 @@ export class BotShim {
         st.dropped = 0
         return { entries, dropped }
       }
-      case 'Boathouse.releaseAll': { const released = this.revokeAgent(agentId, 'run-ended'); void this.resetView(agentId).catch(() => {}); return { released } } // revoke first: a hung tab must not keep the owner-tab grants alive
+      case 'Boathouse.releaseAll': { agentPreviews.endRun(agentId); const released = this.revokeAgent(agentId, 'run-ended'); void this.resetView(agentId).catch(() => {}); return { released } } // revoke first: a hung tab must not keep the owner-tab grants alive
       case 'Boathouse.resetView': { if (p.targetId !== undefined) this.own(agentId, p.targetId); await this.resetView(agentId, typeof p.targetId === 'string' ? p.targetId : undefined); return {} }
       case 'Boathouse.openOwner': {
         const url = typeof p.url === 'string' ? p.url : ''
@@ -372,6 +424,7 @@ export class BotShim {
     }
     if (method === 'Page.bringToFront') return {}
     let args = p
+    if (onPreview && method === 'DOM.setFileInputFiles') throw new Error('A file cannot be put into a preview page')
     if (method === 'DOM.setFileInputFiles') args = { ...p, files: this.staged(agentId, p.files) }
     if (method === 'Page.handleJavaScriptDialog') {
       // Owner tabs never get here (not in OWNER_TAB_METHODS). On a Bot tab: only the dialog that is really open, and a leave-page prompt is never accepted for the owner.

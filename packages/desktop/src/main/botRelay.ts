@@ -2,9 +2,11 @@ import { scopeOwnerTabs } from './ownerScope'
 import { randomBytes } from 'node:crypto'
 import { session, webContents, type BrowserWindow } from 'electron'
 import WebSocket from 'ws'
-import { botPartition, type RelayReply, type RelayRequest } from '@boathouse/protocol'
+import { botPartition, previewKey, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
+import { agentPartition } from '../shared/previewUrl'
+import { agentPreviews, appOrigins, isAppPort, PREVIEW_BLOCKED } from './previewGuard'
 import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie, type PageLog } from './botRelayShim'
 import type { IpcHandle } from './ipc'
 import { join } from 'node:path'
@@ -24,10 +26,12 @@ const LEVELS = ['verbose', 'info', 'warning', 'error']
  * main verifies each guest it reports really is a webview of the main window in that Bot's session before using it.
  */
 export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWindow | null; ready: Promise<void> }): void {
-  const wanting = new Map<string, { agentId: string; res(wc: BotWc): void; rej(e: Error): void }>()
+  let pending = 0 // placeholders for previews still opening (negative ids in agentPreviews)
+  const wanting = new Map<string, { agentId: string; preview?: boolean; res(wc: BotWc): void; rej(e: Error): void }>()
   const keyOf = new Map<number, string>() // guest webContents id -> tab key
   const wcOf = new Map<string, BotWc>()
   const ses = (agentId: string) => session.fromPartition(botPartition(agentId))
+  const previewSes = (agentId: string) => { botPartition(agentId); return session.fromPartition(agentPartition(agentId)) } // botPartition only validates the id
   const win = (): BrowserWindow => { const w = deps.getWindow(); if (!w || w.isDestroyed()) throw new Error('Boathouse is not open'); return w }
 
   // Failed loads: one listener pair per Bot session (a webRequest slot holds one), routed to the tab that made the request.
@@ -36,7 +40,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   const watchFails = (s: Electron.Session) => {
     if (failWatched.has(s)) return
     failWatched.add(s)
-    s.webRequest.onErrorOccurred((d) => { if (d.error !== 'net::ERR_ABORTED') failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} failed: ${d.error}` }) })
+    s.webRequest.onErrorOccurred((d) => { if (d.error !== 'net::ERR_ABORTED') failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} failed: ${d.error === 'net::ERR_BLOCKED_BY_CLIENT' ? PREVIEW_BLOCKED : d.error}` }) })
     s.webRequest.onCompleted((d) => { if (d.statusCode >= 400) failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} returned ${d.statusCode}` }) })
   }
   let sendEv: ((m: RelayReply) => void) | null = null // the open relay socket's writer, for events main raises itself
@@ -86,20 +90,10 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     },
     revoked: (agentId, targetId, reason) => sendEv?.({ ev: 'revoked', agentId, targetId, reason }),
     sessionOf: ses,
-    async openTab(agentId, url) {
-      const w = win()
-      const key = randomBytes(8).toString('hex')
-      const wc = await new Promise<BotWc>((res, rej) => {
-        const t = setTimeout(() => { wanting.delete(key); w.webContents.send('botweb:close', { key }); rej(new Error('The tab did not open')) }, OPEN_MS)
-        wanting.set(key, { agentId, res: (x) => { clearTimeout(t); res(x) }, rej })
-        w.webContents.send('botweb:open', { key, agentId, url })
-      })
-      keyOf.set(wc.id, key); wcOf.set(key, wc)
-      const rm = () => { keyOf.delete(wc.id); wcOf.delete(key); shim.forget(wc) }
-      ;(wc as unknown as Electron.WebContents).once('destroyed', rm)
-      // The owner may open DevTools on a Bot tab (right-click, Inspect): Chromium allows several CDP clients and the Bot's debugger stays attached (verified in e2e/pr/feat-browser-menu.spec.ts).
-      return wc
-    },
+    previewSessionOf: previewSes,
+    isAppUrl: (url) => isAppPort(url, appOrigins(serverUrl())), // the relay is on the server's port, so that one covers it; in dev the renderer's dev server too
+    openTab: (agentId, url) => open(agentId, url, false),
+    openPreview: (agentId, url) => open(agentId, url, true),
     closeTab(_agentId, wc) { const key = keyOf.get(wc.id); if (key) { win().webContents.send('botweb:close', { key }); keyOf.delete(wc.id); wcOf.delete(key) } },
     reveal(_agentId, wc) { const key = keyOf.get(wc.id), w = win(); if (!key) return; if (!w.isVisible()) w.show(); w.webContents.send('botweb:reveal', { key }) },
     act(_agentId, wc, a) { const key = keyOf.get(wc.id); if (key) try { win().webContents.send('botweb:act', { key, kind: a.kind, caption: a.caption, rect: a.rect }) } catch { /* the window is closing */ } },
@@ -114,6 +108,24 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       },
     },
   })
+  /** Opens a Bot web tab (its own session), or a Preview tab (loopback, `agentpreview:<id>` session). The renderer mounts it and reports the guest back. */
+  async function open(agentId: string, url: string, preview: boolean): Promise<BotWc> {
+    const w = win()
+    const key = randomBytes(8).toString('hex')
+    // A preview is loopback-only from its very first request: the request filter must already be on while the webview loads (not only once it reports back), so a page cannot reach out in that window.
+    const hold = -(++pending), home = preview ? previewKey(url) : null
+    if (home) agentPreviews.addTab(agentId, hold, home)
+    const wc = await (home ? agentPreviews.ready(agentId) : Promise.resolve()).then(() => new Promise<BotWc>((res, rej) => { // the dead proxy is on before the webview exists
+      const t = setTimeout(() => { wanting.delete(key); w.webContents.send('botweb:close', { key }); rej(new Error('The tab did not open')) }, OPEN_MS)
+      wanting.set(key, { agentId, preview, res: (x) => { clearTimeout(t); res(x) }, rej })
+      w.webContents.send('botweb:open', { key, agentId, url, ...(preview ? { preview: true } : {}) })
+    })).then((x) => { if (home) agentPreviews.addTab(agentId, x.id, home); return x }).finally(() => { if (home) agentPreviews.dropTab(agentId, hold) })
+    keyOf.set(wc.id, key); wcOf.set(key, wc)
+    const rm = () => { keyOf.delete(wc.id); wcOf.delete(key); shim.forget(wc) }
+    ;(wc as unknown as Electron.WebContents).once('destroyed', rm)
+    // The owner may open DevTools on a Bot tab (right-click, Inspect): Chromium allows several CDP clients and the Bot's debugger stays attached (verified in e2e/pr/feat-browser-menu.spec.ts).
+    return wc
+  }
 
   // The owner's own gestures (the app window only): hand this tab to a Bot, take it back, ask which tabs are handed. The shim re-checks everything (website tab, not a bank, site lock).
   deps.handle('desktop:botwebHandTab', (agentId: unknown, guestId: unknown) => {
@@ -138,7 +150,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     wanting.delete(key as string)
     const wc = Number.isInteger(guestId) ? webContents.fromId(guestId as number) : undefined
     const w = deps.getWindow()
-    if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !w || wc.hostWebContents?.id !== w.webContents.id || wc.session !== ses(want.agentId)) return want.rej(new Error('The tab is not a Bot tab of this window'))
+    if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !w || wc.hostWebContents?.id !== w.webContents.id || wc.session !== (want.preview ? previewSes(want.agentId) : ses(want.agentId))) return want.rej(new Error('The tab is not a Bot tab of this window'))
     want.res(wc as unknown as BotWc)
   })
   deps.handle('desktop:botwebClosed', (key: unknown) => {
