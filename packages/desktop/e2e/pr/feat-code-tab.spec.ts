@@ -4,11 +4,11 @@ import { expect, test } from '../fixtures'
 // The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 
-// PR 1.6: a coding session is a `code` tab (the attached terminal): watch-only until Take over, header with Stop and Open in editor, and the chat card's Open.
+// PR 1.6: a coding session is a `code` tab (the attached terminal): the owner can always type (co-input), header with Stop and Open in editor, and the chat card's Open.
 // The session, its terminal and the stop route are STUBBED at fetch (no real claude, no PTY); the pty stream is down, so the tab polls.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-code-tab'
 
-test('the card’s Open shows the session as a watch-only tab; Take over lets typing through, Done takes it back, Stop stops it', async ({ page, env }) => {
+test('the card’s Open shows the session as a tab the owner can type into at once (co-input); Stop stops it', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
   await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only
@@ -32,8 +32,6 @@ test('the card’s Open shows the session as a watch-only tab; Take over lets ty
       if (path === '/api/coding/terminals/s-live/resize') return json({ ok: true })
       if (path === '/api/coding/terminals/s-live/input') { w.__sent.push(typeof init?.body === 'string' ? init.body : ''); return json({ ok: true }) }
       if (path.endsWith('/events')) return json([]) // the session tab's transcript
-      if (path === '/api/claude-code/sessions/s-live/take') { (session as any).control = { holder: 'owner', since: Date.now() }; return json({ control: (session as any).control }) }
-      if (path === '/api/claude-code/sessions/s-live/give') { delete (session as any).control; return json({ control: { holder: 'bot', since: Date.now() } }) }
       if (path === '/api/claude-code/sessions') return json([session])
       if (path === '/api/claude-code/sessions/s-live') return json(session)
       if (path === '/api/claude-code/sessions/s-live/stop') { w.__stops++; return json({ ok: true }) }
@@ -48,32 +46,18 @@ test('the card’s Open shows the session as a watch-only tab; Take over lets ty
   const head = page.getByTestId('code-session')
   const tab = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')
   const sent = () => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))
-  await expect(tab.getByTestId('code-tab')).toHaveCount(0) // the legacy terminal tab (its own Take over) is gone
+  await expect(tab.getByTestId('code-tab')).toHaveCount(0) // the legacy terminal tab is gone
   await expect(tab.getByRole('button', { name: 'Take over' })).toHaveCount(0)
   await expect.poll(() => tab.locator('.xterm-rows').innerText()).toContain('refactor the paging code')
-  for (const n of ['Take over', 'Stop', 'Open in editor']) await expect(head.getByRole('button', { name: n, exact: true })).toBeVisible()
+  await expect(head.getByRole('button', { name: /Take over|^Hand to / })).toHaveCount(0)
+  for (const n of ['Stop', 'Open in editor']) await expect(head.getByRole('button', { name: n, exact: true })).toBeVisible()
 
-  // Watching (the Bot drives): keys go nowhere.
-  await tab.getByTestId('code-term').click()
-  await page.keyboard.type('n')
-  await page.waitForTimeout(500)
-  expect(await sent()).toBe('')
-  await mkdirSync(SHOTS, { recursive: true })
-  await page.screenshot({ path: `${SHOTS}/code-tab-watching.png` })
-
-  // The owner takes over from the header: keys reach the session; handing back goes back to watching.
-  await head.getByRole('button', { name: 'Take over' }).click()
-  await expect(head.getByRole('button', { name: /^Hand to / })).toBeVisible()
+  // No take over first: the owner's keys reach the session straight away.
   await tab.getByTestId('code-term').click()
   await page.keyboard.type('y')
   await expect.poll(sent).toContain('y')
-  await head.getByRole('button', { name: /^Hand to / }).click()
-  await expect(head.getByRole('button', { name: 'Take over' })).toBeVisible()
-  const before = await sent()
-  await tab.getByTestId('code-term').click()
-  await page.keyboard.type('z')
-  await page.waitForTimeout(400)
-  expect(await sent()).toBe(before)
+  await mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: `${SHOTS}/code-tab-typing.png` })
 
   await head.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __stops: number }).__stops)).toBe(1)
