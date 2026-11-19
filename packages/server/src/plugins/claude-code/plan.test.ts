@@ -174,7 +174,7 @@ t('plan message path: the owner\'s answer is sent to the session as a message', 
     await waitFor(() => fake.fakes.length === 1)
     assert.match(fake.fakes[0]!.pushed.map((m) => (m.message as { content: string }).content).join('\n'), /The owner rejected your plan: too big\. Revise it/)
   } finally { for (const f of fake.fakes) f.close(); fake.restore() }
-}, { rec: { live: false, sdkSessionId: 'sdk-p', startedAt: 1, control: { holder: 'owner', since: 1 } } }) // the owner-send check (runner.ownerSend) still wants the owner at the wheel on this build
+}, { rec: { live: false, sdkSessionId: 'sdk-p', startedAt: 1 } })
 
 // ---- subagents ----
 test('capEventInput keeps a plan and a todo list whole, and cuts other long input', () => {
@@ -333,10 +333,8 @@ t('M1/P4: after a restart a plan\'s resume card offers only Deny or propose-agai
   await waiting(x)
   x.ctx.approvals.denyAll('done'); assert.equal((await v).behavior, 'deny')
 })
-t('M2/P5: the plan answer that is a message goes through the owner-send check, and a session that has ended refuses it', async (x) => {
-  x.rec.control = undefined // a Bot holds it on this build
+t('M2/P5: the plan answer that is a message goes through the owner send (co-input: no hold), and a session that has ended refuses it', async (x) => {
   sessions(x.ctx).put(x.rec)
-  await assert.rejects(answerPlan(x.ctx, x.rec, { decision: 'reject' }), /does not hold|Take control/)
   x.rec.state = 'stopped'
   await assert.rejects(answerPlan(x.ctx, x.rec, { decision: 'reject' }), /has ended/)
 }, { rec: { live: false } })
@@ -347,7 +345,7 @@ t('message path: a plain Accept needs the hash of the plan event and refuses a c
   addEvent(x.ctx, x.rec.id, { kind: 'tool_use', id: 'c2', name: 'ExitPlanMode', input: { plan: PLAN } })
   await assert.rejects(answerPlan(x.ctx, x.rec, { decision: 'accept' }), /not the plan being accepted/)
   await assert.rejects(answerPlan(x.ctx, x.rec, { decision: 'accept', textHash: sha256('other') }), /not the plan being accepted/)
-}, { rec: { live: false, control: { holder: 'owner', since: 1 } } })
+}, { rec: { live: false } })
 t('leaks: an ask that ends by abort leaves no edit, reason or plan copy behind', async (x) => {
   const { takeEdit, takeReason } = await import('./plan.js')
   const ac = new AbortController()
