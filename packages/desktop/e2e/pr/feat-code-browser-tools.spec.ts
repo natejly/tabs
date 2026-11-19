@@ -51,23 +51,29 @@ test('a coding session opens a page in its own browser tab: the owner approves o
   const msg = tab.getByLabel('Message to the session')
   await msg.fill(`browse http://127.0.0.1:${port}/`)
   await msg.press('ControlOrMeta+Enter')
-  const card = page.locator('.approval.pending')
-  await expect(card).toHaveCount(1, { timeout: 30_000 }) // one card, in the Bot's chat: not a second one from the engine's own permission flow
-  await expect(card).toContainText("Use the Bot's browser?")
-  await expect(card).toContainText('127.0.0.1')
-  if (!(await card.isVisible())) await page.getByRole('button', { name: 'Open', exact: true }).first().click() // narrow window: the session tab fills the stage, the toast opens the chat with the card
-  await expect(card).toBeVisible()
-  await shot('approval-card')
+  // One card, answered from the session tab itself (the chat card is folded into it): not a second one from the engine's own permission flow.
+  const ask = tab.locator('.approval.pending')
+  await expect(ask).toBeVisible({ timeout: 30_000 })
+  await expect(ask).toContainText('127.0.0.1')
+  await expect(page.locator('.approval.pending')).toHaveCount(1)
   expect((await call(env, 'GET', '/api/approvals')).length).toBe(1)
-  await card.getByRole('button', { name: /^Approve/ }).first().click()
+  await expect(tab.getByTestId('ct-needs')).toBeVisible()
+  await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  await shot('approval-card')
+  await ask.getByRole('button', { name: /^Approve/ }).click()
+  await expect(tab.getByTestId('ct-needs')).toHaveCount(0, { timeout: 15_000 })
   const said = async (): Promise<string> => JSON.stringify(await call(env, 'GET', `/api/claude-code/sessions/${s.id}/events`)) // the window may show the chat or the tab: read the session's own transcript
   await expect.poll(said, { timeout: 60_000 }).toContain('Fake browse read:')
   expect(await said()).not.toContain('Fake browse failed')
   expect(await said()).toMatch(/Fake browse: tabId t\d+/) // navigate opened the session's own tab
   expect(await said()).toMatch(/Fake browse read: Session page http:\/\/127\.0\.0\.1:\d+\/ snapshotId: \S+ \[e1\] link/) // read_page returned the page's title and element list
   // The page is a tab of the Bot's own browser in the app, which the owner can see, watch and take over.
-  await expect(page.getByTestId('pages-chip')).toContainText('1 page', { timeout: 20_000 })
   await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getType() === 'webview' && w.getURL().includes('127.0.0.1'))), { timeout: 20_000 }).toBe(true)
+  await expect(page.locator('.bs-tab', { hasText: 'Session page' })).toBeVisible({ timeout: 20_000 }) // in the Stage strip
   await shot('session-page-open')
+  // Session end keeps its last-used tab for the owner (it is the only one here).
+  await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`, {})
+  await expect.poll(async () => ((await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).state), { timeout: 20_000 }).not.toBe('running')
+  expect(await env.app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getType() === 'webview' && w.getURL().includes('127.0.0.1')))).toBe(true)
   expect(s.id).toBeTruthy()
 })

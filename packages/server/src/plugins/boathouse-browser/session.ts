@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Ctx } from '../../ctx.js'
@@ -175,18 +176,22 @@ export const sidOf = async (s: Session, targetId: string): Promise<string> => {
 }
 export interface TargetInfo { targetId: string; type: string; title?: string; url?: string; /** The owner's own tab, handed to this Bot (desktop main sets it). */ owner?: boolean }
 export const pages = async (s: Session): Promise<TargetInfo[]> => ((await s.cdp.send('Target.getTargets')) as { targetInfos?: TargetInfo[] }).targetInfos?.filter((t) => t.type === 'page') ?? []
-/** The tab acted on: the asked one, else the last one used, else the first. */
-export async function tabOf(s: Session, tabId?: string): Promise<TargetInfo> {
+const keeping = new AsyncLocalStorage<true>()
+/** Run `f` so no tabOf inside it (prepare, run, snapshot) moves the Bot's active tab: a coding session's calls use the Bot's browser but not its current tab. */
+export const keepingCurrent = <T>(f: () => Promise<T>): Promise<T> => keeping.run(true, f)
+/** The tab acted on: the asked one, else the last one used, else the first. `keepCurrent` (or running inside keepingCurrent) leaves `s.current` alone. */
+export async function tabOf(s: Session, tabId?: string, o: { keepCurrent?: boolean } = {}): Promise<TargetInfo> {
+  const keep = o.keepCurrent || !!keeping.getStore()
   const all = await pages(s)
   const t = (tabId ? all.find((x) => x.targetId === tabId) : undefined) ?? all.find((x) => x.targetId === s.current) ?? all[0]
   if (!t && !tabId) { // a tab opens when the Bot first needs one (in the owner's window, or the hidden browser), never an empty one up front
     const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
-    s.current = r.targetId
+    if (!keep) s.current = r.targetId
     return { targetId: r.targetId, type: 'page', url: 'about:blank', title: '' }
   }
   if (!t) throw new Error('The browser has no open tab. Use tab_new or navigate.')
   if (tabId && t.targetId !== tabId) throw new Error('No such tab. Call tabs_list.')
-  s.current = t.targetId
+  if (!keep) s.current = t.targetId
   return t
 }
 export const evalIn = async <T>(s: Session, targetId: string, expression: string): Promise<T> => {
