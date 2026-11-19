@@ -45,6 +45,16 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     },
     openOwner: (agentId, url) => { try { win().webContents.send('botweb:open-owner', { agentId, url }) } catch { /* the window is closing */ } },
     handed: (wc, agentId) => { try { const e = wc as unknown as Electron.WebContents; const h = e.hostWebContents; if (h && !h.isDestroyed()) h.send('botweb:handed', { guestId: wc.id, agentId }) } catch { /* gone */ } },
+    watchInput(wc, cb) {
+      const e = wc as unknown as Electron.WebContents
+      const h = (_ev: Electron.Event, i: Electron.InputEvent) => { const m = i as { x?: number; y?: number; key?: string }; const z = e.getZoomFactor() || 1; cb({ type: i.type, x: m.x === undefined ? undefined : m.x / z, y: m.y === undefined ? undefined : m.y / z, key: m.key }) } // the event is in widget px (CSS px x zoom, measured at 125% and 80%), the Bot's dispatch in CSS px; `key` is on the event at runtime though the typings omit it
+      e.on('input-event', h)
+      return () => { try { e.removeListener('input-event', h) } catch { /* destroyed */ } }
+    },
+    ownerInput(agentId, wc) {
+      sendEv?.({ ev: 'owner-input', agentId, targetId: `t${wc.id}` })
+      try { win().webContents.send('botweb:owner-input', { guestId: wc.id }) } catch { /* the window is closing */ }
+    },
     revoked: (agentId, targetId, reason) => sendEv?.({ ev: 'revoked', agentId, targetId, reason }),
     sessionOf: ses,
     async openTab(agentId, url) {
