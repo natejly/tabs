@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
 import { redactSecrets } from '../../redact.js'
 import { ntfyNotifier } from '../notify/push.js'
-import { ownerActive } from './control.js'
+import { ownerActive } from './ownership.js'
 import { originOf, sessions, type Rec } from './store.js'
 
 /** Settings → Coding → Notifications: `all` (default), `needs` (only when it waits on the owner) or `off`. Owner-only like every plugin setting. */
