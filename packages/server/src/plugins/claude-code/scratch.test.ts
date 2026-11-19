@@ -453,6 +453,22 @@ t('git env: every allowlisted git call runs with the credential-free environment
   assert.ok(calls[1]!.env?.GIT_ATTR_SOURCE && calls[2]!.env?.GIT_ATTR_SOURCE && !calls[0]!.env?.GIT_ATTR_SOURCE) // snapshots read no .gitattributes; a plain status keeps them
 })
 
+t('policy: the owner\'s credential folders under home win over "inside the worktree": a session whose folder is HOME still asks for .codex/auth.json', hold, async (x) => {
+  const real = x.realHome ?? x.home
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-scr-h2-')); const h = fs.realpathSync(home)
+  const old = process.env.HOME; process.env.HOME = h
+  try {
+    fs.mkdirSync(path.join(h, '.codex')); fs.writeFileSync(path.join(h, '.codex', 'auth.json'), '{}'); fs.mkdirSync(path.join(h, '.ssh')); fs.writeFileSync(path.join(h, 'notes.txt'), 'x')
+    const cls = (tool: string, input: Record<string, unknown>, cwd = h) => classify({ toolName: tool, toolInput: input, cwd, branch: 'main', dataRoot: path.join(h, 'data') })
+    assert.equal(cls('Bash', { command: 'cat .codex/auth.json' }).r, 'ask')
+    assert.equal(cls('Read', { file_path: path.join(h, '.codex', 'auth.json') }).r, 'ask')
+    assert.equal(cls('Read', { file_path: '.ssh/id_rsa' }).r, 'ask')
+    assert.equal(cls('Write', { file_path: path.join(h, '.codex', 'config.toml'), content: 'x' }).r, 'ask')
+    assert.equal(cls('Bash', { command: 'cat .codex/auth.json' }, path.join(h, '.codex')).r, 'ask') // and from inside it
+    assert.notEqual(cls('Read', { file_path: path.join(h, 'notes.txt') }).r, 'ask') // the rest of home is the worktree
+  } finally { if (old === undefined) delete process.env.HOME; else process.env.HOME = old; fs.rmSync(home, { recursive: true, force: true }); void real }
+})
+
 t('git(): the caller\'s own GIT_CONFIG entries survive next to ours (undo\'s excludesFile, a checkpoint commit\'s gpgsign); ours always win', hold, async (x) => {
   const s = x.rec(await x.start())
   const ex = path.join(x.home, 'excl'); fs.writeFileSync(ex, '*.log\n'); fs.writeFileSync(path.join(s.cwd, 'x.log'), 'x'); fs.writeFileSync(path.join(s.cwd, 'x.txt'), 'x')
