@@ -66,11 +66,14 @@ test('the coding tab shows one dev-server chip and a pages chip that fronts the 
   await expect(page.locator('[role="menu"] b')).toHaveCount(0)
   await shot('pages-menu')
   await item.click()
-  await expect(page.locator('.bs-tab', { hasText: 'Session page' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Session page/ })).toHaveAttribute('aria-selected', 'true') // picking it fronted that tab
   // Open preview opens the owner's Preview tab for this address.
-  await tab.locator('.preview-card').getByRole('button', { name: 'Open preview' }).click()
-  await expect(page.getByRole('tab', { name: new RegExp(`127\\.0\\.0\\.1:${port}`) })).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('tab', { name: 'Preview check', exact: true }).click() // the page fronted its own tab: back to the session
+  await tab.locator('.preview-card').scrollIntoViewIfNeeded()
+  await expect(tab.locator('.preview-card')).toBeVisible()
   await shot('dev-server-chip')
+  await tab.locator('.preview-card').getByRole('button', { name: 'Open preview' }).click()
+  await expect(page.getByRole('tab', { name: `127.0.0.1:${port}`, exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 })
   // Only the owner's answer carries the list.
   expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).pages.length).toBe(1)
   expect((await sessions()).some((x) => x.pages)).toBe(false)
