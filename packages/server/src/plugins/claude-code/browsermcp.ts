@@ -152,6 +152,8 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   const act = args.action
   if (typeof act === 'string' && (REFUSED as readonly string[]).includes(act)) return fail(`${act} is not available to coding sessions: they never take or hand over the owner's tabs.`)
   if (typeof act !== 'string' || !(ALLOWED as readonly string[]).includes(act)) return fail(`"action" must be one of ${ALLOWED.join(', ')}`)
+  // Codex runs with the network off: a preview would be its only way out (Chromium still resolves DNS names for dns-prefetch and WebRTC despite the proxy, docs/bot-tabs-handoff.md), so no previews yet.
+  if (rec.engine === 'codex' && (act === 'preview_open' || act === 'evaluate')) return fail('Previews are not available to Codex sessions yet: Codex runs with the network off, and a preview would be its only way out.')
   if (agent.planMode && !browserTool.readOnly) return fail(PLAN)
   for (const m of ctx.plugins.list()) { // a plugin may refuse a call (a paused mission)
     let why: string | undefined

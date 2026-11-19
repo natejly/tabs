@@ -1,8 +1,15 @@
 // Pure half of the Preview webview guard (main/preview.ts wires it to Electron): tests load this directly.
-import { isPreviewOrigin } from '../shared/previewUrl'
+import { isPreviewNav, isPreviewOrigin } from '../shared/previewUrl'
 
 /** Each Bot gets its own in-memory partition (no `persist:`), so no cookies from the app and none shared between Bots. Anything else the renderer asks for falls back to one shared partition. */
-export const previewPartition = (requested?: string): string => (requested && /^preview-[A-Za-z0-9_-]{1,64}$/.test(requested) ? requested : 'preview-shared')
+export const previewPartition = (requested?: string): string => (requested && /^(preview-|agentpreview:)[A-Za-z0-9_-]{1,64}$/.test(requested) ? requested : 'preview-shared')
+
+/** The Bot whose agent partition this is, else undefined (an owner Preview partition, or anything else). */
+export const agentOfPartition = (partition?: string): string | undefined => /^agentpreview:([A-Za-z0-9_-]{1,64})$/.exec(partition ?? '')?.[1]
+/** Whether a request from a preview session is cancelled: the Boathouse server always, and for an agent partition anything outside the approved localhost ports. An owner Preview (`agent` undefined) is never filtered further. */
+export const requestCancelled = (agent: string | undefined, url: string, appUrls: string[]): boolean => isAppRequest(url, appUrls) || (!!agent && !agentPreviews.allows(agent, url))
+/** What a preview webContents does with a navigation: an agent's page only goes to approved ports and is never handed to the default browser; an owner's page leaves for the default browser when it is not loopback. */
+export const navVerdict = (agent: string | undefined, url: string): 'allow' | 'cancel' | 'external' => (agent ? (agentPreviews.allows(agent, url) ? 'allow' : 'cancel') : isPreviewNav(url) ? 'allow' : 'external')
 
 /**
  * will-attach-webview: the renderer is trusted to ask, not to configure. Returns false (caller prevents the attach) unless the first
@@ -36,59 +43,63 @@ export const isAppPort = (url: string, appUrls: string[]): boolean => {
  * would leave every other local service (and WebRTC, WebTransport, DNS hints, none of which pass webRequest) reachable, so `<-loopback>` removes that and the approved keys come back
  * after it (a later rule wins: the other order breaks the dev server). Proven in e2e/pr/feat-browser-preview-drive.spec.ts. The e2e seam points the proxy at a listener that records.
  */
-export const deadProxy = (): string => (process.env['BOATHOUSE_E2E'] === '1' && process.env['BOATHOUSE_PREVIEW_DEAD_PROXY']) || '127.0.0.1:9'
+/** Set by main (preview.ts) from app.isPackaged: this file stays Electron-free. Packaged until told otherwise, so the e2e seam is off by default. */
+export const previewEnv = { packaged: true }
+export const deadProxy = (): string => (process.env['BOATHOUSE_E2E'] === '1' && !previewEnv.packaged && process.env['BOATHOUSE_PREVIEW_DEAD_PROXY']) || '127.0.0.1:9'
 export const proxyConfig = (keys: string[]): { proxyRules: string; proxyBypassRules: string } => ({ proxyRules: `http://${deadProxy()}`, proxyBypassRules: ['<-loopback>', ...keys].join(',') })
 /** The part of an Electron Session the guard drives (tests pass a fake). */
-export interface PreviewSes { setProxy(c: { mode?: 'direct'; proxyRules?: string; proxyBypassRules?: string }): Promise<void>; clearStorageData(): Promise<void>; clearCache(): Promise<void> }
-/** `evaluate` text wrapped so the PAGE returns one string of at most EVAL_CAP chars (a value of tens of MB never crosses CDP, main and the relay): strings as they are, undefined, circular and BigInt values and thrown errors handled. */
+export interface PreviewSes { setProxy(c: { mode?: 'direct'; proxyRules?: string; proxyBypassRules?: string }): Promise<void> }
+/** `evaluate` text wrapped so the PAGE returns one string of at most EVAL_CAP chars: strings as they are, undefined, circular and BigInt values and thrown errors handled. A page can override JSON.stringify and the like, so main re-checks (boundedEval). */
 export const EVAL_CAP = 9000
 export const cappedExpression = (expr: string): string => `(async()=>{const C=${EVAL_CAP},cut=(s)=>s.length>C?s.slice(0,C)+'...[cut]':s;const v=await(0,eval)(${JSON.stringify(expr)});if(v===undefined)return'undefined';if(typeof v==='string')return cut(v);if(typeof v==='function'||typeof v==='symbol'||typeof v==='bigint')return cut(String(v));const seen=new WeakSet();let j;try{j=JSON.stringify(v,(k,x)=>{if(typeof x==='bigint'||typeof x==='function'||typeof x==='symbol')return String(x);if(x&&typeof x==='object'){if(seen.has(x))return'[Circular]';seen.add(x)}return x})}catch(e){j=String(v)}return cut(j===undefined?String(v):j)})()`
+/** What Runtime.evaluate returned, as main hands it on: only a string, cut to the cap; anything else (an object the page built after overriding the wrapper's helpers) is one fixed error; a CSP that forbids eval says so. */
+export const boundedEval = (r: unknown): { result?: { type: 'string'; value: string }; exceptionDetails?: { text: string; exception: { description: string } } } => {
+  const err = (m: string) => ({ exceptionDetails: { text: m, exception: { description: m } } })
+  const x = (r && typeof r === 'object' ? r : {}) as { result?: { type?: unknown; value?: unknown }; exceptionDetails?: { text?: unknown; exception?: { description?: unknown } } }
+  if (x.exceptionDetails) {
+    const d = `${typeof x.exceptionDetails.exception?.description === 'string' ? x.exceptionDetails.exception.description : ''} ${typeof x.exceptionDetails.text === 'string' ? x.exceptionDetails.text : ''}`
+    return err(/unsafe-eval|EvalError|Content Security Policy/i.test(d) ? "This page's content security policy forbids eval, so evaluate cannot run on it" : (d.trim() || 'The script threw').slice(0, 1000))
+  }
+  if (x.result?.type !== 'string' || typeof x.result.value !== 'string') return err('The page returned something other than text, so the result was dropped')
+  return { result: { type: 'string', value: x.result.value.slice(0, EVAL_CAP + 20) } }
+}
 
 /**
- * Previews a Bot opened or drives (partition `preview-<agentId>`). While any such tab exists, the whole partition is loopback-only for every request:
- * a request goes out only to a host:port in `grants` (approved for the Bot's current run, set by Boathouse.openPreview) or `home` (what its tabs were opened on, so a
- * page keeps working after the run ends). Anything else is cancelled: public hosts, other ports, the Boathouse server.
- * An owner-opened Preview in the same partition gets the same rule while an agent tab exists (the stricter one wins); with none, today's behaviour.
+ * Previews a Bot opened (agent partition, see agentPartition): always strict. The session is on a proxy nothing listens on (port 9: a refused connection, no packet leaves, no name resolved) with `<-loopback>` first
+ * so Chromium's default loopback bypass is gone, and only the approved host:port keys come back after it (a later rule wins: the other order breaks the dev server); the webRequest filter and the navigation checks use `allows`.
+ * A request goes out only to a host:port in `grants` (approved for the Bot's current run, set by Boathouse.openPreview) or `home` (what its tabs were opened on, so a page keeps working after the run ends).
+ * Proven in e2e/pr/feat-browser-preview-drive.spec.ts. The e2e seam points the proxy at a listener that records.
  */
 export class AgentPreviews {
   private grants = new Map<string, Set<string>>()
   private tabs = new Map<string, Map<number, string>>() // agent -> webContents id -> home host:port
-  private draining = new Set<string>() // the last tab closed and the partition is being emptied: still strict until that is done
   private chain = new Map<string, Promise<void>>()
   private failed = new Set<string>() // arming the proxy failed
   /** The partition's session, set by main (preview.ts). Unset in tests that need no network layer. */
   net?: (agentId: string) => PreviewSes
-  driven = (agentId: string): boolean => (this.tabs.get(agentId)?.size ?? 0) > 0 || this.draining.has(agentId)
-  /** Settled when the partition's proxy and storage match who is driving it: await before loading anything in a driven partition. */
+  /** Settled when the partition's proxy matches the approved keys: await before loading anything in it. */
   ready = async (agentId: string): Promise<void> => { await this.chain.get(agentId); if (this.failed.has(agentId) && this.tabs.get(agentId)?.size) throw new Error('The preview could not be locked to localhost, so it was not opened') } // fails closed
   private keys = (agentId: string): string[] => [...new Set([...(this.grants.get(agentId) ?? []), ...(this.tabs.get(agentId)?.values() ?? [])])]
-  /** Queued per Bot so arming and emptying never overlap. Driven: the dead proxy with the approved keys. Not driven: storage and cache are emptied (service workers, IndexedDB, localStorage: a page could keep what it saw for an owner-opened Preview to send later) BEFORE the proxy and the strict filter lift. */
+  /** Queued per Bot so two arms never overlap. */
   private settle(agentId: string): void {
     const net = this.net?.(agentId)
     if (!net) return
-    const run = async () => {
-      if (this.tabs.get(agentId)?.size) { this.draining.delete(agentId); await net.setProxy(proxyConfig(this.keys(agentId))); return }
-      if (!this.draining.has(agentId)) return
-      await net.clearStorageData(); await net.clearCache()
-      if (!this.tabs.get(agentId)?.size) await net.setProxy({ mode: 'direct' })
-      this.draining.delete(agentId)
-    }
-    const guarded = () => run().then(() => void this.failed.delete(agentId), () => void this.failed.add(agentId))
+    const guarded = () => net.setProxy(proxyConfig(this.keys(agentId))).then(() => void this.failed.delete(agentId), () => void this.failed.add(agentId))
     this.chain.set(agentId, (this.chain.get(agentId) ?? Promise.resolve()).then(guarded))
   }
-  grant(agentId: string, key: string): void { (this.grants.get(agentId) ?? this.grants.set(agentId, new Set()).get(agentId)!).add(key); if (this.driven(agentId)) this.settle(agentId) }
+  grant(agentId: string, key: string): void { (this.grants.get(agentId) ?? this.grants.set(agentId, new Set()).get(agentId)!).add(key); this.settle(agentId) }
   granted = (agentId: string, key: string | null): boolean => !!key && !!this.grants.get(agentId)?.has(key)
   addTab(agentId: string, wcId: number, home: string): void { (this.tabs.get(agentId) ?? this.tabs.set(agentId, new Map()).get(agentId)!).set(wcId, home); this.settle(agentId) }
   dropTab(agentId: string, wcId: number): void {
     const m = this.tabs.get(agentId)
     if (!m?.delete(wcId)) return
-    if (!m.size) { this.tabs.delete(agentId); if (this.net) this.draining.add(agentId) }
+    if (!m.size) this.tabs.delete(agentId)
     this.settle(agentId)
   }
   /** The run ended (or the relay closed): grants go, the tabs keep their own address. */
   endRun(agentId?: string): void { for (const id of agentId ? [agentId] : [...this.grants.keys()]) { if (this.grants.delete(id) && this.tabs.get(id)?.size) this.settle(id) } }
   /** Tests: forget everything. */
-  reset(): void { this.grants.clear(); this.tabs.clear(); this.draining.clear(); this.chain.clear(); this.failed.clear() }
+  reset(): void { this.grants.clear(); this.tabs.clear(); this.chain.clear(); this.failed.clear() }
   /** Whether a request or navigation from this Bot's preview partition may go out. about:, data: and blob: carry no network. */
   allows(agentId: string, url: string): boolean {
     let u: URL
