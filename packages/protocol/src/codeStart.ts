@@ -1,0 +1,7 @@
+import type { CodeEngineId, PermissionStep } from './index.js'
+
+/** One coding engine as the New tab's "Coding session" composer sees it (GET /api/claude-code/engines). `ready` = installed, turned on and signed in; `decides` = the agent, not Boathouse, picks what it asks, so there is no mode. */
+export interface CodeEngineView { id: CodeEngineId; label: string; ready: boolean; /** Plain sentence for the owner when not ready. */ hint?: string; preview?: boolean; decides: boolean; models: { id: string; label: string; isDefault?: boolean }[] }
+/** POST /api/claude-code/sessions (owner only): the owner starts a coding session; their Enter is the approval, so no start card. */
+export interface CodeStartReq { repoId: string; engine: CodeEngineId; model?: string; mode?: PermissionStep; workspace?: 'new' | 'current'; prompt: string }
+export interface CodeStartRes { id: string; agentId: string; title: string }

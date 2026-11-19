@@ -50,3 +50,12 @@ export function pickEngine(ctx: Ctx, agentId: string): CodeEngineId {
   e.admit(ctx)
   return id
 }
+
+/** What the owner's New tab needs to know about one engine: is it installed and signed in, and which models it offers. */
+export interface EngineStatus { ready: boolean; /** Plain sentence for the owner when not ready. */ hint?: string; models: { id: string; label: string; isDefault?: boolean }[] }
+type StatusFn = (ctx: Ctx) => Promise<EngineStatus>
+const statuses = new Map<string, StatusFn>()
+/** Each engine's own plugin says how to read its readiness (it already has the status code behind Settings > Models). */
+export const setEngineStatus = (id: CodeEngineId, f: StatusFn): void => void statuses.set(id, f)
+export const engineStatusOf = (id: CodeEngineId): StatusFn | undefined => statuses.get(id)
+export const registeredEngine = (id: CodeEngineId): CodeEngine | undefined => engines.get(id)

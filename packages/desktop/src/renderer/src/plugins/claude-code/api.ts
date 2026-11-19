@@ -1,4 +1,4 @@
-import type { CodeConfig, CodeDiffFile, CodeSession, CodeSummary } from '@boathouse/protocol'
+import type { CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSession, CodeSummary } from '@boathouse/protocol'
 import { req } from '../../api'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
@@ -14,6 +14,10 @@ export const codeApi = {
   addRepo: (path: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path }),
   /** The repo's origin branches (`origin/main`), for the Base select. */
   branches: async (repoId: string) => (await req<{ branches: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/branches`)).branches,
+  /** The engines the New tab's coding composer offers, each with its readiness and models. */
+  engines: async () => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/engines`)).engines,
+  /** Owner only: start a session from the New tab (no start card; the owner's Enter is the approval). */
+  start: (b: CodeStartReq) => req<CodeStartRes>('POST', `${B}/sessions`, b),
   session: (id: string) => req<CodeSession>('GET', `${B}/sessions/${id}`),
   stop: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/stop`),
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
