@@ -75,7 +75,8 @@ test('the coding tab shows one dev-server chip and a pages chip that fronts the 
   await tab.locator('.preview-card').getByRole('button', { name: 'Open preview' }).click()
   await expect(page.getByRole('tab', { name: `127.0.0.1:${port}`, exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 })
   // Only the owner's answer carries the list.
-  expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).pages.length).toBe(1)
+  expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}?pages=1`)).pages.length).toBe(1)
+  expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).pages).toBeUndefined() // only a read that asks gets the browser lookup
   expect((await sessions()).some((x) => x.pages)).toBe(false)
   // Two pages with one title (a page picks its own title): two rows, no duplicate-key error (the fixture fails the test on a console error), each row fronts its tab.
   await page.route(`**/api/claude-code/sessions/${s.id}?pages=1`, async (route) => {
