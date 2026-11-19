@@ -12,7 +12,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, outsideSandbox, parseSteps, segments, steps, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
-import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
+import { brief, classify, judgeTool, localCheck, outbound, policyEnv, taintedSend, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
 import { modeLevel, ownerWords, skipBlocked } from './startmode.js'
@@ -149,11 +149,12 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
 const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean }>()
 /**
  * The owner's Skip permissions on the Bot that owns this attended session: everything but rule denies and the floors (force-push/hard reset, sends, payments,
- * vault). Deletes, host actions and tainted outbound calls are waived. WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
+ * vault). Deletes and host actions are waived, and so is ordinary Bash in a tainted session; a tainted call that can send data out (taintedSend) always asks. WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
   if (rec.source !== 'user' || skipBlocked(rec) || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input) || outsideSandbox(input)) return false
+  if (rec.tainted && taintedSend(policyInput(ctx, rec, toolName, input))) return false // a tainted session has read untrusted content: whatever can send data off the machine asks, Skip or not
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
@@ -266,6 +267,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
+    ...(rec.tainted && taintedSend(pi) ? { taint: true } : {}), // the gate's Skip floor: a tainted call that can send data out still gets its card
     ...(plan || skipBlocked(rec) ? { skip: false } : {}), // the Bot's Skip never accepts a plan
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source,
