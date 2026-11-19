@@ -340,7 +340,7 @@ export class BotShim {
         st.dropped = 0
         return { entries, dropped }
       }
-      case 'Boathouse.releaseAll': { await this.resetView(agentId); return { released: this.revokeAgent(agentId, 'run-ended') } }
+      case 'Boathouse.releaseAll': { const released = this.revokeAgent(agentId, 'run-ended'); void this.resetView(agentId).catch(() => {}); return { released } } // revoke first: a hung tab must not keep the owner-tab grants alive
       case 'Boathouse.resetView': { if (p.targetId !== undefined) this.own(agentId, p.targetId); await this.resetView(agentId, typeof p.targetId === 'string' ? p.targetId : undefined); return {} }
       case 'Boathouse.openOwner': {
         const url = typeof p.url === 'string' ? p.url : ''

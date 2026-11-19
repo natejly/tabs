@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, utimesSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { controlFor, ownerInput, take } from './control.js'
@@ -319,10 +320,10 @@ test('upload is refused when the page moved to another site after the card was a
   assert.match(String(await browserTool.run(p, c)), /^Put /)
 })
 
-test('staged upload copies are deleted when the turn ends, the Bot is stopped or deleted, and on start', async () => {
+test('staged upload copies are deleted when the Bot is stopped or deleted, and on start; a turn end removes only copies older than an hour', async () => {
   const { default: plugin } = await import('./index.js')
   const sweeps: [string, (ctx: Parameters<NonNullable<typeof plugin.turnDone>>[0]) => unknown][] = [
-    ['turn end', (ctx) => plugin.turnDone!(ctx, { agentId: bot } as never)], ['stop', (ctx) => plugin.haltAgent!(ctx, bot)], ['delete', (ctx) => plugin.onAgentDelete!(ctx, bot)], ['start', (ctx) => (plugin.start!(ctx) as (() => void) | undefined)?.()],
+    ['stop', (ctx) => plugin.haltAgent!(ctx, bot)], ['delete', (ctx) => plugin.onAgentDelete!(ctx, bot)], ['start', (ctx) => (plugin.start!(ctx) as (() => void) | undefined)?.()],
   ]
   for (const [why, sweep] of sweeps) {
     const { ctx, c, calls } = setup()
@@ -333,10 +334,19 @@ test('staged upload copies are deleted when the turn ends, the Bot is stopped or
     sweep(ctx)
     assert.equal(existsSync(f), false, `${why}: gone`)
   }
+  const { ctx, c, calls } = setup()
+  createFile(ctx, bot, 'a.txt', 'x', 'owner')
+  await browserTool.run(await prepareBrowser(c, { action: 'upload', ...ref, text: 'a.txt' }), c)
+  const f = calls.filter((x) => x.method === 'DOM.setFileInputFiles').at(-1)!.params.files[0] as string
+  plugin.turnDone!(ctx, { agentId: bot } as never)
+  assert.ok(existsSync(f), 'turn end: a fresh copy survives (its form may not be submitted yet)')
+  const old = new Date(Date.now() - 2 * 3_600_000); utimesSync(dirname(f), old, old)
+  plugin.turnDone!(ctx, { agentId: bot } as never)
+  assert.equal(existsSync(f), false, 'turn end: an old copy goes')
 })
 
 test('accepting a dialog is judged by what the dialog says: a payment or send message always asks, on a trusted site too; dismiss never does', async () => {
-  const { c, st } = setup()
+  const { c, st, s } = setup()
   assert.equal((await prepareBrowser(c, { action: 'dialog', accept: true }))._sensitive, undefined, 'no dialog open: nothing to judge')
   st.dialog = { type: 'confirm', message: 'Confirm payment of $500?' }
   const pay = await prepareBrowser(c, { action: 'dialog', accept: true })
@@ -344,6 +354,11 @@ test('accepting a dialog is judged by what the dialog says: a payment or send me
   assert.equal(pay._sensitive, 'payment', 'asks even though the site is allowed')
   assert.equal(browserTool.destructive!(pay), true)
   assert.equal(await browserTool.present!(c.ctx, pay, {} as never).then((p) => p.fields![0]!.value), 'Accept a page dialog "Confirm payment of $500?"')
+  s.l.desktop = false // hidden browser: the message cannot be read, so accepting is a send, dismissing is not
+  st.dialog = undefined
+  assert.equal((await prepareBrowser(c, { action: 'dialog', accept: true }))._sensitive, 'send')
+  assert.equal((await prepareBrowser(c, { action: 'dialog', accept: false }))._sensitive, undefined)
+  s.l.desktop = true
   st.dialog = { type: 'confirm', message: 'Post this comment publicly?' }
   assert.equal((await prepareBrowser(c, { action: 'dialog', accept: true }))._sensitive, 'send')
   assert.equal((await prepareBrowser(c, { action: 'dialog', accept: false }))._sensitive, undefined)
