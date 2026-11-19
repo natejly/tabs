@@ -2284,6 +2284,7 @@ export * from './where/where.js'
 export * from './display.js'
 export * from './browserTab.js'
 export * from './plugin.js'
+export * from './codeImport.js'
 export * from './library.js'
 export * from './missions.js'
 
@@ -2492,6 +2493,9 @@ export interface CodeSession {
   discardedAt?: number
   /** The repo's 'edits' mode was on when the task started in its own worktree. */
   editsAuto?: true
+  /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
+  pinnedAt?: number
+  settledAt?: number
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &

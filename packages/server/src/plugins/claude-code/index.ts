@@ -14,6 +14,8 @@ import { git } from './git.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
+import { importTool, importWidget } from './importcard.js'
+import { ensureSearch } from './search.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
 import { needsHuman } from './afterthefact.js'
@@ -62,7 +64,7 @@ const plugin: PluginManifest = {
   version: '1.0.0',
   app: true,
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
-  tools: codeTools,
+  tools: [...codeTools, importTool],
   untrusted: ['code_status'], // worker text: taints before the call, so a sibling outbound call in the same round is gated too
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / allow_repo via WidgetCards.custom: no `cards` here
@@ -78,6 +80,7 @@ const plugin: PluginManifest = {
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,
     'claude-code.questions': questionsWidget,
+    'claude-code.import': importWidget,
     'claude-code.session': {
       parse: parseCard,
       actions: {
@@ -97,6 +100,7 @@ const plugin: PluginManifest = {
   connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
   migrate: (ctx) => {
     syncCodeConfig(ctx)
+    ensureSearch(ctx) // optional: a SQLite without FTS5 only turns session search off
     pending = recoverQuick(ctx) // local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
   },
   start: (ctx) => {
