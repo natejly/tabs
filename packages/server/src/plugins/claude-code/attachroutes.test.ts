@@ -14,7 +14,6 @@ import { Gate, init, installFake, say, done } from './fakesdk.js'
 import { listMeta } from './attach.js'
 import { deflateSync, crc32 } from 'node:zlib'
 import crypto from 'node:crypto'
-import { ownerGive, ownerTake } from './control.js'
 import { mem } from './memory.js'
 import { liveRec, stop } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
@@ -68,7 +67,7 @@ function t(name: string, fn: (x: X) => Promise<void>, gate?: Gate): void {
     }
   })
 }
-const owned = async (x: X): Promise<Rec> => { const s = await x.start(); ownerTake(x.ctx, s); await waitFor(() => sessions(x.ctx).get(s.id)!.state === 'idle', 5000).catch(() => {}); return s }
+const owned = async (x: X): Promise<Rec> => { const s = await x.start(); await waitFor(() => sessions(x.ctx).get(s.id)!.state === 'idle', 5000).catch(() => {}); return s }
 
 t('upload then send: an image reaches Claude as an image block, a text file as fenced text, and the transcript event carries the refs', async (x) => {
   const s = await owned(x)
@@ -142,7 +141,6 @@ t('@file: the picker lists worktree files without secrets; a send reads the name
 
 t('a Bot passes attachment ids only for files the owner attached here or its own chat uploads', async (x) => {
   const s = await owned(x)
-  ownerGive(x.ctx, s) // the Bot drives again; the session is still open
   const a = await (await x.up(s.id, PNG, 'owner.png')).json() as { id: string }
   const def = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
   const tc = (x as unknown as { tc(id: string): never }).tc
@@ -236,7 +234,6 @@ t('lastBrief and every reader of the sessions list see the owner\'s words, never
 t('a queued message with a file keeps the contents out of lastBrief; a queued /goal goes first as its own message', async (x) => {
   const gate = (x as unknown as { gate: Gate }).gate
   const s = await x.start()
-  ownerTake(x.ctx, s)
   const b = await (await x.up(s.id, Buffer.from('QUEUED-FILE-TEXT'), 'q.txt')).json() as { id: string }
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'one' })).status, 200)
   assert.equal((await x.http(`/sessions/${s.id}/goal`, 'PUT', { text: 'all green' })).status, 200)
@@ -251,7 +248,6 @@ t('a queued message with a file keeps the contents out of lastBrief; a queued /g
 
 t('a Bot cannot send a / command (so no native /goal), but a path or ordinary words are fine', async (x) => {
   const s = await owned(x)
-  ownerGive(x.ctx, s)
   const def = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
   const tc = (x as unknown as { tc(id: string): never }).tc
   const n = x.fakes[0]!.pushed.length
@@ -280,7 +276,6 @@ t('goal text is cleaned of bidi and zero-width marks, and the pin says who set i
 
 t('a Bot\'s file is labelled with the Bot, not "the owner"', async (x) => {
   const s = await owned(x)
-  ownerGive(x.ctx, s)
   const a = await (await x.up(s.id, Buffer.from('some notes'), 'n.txt')).json() as { id: string }
   const def = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
   await def.run({ action: 'message', session: s.id, prompt: 'read this', attachments: [a.id] }, (x as unknown as { tc(id: string): never }).tc(x.agentId))

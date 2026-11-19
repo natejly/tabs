@@ -7,7 +7,7 @@ import { askConfirm, Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
 import { tabApi } from './api'
-import { enforcesAsk, type ControlView } from './model'
+import { enforcesAsk } from './model'
 
 /** Permission chip: the owning Bot's own three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. */
 function PermissionChip({ s }: { s: CodeSession }) {
@@ -34,9 +34,9 @@ function PermissionChip({ s }: { s: CodeSession }) {
   )
 }
 
-/** Send or steer. The Bot holding control swaps the box for Take over. Enter sends (queues while a turn runs), ⌘Enter steers. */
-export function CodeComposer({ s, ctl, queued, onSend, onGoal, busy, readOnly }: {
-  s: CodeSession; ctl: ControlView; queued: number; /** The server cannot take messages from here: nothing to type into. */ readOnly?: boolean
+/** Send or steer, any time: the starting Bot may be sending too. Enter sends (queues while a turn runs), ⌘Enter steers. */
+export function CodeComposer({ s, queued, onSend, onGoal, busy }: {
+  s: CodeSession; queued: number
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
 }) {
   const [text, setText] = useState('')
@@ -70,27 +70,26 @@ export function CodeComposer({ s, ctl, queued, onSend, onGoal, busy, readOnly }:
     } else { setText(`/${r.key} `); setCaret(r.key.length + 2); requestAnimationFrame(() => area.current?.focus()) }
   }
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
-  const mine = ctl.mine && !readOnly
   const go = async (steer: boolean) => {
     const t = text.trim()
-    if ((!t && !att.ids.length) || !mine || busy || att.busy) return
+    if ((!t && !att.ids.length) || busy || att.busy) return
     const g = parseGoal(t)
     if (g && onGoal) { if (await onGoal(g.text)) setText(''); return }
     if (t === '/goal') return att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.')
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}) })) { setText(''); setRefs([]); att.clear(); att.setNotice(null) }
   }
-  const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length && mine) void att.add(f) }
+  const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
-    <div className="ct-composer" data-testid="ct-composer" onDragOver={(e) => { if (mine && e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!mine || !e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
+    <div className="ct-composer" data-testid="ct-composer" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       <textarea
-        ref={area} aria-label="Message to the session" rows={2} value={text} disabled={!mine} maxLength={4000}
-        placeholder={mine ? (running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session') : readOnly ? 'Read-only: this server cannot take messages from here yet.' : `${ctl.label}. Take over to message it.`}
+        ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={4000}
+        placeholder={running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session'}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
@@ -104,18 +103,14 @@ export function CodeComposer({ s, ctl, queued, onSend, onGoal, busy, readOnly }:
       />
       <input ref={pickFile} type="file" multiple hidden data-testid="ct-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
       <div className="ct-bar">
-        <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button size="sm" variant="ghost" icon="attach" aria-label="Attach files" disabled={!mine || !s.live} onClick={() => pickFile.current?.click()} /></Tip>
+        <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button size="sm" variant="ghost" icon="attach" aria-label="Attach files" disabled={!s.live} onClick={() => pickFile.current?.click()} /></Tip>
         <PermissionChip s={s} />
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
-        {mine && (
-          <>
-            {running && <Button size="sm" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(true)}>Steer</Button>}
-            {running ? <Button size="sm" variant="primary" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)}>Queue</Button>
-              : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />}
-          </>
-        )}
+        {running && <Button size="sm" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(true)}>Steer</Button>}
+        {running ? <Button size="sm" variant="primary" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)}>Queue</Button>
+          : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />}
       </div>
     </div>
   )

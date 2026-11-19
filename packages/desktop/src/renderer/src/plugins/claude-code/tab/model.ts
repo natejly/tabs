@@ -1,4 +1,4 @@
-import { controlOf, type CodeAttachmentRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
+import { type CodeAttachmentRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
 import { visible } from './clean'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
@@ -17,23 +17,6 @@ export function phaseOf(s: Pick<CodeSession, 'phase' | 'state' | 'live' | 'files
 
 /** Only the generic ACP engine cannot force an agent to ask (docs/t3-parity.md); the others enforce Ask first themselves. Mirrors the server's `enforcesAsk` capability. */
 export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'acp'
-
-export interface ControlView {
-  /** The owner holds control: they may send; the Bot reads only. */
-  mine: boolean
-  label: string
-  action: 'take' | 'give'
-  actionLabel: string
-  /** The Bot a Give hands back to (the one that started the session). */
-  giveTo: string
-}
-/** "Kite is driving" with Take over, or "You're driving" with Hand to Kite. */
-export function controlView(s: CodeSession, botName: (id: string) => string): ControlView {
-  const c = controlOf(s)
-  return c.holder === 'owner'
-    ? { mine: true, label: "You're driving", action: 'give', actionLabel: `Hand to ${botName(s.agentId)}`, giveTo: s.agentId }
-    : { mine: false, label: `${botName(c.botId ?? s.agentId)} is driving`, action: 'take', actionLabel: 'Take over', giveTo: s.agentId }
-}
 
 /** A session is needs-you when it waits on an approval, a question or a post-restart resume. */
 export const needsYou = (s: Pick<CodeSession, 'waiting' | 'state'>): boolean => s.state === 'waiting' && !!s.waiting
@@ -190,12 +173,6 @@ export function approvalView(a: Approval): Approval {
   const summary = visible(a.summary)
   const presentation = a.presentation ?? { title: visible(a.title), summary, ...(command || derived ? { fields: [...(command ? [{ label: /(^|\.)Bash$/.test(a.toolName ?? '') ? 'Command' : 'Change', value: command }] : []), ...(derived ? [{ label: 'Details', value: derived }] : [])] } : {}) }
   return { ...a, title: visible(a.title), summary, ...(a.intent ? { intent: visible(a.intent) } : {}), detail: a.presentation ? a.detail : '', presentation } as Approval
-}
-
-/** The server has no such route (too old): 405/501, or a bare 404. A 404 that names something ("No such Bot", "No such session") is a real answer, shown as it is. */
-export function routeMissing(e: unknown): boolean {
-  const x = e as { status?: number; message?: string } | null
-  return x?.status === 405 || x?.status === 501 || (x?.status === 404 && /^(404 )?(not found|cannot (get|post).*)?$/i.test((x.message ?? '').trim()))
 }
 
 /** A run of consecutive tool rows, for the collapsible "Ran 3 commands, edited 2 files" header. */
