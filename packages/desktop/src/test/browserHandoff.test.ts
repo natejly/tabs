@@ -6,7 +6,7 @@ import { botPartition, isSensitiveSite, type ChromeWebShare } from '@boathouse/p
 import { WEB_PARTITION } from '../shared/webUrl'
 import { cookiesForSite } from '../main/webGuard'
 import { handedSiteOf, isIdentitySite, markHanded } from '../renderer/src/lib/webTab'
-import { handOffWith, takeBackWith, taskOf, thisPageTask, type HandOffDeps } from '../renderer/src/lib/handOff'
+import { handOffWith, takeBackWith, taskOf, type HandOffDeps } from '../renderer/src/lib/handOff'
 import { pageUpload } from '../renderer/src/lib/pageContext'
 import { doneLine, tiles } from '../renderer/src/plugins/chromeimport/ownerLib'
 
@@ -61,7 +61,7 @@ test('the page goes up as untrusted web context (address and title only), the ta
   assert.deepEqual(up.web, { title: 'Lisbon in 3 days', url: page.url })
   assert.ok(!up.file.body.includes('password'))
   // renderer code for the hand-off, the sheets and Settings never touches a saved password or the fill
-  for (const f of ['renderer/src/lib/handOff.ts', 'renderer/src/plugins/boathouse-browser/HandOffSheet.tsx', 'renderer/src/plugins/chromeimport/ChromeImportSheet.tsx', 'renderer/src/plugins/chromeimport/BrowserSettings.tsx', 'renderer/src/plugins/chromeimport/ThisPageChip.tsx', 'renderer/src/plugins/chromeimport/OwnerImport.tsx']) {
+  for (const f of ['renderer/src/lib/handOff.ts', 'renderer/src/plugins/boathouse-browser/HandOffSheet.tsx', 'renderer/src/plugins/chromeimport/ChromeImportSheet.tsx', 'renderer/src/plugins/chromeimport/BrowserSettings.tsx', 'renderer/src/plugins/chromeimport/OwnerImport.tsx']) {
     const src = read(f)
     assert.ok(!/\.password\b|autofill\.fill|getPassword|password:/.test(src), f)
   }
@@ -120,14 +120,6 @@ test('take back: the login returns first, then only this Bot\'s share is revoked
   assert.match(read('renderer/src/components/tabKinds.tsx'), /takeBackLogin\(tab\.botId, at, toast, handedSiteOf\(tab\.id\)\)/, 'the Take back button goes through it')
 })
 
-test('"@this page" parses the task after the mention only', () => {
-  assert.equal(thisPageTask('@this page find a cheaper flight'), 'find a cheaper flight')
-  assert.equal(thisPageTask('  @ this page, book it'), 'book it')
-  assert.equal(thisPageTask('@this page'), '')
-  assert.equal(thisPageTask('please look at @this page'), null)
-  assert.equal(thisPageTask('@this pages'), null)
-})
-
 test('import copy: counts in words', () => {
   const c = { cookies: 1860, sites: 214, passwords: 388, bookmarks: 97, history: 12400 }
   const all = { cookies: true, passwords: true, bookmarks: true, history: true }
@@ -179,11 +171,10 @@ test('hand-off: if the task cannot be sent, the login just shared is revoked and
   assert.equal(revoked.length, 2)
 })
 
-test('a busy Bot gets the hand-off task queued; "@this page" passes the Bot\'s busy state', async () => {
+test('a busy Bot gets the hand-off task queued', async () => {
   let q: boolean | undefined
   await handOffWith({ share: async () => ({ ok: true }), send: async (_b, _t, _p, queue) => { q = queue } }, page, 'kite', 'x', false, 'Kite', true)
   assert.equal(q, true)
-  assert.match(read('renderer/src/plugins/chromeimport/ThisPageChip.tsx'), /busy: !!bot && bot\.status !== 'idle'/)
   assert.match(read('renderer/src/lib/handOff.ts'), /api\.sendPrompt\(botId, text, undefined, \[ref\.id\], undefined, undefined, queue\)/)
 })
 
