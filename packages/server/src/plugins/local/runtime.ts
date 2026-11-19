@@ -47,7 +47,8 @@ const cache = new Map<string, RuntimeStatus>()
 export const cachedStatus = (id: string): RuntimeStatus => cache.get(id) ?? { installed: false, running: false }
 export const setCachedStatus = (id: string, s: RuntimeStatus): void => { cache.set(id, s) }
 
-/** Owner's pick when it can do the job, else the first running (or installed llama) runtime. */
+/** Owner's pick when it can do the job, else the first running (or installed llama) runtime.
+ *  Embeddings without a usable pick prefer llama.cpp: it serves the exact index model; another runtime may not have it. */
 export function pickRuntime(rows: RuntimeRow[], chosen?: string, need?: 'logprobs' | 'embeddings'): string | undefined {
   const usable = (r: RuntimeRow) => {
     if (need === 'logprobs' && !r.logprobs) return false
@@ -59,6 +60,8 @@ export function pickRuntime(rows: RuntimeRow[], chosen?: string, need?: 'logprob
   if (!need && chosen && chosen !== 'auto' && rows.some((r) => r.id === chosen)) return chosen
   const named = rows.find((r) => r.id === chosen)
   if (named && usable(named)) return named.id
+  const llama = need === 'embeddings' ? rows.find((r) => r.id === 'llama') : undefined
+  if (llama && usable(llama)) return 'llama'
   return rows.find(usable)?.id
 }
 
