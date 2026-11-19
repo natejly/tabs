@@ -4,14 +4,14 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { CANVAS_CSP, canvasUrl, fileUrl, HEIGHT_SCRIPT } from '../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../lib/canvasState'
-import { imgSize, isEmbedSrc, remoteImg, resolveEmbed, type EmbedRef } from '../lib/embeds'
+import { imgCandidates, imgSize, isEmbedSrc, remoteImg, resolveEmbed, type EmbedRef } from '../lib/embeds'
 import { isHtmlName } from '../lib/uploads'
 import { Icon } from './icons'
 import { ResizableEmbed } from './ResizableEmbed'
 import { Button } from '../ui'
 
 /** Opt-in for `Markdown`: html canvases render inline. `html` set = static export (embed html by name, fixed-height frames). */
-export type Embeds = { agentId?: string; ownerKind?: 'crew'; html?: Record<string, string> }
+export type Embeds = { agentId?: string; ownerKind?: 'crew'; html?: Record<string, string>; /** The doc's own folder in the Bot's files: relative images resolve against it. */ dir?: string; /** Static export: each image src as written (decoded) to its data uri, resolved up front. */ images?: Record<string, string> }
 export const EmbedCtx = createContext<Embeds | null>(null)
 
 const cache = new Map<string, { at: number; p: Promise<EmbedRef[]> }>()
@@ -32,6 +32,31 @@ export function embedIndex(agentId: string, ownerKind?: 'crew'): Promise<EmbedRe
   p.catch(() => cache.delete(k))
   cache.set(k, { at: Date.now(), p })
   return p
+}
+
+const imgIndexCache = new Map<string, { at: number; p: Promise<Map<string, { id: string; version: number }>> }>()
+/** The owner's image files by lower-case path. */
+function imageIndex(agentId: string, ownerKind?: 'crew') {
+  const k = `${agentId}:${ownerKind ?? ''}`
+  const hit = imgIndexCache.get(k)
+  if (hit && Date.now() - hit.at < 15_000) return hit.p
+  const p = api.fileTree(agentId, ownerKind).then((t) => new Map(t.files.filter((f) => f.kind === 'image').map((f) => [(f.path ?? f.name).toLowerCase(), { id: f.id, version: f.version }] as const)))
+  p.catch(() => imgIndexCache.delete(k))
+  imgIndexCache.set(k, { at: Date.now(), p })
+  return p
+}
+const imgBlobs = new Map<string, Promise<string>>()
+/** Blob url of a Bot's image file for the first `src` candidate that exists; null = no such image. */
+export async function botImageUrl(agentId: string, ownerKind: 'crew' | undefined, src: string, dir = ''): Promise<string | null> {
+  const idx = await imageIndex(agentId, ownerKind)
+  for (const c of imgCandidates(src, dir)) {
+    const f = idx.get(c.toLowerCase())
+    if (!f) continue
+    const k = `${f.id}:${f.version}`
+    if (!imgBlobs.has(k)) { const p = api.bytes(`/api/files/${f.id}/blob`).then((b) => URL.createObjectURL(new Blob([b]))); p.catch(() => imgBlobs.delete(k)); imgBlobs.set(k, p) }
+    return imgBlobs.get(k)!
+  }
+  return null
 }
 
 /** srcdoc for html that did not come through the canvas scheme: same CSP, doctype first so the page keeps standards mode. */
@@ -94,11 +119,23 @@ export function MdImg({ src, alt, title, width, height }: { src?: string; alt?: 
   const ctx = useContext(EmbedCtx)
   const rz = useContext(ImgResizeCtx)
   const name = src ? decode(src) : ''
+  const own = ctx && src && !isEmbedSrc(name) ? imgCandidates(src, ctx.dir) : []
+  const staged = src ? ctx?.images?.[name] : undefined
+  const [bot, setBot] = useState<string | null | undefined>(undefined) // a Bot-file image: blob url, null = not found
+  useEffect(() => {
+    if (!own.length || staged || ctx?.html || !ctx?.agentId) return setBot(null)
+    let dead = false
+    setBot(undefined)
+    void botImageUrl(ctx.agentId, ctx.ownerKind, src!, ctx.dir).then((u) => { if (!dead) setBot(u) }, () => { if (!dead) setBot(null) })
+    return () => { dead = true }
+  }, [src, ctx?.agentId, ctx?.ownerKind, ctx?.dir, staged]) // eslint-disable-line react-hooks/exhaustive-deps -- `own` derives from src and dir
   if (ctx && name && isEmbedSrc(name)) return <Embed name={name} />
   const { alt: a, w, h } = imgSize(alt)
+  if (own.length && !staged && !ctx?.html && bot === undefined) return <span className="hint">{a.trim() || name}…</span>
   const remote = ctx?.html ? null : remoteImg(src) // a static export keeps <img>: markdownToHtml inlines each one as a data uri
   if (remote) return <a className="md-img-chip" href={remote.href} title={remote.href} onClick={(e) => { e.preventDefault(); noteVisit(remote.href); void window.desktop.openExternal(remote.href).catch(() => {}) }}><SiteIcon href={remote.href} fallback={<Icon name="image" size={13} />} /><span>{a.trim() || remote.hostname}</span></a>
-  const img = <img src={src} alt={a} title={title} width={w ? undefined : width} height={w ? undefined : height} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} />
+  if (own.length && !staged && (ctx?.html || (ctx?.agentId && bot === null))) return <span className="hint">Not found: {name}</span>
+  const img = <img src={staged ?? bot ?? src} alt={a} title={title} width={w ? undefined : width} height={w ? undefined : height} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} />
   return !rz ? img : (
     <span className="md-img">
       {img}
