@@ -287,6 +287,8 @@ export function stageDispatch(a: StageAction): void {
 }
 export const stageGet = get
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
+/** Outside React: run `f` after every Stage change. Returns the unsubscribe. */
+export const stageSubscribe = subscribe
 export const useStage = (): StageState => useSyncExternalStore(subscribe, get)
 /** Test hook: replaces the window's state. */
 export function stageReset(s: StageState = stageInit): void { state = s; subs.forEach((f) => f()) }

@@ -1,5 +1,5 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
-import type { Agent, Entry, PendingApproval, Task } from '@boathouse/protocol'
+import type { Agent, CodeNote, Entry, PendingApproval, Task } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import { mateFor, SSE_STALL_MS } from '@boathouse/protocol'
 import { trackStatus, trackTool } from './runs'
@@ -20,6 +20,8 @@ export const taps = {
   /** The full pending list, on every (re)connect. */
   approvals: new Set<(list: PendingApproval[]) => void>(),
   entry: new Set<(e: Entry) => void>(),
+  /** A coding session changed to a state worth a note (already gated by Settings → Coding on the server). */
+  codenote: new Set<(n: CodeNote) => void>(),
 }
 /** The server only pays for the `activity` line while some stream asks for it, so ask only while a plugin wants it. */
 export const feedOptions = { activity: (): boolean => false }
@@ -92,6 +94,8 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
             } else if (f.event === 'activity') {
               const a = data as { agentId?: unknown; line?: unknown }
               if (typeof a.agentId === 'string') each(taps.activity, a.agentId, typeof a.line === 'string' ? a.line : null)
+            } else if (f.event === 'codenote') {
+              each(taps.codenote, data as CodeNote)
             } else if (f.event === 'task') {
               each(taps.task, data as Task)
             }
