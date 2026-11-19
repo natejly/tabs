@@ -172,7 +172,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && (!x.devOnly || devMode)) // Terminal is Dev mode only
   keyAct.current = (k) => {
     if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
-    else if (k === 'ask') root.current?.querySelector<HTMLElement>('.ct-ask :is(.approval.pending, button, input, textarea)')?.focus() // the request, whatever kind (approval, plan, question); focus only: answering is ⌘↵ on the card, so a stray key never approves
+    else if (k === 'ask') root.current?.querySelector<HTMLElement>('.ct-ask :is(.approval.pending, .ct-askroot)')?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
     else if (k === 'stop') { if (s.live) stop() }
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
     else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label) }
