@@ -95,9 +95,9 @@ export async function measure(ctx: Ctx, s: Rec): Promise<{ facts: CodeReviewFact
   const T = { timeout: 15_000, literal: true }
   const rows = new Map<string, { path: string; add: number; del: number; status: string; from?: string }>()
   try {
-    const names = await git(s.cwd, ['diff', '--name-status', '-z', '-M', mb], T)
+    const names = await git(s.cwd, ['diff', '--name-status', '-z', '-M', mb, '--'], T)
     const kind = nameStatus(names), from = renameSources(names)
-    for (const f of numstat(await git(s.cwd, ['diff', '--numstat', '-z', '-M', mb], T))) rows.set(f.path, { ...f, status: kind.get(f.path) ?? 'M', ...(from.has(f.path) ? { from: from.get(f.path)! } : {}) })
+    for (const f of numstat(await git(s.cwd, ['diff', '--numstat', '-z', '-M', mb, '--'], T))) rows.set(f.path, { ...f, status: kind.get(f.path) ?? 'M', ...(from.has(f.path) ? { from: from.get(f.path)! } : {}) })
   } catch { return bare('Git could not list the changed files.') }
   // Untracked files: only regular files (a worker can leave a symlink to /dev/urandom), at most 1 MB each, at most 300 of them, read without blocking the server.
   let reads = 0
