@@ -21,11 +21,13 @@ import { Button, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { setWebBar, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
+import type { PickedElement } from '../../../shared/pickElement'
 import { Favicon } from './Favicon'
 import { noteVisit } from './LinkIcon'
 import { SignInOffer } from './SignInOffer'
 import { googleSignIn } from '../../../shared/googleSignin'
 import { Icon } from './icons'
+import { PickOverlay } from './PickOverlay'
 import { WebToolbar } from './WebToolbar'
 
 /** Closes a popover on Escape or a press outside `ref`. */
@@ -228,6 +230,18 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     try { if (q) wv.current?.findInPage(q, next ? { forward, findNext: true } : { forward }); else wv.current?.stopFindInPage('clearSelection') } catch { /* not ready */ }
   }
 
+  // "Point at": the pick rides on the chosen Bot's page chip, like "Ask <Bot> about this page". Anything that changes the page or the tab ends pick mode.
+  const [picking, setPicking] = useState(false)
+  const stopPick = useCallback(() => setPicking(false), [])
+  useEffect(() => { if (!focused || loading || fail) setPicking(false) }, [focused, loading, fail, url])
+  const picked = async (el: PickedElement) => {
+    setPicking(false)
+    if (!bot) return
+    if (!(await attachPage(bot.id, tab.id, el))) { toast('This page could not be attached'); return }
+    rememberWebBot(bot.id)
+    if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
+    select(bot.id); emit('focus-composer', { at: Date.now() })
+  }
   const openHand = () => { setPop(false); setSheet(true) }
   // "Ask <Bot> about this page": the page rides on that Bot's composer, which gets the chat and focus (a narrow window gives the chat back the whole window).
   const askBot = async () => {
@@ -307,7 +321,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       )}
       <WebToolbar url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
-        onAsk={() => void askBot()} onHand={openHand}
+        picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (
@@ -318,7 +332,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
-      {(form || !!google) && !driver && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
+      {(google ? google.rejected : form) && !driver && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
         <SignInOffer key={offerHost} host={offerHost} saved={saved} google={google} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
           onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Boathouse' : 'Opened in your browser') })().catch(() => toast('Could not open Chrome')) }}
           onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
@@ -326,6 +340,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
+        {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>
       {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} unmove={() => { const g = guestId(); if (g !== null) void window.desktop.botweb?.takeBackTab(g) }} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}

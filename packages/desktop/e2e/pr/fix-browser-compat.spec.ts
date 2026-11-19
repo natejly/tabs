@@ -896,6 +896,44 @@ test('browser compat real sites (records only)', async ({ page, env }) => {
   writeFileSync(env.fakeScript, before)
 })
 
+// Google sign-in stub (preload/googleSignin.ts): the first step must not be rejected. Made-up address, no password, no real account.
+test('owner tab: Google sign-in is not rejected, window.chrome.app stays undefined elsewhere', async ({ page, env }) => {
+  test.skip(process.env.REAL_SITES !== '1', 'REAL_SITES=1 to run')
+  test.setTimeout(180_000)
+  const B = `http://127.0.0.1:${port}`
+  const auth = { authorization: `Bearer ${env.token}` }
+  const botId = ((await (await fetch(env.url + '/api/agents', { headers: auth })).json()) as { id: string; name: string }[]).find((b) => b.name === 'Bot 05')!.id
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator(`.rail [data-id="${botId}"]`).first().click(); await page.locator('.cs-chat').waitFor()
+  await page.keyboard.press(`${MOD}+i`); await page.keyboard.press(`${MOD}+t`)
+  const findG = async (part: string): Promise<number> => { for (let t = 0; t < 20_000; t += 300) { const id = await env.app.evaluate(({ webContents }, p: string) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && !w.isDestroyed() && w.getURL().includes(p))?.id ?? 0, part); if (id) return id; await sleep(300) } return 0 }
+  const ev = (id: number, code: string): Promise<any> => env.app.evaluate(({ webContents }, a: { id: number; code: string }) => webContents.fromId(a.id)!.executeJavaScript(a.code, true), { id, code })
+
+  await gotoUrl(page, `${B}/p?k=gs-local`)
+  const local = await findG('k=gs-local')
+  expect(local, 'owner guest exists').toBeGreaterThan(0)
+  expect(await ev(local, 'typeof window.chrome?.app')).toBe('undefined')
+
+  await gotoUrl(page, 'https://accounts.google.com/signin')
+  const g = await findG('accounts.google.com')
+  expect(g, 'google guest exists').toBeGreaterThan(0)
+  for (let i = 0; i < 100 && !(await ev(g, `!!document.querySelector('input#identifierId')`)); i++) await sleep(500)
+  expect(await ev(g, 'typeof window.chrome?.app')).toBe('object')
+  expect(await ev(g, `!!document.querySelector('input#identifierId')`), `email step missing: ${await env.app.evaluate(({ webContents }, id: number) => webContents.fromId(id)!.getURL(), g)} :: ${String(await ev(g, 'document.body.innerText.slice(0,300)')).replace(/\\s+/g, ' ')}`).toBe(true)
+  await ev(g, `document.querySelector('input#identifierId').focus()`)
+  await env.app.evaluate(({ webContents }, id: number) => { const wc = webContents.fromId(id)!; wc.focus(); wc.insertText('boathouse.ua.probe.7f3k2q@gmail.com') }, g)
+  await sleep(500)
+  await ev(g, `[...document.querySelectorAll('button')].find(x=>/^next$/i.test(x.innerText.trim()))?.click()`)
+  await sleep(7000)
+  const url = await env.app.evaluate(({ webContents }, id: number) => webContents.fromId(id)!.getURL(), g)
+  const text = String(await ev(g, `document.body.innerText.slice(0,1500)`)).replace(/\s+/g, ' ')
+  await page.screenshot({ path: `${OUT}/google-signin-ua.png` }).catch(() => {})
+  test.info().annotations.push({ type: 'google', description: `${url} :: ${text.slice(0, 300)}` })
+  expect(url).not.toContain('/signin/rejected')
+  expect(text).not.toMatch(/may not be secure/i)
+  // pass: "Couldn't find your Google Account" or a CAPTCHA; anything else is only recorded in the annotation
+})
+
 // Last on purpose: window.print() may raise a native print sheet that nothing here can dismiss, so the worker's Electron is killed by PID afterwards.
 test('browser compat print (records only)', async ({ page, env }) => {
   test.skip(process.env.BROWSER_MATRIX !== '1', 'BROWSER_MATRIX=1 to run (kills the worker Electron)')

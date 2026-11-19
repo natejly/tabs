@@ -183,6 +183,7 @@ async function upload<T>(path: string, agentId: string, file: File, onProgress?:
     body.set('source', 'web'); body.set('pageTitle', web.title); body.set('pageUrl', web.url)
     if (web.selection) body.set('pageSelection', web.selection)
     if (web.chars) body.set('pageChars', String(web.chars))
+    if (web.element) body.set('pageElement', JSON.stringify(web.element))
   }
   body.set('file', file)
   return new Promise<T>((resolve, reject) => {

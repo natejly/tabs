@@ -9,13 +9,14 @@ import { permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
+import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { installWebMenu } from './webMenu'
 
 /**
- * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no preload or node, sandboxed,
+ * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no app preload or node (only the sandboxed Google sign-in stub, which exposes nothing), sandboxed,
  * its own persistent partition, every permission refused, popups become new Browser tabs (never Electron windows), non-web addresses refused,
  * downloads go to ~/Downloads and are never opened, certificate errors never proceed, and it cannot call the Boathouse server.
  */
@@ -35,6 +36,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     locked.add(ses)
     if (bot) botSessions.add(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
+    ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
     ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
     ses.setPermissionCheckHandler(permissionCheck(bot))
     // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
@@ -163,6 +165,33 @@ export async function webPageText(guestId: number): Promise<{ ok: true; title: s
   } catch { return { ok: false, error: 'The page text could not be read.' } }
 }
 const ISOLATED_WORLD = 1011 // any id other than 0 (the page's own world) and Electron's own
+
+/**
+ * "Point at": the owner's pointer is caught by an overlay in the APP window (WebTab), never by the page, so no page script sees or can swallow the click and nothing is added to the page.
+ * The overlay sends a point here; the element under it is read in the isolated world and bounded (shared/pickElement.ts). Owner tabs only, and only an app-window sender gets here (ipc.ts):
+ * a Bot's relay input goes straight to the page and never passes the overlay, so it cannot complete a pick.
+ */
+const ownerGuest = (guestId: number, x: number, y: number): WebContents | null => {
+  const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
+  const ok = [x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 20000)
+  return wc && ok && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() && isWebUrl(wc.getURL()) ? wc : null
+}
+export async function webPick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: PickBox }; element?: PickedElement } | { ok: false }> {
+  const wc = ownerGuest(guestId, x, y)
+  if (!wc) return { ok: false }
+  const zoom = Math.min(5, Math.max(0.25, wc.getZoomFactor() || 1))
+  try {
+    const raw = await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: pickJs(x / zoom, y / zoom, commit) }])
+    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); return element ? { ok: true, zoom, element } : { ok: false } }
+    const hover = boundHover(raw)
+    return hover ? { ok: true, zoom, hover } : { ok: false }
+  } catch { return { ok: false } }
+}
+/** The wheel over the overlay scrolls the page under it (the overlay would otherwise swallow it). */
+export function webPickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void {
+  const wc = ownerGuest(guestId, x, y)
+  if (wc && [dx, dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -dx, deltaY: -dy })
+}
 
 // ---- favicons: fetched here (the renderer's CSP blocks remote images), sent as data: URLs, cached per origin in memory and in a small file ----
 const FAV_MAX = 150
