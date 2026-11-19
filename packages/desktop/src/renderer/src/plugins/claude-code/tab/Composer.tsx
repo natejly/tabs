@@ -1,8 +1,8 @@
-import { ACT_ON_OWN_CONFIRMATION_COPY, needsActConfirmation, parseGoal, PERMISSION_STEPS, slashFor, type CodeSendExtras, type CodeSession, type PermissionStep } from '@boathouse/protocol'
+import { ACT_ON_OWN_CONFIRMATION_COPY, needsActConfirmation, parseGoal, slashFor, type CodeSendExtras, type CodeSession, type PermissionStep } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
+import { LEVEL_ITEMS, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { askConfirm, Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
@@ -21,7 +21,7 @@ function PermissionChip({ s }: { s: CodeSession }) {
   const me = agents.find((a) => a.id === s.agentId)
   const own = picked ?? s.startMode // an owner-started session carries the mode picked on the New tab: the chip is about this session, not the home Bot
   const mode: ComposerMode = own ?? modeOf(me, settings.autonomy)
-  const label = mode === 'skip' ? 'Skip permissions' : PERMISSION_STEPS.find((p) => p.id === mode)!.label
+  const label = MODE_LABEL[mode] // the chat composer's words (Ask first / Auto / Act on its own), on both chips
   const pick = async (m: PermissionStep) => {
     if (m === mode) return
     if (needsActConfirmation(mode === 'skip' ? 'act' : mode, m) && !(await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' }))) return
@@ -31,7 +31,7 @@ function PermissionChip({ s }: { s: CodeSession }) {
       setErr(null)
     } catch (e) { setErr(errText(e)) }
   }
-  const items: MenuEntry[] = PERMISSION_STEPS.map((p): MenuEntry => ({ label: p.label, desc: p.desc, checked: mode === p.id, onSelect: () => void pick(p.id) }))
+  const items: MenuEntry[] = LEVEL_ITEMS.map((p): MenuEntry => ({ label: p.label, desc: p.desc, checked: mode === p.id, onSelect: () => void pick(p.id) }))
   return (
     <>
       <Button ref={btn} variant="ghost" size="sm" className="ct-perm" aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}</Button>
