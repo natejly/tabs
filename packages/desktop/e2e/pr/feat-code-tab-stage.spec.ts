@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { expect, openBotChat, test } from '../fixtures'
 import { showChat } from '../stage'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // Real server, fake engine (BOATHOUSE_FAKE_PROVIDER): the take/give/send routes, the codecontrol event, transcript events and approvals are the production ones.
 // The only stub is the last test, which makes the control routes 404 to check the read-only path.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-tab'
