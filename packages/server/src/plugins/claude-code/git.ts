@@ -5,6 +5,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import type { CodeDiffFile } from '@boathouse/protocol'
 import { errMsg } from '../../util.js'
+import { childEnv } from './term.js'
 
 export class GitRefused extends Error {}
 /** Test seam: assert nothing was spawned for a refused form. */
@@ -36,6 +37,7 @@ const SHAPES: Pat[][] = [
   ['diff', '--numstat', '-z', '-M', ref], ['diff', '--name-status', '-z', '-M', ref], // the result's per-file status: A, M, D, R (facts.ts)
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
   ['ls-files', '--others', '--exclude-standard', '-z'],
+  ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
   ['diff', '--name-status', '--no-renames', '-z', ref, ref], ['diff', ref, ref, '--', pathArg],
   ['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', ref], ['rev-list', '--parents', '-n', '1', ref],
@@ -55,17 +57,36 @@ const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree']
 const isAddPaths = (a: string[]): boolean => a[0] === 'add' && a[1] === '--' && a.length > 2 && a.slice(2).every((x) => (pathArg as (a: string) => boolean)(x))
 const allowed = (args: string[]): boolean => SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
 
-/** A worker (Codex) can write .git/config and .git/hooks: neither a filesystem monitor nor a hook it left may run when Boathouse runs git, with Boathouse's rights. */
+/** On every call: nothing a repo's own config can start (fsmonitor, hooks, a pager), as env config so the allowlisted argv is unchanged, and the credential-free environment of every agent child. An external diff program is dropped too (an empty `diff.external` makes git fail, so it is the env var that goes). */
+const SAFE: [string, string][] = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat']]
+const safeEnv = (extra?: Record<string, string>): NodeJS.ProcessEnv => {
+  const e: Record<string, string | undefined> = { ...childEnv(), ...extra, GIT_TERMINAL_PROMPT: '0' }
+  // Config pairs, in this order (a later one wins): the inherited ones, then the caller's (core.excludesFile for undo, commit.gpgsign for a checkpoint commit), then ours, so nothing earlier can switch a safety setting back on.
+  const pairs = (src: Record<string, string | undefined>): [string, string][] => Array.from({ length: Math.min(Number(src.GIT_CONFIG_COUNT) || 0, 50) }, (_, i) => [src[`GIT_CONFIG_KEY_${i}`], src[`GIT_CONFIG_VALUE_${i}`]] as [string | undefined, string | undefined]).filter((p): p is [string, string] => !!p[0] && p[1] !== undefined)
+  const all = [...pairs(childEnv()), ...pairs(extra ?? {}), ...SAFE]
+  for (const k of Object.keys(e)) if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(k)) delete e[k]
+  delete e.GIT_EXTERNAL_DIFF
+  e.GIT_CONFIG_COUNT = String(all.length)
+  all.forEach(([k, v], i) => { e[`GIT_CONFIG_KEY_${i}`] = k; e[`GIT_CONFIG_VALUE_${i}`] = v })
+  return e as NodeJS.ProcessEnv
+}
+let attrSource: Promise<boolean> | undefined
+/** git 2.40+ reads GIT_ATTR_SOURCE; an older git ignores it, so snapshots would run worktree filters. Scratch sessions (whose protection includes it) refuse to start without. */
+export const gitHasAttrSource = (): Promise<boolean> => (attrSource ??= env.execFile('git', ['--version'], { cwd: os.tmpdir(), timeout: 5000, maxBuffer: 4096 }).then((r) => { const m = /(\d+)\.(\d+)/.exec(String(r.stdout)); return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 40)) }, () => false))
+/** The empty tree: as the attribute source it makes git read no .gitattributes at all, so no clean/smudge filter or textconv named there runs while a snapshot is taken (checkpoint.ts). */
+const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object'
+/** For a plain `git` spawn outside this wrapper (runner.ts evidenceOf): neither a filesystem monitor nor a hook a worker left in .git may run. */
 export const NO_EXEC = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
 export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024 }: { timeout?: number; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', [...NO_EXEC, ...args], { cwd, timeout, maxBuffer, ...(extra ? { env: { ...process.env, ...extra } } : {}) })).stdout)
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, env: safeEnv({ ...extra, ...(snapshotArgs(args) ? { GIT_ATTR_SOURCE: NO_ATTRS } : {}) }) })).stdout)
 }
 /** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
 export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
   if (!path.isAbsolute(indexFile) || !(isAddPaths(args) || INDEX_SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!)))))) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', [...NO_EXEC, ...args], { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...extra, GIT_INDEX_FILE: indexFile } })).stdout)
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: safeEnv({ ...extra, GIT_ATTR_SOURCE: NO_ATTRS, GIT_INDEX_FILE: indexFile }) })).stdout)
 }
 
 // ---- helpers (all through the allowlisted wrapper) ----

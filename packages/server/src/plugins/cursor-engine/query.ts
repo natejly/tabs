@@ -6,6 +6,7 @@ import { ConfigError, NeedsUnattendedModel } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { dangerHit } from '../../gateapi.js'
 import { errMsg } from '../../util.js'
+import { cursorProfileHome } from '../claude-code/profiles.js'
 import type { Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { HOOK, NOT_INSTALLED, parseLine, realHome, resolveNode, resolveSdk, SIGNED_OUT, startWorker, type Worker } from './cli.js'
@@ -247,7 +248,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     hooks = await startHookServer(decide)
     const node = resolveNode()
     if (!node) throw new Error(NOT_INSTALLED)
-    const prepared = prepareHome({ dir: path.join(ctx.cfg.dataRoot, 'cursor', 'sessions', rec.id), realHome: realHome(), node, hook: HOOK, sock: hooks.sock, token: hooks.token, ino: hooks.ino })
+    const prepared = prepareHome({ dir: path.join(ctx.cfg.dataRoot, 'cursor', 'sessions', rec.id), realHome: cursorProfileHome(ctx, rec) ?? realHome(), node, hook: HOOK, sock: hooks.sock, token: hooks.token, ino: hooks.ino })
     const home = prepared.home
     baseline = prepared.fingerprint
     homeDir = home
