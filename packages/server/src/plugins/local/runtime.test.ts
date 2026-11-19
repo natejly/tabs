@@ -10,6 +10,16 @@ import type { LocalRuntime } from '../../slots.js'
 
 const row = (id: string, p: Partial<RuntimeRow> = {}): RuntimeRow => ({ id, installed: false, running: false, logprobs: true, embeddings: true, ...p })
 
+test('pickRuntime prefers llama for embeddings unless the owner picked another usable runtime', () => {
+  const rows = [row('ollama', { running: true }), row('llama', { installed: true })]
+  assert.equal(pickRuntime(rows, undefined, 'embeddings'), 'llama')
+  assert.equal(pickRuntime(rows, 'auto', 'embeddings'), 'llama')
+  assert.equal(pickRuntime(rows, 'ollama', 'embeddings'), 'ollama')
+  assert.equal(pickRuntime(rows, undefined, 'logprobs'), 'ollama')
+  assert.equal(pickRuntime(rows), 'ollama')
+  assert.equal(pickRuntime([row('ollama', { running: true }), row('llama')], undefined, 'embeddings'), 'ollama')
+})
+
 test('pickRuntime keeps the owner choice, else the first runtime that can do the job', () => {
   const rows = [row('ollama', { installed: true, running: true }), row('llama', { installed: true }), row('lmstudio')]
   assert.equal(pickRuntime(rows, 'llama'), 'llama')

@@ -25,6 +25,7 @@ import { save, saveWith } from './save.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
+import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
 import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
@@ -561,6 +562,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   delete s.pid
   s.endedAt = clock.now()
   l.unwatch?.()
+  closeBrowserMcp(ctx, s.id)
   clearTimeout(l.steerEnd)
   if (state === 'stopped') delete s.error // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
@@ -662,7 +664,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
-      ...isolation(useGlobalSetup(ctx)), env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+      ...isolation(useGlobalSetup(ctx)), ...sdkServers(ctx, s.id), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
     assertSafe(options)
     let q: Query
@@ -706,7 +708,7 @@ const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;]*[GC]/g, ' ').re
 
 /** The files an interactive session leaves in jobs/ (hook lines, settings with its secret, cost marker, log). */
 export function dropJobFiles(ctx: Ctx, id: string): void {
-  for (const f of ['hooks.jsonl', 'hooks.jsonl.cost', 'settings.json', 'log']) fs.rmSync(path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.${f}`), { force: true })
+  for (const f of ['hooks.jsonl', 'hooks.jsonl.cost', 'settings.json', 'mcp.json', 'log']) fs.rmSync(path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.${f}`), { force: true })
 }
 
 /** One Claude Code hook payload (a JSON line from the hooks file) -> session state. */
@@ -821,7 +823,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx), mcpConfig: writeMcpConfig(ctx, s.id) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -897,6 +899,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
 export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.prompt, by?: By): Promise<void> => { // `first`: what the first turn is told when it is not the brief itself (a handoff digest)
   rec.phase ??= 'running'
   sessions(ctx).put(rec)
+  await ensureBrowserMcp(ctx, rec) // spawn is sync and needs the host's url
   try { spawn(ctx, rec, first, undefined, by) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
 }
 
@@ -1141,6 +1144,8 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (ask) return ask
   const why = resumeProblem(ctx, s) // after admit (plugin off, cap, memory) so those answers stay as they were
   if (why) throw new HttpError(409, `Not resumed: ${why}.`)
+  await ensureBrowserMcp(ctx, s)
+  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
 }
 
