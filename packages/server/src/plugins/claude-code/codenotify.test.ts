@@ -196,6 +196,13 @@ h('P5: an owner-opened session says Finished when its turn ends (it stays live a
   assert.equal(notes.length, 2, 'the next turn end is its own')
 })
 
+h('a Bot-started session the owner has taken over finishes turns like an owner session', async ({ notes, mk, set }) => {
+  const r = mk({ origin: 'agent', control: { holder: 'owner', since: 1 } })
+  set({ state: 'idle', live: true, turns: 1 }, r)
+  await sleep(60)
+  assert.deepEqual(notes.map((n) => n.kind), ['finished'])
+})
+
 h('a Bot-started session that sits idle and live is not finished (the Bot is still driving it)', async ({ notes, mk, set }) => {
   const r = mk({ origin: 'agent' })
   set({ state: 'idle', live: true, turns: 1 }, r)

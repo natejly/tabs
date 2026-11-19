@@ -88,3 +88,5 @@
 .ct-keys-l kbd { font: var(--t-12)/1 var(--mono); padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); white-space: nowrap; }
 /* The card that a key answers: its focus is the border, not a ring */
 .ct-ask .approval:focus-visible { outline: none; border-color: var(--info); }
+
+.ct-askroot:focus { outline: none; border-color: var(--info); } /* the card the keys answer: its focus is the border */
