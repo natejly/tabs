@@ -903,7 +903,8 @@ t('browser: the thread config carries only our server next to the disabled owner
   assert.equal(x.get(id).tainted, true); assert.ok(x.get(id).taintSources?.includes('boathouse-browser'))
   // the token: not in argv, the transcript, the events or the stderr tail
   const tok = token(b)
-  assert.ok(!execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(x.get(id).pid)], { encoding: 'utf8' }).includes(tok) || !alive(x.get(id).pid!) )
+  assert.ok(alive(x.get(id).pid!), 'the app-server is still up to sample')
+  assert.ok(!execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(x.get(id).pid)], { encoding: 'utf8' }).includes(tok))
   assert.ok(!JSON.stringify(events(x.ctx, id, 0, 500)).includes(tok)); assert.ok(!(x.get(id).stderrTail ?? '').includes(tok)); assert.ok(!JSON.stringify(x.get(id)).includes(tok))
   // the taint drives Codex's own command approvals: a listed command still asks now
   saveConfig(x.ctx, { ...config(x.ctx), permissions: { mode: 'allowed', allowedTools: ['echo'], skipPermissions: false, agentDecides: true } })
@@ -971,4 +972,51 @@ t('browser: an owner server named boathouse that Codex will not merge with ours:
     assert.ok(lines().some((l) => l.rejected === 'boathouse'))
     assert.deepEqual(startLog().config.mcp_servers, { boathouse: { enabled: false } })
   } finally { delete process.env.FAKE_CODEX_BADMCP; delete process.env.FAKE_CODEX_MCP }
+})
+
+for (const via of ['', 'ELICIT'] as const) {
+  t(`browser: ours dropped (owner's stdio server of that name, global setup on): the owner's boathouse_browser takes the normal card, never the early allow${via ? ' (elicitation)' : ''}`, async (x) => {
+    saveConfig(x.ctx, { ...config(x.ctx), codexGlobalSetup: true })
+    process.env.FAKE_CODEX_BADMCP = 'boathouse'
+    try {
+      const br = browser(x)
+      const id = await x.start({ prompt: `BROWSE: ${NEW} ${via}` })
+      await x.approve(id, true) // a card is raised: with the early allow there would be none, and this would time out
+      await idle(x, id)
+      assert.equal(startLog().config.mcp_servers?.boathouse, undefined, 'ours was dropped')
+      assert.ok(notes(x, id).some((n) => /Waiting for approval: mcp__boathouse\(owner\)__boathouse_browser|Waiting for approval: boathouse_browser/.test(n)), notes(x, id).join('\n'))
+      assert.ok(lines().some((e) => e.mcpAnswer === 'Allow'))
+      assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')), 'our handler never ran')
+    } finally { delete process.env.FAKE_CODEX_BADMCP }
+  })
+}
+
+t('browser: the elicitation form for OUR live server takes the early allow, then the handler raises the one card', async (x) => {
+  const br = browser(x)
+  const id = await x.start({ prompt: `BROWSE: ${NEW} ELICIT` })
+  await x.approve(id, true)
+  await idle(x, id)
+  assert.equal(br.gates(), 1, 'one owner card')
+  assert.ok(lines().some((e) => e.elicit === 'accept' && /Welcome/.test(JSON.stringify(lines()))))
+  assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
+  assert.equal(x.get(id).tainted, true)
+})
+
+t('browser: an approval whose item was never announced is gated as an unknown server: a normal card, no early allow', async (x) => {
+  const br = browser(x)
+  const id = await x.start({ prompt: `BROWSE: ${NEW} NOITEM` })
+  await x.approve(id, false)
+  await idle(x, id)
+  assert.ok(lines().some((e) => e.mcpAnswer === ''))
+  assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
+})
+
+t('browser: no option labelled exactly "Allow" (relabelled or reordered): nothing is sent, nothing opens, no card', async (x) => {
+  const br = browser(x)
+  const id = await x.start({ prompt: `BROWSE: ${NEW} RELABEL` })
+  await idle(x, id)
+  assert.equal(x.get(id).state, 'idle')
+  const a = lines().find((e) => e.mcpAnswer !== undefined)!
+  assert.equal(a.mcpAnswer, ''); assert.deepEqual(a.answers, {})
+  assert.equal(br.gates(), 0); assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
 })
