@@ -134,4 +134,28 @@ const AllowRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
 }
 ;(AllowRepoCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.session': CodingCard, 'claude-code.allow_repo': AllowRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card
+interface ImportCardData { repoLabel: string; items: { engine: 'claude-code' | 'codex'; id: string; title: string; branch?: string; messages: number }[]; adopted: Record<string, string>; dismissed?: true }
+
+/** The Bot offers the owner's earlier Claude Code / Codex sessions in a repo. The server wrote every line (cleaned); Import is the owner's click, and only what is listed here can be imported. */
+const ImportCard: FC<WidgetProps> = ({ data, state, act }) => {
+  const d = data as ImportCardData
+  return (
+    <Card>
+      <Row><strong className="wg-title truncate">Earlier sessions in {d.repoLabel}</strong></Row>
+      {d.items.map((x) => {
+        const done = d.adopted[`${x.engine}:${x.id}`]
+        return (
+          <Row key={`${x.engine}:${x.id}`}>
+            <span className="grow truncate" title={x.title}>{x.title}</span>
+            <Meta>{x.engine === 'codex' ? 'Codex' : 'Claude Code'}{x.branch ? ` · ${x.branch}` : ''} · {x.messages} msgs</Meta>
+            {done ? <Meta>Imported</Meta> : state === 'active' && <Button type="button" size="sm" onClick={() => void act('adopt', { engine: x.engine, id: x.id })}>Import</Button>}
+          </Row>
+        )
+      })}
+      {state === 'active' && <Actions><Button type="button" size="sm" onClick={() => void act('dismiss')}>Not now</Button></Actions>}
+    </Card>
+  )
+}
+;(ImportCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.import': ImportCard, 'claude-code.session': CodingCard, 'claude-code.allow_repo': AllowRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card
