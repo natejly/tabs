@@ -39,10 +39,10 @@ test('⌘B toggles icons and hidden; Show sidebar restores; the button sits on t
   await press(); await expect.poll(width).toBeLessThan(150); expect(await width()).toBeGreaterThan(0)
   await press(); await expect.poll(width).toBe(0)
 
-  // the Show sidebar button: centred on the traffic lights (8px inset, 14px buttons: centre 15, green light ends at 62), 16px+ clear of the green light
+  // the Show sidebar button: on the top rail's centreline (29: the lights are centred there too, main/frame.ts TOP_RAIL_CENTRE), 16px+ clear of the green light (ends at 62)
   test.skip(process.platform !== 'darwin', 'traffic lights')
   const b = (await show.boundingBox())!
-  expect(Math.abs(b.y + b.height / 2 - 15)).toBeLessThanOrEqual(1)
+  expect(Math.abs(b.y + b.height / 2 - 29)).toBeLessThanOrEqual(1)
   expect(b.x - 62).toBeGreaterThanOrEqual(16)
   const pill = (await page.locator('.top-rail .tr-chat').boundingBox())!
   expect(pill.x).toBeGreaterThanOrEqual(b.x + b.width + 8) // the Bot pill is clear of the button
