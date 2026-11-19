@@ -8,7 +8,7 @@ import { expect, openBotChat, test } from '../fixtures'
 import { showChat } from '../stage'
 
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
-test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+test.beforeEach(({}, info) => { for (const d of ['status of 404', 'status of 409']) info.annotations.push({ type: 'allow-console-error', description: d }) }) // 409: the tab's checkpoints list for a session in the checkout itself (not a task worktree)
 
 // A Claude Code session (real server, fake SDK) drives Boathouse's browser through its own MCP server: the call asks the owner on a card in the Bot's chat, then the page opens as a tab the owner can see.
 // 127.0.0.1 fixture only (the e2e server allows loopback for the browser tool); the fake engine runs the same permission check and MCP calls the real one would.
@@ -55,11 +55,16 @@ test('a coding session opens a page in its own browser tab: the owner approves o
   await expect(card).toHaveCount(1, { timeout: 30_000 }) // one card, in the Bot's chat: not a second one from the engine's own permission flow
   await expect(card).toContainText("Use the Bot's browser?")
   await expect(card).toContainText('127.0.0.1')
+  if (!(await card.isVisible())) await page.getByRole('button', { name: 'Open', exact: true }).first().click() // narrow window: the session tab fills the stage, the toast opens the chat with the card
+  await expect(card).toBeVisible()
   await shot('approval-card')
   expect((await call(env, 'GET', '/api/approvals')).length).toBe(1)
   await card.getByRole('button', { name: /^Approve/ }).first().click()
-  await expect(tab.locator('.ct-scroll')).toContainText('Fake browse: Session page', { timeout: 30_000 })
-  await expect(tab.locator('.ct-scroll')).toContainText('Fake browse read:')
+  const said = async (): Promise<string> => JSON.stringify(await call(env, 'GET', `/api/claude-code/sessions/${s.id}/events`)) // the window may show the chat or the tab: read the session's own transcript
+  await expect.poll(said, { timeout: 60_000 }).toContain('Fake browse read:')
+  expect(await said()).not.toContain('Fake browse failed')
+  expect(await said()).toMatch(/Fake browse: tabId t\d+/) // navigate opened the session's own tab
+  expect(await said()).toMatch(/Fake browse read: Session page http:\/\/127\.0\.0\.1:\d+\/ snapshotId: \S+ \[e1\] link/) // read_page returned the page's title and element list
   // The page is a tab of the Bot's own browser in the app, which the owner can see, watch and take over.
   await expect(page.getByTestId('pages-chip')).toContainText('1 page', { timeout: 20_000 })
   await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getType() === 'webview' && w.getURL().includes('127.0.0.1'))), { timeout: 20_000 }).toBe(true)
