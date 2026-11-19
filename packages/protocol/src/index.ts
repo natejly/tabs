@@ -97,12 +97,12 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
 /** The coding engines a session can run on. Claude Code is the default; OpenCode and Codex are the plugins in plugins/opencode and plugins/codex. */
-export const CODE_ENGINES = ['claude-code', 'opencode', 'codex', 'acp'] as const
+export const CODE_ENGINES = ['claude-code', 'opencode', 'codex', 'cursor', 'acp'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
 export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
 export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex', acp: 'Other agent' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex', cursor: 'Cursor', acp: 'Other agent' }
 /** What a session's engine is called in copy; a record from before OpenCode has no engine. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 /** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
@@ -2389,6 +2389,8 @@ export interface CodeConfig {
   permissions?: CodePermissions
   /** Run Claude Code in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
+  /** Codex sessions load the owner's own global Codex plugins, apps, hooks and MCP servers (some control native apps on the desktop). Default off: Boathouse sessions get none of them. Owner only. */
+  codexGlobalSetup?: boolean
   /** Global cap on live Claude Code sessions. Default 3. */
   maxSessions?: number
   /** Worktree settings. Prefix for task branches, e.g. `boathouse/` (git ref rules). Default none. */
@@ -2627,3 +2629,4 @@ export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rem
 export * from './settings-registry.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './cursor.js'

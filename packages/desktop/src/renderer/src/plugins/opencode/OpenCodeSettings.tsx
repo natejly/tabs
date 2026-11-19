@@ -1,4 +1,4 @@
-import { CODE_ENGINE_LABELS, CODE_ENGINES, type CodeEngineId, type OpenCodeStatus } from '@boathouse/protocol'
+import { AGENT_DECIDES_CHIP, CODE_ENGINE_LABELS, CODE_ENGINES, ENGINES_THAT_DECIDE, type CodeEngineId, type OpenCodeStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { BackgroundModelFix } from '../../components/BackgroundModelFix'
@@ -26,9 +26,12 @@ export function OpenCodeSettings() {
       <div className="card" role="group" aria-label="Coding engine">
         <SettingRow label="Coding engine" setting="models.coding-engine" desc="Which CLI runs your Bots' coding sessions. A Bot can pick its own in its settings.">
           {(id) => (
-            <select id={id} value={st?.defaultEngine ?? 'claude-code'} disabled={!st || busy} onChange={(e) => void run(() => api.setCodingEngine(e.target.value as CodeEngineId), (s) => s)}>
-              {CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}
-            </select>
+            <>
+              <select id={id} value={st?.defaultEngine ?? 'claude-code'} disabled={!st || busy} onChange={(e) => void run(() => api.setCodingEngine(e.target.value as CodeEngineId), (s) => s)}>
+                {CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}
+              </select>
+              {st && ENGINES_THAT_DECIDE.includes(st.defaultEngine) && <span className="badge" data-chip="agent-decides">{AGENT_DECIDES_CHIP}</span>}
+            </>
           )}
         </SettingRow>
       </div>

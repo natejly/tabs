@@ -142,7 +142,7 @@ export const codeTools: ToolDef[] = [
       prompt: S('start: the brief. message: what to tell the session'),
       repo: S('start: repo name, or an absolute folder path (omit for the repo used last)'),
       title: S('start: short title (default: first line of the brief)'),
-      engine: S("start: the coding engine in the owner's words, e.g. codex, opencode, claude (default: the Bot's setting)"),
+      engine: S("start: the coding engine in the owner's words, e.g. codex, cursor, opencode, claude (default: the Bot's setting)"),
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
       worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
