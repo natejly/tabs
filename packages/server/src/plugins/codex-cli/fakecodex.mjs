@@ -9,6 +9,9 @@ import path from 'node:path'
 
 const args = process.argv.slice(2)
 if (args[0] === '--version') { console.log('codex-cli 0.0.0-fake'); process.exit(0) }
+// Codex's global --disable switches come first (`--disable plugins`); they are logged and skipped.
+const disabled = []
+while (args[0] === '--disable') { disabled.push(args[1]); args.splice(0, 2) }
 if (args[0] !== 'app-server') { console.error('fakecodex: only app-server is supported'); process.exit(2) }
 
 const log = (o) => { if (process.env.FAKE_CODEX_LOG) fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(o) + '\n') }
@@ -19,6 +22,7 @@ const waiting = new Map()
 const ask = (method, params) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ id, method, params }) })
 
 let thread = ''
+let badMcp = process.env.FAKE_CODEX_BADMCP // a name Codex refuses an `enabled` override for, once
 let rawOn = false
 let cwd = process.cwd()
 let turn = null // { id, child?, interrupted }
@@ -91,12 +95,14 @@ async function handle(m) {
       reply({ type: 'chatgptDeviceCode', loginId: 'login-1', verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'FAKE-1234' })
       return void setTimeout(() => { fs.writeFileSync(marker, 'chatgpt'); note('account/login/completed', { loginId: 'login-1', success: true, error: null, onboardingEntrypoint: null }) }, Number(process.env.FAKE_CODEX_LOGIN_MS ?? 1500))
     case 'account/login/cancel': return reply({})
+    case 'mcpServerStatus/list': return process.env.FAKE_CODEX_MCP_FAIL ? send({ id: m.id, error: { code: -32603, message: 'status failed' } }) : reply({ data: (process.env.FAKE_CODEX_MCP ?? 'node_repl,docs').split(',').filter(Boolean).map((name) => ({ name })), nextCursor: null })
     case 'model/list': return reply({ data: [{ id: 'fake-codex-1', model: 'fake-codex-1', displayName: 'Fake Codex 1', hidden: false, isDefault: true }], nextCursor: null })
     case 'thread/start': case 'thread/resume':
+      if (badMcp && p.config?.mcp_servers?.[badMcp]) { const n = badMcp; badMcp = undefined; log({ rejected: n }); return send({ id: m.id, error: { code: -32600, message: `failed to load configuration: invalid transport\nin \`mcp_servers.${n}\`\n` } }) }
       thread = m.method === 'thread/resume' ? p.threadId : `thr-${Date.now().toString(36)}`
       cwd = p.cwd ?? cwd
       rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
-      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, model: p.model, cwd, rawEvents: rawOn } })
+      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, model: p.model, cwd, rawEvents: rawOn, config: p.config, disabled, tmpdir: process.env.TMPDIR } })
       reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' } })
       return note('thread/started', { thread: { id: thread } })
     case 'turn/start': {

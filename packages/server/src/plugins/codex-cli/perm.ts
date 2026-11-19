@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { sanitizeText } from '../../present.js'
 
 /** What the gate (canUseTool) is asked for one Codex approval request: the Claude tool the policy, cards and floors already know, with the exact command or absolute path. */
 export interface GateCall { toolName: string; input: Record<string, unknown> }
@@ -11,21 +12,27 @@ const abs = (cwd: string, p: string): string => path.resolve(cwd, p)
 /**
  * What Codex's app-server can tell us about whether an approval would run the command OUTSIDE the file sandbox. The protocol has no flag for it and no in-sandbox
  * "approve": `accept` runs the command exactly as the model asked, and the model can ask for `sandbox_permissions: require_escalated`, with or without a reason
- * (verified live, qa-live/BASELINE.md). So: a `reason` on the request, or a raw model tool call that names an escalation earlier in the same turn, is "asked";
+ * (verified live, qa-live/BASELINE.md). The only field that can say so is the experimental `additionalPermissions`. So: a `reason` or non-empty `additionalPermissions` on the request, or a raw model tool call that names an escalation earlier in the same turn, is "asked";
  * a turn we saw no raw model calls for (a resumed thread cannot opt in to them) is "unverified", because it could be either.
  */
 export type Outside = 'asked' | 'unverified'
 export interface RawTurn { seen: boolean; escalated: boolean }
 const ESCALATION = /sandbox_permissions|require_escalated|with_escalated_permissions|with_additional_permissions/i
 const PLAIN = /sandbox_permissions\W{1,8}use_default\W/g
-/** A raw Responses API item (`rawResponseItem/completed`) that is a tool call naming an escalation. Over-matching is safe: it only adds a warning. */
+/** `\x5f` and `\u005f` read as the character: a model (or JSON) can spell the key with escapes. */
+const unescape = (s: string): string => s.replace(/\\{1,2}x([0-9a-f]{2})|\\{1,2}u([0-9a-f]{4})/gi, (_, a: string, b: string) => String.fromCharCode(parseInt(a ?? b, 16)))
+/**
+ * A raw Responses API item (`rawResponseItem/completed`) that is a model tool CALL (not its `_output`) naming an escalation. Best effort only: Codex's default tool is a JS `exec`
+ * that can build the key at run time (`[k]: 'require_escalated'`) or carry options from an earlier turn, and none of that is visible here. Over-matching only adds a warning.
+ */
 export function asksEscalation(item: unknown): boolean {
-  if (!item || typeof item !== 'object' || !/call/.test(str((item as Params).type))) return false
-  return ESCALATION.test((JSON.stringify(item) ?? '').replace(PLAIN, ''))
+  if (!item || typeof item !== 'object' || !/call$/.test(str((item as Params).type))) return false
+  return ESCALATION.test(unescape(JSON.stringify(item) ?? '').replace(PLAIN, ''))
 }
 export function outsideSandbox(p: Params, raw: RawTurn): Outside | undefined {
   if ((p.networkApprovalContext as { host?: string } | null | undefined)?.host) return undefined // a network ask, answered as one
-  if (raw.escalated || str(p.reason).trim()) return 'asked'
+  const extra = p.additionalPermissions // the experimental schema's own field for "more than the sandbox gives"
+  if (raw.escalated || str(p.reason).trim() || (extra && typeof extra === 'object' && Object.keys(extra).length)) return 'asked'
   return raw.seen ? undefined : 'unverified'
 }
 
@@ -35,7 +42,7 @@ export function commandCall(cwd: string, p: Params, item?: Item, outside?: Outsi
   if (net?.host) return { toolName: 'WebFetch', input: { url: `${/^https?/.test(net.protocol ?? '') ? net.protocol : 'https'}://${net.host}` } } // a network request the sandbox blocked
   const command = str(p.command) || str(item?.command)
   const wd = str(p.cwd) || str(item?.cwd)
-  return { toolName: 'Bash', input: { command: wd && abs(cwd, wd) !== path.resolve(cwd) ? `cd ${abs(cwd, wd)} && ${command}` : command, ...(str(p.reason) ? { description: str(p.reason) } : {}), ...(outside ? { _outsideSandbox: outside } : {}) } }
+  return { toolName: 'Bash', input: { command: wd && abs(cwd, wd) !== path.resolve(cwd) ? `cd ${abs(cwd, wd)} && ${command}` : command, ...(str(p.reason) ? { description: sanitizeText(p.reason, 300) } : {}), ...(outside ? { _outsideSandbox: outside } : {}) } }
 }
 
 /** `item/fileChange/requestApproval`: one gate call per file the patch touches (added = Write, edited = Edit, deleted = a shell `rm`, since Claude has no delete tool). */
