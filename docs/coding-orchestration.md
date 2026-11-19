@@ -109,7 +109,7 @@ Status: have / partial / missing, judged against `origin/build`. Size is for the
 | 42 | Outside agents via MCP | `/mcp` endpoint (`docs/user/outside-agents.md`) | loopback `/mcp` with owner-made tokens | have | start, message, finish, stop and watch sessions from Claude Code / Codex / Cursor in a terminal | M | Built (feat/outside-agents-mcp): `plugins/claude-code/outside.ts`; Settings → Connections → Claude Code → Outside agents (token + snippet once, hashed, scopes per repo and action, activity, rename, revoke). Loopback peer, no Origin, Host checked. Untrusted participant `<name> (outside agent)`, never `source:'user'`: starts card the owner unless set to start without asking (attended-only engines refuse, ask-less engines always card), sessions run tainted, no approval/plan/question tools, worker text wrapped as untrusted, 30 calls/min per token. Owner-driven sessions refuse it (build rule; co-input #1078 swaps in the owner-active card) |
 | 43 | Scheduled / webhook tasks | `scheduledTasks` | routines can start sessions (`origin: 'agent'`) | partial | none needed now | | |
 | 44 | Titles, branch names, commit text generated | text-generation models | title and branch from the brief (`intent.ts`) | have | none | | |
-| 45 | Delegation / orchestrator tools for agents | orchestrator MCP: `delegate_task`, wait, interrupt, schedule (`docs/orchestration-v2/orchestrator-mcp-server.md`) | `code` start/message/finish/stop, `code_status` (`tools.ts`) | partial | add `wait`, take/give (section 5) | M | minimal tools |
+| 45 | Delegation / orchestrator tools for agents | orchestrator MCP: `delegate_task`, wait, interrupt, schedule (`docs/orchestration-v2/orchestrator-mcp-server.md`) | `code` start/message/finish/stop, `code_status` (`tools.ts`) | partial | add `wait`, co-input and `join` (sections 3 and 5) | M | minimal tools |
 
 Counts (45 rows): 16 have, 18 partial, 11 missing.
 
@@ -118,20 +118,23 @@ Counts (45 rows): 16 have, 18 partial, 11 missing.
 Today a session is a `Rec` with an `agentId` and a `parent` (the chat that started it); the tab is a read-only log of it. The new model:
 
 - **Identity.** A session is keyed by `repoId + worktree` (its `id` stays). Any Bot with the repo approved can list it (`code_status`), and any tab can open it. `agentId`/`parent` become provenance (who started it), not ownership. Scoping a Bot to "its own" sessions moves to "sessions for repos this Bot may use".
-- **One live process, explicit control.** Exactly one party holds control at a time: `control: { holder: 'bot' | 'owner', botId? }` on the record. The holder may send messages, steer, finish and stop. The other side sees everything (transcript, diff, state) read-only.
-  - Bot started it: holder is `bot`. Tab shows a "Bot is driving" bar with **Take over**. Take over is an owner action (local IPC/route, no card), like Take back in the browser hand-off (`docs/bot-tabs-handoff.md`).
-  - Owner holds it: `code message/finish` from a Bot are refused in plain words ("you are driving this one"), no card. The owner gives it back with **Hand to <Bot>** (no card), or by saying so in chat.
-  - Bot asks to take a session the owner holds: one card, `destructive` with `_sensitive: 'takeover'` (same class as `take_owner_tab`: never waived by Skip, Act on its own, or a tainted turn).
-  - The hold ends on: Give, owner closing the tab and confirming, Stop, session end. A server restart keeps the holder (stored) but ends the live process as today.
-- **Approvals follow the session, not the chat.** A pending ask is the existing `CodeWaiting.approvalId`. The chat card and the tab show the same ask; the first answer wins (the card already names the ask so a late click cannot answer the next one). With the owner holding, the ask appears only in the tab and by phone push; with a Bot holding, it appears in chat and in the tab.
+- **One live process, co-input (owner decision 2026-11-19, replaces the "who drives" model of #1043).** Nobody holds the session. The owner and the participating Bots can all send, queue and steer it at any time. There is no `take` or `give`, no takeover card, no `/take` or `/give` route, and the `control`/`handedTo` fields are deprecated (old records may carry them; nothing reads them).
+  - **Participants.** `bots: botId[]` on the record (`codeBotsOf` in `protocol/src/codeSession.ts`; missing reads as the starting Bot). A Bot-started session starts with that Bot. An owner-started one (the New tab) may start with none (`bots: []`). A Bot sees, messages, steers, waits on, finishes and stops only sessions it takes part in. `agentId` stays the home: its chat gets the card and notices, and its approval modes govern the session, so handing a session to a Bot never changes them. Ends and failures are also posted to every participant Bot's chat.
+  - **Owner hands it to a Bot.** The tab header shows "Shared with <Bots>" with a select "Hand to..." (an owner action, no card) and "Remove <Bot>". Routes: `POST /api/claude-code/sessions/:id/bots {botId}` and `DELETE /api/claude-code/sessions/:id/bots/:botId` answer `{ bots }`; the home device and a paired iPhone may call them (same rule as `/send`). Adding a Bot posts one brief to its chat (the session, the first brief, the state, "the owner may keep typing too") and a one-line heads-up for its next turn; no transcript and no worker text.
+  - **A Bot asks to join.** `code join` (a new enum value, no new parameter) with the session named in words. Before approval a Bot learns only titles, ids and states. It raises one card in every mode (`destructive`, `_sensitive: 'takeover'`, same Skip floor as `take_owner_tab`: never waived by Skip, Act on its own or a tainted turn), and `run` refuses without `authorizedBy: 'approval'`. The owner typing "hand this to <Bot>" in that Bot's chat goes through the same card: the owner's words start it, the approved card is the consent.
+  - **Sending.** Every message is logged with `from: 'owner' | 'bot' | 'system'` plus `botId`. `steer now` from either side interrupts the current turn; queued messages from both are held and delivered in order as one plain message when the turn ends. An idle session starts a turn at once (#1071). `code message` takes `queue: true` to hold a Bot message instead of interrupting (the owner may be typing).
+  - **Safety kept.** One live worker per worktree, the concurrent-start guard and the resume clash checks stay: they were about two workers, not about control. **Approvals follow the session, not the chat:** a pending ask is the existing `CodeWaiting.approvalId`; the chat card and the tab always both show it, the first answer wins, only the owner answers, and a Bot has no way to answer its own session's asks. A Bot's `code message` text reaches the worker as an instruction from the Bot and is shown to the owner labelled "<Bot> sent".
+  - **Stop and finish.** `finish` keeps its ship gate (it only asks the worker to commit and push its own branch under the existing contract, kills nothing and leaves the owner able to keep typing). A Bot `stop` raises one card (same class as join) when the owner sent that session input, or typed in its terminal, in the last 10 minutes, so a Bot cannot kill a session the owner is actively using. Otherwise it needs no card.
+  - **Terminal.** The owner can always type into the engine's pty (`canWrite` no longer reads a hold); phones and other devices stay watch-only.
+  - **Staying open.** An agent-started session closes after a turn as before, unless the owner sent it input in the last 10 minutes (then it stays open between their messages).
 - **Taint rule unchanged.** Worker text is untrusted; a Bot that reads status gets the taint gate. Owner-typed messages are owner-sourced (`source: 'user'`, attended chats only for engines whose billing is unknown).
-- **Where it lives.** `plugins/claude-code/store.ts` (the field), `tools.ts` (`take`/`give` and the refusal), `runner.ts` (route owner sends), new `control.ts` for the rules and tests. The transport stays `CodeEngine`; nothing in core.
+- **Where it lives.** `plugins/claude-code/store.ts` (the field), `tools.ts` (`join`, the stop card), `runner.ts` (owner sends, the owner-input clock), `control.ts` (participants, hand-over, worktree clash rules) and tests. The transport stays `CodeEngine`; nothing in core.
 
 ## 4. The Stage coding tab
 
 Thread view, within Boathouse's Stage rules (tab kind registered once, split and full already exist):
 
-- **Header:** title, engine and model chips, branch and base, state chip (the existing `PHASE_VOCAB`), cost, and the control switch ("Bot is driving / You are driving", Take over / Hand to Bot). Git toolbar: Commit, Push, Open PR as owner actions that go through the same ship contract and `finish` path (still carded where the gate says so; merge stays with the owner).
+- **Header:** title, engine and model chips, branch and base, state chip (the existing `PHASE_VOCAB`), cost, and a "Shared with <Bots>" note with the owner's Hand to / Remove controls. Git toolbar: Commit, Push, Open PR as owner actions that go through the same ship contract and `finish` path (still carded where the gate says so; merge stays with the owner).
 - **Body:** transcript. Assistant text, collapsed tool rows (command, exit status, edited files), inline approval cards with Approve / Deny and "Always allow for this session" where `canAlways`, the question card, the plan card (accept / edit / reject), and a "needs you" banner. Hide-tool-calls toggle.
 - **Composer:** send or steer (the queue count shows), attach files and images, permission chip using the existing three steps (Ask first, Review, Act), engine-aware (an `enforcesAsk: false` engine shows "agent decides").
 - **Secondary views via the Stage split, not new chrome:** Diff (branch, then per-turn, then commits), Terminal (worktree shell), Files. Opening one splits beside the transcript.
@@ -153,9 +156,9 @@ Today: `code` (`start`, `message`, `finish`, `stop`) and `code_status` (`claude-
 | Approve through cards | unchanged; the owner answers | none |
 | Land: commit, push, PR | `code finish` (ship contract); merge never by a Bot | none |
 | Kill | `code stop`; Stop all | none |
-| Take / give | `code` actions `take`, `give` (section 3) | 2 enum values, no new params |
+| Share a session | owner hand-over routes; `code join` (section 3) | 1 enum value, no new params |
 
-Net: 2 new enum values plus 2 optional parameters; the strict-budget tests need their counts bumped, nothing else changes. Guidance for the Bot (when to fan out, to wait, to compare diffs, to ask the owner before landing) goes in the plugin's per-turn `context` hook, not `prompt.ts`.
+Net: 1 new enum value (`join`) plus 3 optional parameters (`wait`, `timeoutSec` on `code_status`, `queue` on `code`); the strict-budget tests need their counts bumped, nothing else changes. Guidance for the Bot (when to fan out, to wait, to compare diffs, to ask the owner before landing) goes in the plugin's per-turn `context` hook, not `prompt.ts`.
 
 ## 6. Prioritised build plan (PR-sized, parallelisable)
 
@@ -164,7 +167,7 @@ Rule: plugin code only. The only core touches are one line in `packages/protocol
 | PR | Scope | Files owned | Depends on | Size |
 |---|---|---|---|---|
 | 0 | Contract: `CodeSession.control`, new routes/events types, tool enum values, `enforcesAsk` capability on `CodeEngine`; no behaviour | `packages/protocol/src/codeSession.ts` (new, re-exported), `claude-code/engines.ts` type only | none | S |
-| 1 | Session control and orchestration tools: holder field, take/give, refusals, `wait`, cap policy, context hook guidance | `plugins/claude-code/{store,tools,control,runner}.ts` + tests | 0 | M |
+| 1 | Session control and orchestration tools: participants, join, stop card, `wait`, cap policy, context hook guidance | `plugins/claude-code/{store,tools,control,runner}.ts` + tests | 0 | M |
 | 2 | Stage coding tab shell: header, transcript, inline approvals, composer (send/steer), control switch | `renderer/plugins/claude-code/tab/*` | 0 (mock data until 1) | L |
 | 3 | ACP engine, productionised: settings, presets, `enforcesAsk: false` handling, leak detector kept, real-turn QA notes | `plugins/acp-engine/*`, `protocol` engine id line | 0 | L |
 | 4 | Diff v2: per-turn checkpoints (hidden refs), per-turn diff, commits list, undo turn | `plugins/claude-code/checkpoint.ts` (new), `git.ts` shapes, `CodeDiff.tsx` | 0 | M |
@@ -194,3 +197,7 @@ Non-goals (with reason): scratch no-project threads (Bots do quick file work dir
 2. ACP ships as a visible "Other agents" setting at once, attended chats only. The approval chip shows "agent decides" for engines with `enforcesAsk` false, and the leak detector is on.
 3. The default parallel cap is 4.
 4. The owner pressing Commit, Push or Open PR in the tab is the approval, so no card. Merge stays with the owner.
+
+### Owner decision (2026-11-19): co-input replaces who-drives
+
+"Instead of me driving or Boathouse driving, let's just have both of us be able to input at once." Supersedes decision 1 above and the control model of #1043: no holder, no take or give, no takeover card. The owner and the Bots in `bots` can all send, queue and steer a session at any time. Owner-started sessions (the New tab) may start with no Bot, and the owner can hand one to a Bot from the tab; a Bot can ask to join with one approval card. A Bot's `stop` right after owner input needs a card. Details in section 3.

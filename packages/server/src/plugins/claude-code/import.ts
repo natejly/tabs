@@ -72,7 +72,7 @@ const inflight = new Map<string, Promise<{ session: Rec; already: boolean; warni
 /**
  * Adopt: a Boathouse session record that continues a native session, in its worktree or the repo. Nothing runs here: the first message (or Resume) does, and that first
  * resume FORKS the native session (a new id), so the owner's original history is never appended to and a terminal still running it is never raced.
- * Owner paths only (the route and the card's action); the caller names the Bot the session belongs to. The owner alone holds it: a Bot that did not start it cannot message it.
+ * Owner paths only (the route and the card's action); the caller names the Bot the session belongs to. The owner alone has it (`bots: []`): no Bot can message it until the owner hands it to one.
  * Imported text is untrusted: the record is tainted (its shell commands always ask, Skip permissions or not), the history is stored as data with a sender the server sets
  * (`imported`, never the owner's), and the record is not stamped as started by the user.
  */
@@ -114,7 +114,7 @@ async function adoptNow(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: s
     id: uid(), agentId: bot.id, repoId: repo.id, cwd: where, ...(hit?.branch || t.session.branch ? { branch: hit?.branch ?? t.session.branch } : {}), madeWt: '', title: t.session.title, prompt: first.slice(0, 2000) || 'Imported session',
     source: 'agent', origin: 'user', ...(o.engine !== 'claude-code' ? { engine: o.engine } : {}), sdkSessionId: id, forkOnResume: true, importedFrom: { engine: o.engine, id }, state: 'stopped', live: false, parent: { agentId: 'owner' }, files: [], costUsd: 0, turns: 0,
     tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: t.session.startedAt ?? now, endedAt: t.session.updatedAt, ship, tainted: true, taintSources: ['import'],
-    control: { holder: 'owner', since: now }, // the owner's alone until the Bot-participants list (co-input) replaces `control`
+    bots: [], // owner only: no Bot takes part until the owner hands it to one (co-input)
   }
   const again = dup(); if (again) return { session: again, already: true } // re-checked right before the write: no await between this and put
   sessions(ctx).put(rec)
