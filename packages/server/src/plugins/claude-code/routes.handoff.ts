@@ -7,7 +7,7 @@ import { HttpError } from '../../util.js'
 import { continueOn, engineOptions, fork, modelProblem } from './handoff.js'
 import { pub, sessions } from './store.js'
 
-const Req = z.object({ engine: z.enum(CODE_ENGINES), model: z.string().max(200).optional(), prompt: z.string().max(8000).optional() })
+const Req = z.object({ engine: z.enum(CODE_ENGINES), model: z.string().max(200).optional(), profile: z.string().min(1).max(40).optional(), prompt: z.string().max(8000).optional() })
 const ForkReq = Req.partial({ engine: true }).extend({ turn: z.number().int().min(1).max(100_000).optional() })
 
 /** Switch engine and fork (owner only: a phone never starts or moves a coding session). The menu lists only onboarded engines; a model must be one the engine listed. */
@@ -30,7 +30,7 @@ export function handoffRoutes(app: Hono, ctx: Ctx): void {
     const b = await parse(c, Req)
     const s = get(c.req.param('id'))
     await modelOk(b.engine, b.model)
-    const n = await continueOn(ctx, s.id, { engine: b.engine, model: b.model, prompt: b.prompt }, by)
+    const n = await continueOn(ctx, s.id, { engine: b.engine, model: b.model, profile: b.profile, prompt: b.prompt }, by)
     return c.json({ sessionId: n.id, session: pub(n) } satisfies CodeHandoffRes)
   })
   app.post(`${B}/sessions/:id/fork`, async (c) => {
@@ -39,7 +39,7 @@ export function handoffRoutes(app: Hono, ctx: Ctx): void {
     const s = get(c.req.param('id'))
     const engine = b.engine ?? s.engine ?? 'claude-code'
     await modelOk(engine, b.model)
-    const n = await fork(ctx, s.id, { engine, model: b.model, prompt: b.prompt, turn: b.turn }, by)
+    const n = await fork(ctx, s.id, { engine, model: b.model, profile: b.profile, prompt: b.prompt, turn: b.turn }, by)
     return c.json({ sessionId: n.id, session: pub(n) } satisfies CodeHandoffRes)
   })
 }

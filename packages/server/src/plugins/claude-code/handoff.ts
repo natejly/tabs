@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, type SessionProfile, type CodeEngineId, type CodeEngineOption, type CodeEvent, type CodeSession, type CodeShip, type Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg, uid } from '../../util.js'
@@ -12,6 +12,7 @@ import { contractFor } from './ship.js'
 import { engineFor } from './engines.js'
 import { addWorktree, git, mergeBase, resolveBase, worktreeParent } from './git.js'
 import { admit, assertRunning, defaultBranch, LOW_MEMORY_PCT, env as runnerEnv, liveRec, save, settled, startSession, stop } from './runner.js'
+import { getProfile } from './profiles.js'
 import { resolveShip } from './ship.js'
 import { addEvent, config, env as clock, events, repoOf, sessions, MAX_SESSIONS, type Rec } from './store.js'
 
@@ -26,7 +27,7 @@ import { addEvent, config, env as clock, events, repoOf, sessions, MAX_SESSIONS,
 // eslint-disable-next-line no-control-regex, no-misleading-character-class -- the class is the list of characters to remove
 const HIDDEN = new RegExp('[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb]|[\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]', 'gu')
 /** Hidden, control and bidi characters out (they can hide or reorder text), and any look-alike of the digest's own fence made harmless. */
-const FENCE = /(?:<|&lt;|&#0*60;|&#x0*3c;)\s*\/?\s*prior\W*transcript/gi
+const FENCE = /(?:<|&lt;|&#0*60;|&#x0*3c;)\s*\/?\s*prior[\W_]*transcript/gi
 /** NFKC first (fullwidth and compatibility forms fold to ASCII), hidden characters out, secrets redacted, then any look-alike of the fence (any separator, case, or `&lt;` form) is defused. */
 export const plain = (s: string): string => redactSecrets(String(s ?? '').replace(HIDDEN, '').normalize('NFKC').replace(HIDDEN, '')).replace(FENCE, '‹prior-transcript')
 const one = (s: string, n: number): string => { const t = plain(s).replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
@@ -145,6 +146,7 @@ export async function buildDigest(i: DigestIn): Promise<{ text: string; entries:
   const from = CODE_ENGINE_LABELS[src.engine ?? 'claude-code']
   const record = [
     `Goal (the brief the earlier session was given):\n${quoted(src.prompt, 4000)}`,
+    ...(src.goal ? [`Pinned goal (set by ${src.goal.by === 'agent' ? 'the earlier agent itself' : 'the owner'}):\n${quoted(src.goal.text, 1500)}`] : []),
     `Branch: ${one(src.branch ?? '(none)', 120)}${src.ship?.base ? `; base: ${one(src.ship.base, 120)}` : ''}`,
     `Changes so far: ${stat ?? 'not measured'}`,
     `Files the earlier session edited${files.length > 60 ? ` (first 60 of ${files.length})` : ''}: ${files.slice(0, 60).map((f) => one(f, 160)).join(', ') || 'none'}`,
@@ -193,7 +195,7 @@ export async function modelProblem(ctx: Ctx, engine: CodeEngineId, model: string
 
 // ---- the two operations ----
 export interface By { source: Initiator; origin: 'user' | 'agent'; /** The Bot acting (origin 'agent'): it must take part in the session. */ botId?: string; parent: Rec['parent']; tainted?: boolean; taintSources?: string[] }
-export interface Seed { engine: CodeEngineId; model?: string; prompt?: string }
+export interface Seed { engine: CodeEngineId; model?: string; /** An account id of the target engine. */ profile?: string; prompt?: string }
 
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
 const need = (ctx: Ctx, id: string): Rec => { const s = liveRec(ctx, id) ?? sessions(ctx).get(id); if (!s) throw new HttpError(404, 'No such session'); return s }
@@ -207,8 +209,19 @@ async function targetProblem(ctx: Ctx, to: CodeEngineId, by: By): Promise<string
   return undefined
 }
 
+/** The account the new session runs on: the one asked for (checked against that engine's accounts), else the same account when the engine is unchanged, else that engine's Default. Throws before anything is stopped or created, so a removed account changes nothing. */
+export function profileFor(ctx: Ctx, src: Rec, to: Seed): SessionProfile | undefined {
+  const same = (src.engine ?? 'claude-code') === to.engine
+  const id = to.profile ?? (same ? src.profile?.id : undefined)
+  if (!id || id === DEFAULT_PROFILE_ID) return undefined
+  const p = getProfile(ctx, to.engine, id)
+  if (!p) throw new HttpError(409, `The ${CODE_ENGINE_LABELS[to.engine]} account ${to.profile ? '' : `"${src.profile?.name ?? id}" `}no longer exists, so nothing was changed. Pick another account.`)
+  return p.default ? undefined : { id: p.id, name: p.name }
+}
+
 /** The fields every handoff record shares: nothing is carried that belongs to the old engine's process (its SDK session, one-shot grants, "always allow" keys, queued answers). */
-const fresh = (src: Rec, to: Seed, by: By): Omit<Rec, 'cwd' | 'branch' | 'ship' | 'madeWt' | 'id' | 'createdAt'> => ({
+const fresh = (src: Rec, to: Seed, by: By, profile?: SessionProfile): Omit<Rec, 'cwd' | 'branch' | 'ship' | 'madeWt' | 'id' | 'createdAt'> => ({
+  ...(profile ? { profile } : {}),
   agentId: src.agentId, repoId: src.repoId, title: src.title, prompt: src.prompt, ...(to.model ? { model: to.model } : {}), source: by.source, origin: by.origin, ...(to.engine !== 'claude-code' ? { engine: to.engine } : {}),
   state: 'queued', live: false, parent: by.parent, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, phase: 'running',
   ...(src.tainted || by.tainted ? { tainted: true as const, taintSources: [...new Set([...(src.taintSources ?? []), ...(by.taintSources ?? [])])] } : {}),
@@ -238,6 +251,7 @@ export async function continueOn(ctx: Ctx, srcId: string, to: Seed, by: By): Pro
     const bad = await targetProblem(ctx, to.engine, by)
     if (bad) throw new HttpError(409, bad)
     if (mem.level() < LOW_MEMORY_PCT) throw new HttpError(409, `Only ${Math.round(mem.level())}% of memory is free, so the new session might not start. Nothing was stopped; free some memory and try again.`) // checked before the old session ends
+    const profile = profileFor(ctx, src, to) // a removed account is refused here, before anything stops
     const cap = config(ctx).maxSessions ?? MAX_SESSIONS
     if (liveCount(ctx) - (src.live ? 1 : 0) >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions. Stop or wait for one to finish.`)
     const other = sessions(ctx).list().find((o) => o.id !== src.id && !o.discardedAt && real(o.cwd) === key && (o.live || o.state === 'queued'))
@@ -248,7 +262,7 @@ export async function continueOn(ctx: Ctx, srcId: string, to: Seed, by: By): Pro
     await settled(src.id)
     const old = need(ctx, src.id)
     if (canCheckpoint(ctx, old)) await endTurn(old.cwd, old.id).catch(() => {}) // a turn the stop left open gets its end checkpoint before the refs are copied
-    const rec: Rec = { ...fresh(old, to, by), id: uid(), cwd: old.cwd, ...(old.branch ? { branch: old.branch } : {}), ...(old.madeWt !== undefined ? { madeWt: old.madeWt } : {}), files: [...old.files], createdAt: clock.now(), ...(old.ship ? { ship: (({ authorised, ...keep }) => (by.origin === 'agent' ? keep : { ...keep, ...(authorised ? { authorised } : {}) }) as CodeShip)(old.ship) } : {}) /* a Bot's switch does not carry the owner's push approval */, ...(old.editsAuto ? { editsAuto: true as const } : {}), bots: [...botsOf(old)], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), continuedFrom: link(old) }
+    const rec: Rec = { ...fresh(old, to, by, profile), ...(old.goal && old.goal.by !== 'agent' ? { goal: { ...old.goal, native: false, status: undefined, iterations: undefined, reason: undefined } } : {}), id: uid(), cwd: old.cwd, ...(old.branch ? { branch: old.branch } : {}), ...(old.madeWt !== undefined ? { madeWt: old.madeWt } : {}), files: [...old.files], createdAt: clock.now(), ...(old.ship ? { ship: (({ authorised, ...keep }) => (by.origin === 'agent' ? keep : { ...keep, ...(authorised ? { authorised } : {}) }) as CodeShip)(old.ship) } : {}) /* a Bot's switch does not carry the owner's push approval */, ...(old.editsAuto ? { editsAuto: true as const } : {}), bots: [...botsOf(old)], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), continuedFrom: link(old) }
     const evs = events(ctx, old.id, 0, 5000)
     const digest = await buildDigest({ src: old, evs, cwd: old.cwd, kind: 'continue', to: to.engine, task: to.prompt, by: { origin: by.origin, name: by.parent?.name } })
     const copied = canCheckpoint(ctx, old) ? await copyRefs(old.cwd, old.id, rec.id).catch(() => 0) : 0 // the new session's turns number on from the old one's, and Undo still sees them
@@ -273,9 +287,10 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
   const repo = repoOf(ctx, src.repoId)
   if (!repo) throw new HttpError(404, `No such repo "${src.repoId}"`)
   if (!fs.existsSync(src.cwd)) throw new HttpError(409, 'The working folder is gone, so there is nothing to fork from.')
-  const to: Seed = { engine: o.engine, ...(o.model ? { model: o.model } : {}), ...(o.prompt ? { prompt: o.prompt } : {}) }
+  const to: Seed = { engine: o.engine, ...(o.model ? { model: o.model } : {}), ...(o.profile ? { profile: o.profile } : {}), ...(o.prompt ? { prompt: o.prompt } : {}) }
   const bad = await targetProblem(ctx, to.engine, by)
   if (bad) throw new HttpError(409, bad)
+  const profile = profileFor(ctx, src, to)
   const ask = admit(ctx, true)
   if (ask) throw new HttpError(409, `Only ${ask.freeMemoryPct}% of memory is free.`)
   let head: string, ckpt: string | undefined, turnEndAt = 0
@@ -300,7 +315,7 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
     const ship = await resolveShip({ freshBranch: true, hasOrigin: base.hasOrigin, base: base.base, baseSha: base.sha, cwd: made.path, forge: repo.forge }) // never authorised: a push from the fork asks the owner
     // Codex to Codex, from the current state of an idle session: Codex's own thread/fork copies the real history (reused from #1081's adopt path), so no digest is needed. A turn fork cannot use it (the thread has no checkpoint), and neither can another engine.
     const native = !ckpt && to.engine === 'codex' && src.engine === 'codex' && !!src.sdkSessionId && !busy(src.state)
-    const rec: Rec = { ...fresh(src, to, by), id: uid(), title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), bots: by.origin === 'agent' && by.botId ? [by.botId] : [], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), ...(native ? { sdkSessionId: src.sdkSessionId, forkOnResume: true } : {}), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) } }
+    const rec: Rec = { ...fresh(src, to, by, profile), id: uid(), title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), bots: by.origin === 'agent' && by.botId ? [by.botId] : [], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), ...(native ? { sdkSessionId: src.sdkSessionId, forkOnResume: true } : {}), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) } }
     let evs = events(ctx, src.id, 0, 5000)
     if (o.turn !== undefined) evs = eventsUntil(evs, turnEndAt)
     const digest = await buildDigest({ src, evs, cwd: made.path, kind: 'fork', to: to.engine, task: to.prompt, by: { origin: by.origin, name: by.parent?.name }, ...(o.turn !== undefined ? { turn: o.turn } : {}) })

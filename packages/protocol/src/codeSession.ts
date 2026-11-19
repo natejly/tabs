@@ -50,9 +50,9 @@ export interface CodeEngineOption { id: CodeEngineId; label: string; models: { i
 export interface CodeEnginesRes { engines: CodeEngineOption[] }
 
 /** POST /api/claude-code/sessions/:id/continue: end this session and start a new one in the same worktree on another engine, seeded with a handoff digest. `prompt` is what to tell it first (default: carry on). */
-export interface CodeContinueReq { engine: CodeEngineId; model?: string; prompt?: string }
+export interface CodeContinueReq { engine: CodeEngineId; model?: string; /** An account of that engine (engineProfiles.ts id). Omitted: the same account when the engine is unchanged, else that engine's Default. */ profile?: string; prompt?: string }
 /** POST /api/claude-code/sessions/:id/fork: a new worktree from this session's HEAD (or the end of `turn`, a checkpoint), seeded the same way. The original keeps running. `engine` defaults to the original's. */
-export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: string; prompt?: string }
+export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: string; profile?: string; prompt?: string }
 /** Both answer the new session's id (the tab opens it). */
 export interface CodeHandoffRes { sessionId: string; session: CodeSession }
 // ---- attachments, @file and /goal (docs/t3-parity.md rows 30 and 35) ----
