@@ -2,7 +2,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CodeEngineId, CodeEvent, CodeForge, EngineProfile } from '@boathouse/protocol'
 import { z } from 'zod'
-import { CODE_ENGINE_LABELS, type CodeStatusWait } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, decidesSentence, type CodeStatusWait } from '@boathouse/protocol'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -74,7 +74,6 @@ const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'takeover' } as const
 const JOIN = { _join: true, _sensitive: 'takeover' } as const
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
 const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
-const decidesSentence = (who: string): string => `${who} decides what it asks before running commands or editing; Boathouse can't stop them beforehand.`
 const ACTIONS = ['start', 'message', 'finish', 'stop', 'join', 'import'] as const
 type Action = (typeof ACTIONS)[number]
 const actionOf = (i: Record<string, unknown>): Action => {

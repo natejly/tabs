@@ -13,7 +13,9 @@ import { registerEngine, setEngineStatus } from './engines.js'
 import { FakeQuery, Gate, init, installFake } from './fakesdk.js'
 import { mem } from './memory.js'
 import { engineViews, ownerStartRoutes, setClaudeCliState } from './ownerstart.js'
-import { modeLevel } from './startmode.js'
+import { modeLevel, ownerWords } from './startmode.js'
+import { ask } from './prompts.js'
+import { newRec } from './fakesdk.js'
 import { stop } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
 
@@ -145,4 +147,53 @@ test('With: <Bot> adds that Bot at start with no card; an unknown Bot is refused
   const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
   assert.deepEqual(s.bots, [bot.id])
   assert.equal(w.ctx.tx.page(bot.id).filter((e) => e.body.kind === 'approval').length, 0)
+}))
+
+test('the mode the owner picked beats the main Bot\'s Skip: Ask first still raises a card; Act lets Skip through', opts, () => world(async (w) => {
+  const main = w.ctx.agents.ensureMain()
+  w.ctx.agents.update(main.id, { skipPermissions: true })
+  const cmd = { command: 'touch /tmp/ownerstart-outside.txt' }
+  const run = (startMode: 'ask' | 'act' | undefined) => {
+    const rec = newRec(main.id, w.repo, { state: 'running', live: true, source: 'user', origin: 'user', bots: [], ...(startMode ? { startMode } : {}) } as never)
+    sessions(w.ctx).put(rec)
+    return Promise.race([ask(w.ctx, rec, 'Bash', cmd, new AbortController().signal), new Promise((r) => setTimeout(() => r('CARD'), 1500))])
+  }
+  assert.equal(await run('ask'), 'CARD', 'Skip on the home Bot must not waive the cards Ask first asked for')
+  assert.equal(((await run('act')) as { behavior: string }).behavior, 'allow') // act: the Bot's Skip still applies
+  assert.equal(((await run(undefined)) as { behavior: string }).behavior, 'allow') // no picked mode: unchanged
+  for (const e of w.ctx.tx.page(main.id)) if (e.body.kind === 'approval' && (e.body as { status?: string }).status === 'pending') w.ctx.approvals.resolve((e.body as unknown as { approvalId: string }).approvalId, 'deny' as never)
+}))
+
+test('the session tab can change the picked mode (owner only); a session without one refuses', opts, () => world(async (w) => {
+  const a = await w.post(w.as('owner'), body({ mode: 'ask', workspace: 'current' }))
+  const id = ((await a.json()) as { id: string }).id
+  const patch = (app: Hono, sid: string, b: unknown) => app.request(`/api/claude-code/sessions/${sid}/mode`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
+  assert.equal((await patch(w.as('device'), id, { mode: 'act' })).status, 403)
+  assert.equal(sessions(w.ctx).get(id)!.startMode, 'ask')
+  assert.equal((await patch(w.as('owner'), id, { mode: 'sudo' })).status, 400)
+  assert.equal((await patch(w.as('owner'), id, { mode: 'review' })).status, 200)
+  assert.equal(sessions(w.ctx).get(id)!.startMode, 'review')
+  const plain = newRec(w.ctx.agents.ensureMain().id, w.repo, { source: 'user' })
+  sessions(w.ctx).put(plain)
+  assert.equal((await patch(w.as('owner'), plain.id, { mode: 'ask' })).status, 409)
+}))
+
+test('classifier context for an owner-started session is what the owner said to it, not the main chat', opts, () => world(async (w) => {
+  const r = await w.post(w.as('owner'), body({ prompt: 'add a health route', workspace: 'current' }))
+  const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
+  assert.deepEqual(ownerWords(w.ctx, s), ['add a health route'])
+}))
+
+test('the Bot picked must exist and not be the host; low memory needs "start anyway"; an engine hint is redacted', opts, () => world(async (w) => {
+  const main = w.ctx.agents.ensureMain()
+  const r = await w.post(w.as('owner'), body({ botId: main.id, workspace: 'current' }))
+  assert.equal(r.status, 400)
+  assert.equal(sessions(w.ctx).list().length, 0)
+  mem.level = () => 10
+  const low = await w.post(w.as('owner'), body({ workspace: 'current' }))
+  assert.equal(low.status, 409); assert.match(((await low.json()) as { error: string }).error, /memory is free.*start anyway/)
+  assert.equal(sessions(w.ctx).list().length, 0)
+  assert.equal((await w.post(w.as('owner'), body({ workspace: 'current', confirm: true }))).status, 200)
+  setEngineStatus('codex', async () => ({ ready: false, hint: 'Sign in failed for sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789', models: [] }))
+  assert.doesNotMatch((await engineViews(w.ctx)).find((e) => e.id === 'codex')!.hint ?? '', /abcdefghijklmnop/)
 }))
