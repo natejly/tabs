@@ -110,3 +110,8 @@ test('the two Always labels are the owner-facing words on every surface', () => 
   assert.equal(APPROVAL_ALWAYS_LABEL, 'Always allow')
   assert.equal(APPROVAL_CHAT_LABEL, 'Allow for this chat')
 })
+
+test('browser surface title names the Boathouse browser, not Chrome', () => {
+  assert.ok(!/chrome/i.test(SURFACE_TITLES.browser), SURFACE_TITLES.browser)
+  assert.equal(approvalTitle({ title: 'Act in your Chrome' }, 'Wren'), 'Act in your Chrome') // old stored card still readable
+})
