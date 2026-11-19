@@ -1,3 +1,5 @@
+import { useLayoutEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp } from '../context'
 import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
@@ -28,6 +30,9 @@ const LAYOUT: Record<Layout, { icon: IconName; label: string }> = { split: { ico
  */
 export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { stageW: number; /** The Stage is on the left of the chat (Panel side setting): the rail mirrors with it. */ left: boolean; narrow: boolean; strip: boolean; drawer: boolean; onChatTab(): void }) {
   const { agents, crews, selected, selectedCrew } = useApp()
+  // The rail renders into the window row (App.tsx) so it shares one row with the traffic lights and the sidebar toggle; no slot (a lone Stage) renders in place.
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => { setSlot(document.getElementById('top-rail-slot')) }, [])
   const st = useStage()
   const { owner, bots } = useStageScope()
   const layout = layoutOf(st)
@@ -63,7 +68,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   ] : []
   const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has it
-  return (
+  const rail = (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
       <div className={`tr-chat${full ? ' left' : ''}`}>
         {selectedCrew
@@ -99,4 +104,5 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
       </div>
     </div>
   )
+  return slot ? createPortal(rail, slot) : rail
 }

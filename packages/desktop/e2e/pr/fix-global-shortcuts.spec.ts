@@ -189,12 +189,12 @@ test('the Show sidebar button, the Bot pill and the traffic lights share the top
   await page.locator('.rail').waitFor()
   await expect(html).not.toHaveAttribute('data-rail-hidden', /.*/)
 
-  // sidebar shown: the pill is on the rail centreline; the rail's own content starts below the lights (lights end at centre + 7, then a frame gap)
+  // sidebar shown: the pill is on the rail centreline; the sidebar's content starts directly under the one window row (lights centred on it)
   const railC = await centre('.top-rail'), pillC = await centre('.top-rail .chat-id')
   expect(Math.abs(pillC - railC)).toBeLessThanOrEqual(1)
   if (process.platform === 'darwin') {
     const firstTile = (await page.locator('.rail .rail-tile, .rail .rail-bot, .rail button').first().boundingBox())!
-    expect(firstTile.y).toBeGreaterThanOrEqual(railC + 7 + 8 - 1)
+    expect(firstTile.y).toBeGreaterThanOrEqual(railC + 20 - 1) // the row's bottom edge
   }
   await corner('shown')
 
