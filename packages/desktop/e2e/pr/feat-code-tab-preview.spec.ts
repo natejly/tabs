@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, test } from '../fixtures'
 import { showChat } from '../stage'
 
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
@@ -33,9 +33,13 @@ test('the coding tab shows one dev-server chip and a pages chip that fronts the 
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${info.project.name}-${n}.png` })
   const repo = mkRepo('ctp-repo')
   await call(env, 'POST', '/api/claude-code/repos', { path: repo })
-  await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autonomy: 'careful', skipPermissions: false, autoMode: false })
+  // Its own Bot: the chat keeps the session's 127.0.0.1 links for the rest of the worker, and a later spec on the shared Throwaway must not draw them (their favicon request fails it).
+  const botName = 'Pv' + Math.random().toString(36).replace(/[^a-z]/g, '').slice(0, 6)
+  const bot = await call(env, 'POST', '/api/agents', { name: botName })
+  await call(env, 'PATCH', `/api/agents/${bot.id}`, { autonomy: 'careful', skipPermissions: false, autoMode: false })
   writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-ctp', tool: 'code', input: { action: 'start', repo: 'ctp-repo', prompt: 'Look at the page', title: 'Preview check', worktree: 'none' } } }))
-  await openBotChat(page, 'Throwaway')
+  await page.reload()
+  await page.locator('.rail').getByRole('button', { name: botName, exact: true }).click()
   await showChat(page)
   const box = page.locator('.composer textarea')
   await box.fill('zz-ctp'); await box.press('Enter')
