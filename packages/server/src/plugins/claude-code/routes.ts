@@ -3,9 +3,12 @@ import type { Ctx } from '../../ctx.js'
 import { attachRoutes } from './routes.attach.js'
 import { gitRoutes } from './routes.git.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
+import { handoffRoutes } from './routes.handoff.js'
 import { profileRoutes } from './routes.profiles.js'
 import { importRoutes } from './routes.import.js'
 import { planRoutes } from './routes.plan.js'
+import { reviewRoutes } from './routes.review.js'
+import { scratchRoutes } from './routes.scratch.js'
 import { sessionRoutes } from './routes.sessions.js'
 import { termRoutes } from './termroutes.js'
 import { viewRoutes } from './viewroutes.js'
@@ -19,8 +22,11 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   attachRoutes(app, ctx)
   importRoutes(app, ctx)
   checkpointRoutes(app, ctx)
+  handoffRoutes(app, ctx)
   planRoutes(app, ctx)
   profileRoutes(app, ctx)
   gitRoutes(app, ctx)
+  reviewRoutes(app, ctx)
+  scratchRoutes(app, ctx)
   termRoutes(app, ctx)
 }

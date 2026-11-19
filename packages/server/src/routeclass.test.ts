@@ -32,6 +32,10 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/git/message': 'owner',
   'POST /api/claude-code/sessions/:id/git/pr': 'owner',
   'POST /api/claude-code/sessions/:id/git/push': 'owner',
+  'POST /api/claude-code/sessions/:id/review/guide': 'owner', // the only model call of the review guide, on the owner's press
+  'POST /api/claude-code/scratch': 'owner',
+  'POST /api/claude-code/sessions/:id/scratch/delete': 'owner',
+  'POST /api/claude-code/sessions/:id/scratch/project': 'owner',
   'POST /api/claude-code/sessions/:id/redo-turn': 'owner',
   'POST /api/claude-code/sessions/:id/undo-turn': 'owner',
   'PUT /api/agents/:id/chatprefs': 'owner',
@@ -86,6 +90,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/pin': 'owner',
   'POST /api/claude-code/sessions/:id/settle': 'owner',
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
+  'POST /api/claude-code/sessions/:id/continue': 'owner',
+  'POST /api/claude-code/sessions/:id/fork': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
   'POST /api/claude-code/sessions/:id/steer': 'owner',
   'POST /api/claude-code/sessions/:id/shells': 'owner', // the owner's own terminal in the worktree (viewroutes.ts)
