@@ -38,13 +38,14 @@ initRail()
 for (const d of pluginDesktops) desktopPlugins.add(d)
 for (const d of pluginDesktops) desktopPlugins.setEnabled(d.id, true)
 
-/** Shown only while the sidebar is hidden: beside the traffic lights, amber dot when any Bot needs you. */
-function RailReveal() {
+/** The sidebar toggle, always on the window row right after the traffic lights; amber dot when the sidebar is hidden and any Bot needs you. */
+function RailReveal({ hidden }: { hidden: boolean }) {
   const { agents } = useApp()
-  const needs = agents.filter((a) => a.status === 'waiting').length
+  const needs = hidden ? agents.filter((a) => a.status === 'waiting').length : 0
+  const verb = hidden ? 'Show' : 'Hide'
   return (
-    <Tip label={`Show sidebar · ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}\\`} side="bottom">
-      <Button type="button" aria-label={needs ? `Show sidebar, ${needs} ${needs === 1 ? 'Bot needs' : 'Bots need'} you` : 'Show sidebar'} onClick={() => toggleRail(true)} variant="ghost" className="rail-reveal icon">
+    <Tip label={`${verb} sidebar · ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}\\`} side="bottom">
+      <Button type="button" aria-label={needs ? `Show sidebar, ${needs} ${needs === 1 ? 'Bot needs' : 'Bots need'} you` : `${verb} sidebar`} onClick={() => toggleRail(true)} variant="ghost" className="rail-reveal icon">
         <Icon name="panel" />{needs > 0 && <span className="rail-reveal-dot" />}
       </Button>
     </Tip>
@@ -67,8 +68,9 @@ function Shell() {
   }, [])
   return (
     <div className="app" data-offline={offline || undefined} style={botVars}>
+      <div className="window-row"><RailReveal hidden={railOff} /><div id="top-rail-slot" /></div>
+      <div className="app-body">
       <Sidebar />
-      {railOff && <RailReveal />}
       <main className="main">
         <div className="main-drag" />
         {offline && <Banner kind="warn">Reconnecting…</Banner>}
@@ -88,6 +90,7 @@ function Shell() {
         {view === 'library' && <Suspense fallback={<PageFallback />}><Library /></Suspense>}
         {view === 'settings' && <Suspense fallback={<PageFallback />}><Settings /></Suspense>}
       </main>
+      </div>
       <Dock />
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Omnibox />
