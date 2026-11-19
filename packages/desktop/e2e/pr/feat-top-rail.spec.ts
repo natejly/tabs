@@ -450,10 +450,13 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
     await box.getByRole('option').filter({ hasText: `${q}.md` }).click({ modifiers: beside ? ['Shift'] : [] })
   }
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').first().click()
+  // The fixture's files (extra-N.md) belong to Bot 01. A file opens in its own Bot's tabs and the chat follows it, so view that Bot: the page then stays beside the file.
+  const owner = ((await (await fetch(`${env.url}/api/agents`, { headers: auth })).json()) as { id: string; name: string }[]).find((b) => b.name === 'Bot 01')!.id
+  await page.locator(`.rail [data-id="${owner}"]`).first().click()
   await newPage(page)
   await openFile('extra-2', false)
   await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible()
+  await expect(page.locator('.top-rail .bs-tab')).toHaveCount(2) // the New tab became the file; the page tab was not closed
   await expect(halves).toHaveCount(0)
   // ⌘-click the page's tab: it opens beside the file
   await page.locator('.top-rail .bs-tab', { hasText: 'New page' }).locator('.bs-body').click({ modifiers: [MOD] })
@@ -493,7 +496,8 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
     await page.getByTestId('fullscreen').click()
   }
   // closing one returns to a single item
-  await page.locator('.stage-item.split[data-kind="file"] .stage-item-x button').click({ force: true })
+  // a split is a group with no Close of its own (#1051): close the file from its tab
+  await page.locator('.top-rail .bs-tab', { hasText: 'extra-2.md' }).locator('.bs-x').click({ force: true })
   await expect(halves).toHaveCount(0)
   await expect(page.locator('.stage-half')).toHaveCount(0)
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)')).toBeVisible()
