@@ -1470,3 +1470,39 @@ t('global setup: off by default (project and local sources, no user MCP servers)
   assert.deepEqual(off.slice(off.indexOf('--setting-sources'), off.indexOf('--setting-sources') + 3), ['--setting-sources', 'project,local', '--strict-mcp-config'])
   assert.equal(claudeArgs({ prompt: 'x', mode: 'ask', global: true }).includes('--strict-mcp-config'), false)
 })
+
+const g5a = new Gate(), g5b = new Gate()
+t('steer now then an owner interrupt: the armed grace timer cannot later close the interrupted session', [[init(), toolUse('t1', 'Bash', { command: 'sleep 30' }), { wait: g5a.promise }, done({ turns: 1 }), { wait: g5b.promise }, done({ turns: 1, subtype: 'error_during_execution' }), { wait: new Gate().promise }]], async (x) => {
+  const old = timing.steerGraceMs
+  timing.steerGraceMs = 150
+  try {
+    const id = await x.start({ origin: 'agent' })
+    await waitFor(() => x.get(id).step === 'Running sleep 30')
+    await steer(x.ctx, id, 'change of plan')
+    g5a.open()
+    await waitFor(() => events(x.ctx, id, 0, 1000).filter((e) => e.kind === 'result').length === 1)
+    await interrupt(x.ctx, id)
+    g5b.open()
+    await waitFor(() => events(x.ctx, id, 0, 1000).filter((e) => e.kind === 'result').length === 2)
+    const before = { state: x.get(id).state, live: x.get(id).live }
+    await new Promise((r) => setTimeout(r, 350))
+    assert.deepEqual({ state: x.get(id).state, live: x.get(id).live }, before)
+    assert.equal(x.reports.length, 0)
+  } finally { timing.steerGraceMs = old }
+})
+
+const g6 = new Gate()
+t('steer now then a real error_during_execution and nothing after: the failure is reported, not swallowed', [[init(), toolUse('t1', 'Bash', { command: 'sleep 30' }), { wait: g6.promise }, done({ turns: 1, subtype: 'error_during_execution', errors: ['the model call failed'] })]], async (x) => {
+  const old = timing.steerGraceMs
+  timing.steerGraceMs = 60
+  try {
+    const id = await x.start({ origin: 'agent' })
+    await waitFor(() => x.get(id).step === 'Running sleep 30')
+    await steer(x.ctx, id, 'go')
+    g6.open()
+    await waitFor(() => x.reports.length === 1)
+    assert.match(x.reports[0]!.what, /^failed: the model call failed/)
+    assert.equal(x.get(id).state, 'idle')
+    assert.match(x.get(id).error ?? '', /the model call failed/)
+  } finally { timing.steerGraceMs = old }
+})

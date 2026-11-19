@@ -60,15 +60,26 @@ function split(script: string): string[] {
 }
 /** The harmless redirect tails real models add: `2>&1`, `>/dev/null`, `2>/dev/null`. */
 const TAIL = /\s+(?:\d?>&\d|\d?>>?\s*\/dev\/null|&>\s*\/dev\/null)\s*$/
-/** A plain read that can neither write, send nor run anything: it may sit between ship commands (echo "done", git status). */
-const READS = new Set(['echo', 'printf', 'true', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc'])
-const GIT_READS = new Set(['status', 'log', 'diff', 'show', 'rev-parse'])
-function plainRead(argv: string[]): boolean {
+/**
+ * The only plain reads that may sit between ship commands: no operand outside the worktree, no flag that names a file or runs a program, and none that assigns a variable (printf -v) or reads a file by path (cat, head, ls).
+ * The caller also asks the normal rules about each of them (`ruleOf`): a part they do not call "allow" ends the pre-approval.
+ */
+const GIT_READS = new Set(['status', 'log', 'diff', 'rev-parse'])
+const BAD_FLAG = /^--?(no-index|ext-diff|textconv|output|show-signature|open-files-in-pager|exec|git-dir|work-tree|c\b|O|S|G)|\/|~|=/ // a flag with a path or value, or one that runs a program
+function plainRead(argv: string[], cwd: string): boolean {
   const [bin, sub, ...a] = argv
-  if (bin && READS.has(bin)) return true
+  if (bin === 'true') return argv.length === 1
+  if (bin === 'echo') return argv.slice(1).every((x) => !x.startsWith('-') && !/[/~]/.test(x)) // words only: no flag, no path
   if (bin !== 'git' || !sub) return false
-  if (sub === 'remote') return a.length === 1 && a[0] === '-v'
-  return GIT_READS.has(sub) && !a.some((x) => /^--(output|ext-diff|textconv|open-files-in-pager)|^-O/.test(x))
+  if (sub === 'branch') return a.length === 1 && a[0] === '--show-current'
+  if (!GIT_READS.has(sub)) return false
+  if (sub === 'rev-parse' && a.some((x) => /^--(git-dir|absolute-git-dir|git-common-dir|resolve-git-dir)$/.test(x))) return false
+  return a.every((x) => {
+    if (x === '--') return true
+    if (x.startsWith('-')) return !BAD_FLAG.test(x)
+    if (/^[\w.@^~{}:+-]*$/.test(x) && !x.includes('/') && !x.includes('..') && !x.startsWith('~')) return true // a ref or a bare name
+    return !path.isAbsolute(x) && !x.startsWith('~') ? !path.relative(cwd, path.resolve(cwd, x)).startsWith('..') : false // a path: inside the worktree only
+  })
 }
 
 /**
@@ -77,7 +88,7 @@ function plainRead(argv: string[]): boolean {
  * They may be chained with `&&`, `;` or newlines, and wrapped once in `sh|bash|zsh -c|-lc '<script>'`, but only when EVERY part is one of those two or a plain read.
  * Anything else (force, base, other remotes, refspecs, `gh pr merge`, other flags, any other command, expansion, pipes) returns false and takes the normal path.
  */
-export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string; ship?: CodeShip }, toolName: string, input: Record<string, unknown>): boolean {
+export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string; ship?: CodeShip; tainted?: boolean }, toolName: string, input: Record<string, unknown>, ruleOf?: (part: string) => string): boolean {
   const { ship, branch } = rec
   const cmd = typeof input.command === 'string' ? input.command.trim() : ''
   if (toolName !== 'Bash' || !cmd || !ship?.authorised || ship.mode !== 'pr' || !branch) return false
@@ -86,8 +97,10 @@ export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string
   if (!base || branch === base) return false
   const wrapped = SHELL.exec(cmd)
   const script = wrapped ? wrapped[1]!.slice(1, -1) : cmd
+  const all = split(script).map((x) => x.trim()).filter(Boolean)
+  if (all.length > 1 && rec.tainted) return false // a tainted session gets no chain: one command at a time
   let ships = 0
-  for (let part of split(script)) {
+  for (let part of all) {
     part = part.trim()
     for (let n = TAIL.exec(part); n; n = TAIL.exec(part)) part = part.slice(0, n.index).trim()
     if (!part) continue
@@ -96,7 +109,7 @@ export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string
     const cmds = parse(part)
     if (cmds.length !== 1) return false
     if (shipPart(cmds[0]!, ship, base, branch)) ships++
-    else if (!plainRead(cmds[0]!)) return false
+    else if (!plainRead(cmds[0]!, rec.cwd) || (ruleOf && ruleOf(part) !== 'allow')) return false // a read must also be "allow" under the normal rules
   }
   return ships > 0
 }
