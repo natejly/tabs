@@ -157,7 +157,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const ctl = controlView(s, botName)
   const todos = todosOf(events)
   const phase = phaseOf(s)
-  const chip = phaseChip(phase, s.step)
+  const chip = phaseChip(phase, s.step, s.state)
   const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>, fail: string) => {

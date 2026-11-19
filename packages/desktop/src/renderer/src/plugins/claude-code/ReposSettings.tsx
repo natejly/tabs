@@ -5,6 +5,7 @@ import { useApp } from '../../context'
 import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
 import { Banner, Field, Spinner, Button } from '../../ui'
+import { useDevMode } from '../../lib/devMode'
 import { useCodeConfig } from '../coding/hooks'
 import { keepWorktree } from './WorktreeSettings'
 
@@ -17,6 +18,7 @@ const newRepo = (): CodeRepo => ({ id: `repo-${Math.random().toString(36).slice(
 
 /** Repos, permissions and the app's global limits; one Save sends the whole config. */
 export function ReposSettings() {
+  const dev = useDevMode()
   const { agents } = useApp()
   const { config, reload } = useCodeConfig()
   const [draft, setDraft] = useState<CodeConfig | null>(null)
@@ -59,9 +61,9 @@ export function ReposSettings() {
         <Field label="Sign in with">
           {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{draft.auth === 'cli' ? 'Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.' : 'Sessions bill the Anthropic API key saved in Settings.'}</span></>}
         </Field>
-        <Field label="Session terminal">
-          {(id) => <><select id={id} aria-label="Session terminal" value={draft.interactive !== false ? 'live' : 'headless'} onChange={(e) => { setOk(false); setDraft({ ...draft, interactive: e.target.value === 'live' }) }}><option value="headless">Headless (Bot tracks turns and approvals)</option><option value="live">Live CLI in a terminal (watch and type)</option></select><span className="hint">{draft.interactive ? 'Claude Code runs as its real terminal app; open it from the task card\'s Log to watch and type. Needs tmux and your Claude login.' : 'Sessions run without a terminal app; the task card\'s Log shows a text record.'}</span></>}
-        </Field>
+        {(dev || draft.interactive) && <Field label="Session terminal">
+          {(id) => <><select id={id} aria-label="Session terminal" value={draft.interactive ? 'live' : 'headless'} onChange={(e) => { setOk(false); setDraft({ ...draft, interactive: e.target.value === 'live' }) }}><option value="headless">Structured (rendered in the tab; Bot tracks turns and approvals)</option><option value="live">Live CLI in a terminal (advanced)</option></select><span className="hint">{draft.interactive ? 'Claude Code runs as its real terminal app; open it from the task card\'s Log to watch and type. Needs tmux and your Claude login.' : 'Sessions run without a terminal app; the task card\'s Log shows a text record.'}</span></>}
+        </Field>}
         <Field label="Codex tools">
           {(id) => <><select id={id} aria-label="Codex tools" value={draft.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => { setOk(false); setDraft({ ...draft, codexGlobalSetup: e.target.value === 'global' }) }}><option value="own">Boathouse only (no plugins, apps or MCP servers)</option><option value="global">Use my global Codex setup</option></select><span className="hint">Your own Codex plugins, apps and MCP servers can control apps on your Mac and are not covered by approval cards. Off by default; takes effect for new sessions.</span></>}
         </Field>
