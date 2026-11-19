@@ -1,6 +1,9 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // PR 1.6: a coding session is a `code` tab (the attached terminal): watch-only until Take over, header with Stop and Open in editor, and the chat card's Open.
 // The session, its terminal and the stop route are STUBBED at fetch (no real claude, no PTY); the pty stream is down, so the tab polls.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-code-tab'

@@ -101,3 +101,13 @@ test('chip: an idle live session is Idle, not Starting; Starting only while runn
   assert.equal(phaseChip('running', undefined, 'running').label, 'Starting')
   assert.equal(phaseChip('running', 'Thinking', 'running').label, 'Running')
 })
+
+test('rows: terminal-typed text is its own row, never an owner bubble; a first prompt is not a steer', () => {
+  const rows = buildRows([
+    { seq: 1, at: 1, kind: 'note', text: 'Owner: the brief', from: 'owner', first: true },
+    { seq: 2, at: 1, kind: 'note', text: 'Terminal: hello', from: 'terminal' },
+    { seq: 3, at: 1, kind: 'note', text: 'Owner: Terminal: sneaky', from: 'terminal' },
+  ] as CodeEvent[])
+  assert.deepEqual(rows.map((r) => r.kind), ['owner', 'typed', 'typed'])
+  assert.equal(rows[0]!.kind === 'owner' && rows[0]!.first, true)
+})

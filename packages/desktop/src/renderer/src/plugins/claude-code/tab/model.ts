@@ -60,7 +60,8 @@ export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; com
 export type Row =
   | { kind: 'text'; seq: number; text: string }
   | ToolRow
-  | { kind: 'owner'; seq: number; text: string; queued: boolean }
+  | { kind: 'owner'; seq: number; text: string; queued: boolean; first?: boolean }
+  | { kind: 'typed'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string }
   | { kind: 'note'; seq: number; text: string }
   | { kind: 'turn'; seq: number; text: string }
@@ -94,8 +95,9 @@ export function buildRows(events: CodeEvent[]): Row[] {
       }
       case 'note': {
         // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
-        const m = /^(?:Owner|Bot|Relay)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
-        if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1] })
+        const m = /^(?:Owner|Bot|Relay|Terminal)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
+        if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}) })
+        else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Boathouse did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}) })
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
