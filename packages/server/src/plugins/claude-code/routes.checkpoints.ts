@@ -21,8 +21,9 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
   const turnOf = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'Bad turn'); return n }
   app.get(`${B}/checkpoints`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const gone = sessions(ctx).get(c.req.param('id'))
-    if (gone && !canCheckpoint(ctx, gone)) return c.json({ turns: [], latest: null, redo: null }) // a read, not an error: the tab asks for every session
+    const known = sessions(ctx).get(c.req.param('id'))
+    // A read, not an error: the tab asks for every session. `none` says why the list is empty.
+    if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: 'This session has no worktree of its own that Boathouse made, so no turns are recorded.' })
     const s = own(c.req.param('id'))
     const rs = await read(() => refs(s.cwd, s.id), 'Checkpoints could not be read')
     const done = turnsOf(rs).filter((t) => t.pre && t.end)

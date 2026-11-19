@@ -3,7 +3,7 @@ import path from 'node:path'
 import { real } from './realpath.js'
 
 /** Secret-path knowledge with no gate or runner imports: policy.ts (the hook gate) and scratch.ts (codex-cli's closure) both read it. */
-export const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
+export const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)service-account[^/]*\.json$|(^|\/)secrets\.ya?ml$|\.pem\.[^/]*$|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
 /** Folders under the home folder that hold credentials, keys or tokens: the folder, anything under it, and the owner's server data folder. */
 export const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone',
   // the coding agents' own sign-in and config folders: tokens, auth.json, .credentials.json, session transcripts

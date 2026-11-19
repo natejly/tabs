@@ -117,6 +117,12 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   await tab.getByRole('button', { name: 'More actions', exact: true }).click()
   for (const n of ['Diff', 'Files', 'Hide tool calls', 'Keyboard shortcuts']) await expect(page.getByRole('menu', { name: 'More actions' }).getByText(n, { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
+  // Keyboard shortcuts from the menu: Escape puts focus back on the More button.
+  await tab.getByRole('button', { name: 'More actions', exact: true }).click()
+  await page.getByRole('menu', { name: 'More actions' }).getByText('Keyboard shortcuts', { exact: true }).click()
+  await expect(page.getByTestId('ct-keys')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(tab.getByRole('button', { name: 'More actions', exact: true })).toBeFocused()
   const o = await overflow()
   expect(o.root).toBeLessThanOrEqual(0)
   expect(o.bad).toEqual([])
