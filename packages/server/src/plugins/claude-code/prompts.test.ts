@@ -280,67 +280,24 @@ t('MCP tools, human-only names and oversized inputs always go to the owner, even
   assert.ok(x.audit().every((a) => a.decidedBy === 'owner'))
 }, { perms: G })
 
-t('high: the main model answers a question when sure and every answer is an offered label; the card stays so the owner can Keep', async (x) => {
-  reviewer(x, () => ({ answers: ['SQLite', 'Auth, Cache'], reason: 'the task says embedded', confidence: 0.9 }))
-  const r = await x.ask('AskUserQuestion', QS)
-  assert.deepEqual(r, { behavior: 'allow', updatedInput: { ...QS, answers: { 'Which database?': 'SQLite', 'Extras?': 'Auth, Cache' } } })
-  const c = x.cards()[0]!
-  assert.equal(c.body.state, 'active')
-  assert.deepEqual((c.body.data as { decided: unknown }).decided, { by: 'bot', answers: ['SQLite', 'Auth, Cache'], reason: 'the task says embedded' })
-  assert.equal(x.rec.waiting, undefined)
-  assert.equal(x.rec.state, 'running')
-  assert.deepEqual(x.audit().map((a) => [a.toolName, a.decidedBy]), [['AskUserQuestion', 'bot']])
-  await runWidgetAction(x.ctx, c.entryId, 'dismiss') // Keep: nothing waits, nothing steers
-  assert.equal((x.ctx.tx.get(c.entryId)!.body as { note?: string }).note, 'Kept')
-}, { perms: G })
-
-t('a question the model is unsure about, or answers with a label that was not offered, goes to the owner', async (x) => {
-  reviewer(x, () => ({ answers: ['SQLite', 'Auth'], reason: 'guess', confidence: 0.5 }))
-  let p = x.ask('AskUserQuestion', QS)
-  let c = await card(x)
+t('high: the Bot\'s model never answers a question for the owner, however sure it is: the card waits and the model is not asked', async (x) => {
+  const fake = reviewer(x, () => ({ answers: ['SQLite', 'Auth'], reason: 'sure', confidence: 1 }))
+  const p = x.ask('AskUserQuestion', QS)
+  const c = await card(x)
+  assert.equal(fake.reviews.length, 0)
   assert.equal((c.body.data as { decided?: unknown }).decided, undefined)
-  await runWidgetAction(x.ctx, c.entryId, 'dismiss')
-  await p
-  reviewer(x, () => ({ answers: ['Mongo', 'Auth'], reason: 'sure', confidence: 1 }))
-  p = x.ask('AskUserQuestion', QS)
-  await waitFor(() => x.cards().length === 2)
-  c = x.cards()[1]!
-  assert.equal((c.body.data as { decided?: unknown }).decided, undefined)
+  assert.equal(x.rec.waiting?.kind, 'question')
   await runWidgetAction(x.ctx, c.entryId, 'dismiss')
   await p
 }, { perms: G })
 
-t('high: a plan that clearly fits the task is approved by the Bot with a decided card; below 0.9 it goes to the owner', async (x) => {
-  reviewer(x, () => ({ decision: 'allow', reason: 'fits the task', confidence: 0.92 }))
-  assert.equal((await x.ask('ExitPlanMode', { plan: '1. add route' })).behavior, 'allow')
-  const d = x.cards()[0]!.body.data as { decided: { by: string; reason: string } }
-  assert.deepEqual([d.decided.by, d.decided.reason], ['bot', 'fits the task'])
-  reviewer(x, () => ({ decision: 'allow', reason: 'maybe', confidence: 0.8 }))
-  assert.equal((await owner(x, x.ask('ExitPlanMode', { plan: '1. rewrite everything' }))).behavior, 'allow')
-  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['bot', 'owner'])
+t('high: the Bot\'s model never accepts a plan, even at confidence 1; the owner does', async (x) => {
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'fits the task', confidence: 1 }))
+  assert.equal((await owner(x, x.ask('ExitPlanMode', { plan: '1. add route' }))).behavior, 'allow')
+  assert.equal(fake.reviews.length, 0)
+  assert.equal(x.cards().length, 0) // no "decided" card: nothing was decided for the owner
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner'])
 }, { perms: G })
-
-t('overriding an auto-answer steers the session with the owner answer', async (x) => {
-  const fake = installFake([[init('sdk-9'), { wait: new Promise<void>(() => {}) }]])
-  setup(x.ctx, x.root, { permissions: perms(G) })
-  try {
-    reviewer(x, () => ({ answers: ['SQLite', 'Auth'], reason: 'embedded', confidence: 0.9 }))
-    await x.ask('AskUserQuestion', QS)
-    await runWidgetAction(x.ctx, x.cards()[0]!.entryId, 'answer', answers({ q1: { options: ['o1'] }, q2: { options: ['o1'] } }))
-    await waitFor(() => fake.fakes.length === 1)
-    assert.match(fake.fakes[0]!.pushed.map((m) => (m.message as { content: string }).content).join('\n'), /The owner overrode your auto-answer: Which database\?: Postgres; Extras\?: Auth\. Adjust what you did\./)
-  } finally { for (const f of fake.fakes) f.close(); fake.restore() }
-}, { perms: G, rec: { live: false, sdkSessionId: 'sdk-9', startedAt: 1 } })
-
-t('a bot-answered card closes when the session ends: the card is done and an override is rejected', async (x) => {
-  reviewer(x, () => ({ answers: ['SQLite', 'Auth'], reason: 'embedded', confidence: 0.9 }))
-  await x.ask('AskUserQuestion', QS)
-  const c = x.cards()[0]!
-  setState(x.ctx, x.rec, 'stopped')
-  assert.equal((x.ctx.tx.get(c.entryId)!.body as { state: string }).state, 'done')
-  x.ctx.tx.update(c.entryId, { state: 'active' }) // even if a stale client still shows the button
-  await assert.rejects(runWidgetAction(x.ctx, c.entryId, 'answer', answers({ q1: { options: ['o1'] }, q2: { options: ['o1'] } })), /session has ended/)
-}, { perms: G, rec: { live: false } })
 
 t('the unattended approval expiry is audited as timeout', async (x) => {
   x.ctx.approvals.ttlMs = 30
