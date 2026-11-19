@@ -162,8 +162,7 @@ async function deliver(ctx: Ctx, a: Tok, s: Rec, text: string): Promise<string> 
   r.taintSources = [...new Set([...(r.taintSources ?? []), 'outside-agent'])]
   save(ctx, r)
   if (!liveRec(ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
-    note(ctx, r, `Bot: ${text.slice(0, 500)}`, { from: 'bot', botId: who(a), name: label(a) })
-    const m = await resume(ctx, s.id, text)
+    const m = await resume(ctx, s.id, text, undefined, undefined, { from: 'bot', botId: who(a), name: label(a) }) // resume logs the sender itself
     if (m) throw new Error(`Not resumed: free memory is ${m.freeMemoryPct}%, below 20%.`)
     return `Resumed "${s.title}" with the message.`
   }
