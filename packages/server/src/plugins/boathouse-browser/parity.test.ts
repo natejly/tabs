@@ -90,8 +90,8 @@ test('classification: select and drag ask on sites that are not allowed like a c
     assert.equal(r._allowed, false, `${i.action} on an unlisted site is not allowed`)
     assert.equal(r._sensitive, undefined, String(i.action))
     assert.equal(r._site, 'other.example')
-    assert.equal(browserTool.destructive!(r as never, { ctx } as never), !['wait_for', 'console', 'status'].includes(i.action), `${i.action} asks (or, as a read, does not)`)
-    assert.equal(browserTool.surface!(r as never), ['wait_for', 'console', 'status'].includes(i.action) ? undefined : 'browser')
+    assert.equal(browserTool.destructive!(r), !['wait_for', 'console', 'status'].includes(i.action), `${i.action} asks (or, as a read, does not)`)
+    assert.equal((browserTool.surface as (i: Record<string, unknown>) => string | undefined)(r), ['wait_for', 'console', 'status'].includes(i.action) ? undefined : 'browser')
   }
   const ok = setup()
   for (const i of [{ action: 'select', ...ref, text: 'a' }, { action: 'drag', ...ref, toRef: 'e2' }, { action: 'hover', ...ref }, { action: 'resize', text: 'phone' }, { action: 'dialog', accept: true }]) assert.equal((await prepareBrowser(ok.c, i))._allowed, true, `${i.action} on an allowed site runs unasked`)
@@ -117,14 +117,15 @@ test('upload: always one sensitive card naming the file and the site; never gran
   const p = await prepareBrowser(c, { action: 'upload', ...ref, text: 'reports/q3.txt' })
   assert.equal(p._sensitive, 'takeover', 'the Skip floor class: never waived by Skip permissions, a trusted site or Act on its own')
   assert.equal(p._file, 'q3.txt'); assert.equal(p._site, 'allowed.example')
-  assert.equal(browserTool.destructive!(p as never, { ctx } as never), true)
+  assert.equal(browserTool.destructive!(p), true)
   assert.equal(browserTool.skipApproval!(p as never, {} as never), false)
   assert.equal(browserTool.taskGrant!(p as never), false)
   assert.equal(browserTool.coalesceKey!(p as never), undefined)
   assert.equal(browserTool.rememberLabel!(p as never), undefined)
   const card = await browserTool.present!(ctx, p as never, {} as never)
   assert.match(String(card!.title), /allowed\.example/)
-  assert.deepEqual(card!.fields!.map((f) => f.value), ['Upload "q3.txt" to allowed.example', 'q3.txt', 'allowed.example'])
+  assert.equal(browserTool.summary({ ...p } as never, {} as never), 'Upload "q3.txt" on allowed.example')
+  assert.deepEqual(card!.fields!.map((f) => f.value), ['Upload "q3.txt"', 'q3.txt', 'allowed.example'])
   // the model cannot supply its own verdict
   const forged = await prepareBrowser(c, { action: 'upload', ...ref, text: 'reports/q3.txt', _sensitive: undefined, _allowed: true, _granted: true, _file: 'x' } as never)
   assert.equal(forged._sensitive, 'takeover'); assert.equal(forged._granted, false); assert.equal(forged._file, 'q3.txt')
@@ -198,7 +199,7 @@ test('Take over: status, console and wait_for are refused like any read, and a w
   assert.ok(Date.now() - t0 < 5000, 'it did not wait out its 15 s')
 })
 
-test('wait_for: returns when delayed text, an element or an address shows up; times out cleanly; needs a condition; names an open dialog', async () => {
+test('wait_for: returns when delayed text, an element or an address shows up; times out cleanly; needs a condition', { timeout: 40_000 }, async () => {
   const { act, st, s } = setup()
   setTimeout(() => { st.text = 'Hello, Later content' }, 700)
   assert.match(await act({ action: 'wait_for', text: 'later content', amount: 5 }), /^Found text "later content" after 0\.\d s\./)
@@ -208,9 +209,11 @@ test('wait_for: returns when delayed text, an element or an address shows up; ti
   assert.match(await act({ action: 'wait_for', text: 'never', amount: 1 }), /^Timed out after 1 s: text "never" did not show up\./)
   assert.ok(Date.now() - t0 >= 900 && Date.now() - t0 < 3000)
   assert.match(await act({ action: 'wait_for', amount: 5 }), /^Say what to wait for/)
-  assert.match(await act({ action: 'wait_for', text: 'x', amount: 100 }), /^Timed out after 15 s|^Found/, 'the limit is 15 s') // clamp is judged in the next line
+  const t1 = Date.now()
+  assert.match(await act({ action: 'wait_for', text: 'never', amount: 100 }), /^Timed out after 15 s/, 'the longest wait is 15 s')
+  assert.ok(Date.now() - t1 < 17_000)
   void s
-}, { timeout: 40_000 })
+})
 
 test('wait_for clamps its timeout to 15 s and answers at once when a dialog blocks the page', async () => {
   const { act, st } = setup()
@@ -279,3 +282,12 @@ test('the blank-tab rule still holds: a new action on a blank tab does nothing a
 })
 
 test('every new action is a known action', () => { for (const a of ['hover', 'select', 'drag', 'upload', 'wait_for', 'dialog', 'console', 'status', 'resize', 'appearance']) assert.ok(ACTIONS.includes(a as never), a) })
+
+test('an upload is a Skip-permissions floor: the kernel keeps asking for it', async () => {
+  const { skipFloor } = await import('../../feel.js')
+  const { c, ctx } = setup()
+  createFile(ctx, bot, 'a.txt', 'x', 'owner')
+  const p = await prepareBrowser(c, { action: 'upload', ...ref, text: 'a.txt' })
+  assert.equal(skipFloor('boathouse_browser', p), 'takeover')
+  assert.equal(skipFloor('boathouse_browser', await prepareBrowser(c, { action: 'hover', ...ref })), undefined, 'control: a hover is waived by Skip')
+})
