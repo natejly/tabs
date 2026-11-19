@@ -5,7 +5,7 @@
 .ui-btn.mp-trigger:disabled { cursor: default; opacity: .6; }
 .ui-btn.mp-trigger .ui-btn-label, .ui-btn.mp-route .ui-btn-label { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .mp-trigger .mp-name { min-width: 0; }
-[data-ui-layer].mp-card { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; width: min(560px, calc(100vw - 2 * var(--s-4))); height: min(360px, 60vh); padding: 0; overflow: hidden; } /* above the composer (Popover offset set by ComposerModel), bounded 420 x 360 */
+[data-ui-layer].mp-card { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; width: min(560px, calc(100vw - 2 * var(--s-4))); height: min(360px, 60vh); padding: 0; overflow: hidden; } /* above the composer (Popover offset set by ComposerModel), bounded 560 x 360 (rail, list, effort column) */
 .mp-rail { display: flex; flex-direction: column; align-items: stretch; width: 128px; gap: var(--s-1); padding: var(--s-2); background: var(--bg); border-right: 1px solid var(--border); flex: none; overflow-y: auto; }
 .ui-btn.mp-route { justify-content: flex-start; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); text-align: left; font-size: var(--t-13); color: var(--text-2); }
 .mp-route-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
