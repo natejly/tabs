@@ -62,7 +62,7 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await dlg.getByText('More', { exact: true }).click()
   const sel = dlg.getByRole('combobox', { name: 'Coding engine' })
   await expect(sel).toHaveValue('')
-  await expect(sel.locator('option')).toHaveText(['Use default', 'Claude Code', 'OpenCode', 'Codex'])
+  await expect(sel.locator('option')).toHaveText(['Use default', 'Claude Code', 'OpenCode', 'Codex', 'Cursor', 'Other agent'])
   await sel.scrollIntoViewIfNeeded()
   await sel.selectOption('opencode')
   await shot(page, 'bot-editor', theme)
