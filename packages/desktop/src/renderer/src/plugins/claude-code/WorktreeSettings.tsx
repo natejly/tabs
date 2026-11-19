@@ -1,6 +1,7 @@
 import type { CodeConfig } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { errText } from '../../api'
+import { api, errText } from '../../api'
+import { schemaPatch } from '../SchemaSettings'
 import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Select, Switch } from '../../ui'
 import { useCodeConfig } from '../coding/hooks'
@@ -60,7 +61,27 @@ export function WorktreeSettings() {
       <SettingRow setting="coding.worktree-cleanup" label="Clean up finished worktrees" desc="Remove a session's worktree once its pull request is merged or closed. Uncommitted or unpushed work is never removed.">
         <Switch checked={config.autoCleanup !== false} label="Clean up finished worktrees" onChange={(v) => void save((c) => ({ ...c, autoCleanup: v }))} />
       </SettingRow>
+      <GlobalSetup />
       {err && <Banner kind="error">{err}</Banner>}
     </section>
+  )
+}
+
+/** Off by default: coding sessions use only the project's own Claude Code setup. Stored as the plugin's `globalSetup` setting. */
+function GlobalSetup() {
+  const [on, setOn] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { void api.settings().then((s) => setOn(s.plugins?.['claude-code']?.globalSetup === true)).catch(() => {}) }, [])
+  const set = async (v: boolean) => {
+    setErr(null)
+    try { const s = await api.patchSettings(schemaPatch('claude-code', 'globalSetup', v)); setOn(s.plugins?.['claude-code']?.globalSetup === true) } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <>
+      <SettingRow setting="coding.global-setup" label="Use my global Claude Code setup" desc="Off: coding sessions use only the project's own Claude Code setup. On: they also load your user-level settings, MCP servers, plugins and CLAUDE.md, and re-apply your user-level permission rules and hooks. Your Claude login works either way.">
+        <Switch checked={on} label="Use my global Claude Code setup" onChange={(v) => void set(v)} />
+      </SettingRow>
+      {err && <Banner kind="error">{err}</Banner>}
+    </>
   )
 }

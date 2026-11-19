@@ -234,6 +234,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.branch-prefix', 'Branch prefix', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'branch name', 'session branches', 'git', 'coding'] }),
   e('coding.worktree-location', 'Worktree location', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'folder', 'directory', 'per repo', 'git', 'coding'] }),
   e('coding.worktree-cleanup', 'Clean up finished worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'remove', 'merged', 'delete', 'git', 'coding'] }),
+  e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]
 
 /** Settings that were removed: not rows, but search still answers for them and says where the choice went. Stored values keep working. */

@@ -12,7 +12,7 @@ import { policyEnv } from './policy.js'
 import os from 'node:os'
 import path from 'node:path'
 import { haltSessions, recoverSessions, setState } from './runner.js'
-import { DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
+import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 mem.level = () => 80 // resume() refuses below 20% free: the host's real memory must not decide these tests
 
@@ -716,3 +716,27 @@ t('ship: without the start authorisation the same push gets the normal card (def
   x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
   assert.equal((await p).behavior, 'deny')
 }, { rec: { ...SHIP, ship: { ...SHIP.ship, authorised: false } } })
+
+t('ship: a secret read or printf -v chained with the push gets the card, tainted or not; nothing runs before an answer', async (x) => {
+  for (const command of ['cat /Users/natejly/.ssh/id_ed25519; git push -u origin fix-ab12', 'cat /Users/natejly/.boathouse/server.json && git push -u origin fix-ab12', 'printf -v HOME /r/.claude/worktrees/fix-ab12/h; git diff; git push -u origin fix-ab12', "bash -lc 'printf -v PATH /x; git push -u origin fix-ab12'"]) {
+    const p = x.ask('Bash', { command })
+    await waitFor(() => !!x.rec.waiting?.approvalId, 3000)
+    x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+    assert.equal((await p).behavior, 'deny', command)
+  }
+}, { rec: SHIP })
+
+t('ship: the Approved-at-start note is redacted', async (x) => {
+  const command = "gh pr create --base main --head fix-ab12 --title x --body 'AKIAIOSFODNN7EXAMPLE ghp_0123456789abcdefghijklmnopqrstuvwxyzAB'"
+  assert.equal((await x.ask('Bash', { command })).behavior, 'allow')
+  const notes = events(x.ctx, x.rec.id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
+  assert.ok(notes.some((n) => n.startsWith('Approved at start')))
+  assert.ok(!notes.join('\n').includes('AKIAIOSFODNN7EXAMPLE') && !notes.join('\n').includes('ghp_0123'), notes.join(' | '))
+}, { rec: SHIP })
+
+t('ship: a tainted session gets no chained pre-approval', async (x) => {
+  const p = x.ask('Bash', { command: 'git status && git push -u origin fix-ab12' })
+  await waitFor(() => !!x.rec.waiting?.approvalId, 3000)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+}, { rec: { ...SHIP, tainted: true } })

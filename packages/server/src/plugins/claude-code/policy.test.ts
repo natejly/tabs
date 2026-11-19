@@ -238,3 +238,12 @@ test('webLeak: bare phone digits (NANP or phone context) and raw plus leak; time
   ]) assert.equal(leak('WebFetch', { url }), false, url)
   assert.equal(leak('WebSearch', { query: 'hotel rooms 2024 under 300' }), false)
 })
+
+test('builtins that assign a dangerous variable ask, like export: printf -v, read, mapfile, declare, local, readonly', () => {
+  for (const c of [`printf -v HOME ${wt}/h && git status`, `printf -v PATH ${wt}/bin; ls`, 'printf -vHOME x', 'printf -v GIT_SSH_COMMAND x', 'printf -v "HOME[0]" x', 'read -r HOME', 'read -r a PATH', 'mapfile PATH', 'readarray -t HOME', 'declare HOME=x', 'declare -g PATH=x', 'typeset GIT_DIR=x', 'local HOME=x', 'readonly PATH=x', 'getopts ab HOME', `export HOME=${wt}/h; git status`]) {
+    assert.equal(classify(bash(c)).r, 'ask', c)
+    assert.equal(localCheck(bash(c)), undefined, `localCheck ${c}`)
+  }
+  for (const c of ['printf "%s" hi', 'printf -v msg hi', 'read -r line', 'declare x=1']) assert.notEqual(classify(bash(c)).r, 'deny', c)
+  assert.equal(classify(bash('printf -v msg hi')).r === 'ask', false)
+})

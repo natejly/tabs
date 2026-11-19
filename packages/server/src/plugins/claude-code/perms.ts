@@ -56,35 +56,63 @@ export function cardDetail(cwd: string, toolName: string, i: Record<string, unkn
 
 const READ = ['Read', 'Glob', 'Grep', 'LS']
 const EDITS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
-/** The steps of a shell command for DISPLAY (card steps, the intent line): quote-aware, heredoc bodies dropped, `2>&1` / `>&2` / `&>f` not read as a `&`. Policy keeps using `segments` (it splits more, which is stricter). */
-export function steps(cmd: string): string[] {
-  // drop here-doc bodies: everything after the line with `<<TAG` up to the line that is TAG
-  const lines = cmd.replace(/\\\n/g, ' ').split('\n'), kept: string[] = []
-  for (let i = 0; i < lines.length; i++) {
-    kept.push(lines[i]!)
-    for (const m of lines[i]!.matchAll(/<<(-?)\s*(?:'([^']+)'|"([^"]+)"|([A-Za-z_]\w*))/g)) {
-      const tag = m[2] ?? m[3] ?? m[4]!
-      let j = i + 1
-      while (j < lines.length && (m[1] ? lines[j]!.trim() : lines[j]) !== tag) j++
-      i = j
-    }
-  }
+/**
+ * The steps of a shell command for DISPLAY: quote-aware, heredoc bodies dropped (only for an UNQUOTED `<<`), `2>&1` / `>&2` / `&>f` not read as a `&`. Policy keeps using `segments` (it splits more, which is stricter).
+ * `complex`: the parser is unsure (an open quote, `$( )`, backticks, `<( )`, a here-doc whose end it cannot find). Then `steps` is the raw command as one step and the intent says "complex command".
+ */
+export function parseSteps(cmd: string): { steps: string[]; complex: boolean } {
+  const s = cmd.replace(/\\\n/g, ' ')
   const out: string[] = []
-  let cur = '', q = ''
+  let cur = '', q = '', complex = false
+  const pend: { tag: string; dash: boolean }[] = []
   const flush = () => { if (cur.trim()) out.push(cur.trim()); cur = '' }
-  const s = kept.join('\n')
   for (let i = 0; i < s.length; i++) {
     const c = s[i]!
-    if (q) { cur += c; if (c === '\\' && q === '"') cur += s[++i] ?? ''; else if (c === q) q = ''; continue }
+    if (q) {
+      cur += c
+      if (q === '"' && c === '\\') cur += s[++i] ?? ''
+      else if (q === '"' && (c === '`' || (c === '$' && s[i + 1] === '('))) complex = true
+      else if (c === q) q = ''
+      continue
+    }
     if (c === '\\') { cur += c + (s[++i] ?? ''); continue }
     if (c === "'" || c === '"') { q = c; cur += c; continue }
+    if (c === '`' || ((c === '$' || c === '<' || c === '>') && s[i + 1] === '(')) complex = true
+    if (c === '<' && s[i + 1] === '<' && s[i + 2] !== '<') { // an unquoted here-doc: remember its tag, drop the body at the next newline
+      let j = i + 2
+      const dash = s[j] === '-'
+      if (dash) j++
+      while (s[j] === ' ' || s[j] === '\t') j++
+      const m = /^(?:'([^'\n]+)'|"([^"\n]+)"|([A-Za-z_]\w*))/.exec(s.slice(j))
+      if (!m) { complex = true; cur += c; continue }
+      pend.push({ tag: m[1] ?? m[2] ?? m[3]!, dash })
+      cur += s.slice(i, j + m[0].length)
+      i = j + m[0].length - 1
+      continue
+    }
+    if (c === '\n') {
+      flush()
+      for (const h of pend.splice(0)) {
+        let k = i + 1, found = false
+        while (k <= s.length) {
+          const e = s.indexOf('\n', k), line = s.slice(k, e < 0 ? s.length : e)
+          if ((h.dash ? line.replace(/^\t+/, '') : line) === h.tag) { found = true; i = e < 0 ? s.length : e; break }
+          if (e < 0) break
+          k = e + 1
+        }
+        if (!found) { complex = true; i = s.length }
+      }
+      continue
+    }
     if (c === '&' && (s[i + 1] === '>' || s[i - 1] === '>' || s[i - 1] === '<')) { cur += c; continue } // a redirect, not a separator
-    if (c === ';' || c === '\n' || c === '|' || c === '&') { flush(); if ((c === '&' || c === '|') && s[i + 1] === c) i++; continue }
+    if (c === ';' || c === '|' || c === '&') { flush(); if ((c === '&' || c === '|') && s[i + 1] === c) i++; continue }
     cur += c
   }
+  if (q || pend.length) complex = true
   flush()
-  return out
+  return complex ? { steps: [cmd.trim()], complex } : { steps: out, complex }
 }
+export const steps = (cmd: string): string[] => parseSteps(cmd).steps
 export const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n|&/).map((x) => x.trim()).filter(Boolean)
 export const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter(Boolean)
 
