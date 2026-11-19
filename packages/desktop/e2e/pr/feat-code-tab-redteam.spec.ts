@@ -74,7 +74,7 @@ test('worker text: no favicon or remote fetch, no markup, bidi marks visible, hu
   expect(r.img).toBe(0)
   // a loopback address in worker text becomes one plain chip that shows what it would open (the query included), and loads nothing
   await expect(tab.locator('.preview-card')).toHaveCount(1)
-  await expect(tab.locator('.preview-card')).toContainText('127.0.0.1:5173/?k=secret')
+  await expect(tab.locator('.preview-card')).toContainText('127.0.0.1:5173?k=secret') // the card's label: host, path, query
   expect(await tab.locator('.preview-card img').count()).toBe(0)
   expect(r.pwn).toBeNull()
   expect(r.sums.join(' ')).toContain('‹U+202E›')
