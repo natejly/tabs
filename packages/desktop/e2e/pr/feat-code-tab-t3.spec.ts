@@ -32,8 +32,9 @@ async function boot(page: any, env: any, o: { empty?: boolean; waiting?: boolean
       { kind: 'tool_use', id: 'b2', name: 'Bash', input: { command: 'pnpm test --filter greeting' } },
       { kind: 'tool_result', toolUseId: 'b2', tail: ' PASS  src/greeting.test.ts\nTests: 1 passed, 1 total', isError: false },
       { kind: 'result', costUsd: 0.42, turns: 1, durationMs: 90000, subtype: 'success' },
-      { kind: 'note', text: o.holder === 'owner' ? 'Owner: also export a farewell helper' : 'Ships as a branch only (nothing is pushed)' },
-      ...(o.holder === 'owner' ? [{ kind: 'text', text: 'Added `farewell` next to `greet`.' }, { kind: 'note', text: 'Owner (queued): and mention it in the README' }] : []),
+      { kind: 'note', text: o.holder === 'owner' ? 'Owner: also export a farewell helper' : 'Ships as a branch only (nothing is pushed)', ...(o.holder === 'owner' ? { from: 'owner' } : {}) },
+      ...(o.holder === 'owner' ? [{ kind: 'note', text: 'Bot: remember to run the linter', from: 'bot', botId: agentId }] : []),
+      ...(o.holder === 'owner' ? [{ kind: 'text', text: 'Added `farewell` next to `greet`.' }, { kind: 'note', text: 'Owner (queued): and mention it in the README', from: 'owner' }] : []),
     ].map((e: any, i: number) => ({ seq: i + 1, at: t(200 - i), ...e }))
     const session = () => ({
       id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Add greeting helper', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-sonnet-4-5', branch: 'cc/add-greeting-helper',
@@ -71,6 +72,8 @@ test('panels: transcript with tool rows, owner messages', async ({ page, env }, 
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   const { tab } = await boot(page, env, { holder: 'owner' })
   await expect(tab.locator('.ct-scroll')).toContainText('Added', { timeout: 15_000 })
+  await expect(tab.locator('.ct-bubble')).toHaveCount(2) // the owner's two sends
+  await expect(tab.locator('.ct-botsent')).toContainText('Throwaway sent') // a Bot's send is its own row, not a bubble
   await page.waitForTimeout(600)
   await shot(page, 'tab-driving', info)
 })
