@@ -68,8 +68,19 @@ export function patchCalls(cwd: string, p: Params, item?: Item): GateCall[] {
 /** `mcpServer/elicitation/request` is how Codex asks before an MCP tool call: gated like Claude's `mcp__server__tool`, which is never auto-allowed. */
 export function mcpCall(p: Params): GateCall {
   const meta = (p._meta && typeof p._meta === 'object' ? p._meta : {}) as Params
-  const tool = str(meta.tool_title) || str(meta.tool_name) || 'tool'
+  const tool = str(meta.tool_title) || str(meta.tool_name) || /run tool "([^"]{1,80})"/.exec(str(p.message))?.[1] || 'tool' // Codex 0.164 sends neither in `_meta`; the question names the tool (verified live)
   return { toolName: `mcp__${str(p.serverName) || 'server'}__${tool}`, input: { message: str(p.message), ...(meta.tool_params ? { params: meta.tool_params } : {}) } }
+}
+
+/**
+ * The MCP tool approval Codex asks as a question (`item/tool/requestUserInput`, id `mcp_tool_call_approval…`): gated exactly like the elicitation form above. The call
+ * is the announced `mcpToolCall` item (server, tool, arguments); without it the question's own words name the tool, and the server is unknown, which is never auto-allowed.
+ */
+export function mcpApprovalCall(p: Params, q: { question?: string }, item?: Item): GateCall {
+  const text = str(q.question)
+  const tool = str(item?.tool) || /run tool "([^"]{1,80})"/.exec(text)?.[1] || 'tool'
+  const input: Record<string, unknown> = item?.arguments && typeof item.arguments === 'object' ? { ...(item.arguments as Record<string, unknown>) } : {}
+  return { toolName: `mcp__${str(item?.server) || 'server'}__${tool}`, input: { message: text.slice(0, 300), ...(Object.keys(input).length ? { params: input } : {}) } }
 }
 
 /** A tool_use as the runner reads it, from a started Codex item; undefined for items that are not tool calls. */
