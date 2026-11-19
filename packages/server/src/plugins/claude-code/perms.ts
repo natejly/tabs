@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import type { CodePermissions, CodeRepo, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { real } from './realpath.js'
 import { parse } from '../../destructive.js'
 import { forceOrReset } from '../../gateapi.js'
 import { redactSecrets } from '../../redact.js'
@@ -134,10 +135,7 @@ export function dangerous(toolName: string, input: Record<string, unknown>): boo
  */
 export const outsideSandbox = (input: Record<string, unknown>): 'asked' | 'unverified' | undefined => (input._outsideSandbox === 'asked' || input._outsideSandbox === 'unverified' ? input._outsideSandbox : undefined)
 
-/** realpath, resolving only the part that exists (a file about to be created still lives under its real parent). */
-export const real = (p: string): string => {
-  try { return fs.realpathSync(p) } catch { const d = path.dirname(p); return d === p ? p : path.join(real(d), path.basename(p)) }
-}
+export { real } from './realpath.js'
 export const inside = (cwd: string, p: string): boolean => {
   const c = real(path.resolve(cwd)), r = real(path.resolve(cwd, p))
   return r === c || r.startsWith(c + path.sep)
