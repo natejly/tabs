@@ -206,11 +206,6 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) openWebTab(tab.botId, e.url)
   }), [tab.botId])
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
-  // Shortcuts the page swallowed (main forwards them) are replayed as ordinary keydowns, so ⌘T, ⌘W and the tab keys work with the page focused.
-  useEffect(() => focused ? window.desktop.web?.onKey((k) => {
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k.key, code: k.code, shiftKey: k.shift, metaKey: k.meta, ctrlKey: k.control, bubbles: true, cancelable: true }))
-  }) : undefined, [focused])
-
   const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
   const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('clearSelection') } catch { /* gone */ } }
   useEffect(() => {

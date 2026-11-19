@@ -59,7 +59,7 @@ test('page gets clicks and keys; a later address Enter still navigates', async (
     await page.keyboard.type('alice')
     await page.keyboard.press('Enter') // goes to the page, which submits its form
     await expect.poll(() => seen.some((u) => u.startsWith('/done?u=alice'))).toBe(true)
-    // Playwright's keyboard goes to the host document, not the focused page. Main forwards the browser-chrome keys the page swallowed as 'web:key' (main/web.ts, forwardsToApp is unit-tested): send that message
+    // Playwright's keyboard goes to the host document, not the focused page. Main forwards the browser-chrome keys the page swallowed as 'web:key' (main/web.ts, forwardsKey is unit-tested): send that message
     await env.app.evaluate(({ webContents }) => { const host = webContents.getAllWebContents().find((w) => w.getType() === 'window' && /index\.html|localhost|file:/.test(w.getURL()) && !w.getURL().includes('quick'))!; host.send('web:key', { key: 'l', code: 'KeyL', shift: false, meta: process.platform === 'darwin', control: process.platform !== 'darwin' }) }) // an app shortcut still reaches the toolbar
     await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)').getByTestId('omnibox').getByRole('textbox')).toBeFocused() // ⌘L: the address pill
     await gotoUrl(page, base + '/done2') // after titles arrived: used to be queued forever
