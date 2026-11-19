@@ -65,6 +65,7 @@ export type Row =
   | ToolRow
   | PlanRow
   | { kind: 'owner'; seq: number; text: string; queued: boolean; attachments?: CodeAttachmentRef[] }
+  | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[] }
   | { kind: 'note'; seq: number; text: string }
   | { kind: 'turn'; seq: number; text: string }
@@ -116,7 +117,8 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
       case 'note': {
         // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
         const m = /^(?:Owner|Bot|Relay)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
-        if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
+        if (e.from === 'imported') rows.push({ kind: 'imported', seq: e.seq, text: e.text }) // a line from the native CLI's own history: shown as that, never as something the owner sent here
+        else if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break

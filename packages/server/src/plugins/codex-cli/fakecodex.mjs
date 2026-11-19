@@ -118,9 +118,10 @@ async function handle(m) {
     case 'account/login/cancel': return reply({})
     case 'mcpServerStatus/list': return process.env.FAKE_CODEX_MCP_FAIL ? send({ id: m.id, error: { code: -32603, message: 'status failed' } }) : reply({ data: (process.env.FAKE_CODEX_MCP ?? 'node_repl,docs').split(',').filter(Boolean).map((name) => ({ name })), nextCursor: null })
     case 'model/list': return reply({ data: [{ id: 'fake-codex-1', model: 'fake-codex-1', displayName: 'Fake Codex 1', hidden: false, isDefault: true }], nextCursor: null })
-    case 'thread/start': case 'thread/resume':
+    case 'thread/start': case 'thread/resume': case 'thread/fork':
       if (badMcp && p.config?.mcp_servers?.[badMcp]) { const n = badMcp; badMcp = undefined; log({ rejected: n }); return send({ id: m.id, error: { code: -32600, message: `failed to load configuration: invalid transport\nin \`mcp_servers.${n}\`\n` } }) }
-      thread = m.method === 'thread/resume' ? p.threadId : `thr-${Date.now().toString(36)}`
+      if (m.method !== 'thread/start' && p.threadId === 'thr-gone') return send({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id thr-gone' } }) // a thread Codex no longer has
+      thread = m.method === 'thread/resume' ? p.threadId : `thr-${m.method === 'thread/fork' ? 'fork-' : ''}${Date.now().toString(36)}`
       cwd = p.cwd ?? cwd
       rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
       log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, model: p.model, cwd, rawEvents: rawOn, config: p.config, disabled, tmpdir: process.env.TMPDIR } })

@@ -236,3 +236,32 @@ test('transcript: a plan nobody waits on stays, marked not answered', async ({ p
   await expect(plan.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0)
   await shot(page, 'plan-unanswered', info)
 })
+
+// feat/code-notify-keys: ⌘⇧A focuses the card itself, never a button inside it, so a bare Enter or Space answers nothing.
+const focusAsk = async (page: any, tab: any) => { await tab.getByRole('button', { name: 'Keyboard shortcuts' }).focus(); await page.keyboard.press('ControlOrMeta+Shift+KeyA') }
+test('keys: ⌘⇧A on a plan focuses the card; Enter and Space leave it pending; ⌘↵ on the card accepts', async ({ page, env }, info) => {
+  test.setTimeout(90_000); info.annotations.push(NOISE)
+  const { tab } = await boot(page, env, { ask: 'shortplan', holder: 'bot' })
+  const plan = tab.getByTestId('ct-plan')
+  await expect(plan).toBeVisible({ timeout: 15_000 })
+  await focusAsk(page, tab)
+  await expect(plan).toBeFocused()
+  await page.keyboard.press('Enter'); await page.keyboard.press('Space')
+  await page.waitForTimeout(800)
+  expect(await posts(page)).toEqual([])
+  await expect(plan.getByRole('button', { name: 'Accept', exact: true })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect.poll(() => posts(page)).toHaveLength(1)
+  expect((await posts(page))[0].body.decision).toBe('accept')
+})
+test('keys: ⌘⇧A on a question focuses the card; Enter and Space answer nothing', async ({ page, env }, info) => {
+  test.setTimeout(90_000); info.annotations.push(NOISE)
+  const { tab } = await boot(page, env, { ask: 'question', holder: 'bot' })
+  const q = tab.getByTestId('ct-question')
+  await expect(q).toBeVisible({ timeout: 15_000 })
+  await focusAsk(page, tab)
+  await expect(q).toBeFocused()
+  await page.keyboard.press('Enter'); await page.keyboard.press('Space')
+  await page.waitForTimeout(800)
+  expect(await posts(page)).toEqual([])
+})
