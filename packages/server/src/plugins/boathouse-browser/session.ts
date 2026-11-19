@@ -176,12 +176,14 @@ export const sidOf = async (s: Session, targetId: string): Promise<string> => {
 }
 export interface TargetInfo { targetId: string; type: string; title?: string; url?: string; /** The owner's own tab, handed to this Bot (desktop main sets it). */ owner?: boolean }
 export const pages = async (s: Session): Promise<TargetInfo[]> => ((await s.cdp.send('Target.getTargets')) as { targetInfos?: TargetInfo[] }).targetInfos?.filter((t) => t.type === 'page') ?? []
-const keeping = new AsyncLocalStorage<true>()
+const keepingStore = new AsyncLocalStorage<true>()
+/** Inside keepingCurrent: nothing may move the Bot's active tab (tool.ts's tab_new checks this too). */
+export const keeping = (): boolean => !!keepingStore.getStore()
 /** Run `f` so no tabOf inside it (prepare, run, snapshot) moves the Bot's active tab: a coding session's calls use the Bot's browser but not its current tab. */
-export const keepingCurrent = <T>(f: () => Promise<T>): Promise<T> => keeping.run(true, f)
+export const keepingCurrent = <T>(f: () => Promise<T>): Promise<T> => keepingStore.run(true, f)
 /** The tab acted on: the asked one, else the last one used, else the first. `keepCurrent` (or running inside keepingCurrent) leaves `s.current` alone. */
 export async function tabOf(s: Session, tabId?: string, o: { keepCurrent?: boolean } = {}): Promise<TargetInfo> {
-  const keep = o.keepCurrent || !!keeping.getStore()
+  const keep = o.keepCurrent || keeping()
   const all = await pages(s)
   const t = (tabId ? all.find((x) => x.targetId === tabId) : undefined) ?? all.find((x) => x.targetId === s.current) ?? all[0]
   if (!t && !tabId) { // a tab opens when the Bot first needs one (in the owner's window, or the hidden browser), never an empty one up front

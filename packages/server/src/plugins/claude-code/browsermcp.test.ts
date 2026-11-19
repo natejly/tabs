@@ -436,7 +436,7 @@ test('6: an expired or withdrawn card is not a decline; an owner reply in the Bo
     assert.equal(x.pending().length, 1)
     // Stop withdraws the card and the call comes back cancelled, not declined
     await stop(x.ctx, x.ids[0]!)
-    errs(await p, /cancelled/i)
+    errs(await p, /session was stopped.*withdrawn/i); assert.doesNotMatch((await p).text, /declined/)
     await waitFor(() => x.pending().length === 0)
   } finally { await x.done() }
 })
@@ -485,4 +485,69 @@ test('prompts.ask: the early allow fails closed: no host (never started, closed,
   try { closeBrowserMcp(closed.ctx, closed.ids[0]!); await settle(closed, ask(closed, 0)) } finally { await closed.done() }
   const other = await rig(2, { recs: [{}, { source: 'agent', parent: { agentId: 'outside:t', name: 'o' }, taintSources: ['outside-agent'] }] })
   try { assert.ok(other.raw(0) && !other.raw(1)); await settle(other, ask(other, 1)) } finally { await other.done() }
+})
+
+// ---- second review round ----
+
+test('A: a session tab_new does not move the Bot\'s active tab for the length of the page load, and a Bot switch mid-load survives', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    x.tabs.set('t2', { targetId: 't2', type: 'page', title: 'Bot two', url: OK + 'two' })
+    const s = B.browsersOf(x.ctx).sessions.get(x.bot.id)!
+    const orig = s.cdp.send.bind(s.cdp)
+    s.cdp.send = (async (m: string, p: any, sid?: string) => { const r = await orig(m, p, sid); if (m === 'Page.navigate' && String(p?.url).includes('slow')) await new Promise((z) => setTimeout(z, 400)); return r }) as typeof s.cdp.send
+    const q = x.call(c, { action: 'navigate', url: OK + 'slow' }) // converts to tab_new: the page loads slowly
+    await waitFor(() => x.log.some((l) => l.includes('Target.createTarget')))
+    await new Promise((z) => setTimeout(z, 100))
+    assert.equal(cur(x), 't1', 'mid-load the Bot still acts on its own tab')
+    s.current = 't2' // the Bot's own tab_switch lands mid-load
+    assert.equal((await q).isError, false)
+    assert.equal(cur(x), 't2', 'nothing undid it')
+  } finally { await x.done() }
+})
+
+test('B: a failed tab lookup or the 6-tab cap refuses tab_new and closes nothing', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    assert.equal((await x.call(c, { action: 'navigate', url: OK })).isError, false)
+    for (const id of ['t2', 't3', 't4', 't5']) x.tabs.set(id, { targetId: id, type: 'page', title: 'Bot ' + id, url: OK + id }) // t1, the session's tab and these: six
+    const keep = [...x.tabs.keys()].join(',')
+    errs(await x.call(c, { action: 'tab_new', url: OK + 'more' }), /already has 6 tabs/)
+    assert.equal([...x.tabs.keys()].join(','), keep)
+    x.setFail()
+    errs(await x.call(c, { action: 'tab_new', url: OK + 'more' }), /could not list its tabs/)
+    assert.equal([...x.tabs.keys()].join(','), keep, 'no Bot tab was closed')
+    assert.ok(!x.log.some((l) => l.startsWith('Target.closeTarget')))
+    // below the cap it opens and records its own tab by the id it returned
+    x.tabs.delete('t5'); x.tabs.delete('t4')
+    assert.equal((await x.call(c, { action: 'tab_new', url: OK + 'more' })).isError, false)
+  } finally { await x.done() }
+})
+
+test('C: a site approved in one session turn asks again in the next', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    const ask = async (): Promise<void> => { const p = x.call(c, { action: 'navigate', url: NEW }); await waitFor(() => x.pending().length === 1); allow(x); assert.equal((await p).isError, false) }
+    await ask()
+    const asked = x.gated.length
+    assert.equal((await x.call(c, { action: 'navigate', url: NEW })).isError, false)
+    assert.equal(x.gated.length, asked, 'same turn: the grant covers it')
+    liveRec(x.ctx, x.ids[0]!)!.turnId = 'turn-2' // what beginTurn does for each prompt or resume
+    await ask() // the same act cards again
+    assert.equal(x.gated.length, asked + 1)
+  } finally { await x.done() }
+})
+
+test('D: a Stop all while the card waits reads as stopped, not as the owner declining', async () => {
+  const x = await rig()
+  try {
+    const c = await x.client(0)
+    const p = x.call(c, { action: 'navigate', url: NEW })
+    await waitFor(() => x.pending().length === 1)
+    x.ctx.settings.setHalted(true)
+    try { x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); const r = await p; errs(r, /stopped/i); assert.doesNotMatch(r.text, /declined/) } finally { x.ctx.settings.setHalted(false) }
+  } finally { await x.done() }
 })
