@@ -1478,11 +1478,9 @@ export interface SseChannelMap {
   threads: { agentId: string; threads: ThreadInfo[] }
   /** The whole Settings blob after any write (any client or endpoint); replaces polling. Same readers as GET /api/settings. */
   settings: Settings
-  /** A coding session's holder changed (codeSession.ts). Refetch or merge `control`. */
-  codecontrol: CodeControlChanged
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings', 'codecontrol']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -2448,7 +2446,6 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
-import type { CodeControl, CodeControlChanged } from './codeSession.js'
 export interface CodeSession {
   id: string
   agentId: string
@@ -2463,8 +2460,10 @@ export interface CodeSession {
   origin?: 'user' | 'agent'
   /** The engine that runs it. Missing = 'claude-code' (every record from before OpenCode). */
   engine?: CodeEngineId
-  /** Who may drive it (codeSession.ts). Missing = the starting Bot; read through controlOf. */
-  control?: CodeControl
+  /** Participant Bots (codeSession.ts codeBotsOf): missing = just the starting Bot; `[]` = an owner-started session no Bot has joined. */
+  bots?: string[]
+  /** Deprecated (co-input): the old who-drives field. Never read or written; old stored records may still carry it. */
+  control?: unknown
   /** From the SDK init message (OpenCode: its session id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState

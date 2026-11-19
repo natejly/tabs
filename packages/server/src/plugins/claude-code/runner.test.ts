@@ -326,6 +326,40 @@ t('a queued (next) steer is not sent into the running turn: it goes out as a pla
   assert.deepEqual(x.reports, [], 'no finished report while a queued message is about to run')
 })
 
+const gateBoth = new Gate()
+t('co-input: messages queued by the owner and the Bot while a turn runs go out in the order sent, as one plain message after the turn, each logged with who sent it', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateBoth.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  const before = x.fakes[0]!.pushed.length
+  await steer(x.ctx, id, 'owner one', 'next')
+  await steer(x.ctx, id, 'bot one', 'next', undefined, undefined, { from: 'bot', botId: x.agentId })
+  await steer(x.ctx, id, 'owner two', 'next')
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(x.fakes[0]!.pushed.length, before, 'held by Boathouse while the tool ran')
+  gateBoth.open()
+  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
+  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /owner one\n\nbot one\n\nowner two$/)
+  const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /\(queued\)/.test(e.text)) as { text: string; from?: string; botId?: string }[]
+  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Owner (queued): owner one', 'owner', undefined], ['Bot (queued): bot one', 'bot', x.agentId], ['Owner (queued): owner two', 'owner', undefined]])
+})
+
+t('co-input: steers from both sides interleave in order and each interrupts; only the owner counts as owner input', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await idle(x, id)
+  const p = x.fakes[0]!.pushed
+  const n0 = p.length
+  await steer(x.ctx, id, 'owner left') // idle: starts the turn
+  assert.equal(x.get(id).ownerInputAt, x.h.now, 'the owner message is recorded')
+  x.h.now += 1000
+  await steer(x.ctx, id, 'bot right', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
+  assert.equal(x.get(id).ownerInputAt, x.h.now - 1000, 'a Bot message does not move the owner clock')
+  await steer(x.ctx, id, 'owner up')
+  await steer(x.ctx, id, 'bot down', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
+  assert.deepEqual(p.slice(n0).map((m) => [m.priority, String(m.message.content).replace(/^[\s\S]*\n\n/, '')]), [['now', 'owner left'], ['now', 'bot right'], ['now', 'owner up'], ['now', 'bot down']])
+  const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot): /.test(e.text)) as { text: string; from?: string }[]
+  assert.deepEqual(notes.map((n) => [n.text, n.from]), [['Owner: owner left', 'owner'], ['Bot: bot right', 'bot'], ['Owner: owner up', 'owner'], ['Bot: bot down', 'bot']])
+})
+
 t('a queued (next) message to an IDLE session starts a turn at once; nothing is held when no turn is running', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'user' })
   await idle(x, id)
@@ -357,13 +391,22 @@ t('a session that ends with messages still queued says so (they are not silently
 })
 
 const gateO = new Gate()
-t('an owner who took over an agent-started session keeps it open between turns', [[init(), { wait: gateO.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+t('an agent-started session stays open between turns while the owner sent it input in the last 10 minutes, and closes again after', [[init(), { wait: gateO.promise }, done(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'agent' })
-  liveRec(x.ctx, id)!.control = { holder: 'owner', since: 1 }
+  liveRec(x.ctx, id)!.ownerInputAt = x.h.now
   gateO.open() // the turn ends now
   await idle(x, id)
   assert.equal(x.get(id).live, true)
   assert.equal(x.get(id).state, 'idle')
+})
+
+const gateOld = new Gate()
+t('an agent-started session closes at the end of a turn when the owner last typed more than 10 minutes ago', [[init(), { wait: gateOld.promise }, done()]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  liveRec(x.ctx, id)!.ownerInputAt = x.h.now - 11 * 60_000
+  gateOld.open()
+  await waitFor(() => x.reports.length === 1)
+  assert.match(x.reports[0]!.what, /^finished and was closed/)
 })
 
 t('the logged message says who sent it: the owner by default, a Bot or the system relay only when they did', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
@@ -1443,7 +1486,7 @@ t('steer now during a tool: the CLI abort result is not the end of the turn; the
 ]], async (x) => {
   const id = await x.start({ origin: 'agent' })
   await waitFor(() => x.get(id).step === 'Running sleep 30')
-  await steer(x.ctx, id, 'also add a comment') // default priority: now
+  await steer(x.ctx, id, 'also add a comment', 'now', undefined, undefined, { from: 'bot', botId: x.agentId }) // a Bot steer (an owner steer would keep the session open, see the co-input tests)
   steerGate.a.open()
   await waitFor(() => x.kinds(id).includes('result'))
   assert.equal(x.get(id).live, true, 'not closed')
@@ -1464,7 +1507,7 @@ t('steer now: an abort result with nothing after it still ends the turn once the
   try {
     const id = await x.start({ origin: 'agent' })
     await waitFor(() => x.get(id).step === 'Running sleep 30')
-    await steer(x.ctx, id, 'x')
+    await steer(x.ctx, id, 'x', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
     graceGate.open()
     await waitFor(() => x.reports.length === 1)
     assert.match(x.reports[0]!.what, /^finished and was closed/)

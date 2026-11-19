@@ -26,7 +26,7 @@ import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { clashOf, ownerHolds, releaseOnEnd, reserve } from './control.js'
+import { clashOf, ownerActive, reserve } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
@@ -420,7 +420,8 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
     const kind = /^failed/.test(what) ? 'failed' : /^was interrupted/.test(what) ? 'was interrupted by a server restart' : 'ended'
     const note = `${engineLabel(s)} session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
     pushEnded(ctx, s, what)
-    postInstead(ctx, s.agentId, noticeText(ctx, s, what), note)
+    const text = noticeText(ctx, s, what)
+    for (const b of new Set([s.agentId, ...(s.bots ?? [])])) postInstead(ctx, b, text, note) // the home chat and every Bot the owner handed it to
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
 }
 
@@ -518,7 +519,7 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   delete s.step
   delete l.toolSince
   l.idleAt = clock.now()
-  if (originOf(s) === 'agent' && !ownerHolds(s) && !s.error && !l.queuedNext?.length) { // an owner who took the session over is talking to it: it stays open between their messages
+  if (originOf(s) === 'agent' && !ownerActive(s) && !s.error && !l.queuedNext?.length) { // an owner who is talking to it (input in the last 10 min) keeps it open between their messages
     finish(ctx, l, 'idle', undefined, oneLine(s.lastText), () => env.report(ctx, s, 'finished and was closed; code message continues it'))
     return shut(l)
   }
@@ -559,7 +560,6 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   denyWaiting(ctx, s)
   delete s.step
   if (l.queuedNext?.length) note(ctx, s, `${l.queuedNext.length} queued message${l.queuedNext.length === 1 ? '' : 's'} not delivered: the session ended first`)
-  if (state === 'stopped' || state === 'failed') releaseOnEnd(ctx, s, state) // the hold ends with the session
   if (state === 'failed' && error) {
     s.error = error
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
@@ -664,9 +664,10 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   live.activeAt = clock.now()
   livesOf(ctx).set(s.id, live)
   termRegister(ctx, {
-    id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id), canWrite: () => ownerHolds(s),
+    id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
     seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
-    ...(live.pty ? { write: (d: string) => live.pty!.write(d), resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
+    // the owner typing into the pty counts as input for a Bot's stop card (the route is owner-only)
+    ...(live.pty ? { write: (d: string) => { s.ownerInputAt = clock.now(); live.pty!.write(d) }, resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })
   s.live = true
   if (withContract) s.contractSent = true
@@ -865,7 +866,7 @@ export const defaultBranch = (title: string, prefix = ''): string => {
 }
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[] }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
@@ -901,10 +902,10 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
+    id: uid(), agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), repoId: repo.id, cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
-  const why = clashOf(ctx, o.agentId, cwd, o.resume) // no await between this check, the claim and the record being stored
+  const why = clashOf(ctx, cwd, o.resume) // no await between this check, the claim and the record being stored
   if (why) throw new HttpError(409, `Not started: ${why}.`)
   const release = reserve(cwd)
   try { await startSession(ctx, rec) } finally { release() }
@@ -929,6 +930,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running; resume it first')
+  if (by.from === 'owner' && text.trim()) s.ownerInputAt = clock.now() // a Bot's stop inside 10 minutes of this needs a card (control.ts)
   if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
   if (!text.trim()) {
     if (size) return
@@ -959,11 +961,11 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
 }
 
-/** The owner types into a session they hold (POST /sessions/:id/send). `steer` interrupts the running turn; otherwise it queues behind it. A session whose process closed is resumed with the text. 409 unless the owner holds it. */
+/** The owner types into a session (POST /sessions/:id/send), any time: the starting Bot may be sending too. `steer` interrupts the running turn; otherwise it queues behind it, after whatever either side already queued. A session whose process closed is resumed with the text. */
 export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean): Promise<{ queued: boolean }> {
   const s = need(ctx, id)
-  if (!ownerHolds(s)) throw new HttpError(409, `The owner does not hold "${s.title}". Take control first.`)
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+  s.ownerInputAt = clock.now()
   if (!livesOf(ctx).has(id)) {
     const r = await resume(ctx, id, text)
     if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Send again once memory is free.`)
@@ -996,7 +998,6 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   if (!l) {
     if (s.state !== 'queued') return
     s.endedAt = clock.now()
-    releaseOnEnd(ctx, s, 'stopped')
     setState(ctx, s, 'stopped')
     return void measure(ctx, s, true)
   }
