@@ -10,7 +10,9 @@ import * as B from '../boathouse-browser/session.js'
 import { controlFor, ownerInput, take } from '../boathouse-browser/control.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { relayOf } from '../boathouse-browser/relay.js'
-import { ALLOWED, closeBrowserMcp, isLoopbackOrigin, MCP_TOOL, strictCard, writeMcpConfig } from './browsermcp.js'
+import '../cursor-engine/index.js' // registers the engines the next test asks about
+import '../opencode/index.js'
+import { ALLOWED, closeBrowserMcp, ensureBrowserMcp, sdkServers, isLoopbackOrigin, MCP_TOOL, strictCard, writeMcpConfig } from './browsermcp.js'
 import { claudeArgs } from './interactive.js'
 import { Gate, init, installFake, newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
@@ -139,6 +141,34 @@ test('auth: no bearer, a wrong bearer, another session\'s bearer and a call afte
     assert.equal(after.isError, true)
     assert.notEqual(await post(a.url, a.headers.Authorization), 200)
     assert.ok(!x.log.some((l) => l.startsWith('Page.navigate')), 'nothing ran after the session ended')
+  } finally { await x.done() }
+})
+
+test('resume: a stopped session\'s resume gets a new host and bearer; the old bearer presented to the new host is refused (every engine reads these per start)', async () => {
+  const x = await rig(1)
+  try {
+    const old = x.server(0)!
+    await stop(x.ctx, x.ids[0]!)
+    await waitFor(() => !liveRec(x.ctx, x.ids[0]!))
+    await resume(x.ctx, x.ids[0]!, 'again', undefined, undefined, { from: 'owner' })
+    const now = x.server(1)!
+    assert.notEqual(now.headers.Authorization, old.headers.Authorization)
+    const post = (url: string, auth: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: auth }, body: '{}' }).then((r) => r.status, () => 0)
+    assert.equal(await post(now.url, old.headers.Authorization!), 401, 'the old bearer does not open the new host')
+    assert.notEqual(await post(now.url, now.headers.Authorization!), 401)
+  } finally { await x.done() }
+})
+
+test('engines: a Cursor session gets no host and no server (not wired: a live run must prove the MCP hooks first); a wired engine on the same Bot does', async () => {
+  const x = await rig(0)
+  try {
+    const cursor = newRec(x.bot.id, x.root, { origin: 'user', engine: 'cursor' as never })
+    await ensureBrowserMcp(x.ctx, cursor)
+    assert.deepEqual(sdkServers(x.ctx, cursor.id), {}, 'no server for Cursor')
+    const oc = newRec(x.bot.id, x.root, { origin: 'user', engine: 'opencode' as never })
+    await ensureBrowserMcp(x.ctx, oc)
+    assert.deepEqual(Object.keys(sdkServers(x.ctx, oc.id).mcpServers ?? {}), ['boathouse'], 'the control: a wired engine has one')
+    closeBrowserMcp(x.ctx, oc.id)
   } finally { await x.done() }
 })
 
@@ -886,18 +916,3 @@ test('B3: a preview tab the session did not open, and one whose port was not gra
   } finally { await x.done() }
 })
 
-test('B3: after a session is stopped and resumed, the OLD bearer presented to the NEW host is refused', async () => {
-  const x = await rig(1, { runs: 2 })
-  try {
-    const old = x.server(0)!
-    await stop(x.ctx, x.ids[0]!)
-    await waitFor(() => !liveRec(x.ctx, x.ids[0]!))
-    await resume(x.ctx, x.ids[0]!)
-    await waitFor(() => !!x.server(1))
-    const fresh = x.server(1)!
-    assert.notEqual(fresh.url, old.url, 'the resumed session has a host of its own')
-    const post = (url: string, auth: string) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: auth }, body: '{}' }).then((r) => r.status, () => 0)
-    assert.equal(await post(fresh.url, old.headers.Authorization!), 401, 'the old bearer does not open the new host')
-    assert.notEqual(await post(fresh.url, fresh.headers.Authorization!), 401, 'the new bearer does')
-  } finally { await x.done() }
-})
