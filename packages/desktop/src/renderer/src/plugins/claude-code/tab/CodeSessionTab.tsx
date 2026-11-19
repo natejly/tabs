@@ -18,6 +18,7 @@ import { tabApi } from './api'
 import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import './GitActions'
+import { Pages } from './Pages'
 import { Participants } from './Participants'
 import { headerActions, secondaryViews } from './index'
 import { codeKey, stepSession, type CodeKey } from './keys'
@@ -68,7 +69,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const { agents, openHref, selectedId, offline, devMode } = useApp()
   const [gone, setGone] = useState(false)
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
-  const run = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
+  const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const front = shownIds(useStage()).includes(tab.id)
@@ -168,6 +169,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     void codeApi.checkpoints(id).then((r) => { if (!off) setCkpts(new Set(r.turns.map((t) => t.turn))) }).catch(() => { if (!off) setCkpts(new Set()) })
     return () => { off = true }
   }, [id, s?.turns, lastState, !!s?.continuedFrom]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The pages chip follows the session's browser: a finished browser tool call (tab opened or closed) re-reads the session, which carries the page list.
+  const browserDone = (() => { const ids = new Set(events.filter((e) => e.kind === 'tool_use' && e.name.endsWith('boathouse_browser')).map((e) => (e as { id: string }).id)); return events.filter((e) => e.kind === 'tool_result' && ids.has(e.toolUseId)).length })()
+  useEffect(() => { if (browserDone && live) void run.reload() }, [browserDone]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
   const hint = s ? `${engineLabel(s)} · ${s.scratch ? 'scratch folder, no project' : s.repoId}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
   const title = s?.title
@@ -217,6 +221,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <strong className="ct-title truncate" title={s.title}>{s.title}</strong>
           <Chip tone={chip.tone}>{chip.label}</Chip>
+          {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           {s.step && phase === 'running' && s.step !== 'Starting' && <span className="hint truncate">{s.step}</span>}
           <span className="grow" />
           <span className="ct-cost tnum" title="Cost so far">{usd(s.costUsd)}</span>
