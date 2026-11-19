@@ -5,6 +5,10 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
+import { goalFromCodex, goalOf } from '../claude-code/goal.js'
+import { save } from '../claude-code/runner.js'
+import { toCodexInput } from '../claude-code/attachmap.js'
+import { profileEnv } from '../claude-code/profiles.js'
 import { config, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
@@ -28,7 +32,6 @@ export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended ch
 
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 const promptText = (m: SDKUserMessage): string => text(m.message.content)
-const input = (t: string) => [{ type: 'text', text: t, text_elements: [] }]
 
 /** A turn failure in plain words; an auth failure also says how to sign in. */
 export function failure(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
@@ -60,6 +63,9 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let rpc: Rpc | undefined
   let tid = ''
   let turnId = ''
+  /** Turns that have completed. A `turn/start` reply can arrive in the same chunk as that turn's own `turn/completed`, so a reply id is only taken while its turn is still open (else `turnId` would stay set for a turn that is over, and nothing would ever end the next wait). */
+  const finished = new Set<string>()
+  const open = (id: string | undefined): void => { if (id && !finished.has(id)) turnId = id }
   let closed = false
   let turnAt = Date.now()
   let lastText = ''
@@ -156,7 +162,15 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     }
     if (d.threadId && d.threadId !== tid) return // another thread (a sub-agent): not ours to show
     switch (method) {
-      case 'turn/started': turnAt = Date.now(); turnId = d.turn?.id ?? turnId; interrupting = false; break
+      case 'thread/goal/updated': { // Codex's own report: the pin follows it, and a finished goal unpins
+        const g = d.goal as { objective?: string; status?: string } | undefined
+        const next = goalFromCodex(rec.goal, g)
+        if (next) rec.goal = next; else if (g?.status === 'complete') delete rec.goal
+        save(ctx, rec, true)
+        break
+      }
+      case 'thread/goal/cleared': delete rec.goal; save(ctx, rec, true); break
+      case 'turn/started': turnAt = Date.now(); open(d.turn?.id); interrupting = false; break
       case 'item/started': {
         const it = d.item as Record<string, any>
         items.set(it.id, it)
@@ -195,6 +209,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'error': if (d.willRetry) options.stderr?.(`Codex: ${d.error?.message ?? 'error'}; retrying\n`); break
       case 'turn/completed': {
         const t = d.turn ?? {}
+        if (d.turn?.id) finished.add(d.turn.id)
         turnId = ''
         if (t.status === 'failed') result({ subtype: 'error_during_execution', error: failure(t.error) })
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
@@ -211,7 +226,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
     fs.rmSync(tmp, { recursive: true, force: true })
     fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
-    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp })
+    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
     rec.pid = server.pid
     if (closed) return void server.kill() // Stop came while it was starting: teardown ran before there was a server to kill
     void server.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`)) })
@@ -258,11 +273,22 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return
-      const body = input(promptText(m))
+      const g = goalOf(m) // marked by the owner's goal route, never read from the words
+      if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
+      const body = toCodexInput(m.message.content)
       // A message while a turn runs steers it; otherwise it starts the next turn.
       if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', { threadId: tid, input: body }))
-      else turnId = (await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: body })).turn.id
+      else open((await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: body })).turn.id)
     }
+  }
+
+  /** Codex's own thread goal (app-server `thread/goal/*`, codex 0.164). Setting it also starts the work when Codex has not; the runner is waiting for a turn to end, so a clear (which runs none) ends one itself. */
+  async function goal(text: string | null): Promise<void> {
+    if (!rpc || !tid) return
+    if (text === null) { await rpc.request('thread/goal/clear', { threadId: tid, origin: 'user' }).catch(() => undefined); return result({ subtype: 'success', empty: true }) }
+    try { await rpc.request('thread/goal/set', { threadId: tid, objective: text, status: 'active', origin: 'user' }) } catch (e) { result({ subtype: 'success', empty: true }); throw e }
+    if (turnId) return
+    try { open((await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: toCodexInput(`Work toward this goal: ${text}`) })).turn.id) } catch { if (!turnId) result({ subtype: 'success', empty: true }) }
   }
 
   async function interrupt(): Promise<void> {

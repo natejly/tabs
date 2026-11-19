@@ -19,7 +19,9 @@ const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_cod
 /** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
 /** lastText is kept to 16 KB for the Bot (code_status); the UI keeps its 2 KB. */
-export const pub = ({ cardId: _c, stderrTail: _s, control: _k, handedTo: _h, ownerInputAt: _i, ...s }: Rec & { handedTo?: unknown }): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
+/** The brief as the owner typed it: file contents that rode along (`<attachment>` and `<file>` fences) never leave the server, and it is cut short. */
+export const briefOf = (b: string): string => b.replace(/<\s*(attachment|file)\b[\s\S]*?(?:<\s*\/\s*\1\s*>|$)/gi, '').replace(/\([^)]{1,80} attached these\.[^)]*\)/gi, '').trim().slice(0, 1000)
+export const pub = ({ cardId: _c, stderrTail: _s, control: _k, handedTo: _h, ownerInputAt: _i, ...s }: Rec & { handedTo?: unknown }): CodeSession => ({ ...s, ...(s.lastBrief ? { lastBrief: briefOf(s.lastBrief) } : {}), origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: false }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
@@ -93,6 +95,8 @@ export function syncCodeConfig(ctx: Ctx): void {
 }
 /** Settings > Coding: let sessions load the owner's user-level Claude Code setup (default off). */
 export const useGlobalSetup = (ctx: Ctx): boolean => ctx.settings.pluginSetting('claude-code', 'globalSetup') === true
+/** What the owner reads for a session's repo: its label, or "Scratch folder" for a scratch session (no project, no branch worth showing). */
+export const repoLabel = (ctx: Ctx, s: { repoId: string; scratch?: true }): string => (s.scratch ? 'Scratch folder' : repoOf(ctx, s.repoId)?.label ?? s.repoId)
 export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => config(ctx).repos.find((r) => r.id === idOrLabel || r.label === idOrLabel)
 
 /** Test seam: the clock. */
@@ -100,7 +104,7 @@ export const env = { now: () => Date.now() }
 
 export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
   sessionId: s.id, title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
-  ...(s.step ? { step: s.step } : {}),
+  ...(s.step ? { step: s.step } : {}), ...(s.profile ? { profile: s.profile.name } : {}),
   files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
   ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), // answerable from the chat card whoever holds it, until the Stage tab can answer it
   ...(s.phase ? { phase: s.phase } : {}), ...(s.editsAuto ? { editsAuto: true as const } : {}), ...(s.error ? { error: s.error.slice(0, 300) } : {}), ...(s.discardedAt ? { discarded: true } : {}), ...resultCard(s.result),
@@ -122,7 +126,7 @@ export const fallback = (s: Rec, repo?: string): string => {
 /** Post the card on first sync, update it in place afterwards. Never throws: a missing card must not break a session. */
 export function syncCard(ctx: Ctx, s: Rec): void {
   try {
-    const repo = repoOf(ctx, s.repoId)?.label ?? s.repoId
+    const repo = repoLabel(ctx, s)
     const body = {
       data: cardData(s, repo), fallback: fallback(s, repo),
       state: s.state === 'failed' ? ('failed' as const) : s.state === 'queued' || s.live ? ('active' as const) : ('done' as const),
