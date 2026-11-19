@@ -18,6 +18,8 @@ export interface CodeEngine {
   attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
   enforcesAsk: boolean
+  /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
+  status?(ctx: Ctx): Promise<{ ready: boolean; models: { id: string; label: string }[] }>
   /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */
   admit(ctx: Ctx): void
   /** `options.canUseTool` is the approval gate and must be asked before any tool runs. */

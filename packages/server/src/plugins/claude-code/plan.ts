@@ -20,7 +20,7 @@ import type { Rec } from './store.js'
 
 const CUT = '\n\n[plan cut]'
 /** The text of the session's latest recorded plan event (a plan that does not wait is only in the event log). */
-function lastPlanEvent(ctx: Ctx, sessionId: string): string | undefined {
+export function lastPlanEvent(ctx: Ctx, sessionId: string): string | undefined {
   const rows = ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? ORDER BY seq DESC LIMIT 300').all(sessionId) as { data: string }[]
   for (const r of rows) {
     try { const e = JSON.parse(r.data) as { kind?: string; name?: string; input?: { plan?: unknown } }; if (e.kind === 'tool_use' && e.name === 'ExitPlanMode' && typeof e.input?.plan === 'string') return e.input.plan } catch { /* skip */ }
@@ -88,6 +88,21 @@ export const takeEdit = (approvalId: string): string | undefined => { const r = 
 const norm = (s: string): string => s.replace(/\r\n/g, '\n').trim()
 /** True while the session's wait is a plan ask. */
 export const planAsk = (rec: Pick<Rec, 'waiting'>): string | undefined => (rec.waiting?.kind === 'approval' && rec.waiting.toolName === 'ExitPlanMode' ? rec.waiting.approvalId : undefined)
+
+/** A plan only the owner may answer is open: a Claude plan ask waiting, or another engine's proposed plan (answered by a message) with no owner message since. A Bot's or outside agent's message must not answer it. */
+export function planOpen(ctx: Ctx, rec: Pick<Rec, 'id' | 'waiting' | 'engine'>): boolean {
+  if (planAsk(rec)) return true
+  if (!rec.engine || rec.engine === 'claude-code') return false // a Claude plan is an ask (above): its answer never travels as a message
+  const rows = ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? ORDER BY seq DESC LIMIT 300').all(rec.id) as { data: string }[]
+  for (const r of rows) {
+    try {
+      const e = JSON.parse(r.data) as { kind?: string; name?: string; from?: string }
+      if (e.kind === 'note' && (e.from === 'owner' || e.from === 'terminal')) return false
+      if (e.kind === 'tool_use' && e.name === 'ExitPlanMode') return true
+    } catch { /* skip */ }
+  }
+  return false
+}
 
 /** The owner's answer to a proposed plan. A Claude plan is a waiting ask (settled through the gate); any other plan is a message to the session. */
 export async function answerPlan(ctx: Ctx, rec: Rec, b: CodePlanAnswerReq): Promise<CodePlanAnswerRes> {
