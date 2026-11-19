@@ -71,3 +71,29 @@ export function resolveEmbed(name: string, items: EmbedRef[]): EmbedRef | null {
   }
   return null
 }
+
+/** The folder a Bot file sits in (`notes/a.md` = `notes`, top level = ''). */
+export const docDir = (f: { path?: string }): string => (f.path ?? '').split('/').slice(0, -1).join('/')
+
+const decode = (s: string) => { try { return decodeURIComponent(s) } catch { return s } }
+/** A relative image src (`pic.png`, `sub dir/pic.png`, `../x.png`, `%20` escapes) as a path in the Bot's files, resolved against the doc's folder `dir`. null for urls, other schemes, html embeds and paths that climb out of the files folder. A leading `/` is the files root. */
+export function relImgPath(src: string, dir = ''): string | null {
+  const t = src.trim()
+  if (!t || /^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('//') || t.startsWith('#') || isEmbedSrc(decode(t))) return null
+  const rel = decode(t.replace(/[?#].*$/, ''))
+  const out = rel.startsWith('/') ? [] : dir.split('/').filter(Boolean)
+  for (const part of rel.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') { if (!out.pop()) return null } else out.push(part)
+  }
+  return out.length ? out.join('/') : null
+}
+
+/** Where a relative image may live: beside the doc, else from the files root (Obsidian-style). */
+export const imgCandidates = (src: string, dir = ''): string[] => [...new Set([relImgPath(src, dir), relImgPath(src, '')].filter((p): p is string => !!p))]
+
+/** The relative image srcs a doc shows (`![[x.png|300]]` and `![alt](x.png)`, percent-escapes decoded; code is not excluded: an extra lookup goes unused). */
+export const imgRefs = (text: string): string[] => [...new Set([
+  ...[...text.matchAll(WIKI)].map((m) => m[1]!.trim()).filter((n) => kindOfName(n) === 'image'),
+  ...[...text.matchAll(/!\[[^\]]*\]\(<?([^)>\n]+?)>?(?:\s+"[^"]*")?\)/g)].map((m) => decode(m[1]!.trim())),
+].filter((r) => r && !/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(r) && !isEmbedSrc(r)))]
