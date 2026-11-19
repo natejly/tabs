@@ -7,7 +7,7 @@ const PHASE = process.env.SHOT_PHASE ?? 'after'
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/tab-git'
 const FILES = [{ path: 'src/greeting.ts', status: 'M', secret: false }, { path: 'src/greeting.test.ts', status: '?', secret: false }, { path: 'README.md', status: 'D', secret: false }, { path: '.env', status: '?', secret: true }]
 
-async function boot(page: any, env: any, o: { start?: 'commit' | 'behind'; working?: boolean }) {
+async function boot(page: any, env: any, o: { start?: 'commit' | 'behind'; working?: boolean; hooks?: boolean }) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
   await page.addInitScript(({ agentId, sessionId, o, FILES, missing }: any) => {
@@ -17,7 +17,7 @@ async function boot(page: any, env: any, o: { start?: 'commit' | 'behind'; worki
     const w = window as any
     w.__calls = []
     const forge = { kind: 'github', label: 'GitHub', noun: 'pull request' }
-    const base = { branch: 'cc/add-greeting-helper', base: 'main', forge, dirty: true, changed: FILES, changedCount: 4, working: !!o.working, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false }
+    const base = { branch: 'cc/add-greeting-helper', base: 'main', forge, dirty: true, changed: FILES, changedCount: 4, working: !!o.working, hooks: !!o.hooks, upstream: false, ahead: 0, behind: 0, pushed: false }
     const bot: string | undefined = undefined
     const views: Record<string, any> = {
       commit: { ...base, can: { push: bot ?? 'Nothing to push: no commits on this branch yet.', pr: bot ?? 'Push the branch first.', ...(bot ? { commit: bot } : {}) }, next: bot ? null : 'commit' },
@@ -145,4 +145,17 @@ test('behind origin: Push is disabled and says to pull or rebase first; ahead an
   await git.getByRole('button', { name: 'More git actions' }).click()
   await expect(page.getByRole('menuitem', { name: /^Push/ })).toContainText('Behind origin/cc/add-greeting-helper by 2 commits')
   await shot(page, 'behind-menu', info)
+})
+
+test('repo hooks on: the commit dialog shows the hooks warning in an alert, visible without scrolling', async ({ page, env }, info) => {
+  test.setTimeout(90_000)
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
+  const tab = await boot(page, env, { hooks: true })
+  if (PHASE === 'before') return
+  await tab.getByTestId('git-actions').getByRole('button', { name: 'Commit', exact: true }).click()
+  const dlg = page.getByRole('dialog')
+  const warn = dlg.getByRole('alert').filter({ hasText: 'Repo hooks will run, including any the agent wrote' })
+  await expect(warn).toBeVisible()
+  await expect(warn).toBeInViewport({ ratio: 1 })
+  await shot(page, 'hooks-dialog', info)
 })

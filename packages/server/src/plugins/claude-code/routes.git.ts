@@ -35,7 +35,8 @@ const SHAPES: Pat[][] = [
   ['status', '--porcelain', '-z', '-uall'], ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--short', 'HEAD'], ['rev-parse', '-q', '--verify', REF],
   ['remote', 'get-url', 'origin'], ['remote', 'get-url', '--push', 'origin'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'],
   ['rev-list', '--left-right', '--count', REF], ['rev-list', '--count', REF], ['merge-base', '--is-ancestor', REF, REF],
-  ['fetch', 'origin', REF], ['log', '-n', '1', '--format=%s'], ['diff', 'HEAD', '--stat'], ['diff', 'HEAD'],
+  ['fetch', 'origin', REF], ['log', '-n', '1', '--format=%s'], ['diff', 'HEAD', '--stat'], ['diff', 'HEAD'], ['diff', '--no-ext-diff', '--no-textconv', REF], // the last: `<base>..HEAD`, the branch's committed diff (a Bot finish scans it before pushing)
+  
   ['push', '-u', '--no-follow-tags', 'origin', SPEC], ['push', '--no-verify', '-u', '--no-follow-tags', 'origin', SPEC],
 ]
 const tail = (a: string[], i: number): boolean => a[i] === '--' && a.length > i + 1 && a.slice(i + 1).every(pathOk)
