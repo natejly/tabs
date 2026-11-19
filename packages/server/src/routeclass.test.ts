@@ -22,6 +22,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/acp/agents': 'owner',
   'POST /api/claude-code/sessions/:id/redo-turn': 'owner',
   'POST /api/claude-code/sessions/:id/undo-turn': 'owner',
+  'PUT /api/agents/:id/chatprefs': 'owner',
   'POST /api/agents/:id/box/cleanup': 'owner',
   'PATCH /api/agents/:id/box/prefs': 'owner',
   'POST /api/agents/:id/box/reset': 'owner',

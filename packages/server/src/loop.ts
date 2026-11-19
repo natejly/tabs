@@ -944,18 +944,19 @@ export class Loop {
     const agent = ctx.agents.get(agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     const now = Date.now()
-    if (agent.kind !== 'bot' || !ctx.claude.prewarm || !warmable(providerOf(ctx.settings.modelFor(agent))) || this.hasActiveRun(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
+    const view = agent.kind === 'bot' ? agentForTurn(ctx, agent, agent.currentSessionId) : agent // this chat's own model and effort
+    if (agent.kind !== 'bot' || !ctx.claude.prewarm || !warmable(providerOf(ctx.settings.modelFor(view))) || this.hasActiveRun(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
     this.warmed.set(agentId, now)
     const settings = ctx.settings.get()
     try {
       const snap = this.snapshotFor(agent, agent.currentSessionId) // once: tools and system must come from the same snapshot, buildSystem awaits
       const warm = [{ role: 'user' as const, content: 'warmup' }]
       await ctx.claude.prewarm({
-        model: ctx.settings.modelFor(agent),
+        model: ctx.settings.modelFor(view),
         system: await buildSystem(ctx, agent, snap),
         messages: warm,
         tools: snap.params,
-        effort: settings.effort,
+        effort: view.effort ?? settings.effort,
         thinkingDisplay: settings.loop.thinkingDisplay,
         compaction: compactionOf(ctx, agent, agent.currentSessionId, ctx.settings.contextFor(agent).compaction, warm),
         agentId,
@@ -1474,7 +1475,7 @@ export class Loop {
           if (native.cacheBreakpoints) messages = stampHistoryCache(messages)
           const request: TurnRequest = {
               model, system, messages, tools: snap.params,
-              effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, sessionId: t.mSessionId, source,
+              effort: o.effort ?? t.agent.effort ?? settings.effort, signal, agentId: t.agent.id, sessionId: t.mSessionId, source,
               thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: compactionOf(ctx, t.agent, t.mSessionId, cx.compaction, messages), clear: { trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast },
               ...(lastRound ? { toolChoice: 'none' as const } : {}),
               ...(snap.defs.some((d) => d.streamInput) ? { streamTools: snap.defs.filter((d) => d.streamInput).map((d) => d.name) } : {}),

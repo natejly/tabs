@@ -1,8 +1,9 @@
-import type { Effort, ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
+import type { ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
+import { useChatPrefs } from '../lib/chatPrefs'
 import { Button, Popover, Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
@@ -39,10 +40,8 @@ const FIXED: Route[] = [
   { key: 'local', mark: 'local', title: 'Local', tip: 'On this Mac', pays: 'On this Mac' },
 ]
 interface Row { id: string; label: string; route: string }
-const EFFORTS: Effort[] = ['low', 'medium', 'high']
 /** Provider is named on the rail, so rows drop a leading "Claude " (search still matches the full label). */
 const short = (r: Row) => r.label.replace(/^Claude\s+/i, '')
-const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 
 /** Which route a row from groupModels belongs to; availability itself stays groupModels' job. */
@@ -60,9 +59,34 @@ function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; r
   return { rows, routes: [...FIXED.filter((f) => used.has(f.key)), ...custom] }
 }
 
-/** Model picker under the composer: sets the Bot's model (what the composer's Model select used to set). Effort is the global Settings value. */
+/** Does this model take a reasoning effort? Anthropic and the Claude plan always send it; the rest follow the capability data. Shared by the model and effort chips. */
+export function useEffortSupport(model: string): boolean {
+  const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
+  const always = model.startsWith('anthropic:') || model.startsWith('claude-cli:')
+  useEffect(() => {
+    if (always) { setCaps(null); return }
+    let live = true
+    api.modelCaps(model).then((c) => live && setCaps(c)).catch(() => live && setCaps(null))
+    return () => { live = false }
+  }, [model, always])
+  return always || !!caps?.reasoning
+}
+
+/** The model this chat runs on: its own pick, else the Bot's, else Settings. */
+export function useChatModel(agentId: string): string {
+  const { agents, settings } = useApp()
+  const { prefs } = useChatPrefs(agentId)
+  return full(prefs?.model || prefs?.botModel || agents.find((a) => a.id === agentId)?.model || settings.model)
+}
+
+/** The "open the model picker" shortcut: Mod+Shift+M is this composer's mode cycle, so Mod+Shift+L. */
+export const isModelPickerKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
+  e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
+
+/** Model chip under the composer. A pick belongs to this chat (the Bot keeps its own model); the Bot's configured model carries the "default" mark, and "Reset to Bot default" drops the pick. */
 export function ComposerModel({ agentId }: { agentId: string }) {
-  const { agents, settings, devMode, refreshAgents, patchSettings } = useApp()
+  const { agents, settings, devMode } = useApp()
+  const { prefs, set, reset } = useChatPrefs(agentId)
   const { list } = useProviders()
   const [open, setOpen] = useState(false)
   const [route, setRoute] = useState('')
@@ -70,14 +94,13 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const [active, setActive] = useState(0)
   const [err, setErr] = useState('')
   const [lift, setLift] = useState(4) // gap between the trigger and the popover: clears the whole composer, so it never sits on the text field
-  const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
   const root = useRef<HTMLSpanElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const uid = useId()
 
   const agent = agents.find((a) => a.id === agentId)
-  const defaultId = full(settings.model)
-  const current = full(agent?.model || settings.model)
+  const defaultId = full(prefs?.botModel || agent?.model || settings.model)
+  const current = full(prefs?.model || defaultId)
   const { rows, routes } = useMemo(() => rowsAndRoutes(list ?? [], devMode), [list, devMode])
   const curRow = rows.find((r) => r.id === current)
   const cur = routes.find((r) => r.key === curRow?.route)
@@ -85,16 +108,6 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   // Typing searches every route (a model is easier to find than its route); no query shows the selected route.
   const needle = q.trim().toLowerCase()
   const visible = needle ? rows.filter((r) => r.label.toLowerCase().includes(needle)) : rows.filter((r) => r.route === shown?.key)
-
-  // Effort applies when the model takes it: Anthropic and the Claude plan always send it; the rest follow the capability data.
-  const alwaysEffort = current.startsWith('anthropic:') || current.startsWith('claude-cli:')
-  useEffect(() => {
-    if (alwaysEffort) { setCaps(null); return }
-    let live = true
-    api.modelCaps(current).then((c) => live && setCaps(c)).catch(() => live && setCaps(null))
-    return () => { live = false }
-  }, [current, alwaysEffort])
-  const hasEffort = alwaysEffort || !!caps?.reasoning
 
   useEffect(() => { document.getElementById(`${uid}-o${active}`)?.scrollIntoView({ block: 'nearest' }) }, [active, uid, open])
 
@@ -111,26 +124,32 @@ export function ComposerModel({ agentId }: { agentId: string }) {
     setOpen(true)
   }
   const close = () => setOpen(false) // Popover returns focus to the trigger
-  const pick = (id: string) => {
-    // The global default is stored as '' so the Bot keeps following it.
-    api.updateAgent(agentId, { model: id === defaultId ? '' : id }).then(() => refreshAgents()).catch((e) => setErr(e instanceof Error ? e.message : 'Could not change the model'))
-    close()
-  }
+  const fail = (e: unknown) => setErr(e instanceof Error ? e.message : 'Could not change the model')
+  // The Bot's own model is stored as no pick, so the chat keeps following the Bot if the Bot's model changes.
+  const pick = (id: string) => { set({ model: id === defaultId ? null : id }).catch(fail); close() }
+  const picked = !!prefs?.model
+  // Mod+Shift+L from anywhere in this chat opens (or closes) the picker; it skips a composer that is not on screen.
+  const toggleRef = useRef(toggle)
+  toggleRef.current = toggle
+  useEffect(() => {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+    const h = (e: KeyboardEvent) => { if (isModelPickerKey(e, mac) && !e.isComposing && root.current && root.current.getClientRects().length) { e.preventDefault(); toggleRef.current() } }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [])
   const pickRoute = (k: string) => { setRoute(k); setQ(''); setActive(Math.max(0, rows.filter((x) => x.route === k).findIndex((x) => x.id === current))) }
 
   const name = (list && (curRow?.label ?? modelName(list)(current))) || current.slice(current.indexOf(':') + 1)
-  const effortLabel = hasEffort ? ` · ${cap(settings.effort)}` : ''
-  const tipText = `${cur?.title ?? 'Model'} · ${name}${effortLabel}`
+  const tipText = `${cur?.title ?? 'Model'} · ${name}${picked ? ' · this chat' : ''}`
   const sub = shown?.pays
 
   return (
     <span className="mp" ref={root}>
       <Tip label={tipText} side="top">
-        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
+        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger${open ? ' on' : ''}${picked ? ' picked' : ''}`} data-picked={picked || undefined} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
           disabled={!list} title={list && routes.length === 0 ? 'Connect a model provider' : undefined} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
-          {hasEffort && <span className="mp-effort">{cap(settings.effort)}</span>}
         </Button>
       </Tip>
       {open && shown && (
@@ -162,14 +181,10 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               {visible.length === 0 && <p className="mp-none">No models match.</p>}
             </div>
             {err && <p className="mp-err" role="alert">{err}</p>}
-            {hasEffort && (
-              <div className="mp-foot">
-                <label htmlFor={`${uid}-eff`} title="Applies to every Bot">Effort</label>
-                <select id={`${uid}-eff`} value={settings.effort} onChange={(e) => void patchSettings({ effort: e.target.value as Effort })}>
-                  {EFFORTS.map((x) => <option key={x} value={x}>{cap(x)}</option>)}
-                </select>
-              </div>
-            )}
+            <div className="mp-foot">
+              <span>{picked ? 'Set for this chat' : 'Following the Bot'}</span>
+              <Button variant="ghost" size="sm" className="mp-reset" disabled={!picked && !prefs?.effort} onClick={() => { reset().catch(fail); close() }}>Reset to Bot default</Button>
+            </div>
           </div>
         </Popover>
       )}
