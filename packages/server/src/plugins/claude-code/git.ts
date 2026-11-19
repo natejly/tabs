@@ -78,6 +78,8 @@ export const gitHasAttrSource = (): Promise<boolean> => (attrSource ??= env.exec
 /** The empty tree: as the attribute source it makes git read no .gitattributes at all, so no clean/smudge filter or textconv named there runs while a snapshot is taken (checkpoint.ts). */
 const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object'
+/** For a plain `git` spawn outside this wrapper (runner.ts evidenceOf): neither a filesystem monitor nor a hook a worker left in .git may run. */
+export const NO_EXEC = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
 export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024, literal }: { timeout?: number; /** The paths named after `--` are file names, never pathspec magic or globs (a worker's file can be called `:!x` or `c*`). Off by default: the checkpoint code names directories. */ literal?: boolean; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
