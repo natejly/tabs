@@ -34,6 +34,7 @@ import { visibleTasks } from '../lib/tasks'
 import { ScreenCard } from '../plugins/computer/ScreenCard'
 import { computerItem, itemFor, openItem, openPanel, type PanelName, type StageItem } from '../lib/stage'
 import { useChatInfo, type ChatInfo } from '../lib/chatInfo'
+import { SessionsPanel } from '../plugins/claude-code/sessions/SessionsPanel'
 import './stagepanels.css'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
@@ -67,6 +68,7 @@ export function StagePanel({ tab }: { tab: StageItem }) {
       : name === 'Meetings' ? <Meetings agent={agent} />
       : name === 'Computer' ? <ComputerTab agent={agent} />
       : name === 'Context' ? <ContextPanel agent={agent} onTab={onTab} />
+      : name === 'Sessions' ? <SessionsPanel agent={agent} />
       : null
   }
   return <div className="stage-panel" role="region" aria-label={name}>{body ?? <EmptyState title="Nothing here" desc="This panel is only for a Bot." />}</div>

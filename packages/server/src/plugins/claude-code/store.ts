@@ -10,7 +10,7 @@ import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */
-export type Rec = CodeSession & { /** The private HOME an engine gave this session's shell (Cursor): the policy resolves `~` and $HOME to it and treats it as owner data. */ privateHome?: string; /** Thinking effort the owner asked for in words (intent.ts); Claude Code only. */ effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** The server's brief contract (ship.ts) was appended to the first turn. */ contractSent?: boolean; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean; /** The untrusted sources the creating/steering turns had read (old records: none); their output keeps carrying them. */ taintSources?: string[]; /** When the current turn began (watchdog cap). */ turnAt?: number; /** The pty's pid, so a restart can reap an orphan. */ pid?: number; /** The worktree path Boathouse itself created for this session (runner.create). Ownership checks trust this, never the path's shape. */ madeWt?: string; /** Bots the owner (not a phone) has handed this session to: the only others a phone may hand it to. */ handedTo?: string[] }
+export type Rec = CodeSession & { /** The private HOME an engine gave this session's shell (Cursor): the policy resolves `~` and $HOME to it and treats it as owner data. */ privateHome?: string; /** Thinking effort the owner asked for in words (intent.ts); Claude Code only. */ effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; cardId?: string; /** Adopted from a native CLI session: the first resume forks it (a new session id), so the owner's original history is never appended to and a still-running original is never raced. Cleared once the fork reports its id. */ forkOnResume?: true; /** The native session this was adopted from; it stays "adopted" after the fork changes `sdkSessionId`. */ importedFrom?: { engine: string; id: string }; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** The server's brief contract (ship.ts) was appended to the first turn. */ contractSent?: boolean; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean; /** The untrusted sources the creating/steering turns had read (old records: none); their output keeps carrying them. */ taintSources?: string[]; /** When the current turn began (watchdog cap). */ turnAt?: number; /** The pty's pid, so a restart can reap an orphan. */ pid?: number; /** The worktree path Boathouse itself created for this session (runner.create). Ownership checks trust this, never the path's shape. */ madeWt?: string; /** Bots the owner (not a phone) has handed this session to: the only others a phone may hand it to. */ handedTo?: string[] }
 /** Every session event: (sessionId, event). Read by the recovery plugin. */
 export const codeBus = new EventEmitter().setMaxListeners(0)
 export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')
@@ -21,7 +21,7 @@ export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin 
 /** lastText is kept to 16 KB for the Bot (code_status); the UI keeps its 2 KB. */
 export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), control: controlOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
 
-export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: false }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
 export const MAX_SESSIONS = 4
 /** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
@@ -59,8 +59,11 @@ const valid = (raw: unknown): Record<string, unknown> => {
   }
   return out
 }
+/** Marks a config row saved since structured became the default: only then is its `interactive` an owner choice. */
+const INTERACTIVE_V = 2
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
-  const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
+  const { id: _id, interactiveV, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string; interactiveV?: number }
+  if (interactiveV !== INTERACTIVE_V) delete c.interactive // saved while Live CLI was the default (and so persisted on every save): structured is the default now, an old value is not a choice
   return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), repos: (c.repos ?? []).map((r) => ({ ...r, permissionMode: r.permissionMode === 'edits' ? 'edits' as const : 'ask' as const })), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
 }
 /** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
@@ -74,7 +77,7 @@ const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
   return m
 }
 export const saveConfig = (ctx: Ctx, c: CodeConfig): void => {
-  configs(ctx).put({ ...c, id: 'main' }) // the collection stays authoritative for rollback builds
+  configs(ctx).put({ ...c, id: 'main', interactiveV: INTERACTIVE_V } as CodeConfig & { id: string }) // the collection stays authoritative for rollback builds
   ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } }, 'owner')
   kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
 }
