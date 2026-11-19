@@ -10,11 +10,12 @@ import path from 'node:path'
 export const version = '0.0.0-fake'
 if (process.env.FAKE_CURSOR_WARN) { process.emitWarning('SQLite is an experimental feature and might change at any time', 'ExperimentalWarning'); await new Promise((r) => setTimeout(r, 50)) } // what the real SDK's node:sqlite import prints on stderr
 const home = process.env.HOME ?? '/nonexistent'
-const state = process.env.FAKE_CURSOR_STATE ?? home // sign-in marker and agent store (the session's own HOME is private, so a test points this elsewhere)
+const profile = home.includes('engine-profiles') // an engine account's own home (status and login workers): its own sign-in, signed out until it logs in
+const state = (profile ? home : process.env.FAKE_CURSOR_STATE) ?? home // sign-in marker and agent store (the session's own HOME is private, so a test points this elsewhere)
 const marker = path.join(state, 'fake-cursor-auth')
 const store = path.join(state, 'fake-agents.json')
 const log = (o) => { if (process.env.FAKE_CURSOR_LOG) fs.appendFileSync(process.env.FAKE_CURSOR_LOG, JSON.stringify(o) + '\n') }
-const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (process.env.FAKE_CURSOR_AUTH ?? 'in'))
+const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (profile ? 'none' : (process.env.FAKE_CURSOR_AUTH ?? 'in')))
 const agents = () => { try { return JSON.parse(fs.readFileSync(store, 'utf8')) } catch { return [] } }
 const named = (name, message, extra = {}) => Object.assign(new Error(message), { name, ...extra })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
