@@ -12,7 +12,7 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
   const done = () => ({ ...base, type: 'result', subtype: 'success', is_error: false, duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: '', total_cost_usd: 0, usage: {}, modelUsage: {}, permission_denials: [] }) as unknown as SDKMessage // a turn ends
   const queue: SDKMessage[] = [
     { ...base, type: 'system', subtype: 'init', model: 'claude-sonnet-4-5', cwd: '/', tools: [], mcp_servers: [], apiKeySource: 'none', claude_code_version: '0', permissionMode: 'default', slash_commands: [], output_style: 'default', skills: [], plugins: [] } as unknown as SDKMessage,
-    say('Fake session: nothing ran.'),
+    say(`Fake session: nothing ran.${options?.env?.CLAUDE_CONFIG_DIR ? ` Config dir: ${options.env.CLAUDE_CONFIG_DIR}` : ''}`), // e2e reads the account folder the session was given
   ]
   let wake = (): void => {}
   const push = (m: SDKMessage) => { queue.push(m); wake() }
@@ -26,7 +26,10 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       const c = (m.message as { content?: unknown }).content
       const t = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b as { text?: string }).text ?? '').join('') : ''
       if (m.priority === 'now') push(done()) // a steer: like the CLI, the turn in flight is aborted with a result of its own, then the steer is answered
-      push(say(`Fake session got: ${t}`))
+      const sent = Array.isArray(c) ? c.map((b) => (b as { type?: string }).type).filter((k) => k && k !== 'text') : [] // pictures and PDFs that came with the words (attachmap.ts)
+      push(say(`Fake session got: ${t.replace(/</g, '\u2039')}${sent.length ? ` [attached: ${sent.join(', ')}]` : ''}`))
+      const g = /^\/goal (.+)$/s.exec(t.trim()) // Claude Code's own /goal reports the goal it keeps with an active_goal message
+      if (g) push({ ...base, type: 'active_goal', value: /^clear$/i.test(g[1]!) ? null : { condition: g[1]!, iterations: 0, set_at: Date.now(), tokens_at_start: 0 } } as unknown as SDKMessage)
       if (!/needs approval/i.test(t)) push(done())
       if (/needs approval/i.test(t) && options?.canUseTool) {
         const r = await options.canUseTool('Write', { file_path: '/etc/hosts', content: 'x' }, { signal: options.abortController!.signal, toolUseID: 'fake-tool' } as never)
