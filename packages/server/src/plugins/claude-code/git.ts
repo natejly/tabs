@@ -23,7 +23,7 @@ const pathArg: Pat = (a) => !!a && !a.startsWith('-') && !a.includes('\0')
 const SHAPES: Pat[][] = [
   ['status', '--porcelain'],
   ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'], ['rev-parse', '--git-path', 'index'],
-  ['merge-base', ref, 'HEAD'],
+  ['merge-base', ref, 'HEAD', '--'],
   ['worktree', 'list', '--porcelain'],
   ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', branchArg, pathArg, ref],
@@ -31,7 +31,7 @@ const SHAPES: Pat[][] = [
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
   ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)], ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a), (a) => /^(?!-)[\w./-]+$/.test(a)],
   // read-only facts for a finished task (phase.ts / facts.ts)
-  ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref], ['merge-base', '--is-ancestor', ref, ref],
+  ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref, '--'], ['merge-base', '--is-ancestor', ref, ref, '--'],
   ['diff', '--numstat', '--no-renames', ref],
   ['diff', '--name-status', '--no-renames', '-z', ref],
   ['diff', '--numstat', '-z', '-M', ref], ['diff', '--name-status', '-z', '-M', ref], // the result's per-file status: A, M, D, R (facts.ts)
@@ -135,7 +135,7 @@ export async function addWorktree(repoPath: string, name: string, base: string, 
 export const isClean = async (cwd: string): Promise<boolean> => !(await git(cwd, ['status', '--porcelain'])).trim()
 /** Current branch name, or 'HEAD' when detached. */
 export const branchOf = async (cwd: string): Promise<string> => (await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-export const mergeBase = async (cwd: string, base: string): Promise<string> => (await git(cwd, ['merge-base', base, 'HEAD'])).trim()
+export const mergeBase = async (cwd: string, base: string): Promise<string> => (await git(cwd, ['merge-base', base, 'HEAD', '--'])).trim()
 
 const PATCH_MAX = 200 * 1024
 type Entry = { path: string; status: CodeDiffFile['status'] }
