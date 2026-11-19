@@ -3,6 +3,7 @@ import { useApp } from '../../context'
 import { useDesktopPlugins } from '../../lib/useDesktopPlugins'
 import { ReposSettings } from './ReposSettings'
 import { useCode } from '../coding/hooks'
+import { NotifySettings } from './NotifySettings'
 import { WorktreeSettings } from './WorktreeSettings'
 
 /** The Claude Code app's page. Repo settings are Dev mode only. Your Bot starts sessions from chat. */
@@ -16,6 +17,7 @@ export function CodeAppView({ plugin }: { plugin: AppRow; onChanged(): void }) {
       <section className="card row gap">
         <span className="grow">{devMode && s ? `${s.active} running, ${s.queued} queued${s.waiting ? `, ${s.waiting} waiting for you` : ''}` : 'Your Bot starts Claude Code sessions from chat.'}</span>
       </section>
+      <NotifySettings />
       <WorktreeSettings />
       {devMode && <ReposSettings />}
     </div>
