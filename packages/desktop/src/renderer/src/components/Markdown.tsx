@@ -210,9 +210,9 @@ const MdBlock = memo(function MdBlock({ source, startLine, streaming, saveTo, em
 /** `caret`: the blinking caret at the end of a streaming reply (Dev mode only; streaming behavior itself is always on). */
 type MarkdownProps = { text: string; streaming?: boolean; caret?: boolean; saveTo?: string; mentions?: string[]; embeds?: Embeds }
 /** Memoised on content: a streamed token re-renders Chat, but only the entry whose text changed re-parses. */
-export const Markdown = memo(MarkdownImpl, (a, b) => a.text === b.text && a.streaming === b.streaming && a.caret === b.caret && a.saveTo === b.saveTo && a.mentions?.join('\n') === b.mentions?.join('\n') && a.embeds?.agentId === b.embeds?.agentId && a.embeds?.ownerKind === b.embeds?.ownerKind && a.embeds?.html === b.embeds?.html)
+export const Markdown = memo(MarkdownImpl, (a, b) => a.text === b.text && a.streaming === b.streaming && a.caret === b.caret && a.saveTo === b.saveTo && a.mentions?.join('\n') === b.mentions?.join('\n') && a.embeds?.agentId === b.embeds?.agentId && a.embeds?.ownerKind === b.embeds?.ownerKind && a.embeds?.html === b.embeds?.html && a.embeds?.dir === b.embeds?.dir && a.embeds?.images === b.embeds?.images)
 function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions, embeds: emb }: MarkdownProps) {
-  const embeds = useMemo(() => emb, [emb?.agentId, emb?.ownerKind, emb?.html]) // eslint-disable-line react-hooks/exhaustive-deps -- new object each render
+  const embeds = useMemo(() => emb, [emb?.agentId, emb?.ownerKind, emb?.html, emb?.dir, emb?.images]) // eslint-disable-line react-hooks/exhaustive-deps -- new object each render
   const wantsMath = containsMath(text)
   const [math, setMath] = useState<{ remark: Plug; rehype: Plug } | null>(null)
   useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])
