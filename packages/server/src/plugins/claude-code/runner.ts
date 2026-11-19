@@ -15,7 +15,7 @@ import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
-import { pinnedGoal, syncGoal } from './goal.js'
+import { markGoal, pinnedGoal, syncGoal } from './goal.js'
 import { engineFor, pickEngine } from './engines.js'
 import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
@@ -108,6 +108,10 @@ interface Live {
   queuedNext?: string[]
   /** Pictures and PDFs that came with those queued messages (attachmap.ts), sent with them. */
   queuedBlocks?: MsgBlock[]
+  /** The file text (attachmap `tail`) of each queued message, in step with `queuedNext`, which keeps only the owner's words: `lastBrief` and every reader of the session record see words, never file contents. */
+  queuedTails?: string[]
+  /** Queued goal changes: each goes out as a message of its own, first (never joined into other text). */
+  queuedGoals?: { line: string; text: string | null }[]
   /** Step text without the " · 12s" progress suffix. */
   base?: string
   /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
@@ -480,12 +484,14 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
  * Returns true when a turn was started, so the caller does not tell the Bot the session finished.
  */
 function flushQueued(ctx: Ctx, l: Live): boolean {
-  const q = l.queuedNext?.splice(0)
+  const q = l.queuedNext?.splice(0) ?? [], tails = l.queuedTails?.splice(0) ?? [], goals = l.queuedGoals?.splice(0) ?? []
   const s = l.rec
-  if (!q?.length || l.done || s.state !== 'idle') return false
+  if ((!q.length && !goals.length) || l.done || s.state !== 'idle') return false
   l.seq = (l.seq ?? 0) + 1
-  l.input.push(userMsg(beginTurn(s, q.join('\n\n')), undefined, l.queuedBlocks?.splice(0)))
-  s.lastBrief = q.join('\n\n')
+  let first = true
+  const turn = (t: string): string => { const r = first ? beginTurn(s, t) : t; first = false; return r }
+  for (const g of goals) l.input.push(markGoal(userMsg(turn(g.line)), g.text))
+  if (q.length) { const words = q.join('\n\n'); l.input.push(userMsg(turn(words) + tails.join(''), undefined, l.queuedBlocks?.splice(0))); s.lastBrief = words }
   delete l.idleAt
   l.activeAt = clock.now()
   s.step = 'Thinking'
@@ -939,25 +945,26 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     throw new HttpError(400, 'Nothing to send')
   }
   if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
-  const shown = text
-  if (extra?.tail) text += extra.tail // text files and @file contents ride the words; `shown` is what the log and the transcript say
+  const shown = text, tail = extra?.tail ?? '' // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
   if (l.pty) {
-    l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
+    l.pty.write(shown + tail) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')
-    return note(ctx, s, `${SENDER[by.from]}: ${text.slice(0, 500)}`, by)
+    return note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, 500)}`, by)
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const wake = s.state === 'idle'
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
-    (l.queuedNext ??= []).push(text)
+    if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
+    else { (l.queuedNext ??= []).push(shown); (l.queuedTails ??= []).push(tail) }
     if (extra?.blocks.length) (l.queuedBlocks ??= []).push(...extra.blocks)
     return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by, extra?.refs)
   }
   l.seq = (l.seq ?? 0) + 1
   if (priority === 'now' && !wake) l.steered = true // the CLI aborts what is in flight and answers with a result: not an end of turn
-  l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority, extra?.blocks))
-  if (!wake) (s.lastBrief = text, save(ctx, s))
+  const msg = userMsg((wake ? beginTurn(s, shown) : shown) + tail, priority, extra?.blocks)
+  l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
+  if (!wake) (s.lastBrief = shown, save(ctx, s))
   note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${shown.slice(0, 500)}`, by, extra?.refs)
   if (wake) {
     delete l.idleAt
@@ -973,7 +980,7 @@ export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: bo
   if (!ownerHolds(s)) throw new HttpError(409, `The owner does not hold "${s.title}". Take control first.`)
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
   if (!livesOf(ctx).has(id)) {
-    if (extra) throw new HttpError(409, 'This session has closed. Send a message without attachments to wake it, then attach.')
+    if (extra && (extra.blocks.length || extra.tail || extra.refs.length)) throw new HttpError(409, 'This session has closed. Send a message without attachments to wake it, then attach.')
     const r = await resume(ctx, id, text)
     if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Send again once memory is free.`)
     return { queued: false }

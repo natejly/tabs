@@ -18,6 +18,7 @@ import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
 import { ownerGive, ownerTake } from './control.js'
 import { ownerSendWith } from './routes.attach.js'
+import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
 import { resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
@@ -131,13 +132,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true })
   })
   // Control (docs/coding-orchestration.md section 3). The owner taking or giving needs no card.
-  /** The home device, or a paired iPhone: the phone is the owner away from the Mac. Other device tokens (the side panel) stay out. */
-  const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => {
-    const p = c.get('principal') as { kind: string; deviceId?: string } | undefined
-    if (p?.kind === 'owner') return undefined
-    const row = p?.kind === 'device' && p.deviceId ? ctx.store<{ id: string; platform: string; revokedAt?: number }>('devices').get(p.deviceId) : undefined
-    return row?.platform === 'ios' && !row.revokedAt ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
-  }
+  const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => ownerOrPhoneFor(ctx, c)
   app.post('/api/claude-code/sessions/:id/take', (c) => {
     const no = ownerOrPhone(c); if (no) return no
     return c.json({ control: ownerTake(ctx, get(c.req.param('id'))) } satisfies CodeTakeRes)

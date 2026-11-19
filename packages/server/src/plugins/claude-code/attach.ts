@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { imageSize } from '../../image.js'
 import { HttpError } from '../../util.js'
 import { cleanName } from '../../uploads/detect.js'
 import { assertRoom, readBlob } from '../../uploads/blobs.js'
@@ -87,7 +88,14 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, declar
 export function store(ctx: Ctx, sid: string, name: string, bytes: Buffer, by: Meta['by']): Meta {
   if (bytes.length > L.fileBytes) throw new HttpError(413, `That file is over the ${L.fileBytes / 1024 / 1024} MB limit.`)
   const t = sniff(bytes)
+  if (t.kind === 'image') { // the API refuses these and a refused picture stays in the history: the upload route shrinks them first, so one that is still over is refused here
+    const d = imageSize(bytes) ?? (bytes.toString('latin1', 0, 3) === 'GIF' ? { w: bytes.readUInt16LE(6), h: bytes.readUInt16LE(8) } : undefined)
+    if (bytes.length > L.imageBytes || (d && Math.max(d.w, d.h) > L.imagePx)) throw new HttpError(413, 'That picture is too large to send. Shrink it first.')
+  }
   assertRoom(ctx.cfg.dataRoot, bytes.length) // a nearly full disk is the one reason besides the caps
+  sweep(ctx)
+  if (totalBytes(ctx) + bytes.length > L.globalBytes) throw new HttpError(413, 'Attachment storage is full. Delete old sessions to free space.')
+  // Synchronous from here to the write, so the per-session caps below cannot be raced by a second upload.
   const have = listMeta(ctx, sid)
   if (have.length >= L.perSession) throw new HttpError(413, `A session takes at most ${L.perSession} attachments.`)
   if (have.reduce((n, m) => n + m.size, 0) + bytes.length > L.sessionBytes) throw new HttpError(413, `A session takes at most ${L.sessionBytes / 1024 / 1024} MB of attachments.`)
@@ -116,6 +124,24 @@ export function load(ctx: Ctx, sid: string, id: string): Loaded {
   if (sniff(bytes).mime !== meta.mime) throw new HttpError(409, 'That attachment changed on disk, so it was not used.')
   return { meta, bytes }
 }
+/** Bytes of every stored attachment of every session (the global cap). */
+const totalBytes = (ctx: Ctx): number => {
+  let n = 0
+  for (const d of fs.existsSync(root(ctx)) ? fs.readdirSync(root(ctx)) : []) for (const f of fs.existsSync(path.join(root(ctx), d)) && fs.statSync(path.join(root(ctx), d)).isDirectory() ? fs.readdirSync(path.join(root(ctx), d)) : []) if (f.endsWith('.bin')) { try { n += fs.lstatSync(path.join(root(ctx), d, f)).size } catch { /* gone */ } }
+  return n
+}
+let swept = 0
+/** An attachment nobody sent within a day goes (a pasted picture that was never used). At most once a minute. */
+export function sweep(ctx: Ctx, now = Date.now()): void {
+  if (now - swept < 60_000) return
+  swept = now
+  for (const d of fs.existsSync(root(ctx)) ? fs.readdirSync(root(ctx)) : []) {
+    if (!SID.test(d)) continue
+    for (const m of listMeta(ctx, d)) if (!m.sentAt && now - m.createdAt > L.unsentMs) for (const e of ['bin', 'json']) fs.rmSync(path.join(root(ctx), d, `${m.id}.${e}`), { force: true })
+  }
+}
+/** Test seam: forget the once-a-minute throttle. */
+export const resetSweep = (): void => void (swept = 0)
 export const markSent = (ctx: Ctx, items: Loaded[]): void => {
   for (const { meta } of items) { try { fs.writeFileSync(path.join(dirOf(ctx, meta.sessionId), `${meta.id}.json`), JSON.stringify({ ...meta, sentAt: Date.now() }), { mode: 0o600 }) } catch { /* the message is already on its way */ } }
 }
@@ -134,39 +160,61 @@ export const dropAll = (ctx: Ctx, sid: string): void => void fs.rmSync(dirOf(ctx
 export function resolve(ctx: Ctx, sid: string, ids: readonly string[], botId?: string): Loaded[] {
   if (new Set(ids).size > L.perMessage) throw new HttpError(400, `A message takes at most ${L.perMessage} attachments.`)
   const out: Loaded[] = []
+  let total = 0
+  const pre = new Map<string, Buffer | undefined>() // chat uploads are read once, and the message's size is checked before anything is copied into the session
   for (const id of new Set(ids)) {
-    if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { out.push(load(ctx, sid, id)); continue }
+    if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { total += listMeta(ctx, sid).find((m) => m.id === id)?.size ?? 0; continue }
     const a = botId ? chatAttachments(ctx).get(id) : undefined
     if (!a || a.agentId !== botId || a.source) throw new HttpError(404, `No attachment ${id.slice(0, 40)} to send: use an id the owner attached to this session, or one of your own chat uploads.`)
-    const bytes = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : Buffer.from(a.text ?? '', 'utf8')
-    if (!bytes) throw new HttpError(404, 'That upload is gone.')
-    const meta = store(ctx, sid, a.name, bytes, 'bot-chat')
+    const b = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : Buffer.from(a.text ?? '', 'utf8')
+    if (!b) throw new HttpError(404, 'That upload is gone.')
+    pre.set(id, b); total += b.length
+  }
+  if (total > L.messageBytes) throw new HttpError(413, `One message takes at most ${L.messageBytes / 1024 / 1024} MB of attachments.`)
+  for (const id of new Set(ids)) {
+    if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { out.push(load(ctx, sid, id)); continue }
+    const bytes = pre.get(id)!
+    const meta = store(ctx, sid, chatAttachments(ctx).get(id)!.name, bytes, 'bot-chat')
     out.push({ meta, bytes })
   }
-  if (out.reduce((n, x) => n + x.bytes.length, 0) > L.messageBytes) throw new HttpError(413, `One message takes at most ${L.messageBytes / 1024 / 1024} MB of attachments.`)
   return out
 }
 
 // ---- @file ----
 /** Secret-looking paths, never listed and never read, matched case-insensitively (`.ENV` is `.env`). Any `.git` or credential folder anywhere in the path counts. */
 const SECRET = [
-  /(^|\/)\.env([./_-].*)?$/i, /\.(pem|key|p12|pfx|keystore|jks|kdbx|ppk|asc|gpg|secret|secrets)$/i, /(^|\/)(id_(rsa|dsa|ecdsa|ed25519)|\.netrc|_netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|\.dockercfg|\.vault_pass)([./_-].*)?$/i,
-  /(^|\/)(credentials?|secrets?|service[-_]?account[^/]*|client_secret[^/]*)(\.[a-z0-9]+)?$/i, /(^|\/)\.(git|ssh|aws|gnupg|kube|docker|boathouse|grokbot-clone)(\/|$)/i,
+  /(^|\/)\.env([./_-].*)?$/i, /(^|\/)\.envrc$/i, /\.(pem|key|p12|pfx|p8|keystore|jks|kdbx|ppk|asc|gpg|secret|secrets|tfvars|tfstate)(\.[\w-]+)?$/i, /(^|\/)(id_(rsa|dsa|ecdsa|ed25519)|\.netrc|_netrc|\.npmrc|\.yarnrc\.yml|\.pypirc|\.pgpass|\.htpasswd|\.git-credentials|\.dockercfg|\.vault_pass|\.vault-token|kubeconfig|master\.key)([./_-].*)?$/i,
+  /(^|\/)(credentials?|secrets?|service[-_]?account[^/]*|client_secret[^/]*|firebase-adminsdk[^/]*|tokens?|auth[-_]?tokens?)(\.[a-z0-9]+)?$/i, /(^|\/)\.(git|ssh|aws|gnupg|kube|docker|boathouse|grokbot-clone|terraform|git-crypt)(\/|$)/i, /(^|\/)secrets?\//i,
 ]
-export const isSecretPath = (rel: string): boolean => { const p = rel.replace(/\\/g, '/'); return SECRET.some((r) => r.test(p)) }
+/** One secret-name test for the picker and the reader. Folded to NFKC first, so a fullwidth `．env` is `.env`. (When #1073's worktree files filter lands on build, the two should share this one.) */
+export const isSecretPath = (rel: string): boolean => { const p = rel.normalize('NFKC').replace(/\\/g, '/'); return SECRET.some((r) => r.test(p)) }
 
-let cache: { cwd: string; at: number; files: string[] } | undefined
-/** Worktree files for the picker: tracked plus new, never ignored, never secret. `q` is every word of it anywhere in the path, basename hits first. */
+let cache: { cwd: string; at: number; files: string[]; set: Set<string> } | undefined
+/** The worktree's tracked and new files (never ignored), minus secrets. Cached five seconds; `fresh` re-reads. */
+async function allFiles(cwd: string, fresh = false): Promise<{ files: string[]; set: Set<string> }> {
+  if (fresh || !cache || cache.cwd !== cwd || Date.now() - cache.at > 5000) {
+    const files = (await git(cwd, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'])).split('\0').filter((f) => f && !isSecretPath(f))
+    cache = { cwd, at: Date.now(), files, set: new Set(files) }
+  }
+  return cache
+}
+/** Worktree files for the picker: every word of `q` anywhere in the path, basename hits first. */
 export async function listFiles(cwd: string, q: string, limit = 30): Promise<string[]> {
-  if (!cache || cache.cwd !== cwd || Date.now() - cache.at > 5000) cache = { cwd, at: Date.now(), files: (await git(cwd, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'])).split('\0').filter((f) => f && !isSecretPath(f)) }
+  const { files } = await allFiles(cwd)
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  const hit = cache.files.filter((f) => { const l = f.toLowerCase(); return words.every((w) => l.includes(w)) })
+  const hit = files.filter((f) => { const l = f.toLowerCase(); return words.every((w) => l.includes(w)) })
   const base = (f: string): number => (words.length && words.every((w) => path.basename(f).toLowerCase().includes(w)) ? 0 : 1)
   return hit.sort((a, b) => base(a) - base(b) || a.length - b.length || a.localeCompare(b)).slice(0, limit)
 }
 
-/** A worktree file for the message: the path is checked (relative, no `..`, resolves inside the worktree, not secret by either name), the file is a plain text file with one link, and its content is cut at the cap. */
-export function readFileRef(cwd: string, rel: string): { path: string; text: string; cut: boolean } {
+/** macOS refuses a symlink anywhere in the path with this flag (as #1073's file reads do); elsewhere O_NOFOLLOW covers the last part. */
+const NOFOLLOW = process.platform === 'darwin' ? 0x20000000 : fs.constants.O_NOFOLLOW
+
+/**
+ * A worktree file for the message. Only a file the picker could list (tracked or new, not ignored) is read; the path is checked (relative, no `..`, resolves inside the worktree,
+ * not secret by either name), then opened refusing links and judged on the OPEN file (plain file, one link, size), so a swap between the checks and the open reads nothing.
+ */
+export async function readFileRef(cwd: string, rel: string): Promise<{ path: string; text: string; cut: boolean }> {
   if (typeof rel !== 'string' || !rel || rel.length > 500 || rel.includes('\0') || path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) throw new HttpError(400, `"${String(rel).slice(0, 80)}" is not a path inside the working folder.`)
   if (isSecretPath(rel)) throw new HttpError(403, `"${rel}" looks like a secret file, so it is never attached.`)
   let realRoot: string, real: string
@@ -174,12 +222,17 @@ export function readFileRef(cwd: string, rel: string): { path: string; text: str
   const inside = path.relative(realRoot, real)
   if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw new HttpError(400, `"${rel}" is not inside the working folder.`)
   if (isSecretPath(inside)) throw new HttpError(403, `"${rel}" looks like a secret file, so it is never attached.`)
-  const st = fs.statSync(real)
-  if (!st.isFile()) throw new HttpError(400, `"${rel}" is not a file.`)
-  if (st.nlink !== 1) throw new HttpError(403, `"${rel}" has more than one hard link, so it is not attached.`) // a hardlink can point at a file outside the folder
-  const fd = fs.openSync(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
-  let buf: Buffer
-  try { buf = Buffer.alloc(Math.min(st.size, L.fileRefBytes)); fs.readSync(fd, buf, 0, buf.length, 0) } finally { fs.closeSync(fd) }
-  if (buf.subarray(0, 8192).includes(0)) throw new HttpError(400, `"${rel}" is not a text file. Attach it instead.`)
-  return { path: inside, text: buf.toString('utf8'), cut: st.size > L.fileRefBytes }
+  const norm = path.normalize(rel)
+  if (!(await allFiles(cwd)).set.has(norm) && !(await allFiles(cwd, true)).set.has(norm)) throw new HttpError(403, `"${rel}" is ignored by git, so it is not offered or attached.`)
+  let fd: number
+  try { fd = fs.openSync(real, fs.constants.O_RDONLY | NOFOLLOW) } catch { throw new HttpError(403, `"${rel}" is a link or changed while it was read, so it was not attached.`) }
+  try {
+    const st = fs.fstatSync(fd)
+    if (!st.isFile()) throw new HttpError(400, `"${rel}" is not a file.`)
+    if (st.nlink !== 1) throw new HttpError(403, `"${rel}" has more than one hard link, so it is not attached.`) // a hardlink can point at a file outside the folder
+    const buf = Buffer.alloc(Math.min(st.size, L.fileRefBytes))
+    fs.readSync(fd, buf, 0, buf.length, 0)
+    if (buf.subarray(0, 8192).includes(0)) throw new HttpError(400, `"${rel}" is not a text file. Attach it instead.`)
+    return { path: inside, text: buf.toString('utf8'), cut: st.size > L.fileRefBytes }
+  } finally { fs.closeSync(fd) }
 }

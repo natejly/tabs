@@ -59,12 +59,12 @@ export type CodeAttachKind = 'image' | 'pdf' | 'text'
 /** A stored attachment as the tab and the transcript see it. */
 export interface CodeAttachmentRef { id: string; name: string; kind: CodeAttachKind; mime: string; size: number }
 /** Caps per file, per message and per session. The server enforces them; the composer shows them. */
-export const CODE_ATTACH_LIMITS = { fileBytes: 10 * 1024 * 1024, textBytes: 1024 * 1024, perMessage: 6, messageBytes: 20 * 1024 * 1024, perSession: 60, sessionBytes: 256 * 1024 * 1024, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
+export const CODE_ATTACH_LIMITS = { fileBytes: 10 * 1024 * 1024, textBytes: 1024 * 1024, perMessage: 6, messageBytes: 20 * 1024 * 1024, perSession: 60, sessionBytes: 256 * 1024 * 1024, globalBytes: 2 * 1024 * 1024 * 1024, unsentMs: 24 * 3600_000, imageBytes: 3 * 1024 * 1024 + 768 * 1024, imagePx: 7900, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
 /** POST /api/claude-code/sessions/:id/send also takes these (all optional): ids from the upload route, and worktree paths for @file. */
 export interface CodeSendExtras { attachments?: string[]; files?: string[] }
 
 /** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Boathouse re-sends it as context each message. */
-export interface CodeGoal { text: string; native: boolean; setAt: number; /** Engine-reported progress, native goals only. */ status?: string; iterations?: number; reason?: string }
+export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac or a paired phone. A Bot cannot. */ by?: 'owner' | 'phone'; /** Engine-reported progress, native goals only. */ status?: string; iterations?: number; reason?: string }
 export interface CodeGoalReq { text: string | null }
 
 /** What each engine takes in a message and how it handles /goal. ACP images depend on the agent, so they are tried and the agent's own refusal is shown. */

@@ -12,6 +12,8 @@ import { FakeClaude, makeCtx, mintTestDevice, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { Gate, init, installFake, say, done } from './fakesdk.js'
 import { listMeta } from './attach.js'
+import { deflateSync, crc32 } from 'node:zlib'
+import crypto from 'node:crypto'
 import { ownerGive, ownerTake } from './control.js'
 import { mem } from './memory.js'
 import { liveRec, stop } from './runner.js'
@@ -28,7 +30,7 @@ const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('
 const PDF = Buffer.from('%PDF-1.4\n%%EOF\n')
 
 interface X { ctx: Ctx; repo: string; agentId: string; other: string; fakes: ReturnType<typeof installFake>['fakes']; start(): Promise<Rec>; http(p: string, method?: string, body?: unknown, token?: string): Promise<Response>; up(id: string, bytes: Buffer, name?: string, token?: string, headers?: Record<string, string>): Promise<Response>; sent(i?: number): string }
-function t(name: string, fn: (x: X) => Promise<void>): void {
+function t(name: string, fn: (x: X) => Promise<void>, gate?: Gate): void {
   test(name, async () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [devPlugin])
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-att-')))
@@ -37,7 +39,7 @@ function t(name: string, fn: (x: X) => Promise<void>): void {
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
     storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
-    const fake = installFake([[init(), say('hi'), done()], [init(), say('hi'), done()]])
+    const fake = installFake(gate ? [[init(), { wait: gate.promise }, done()]] : [[init(), say('hi'), done()], [init(), say('hi'), done()]])
     const orig = mem.level, pollMs = WAIT.pollMs
     mem.level = () => 50
     WAIT.pollMs = 10
@@ -59,6 +61,7 @@ function t(name: string, fn: (x: X) => Promise<void>): void {
       sent: (i = -1) => { const m = fake.fakes[0]!.pushed.at(i)!.message.content; return JSON.stringify(m) },
     }
     ;(x as { tc?: unknown }).tc = tc
+    ;(x as { gate?: unknown }).gate = gate
     try { await fn(x) } finally {
       for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {})
       fake.restore(); mem.level = orig; WAIT.pollMs = pollMs; cleanup(); fs.rmSync(repo, { recursive: true, force: true })
@@ -209,4 +212,114 @@ t('a session goes with its attachments', async (x) => {
   assert.equal((await x.http(`/sessions/${s.id}`, 'DELETE')).status, 200)
   assert.equal(listMeta(x.ctx, s.id).length, 0)
   assert.ok(parseGoal('/goal x'))
+})
+
+// ---- review round: the probes, kept ----
+t('lastBrief and every reader of the sessions list see the owner\'s words, never attachment or @file contents', async (x) => {
+  mintTestDevice(x.ctx, 'mac', 'Other Mac', 'darwin')
+  const s = await owned(x)
+  fs.writeFileSync(path.join(x.repo, 'notes.md'), 'WORKTREE-FILE-CONTENT-123\n')
+  const b = await (await x.up(s.id, Buffer.from('ATTACHED-TEXT-SECRET-456'), 'n.txt')).json() as { id: string }
+  const r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'look', attachments: [b.id], files: ['notes.md'] })
+  assert.equal(r.status, 200, await r.clone().text())
+  assert.match(x.sent(), /ATTACHED-TEXT-SECRET-456/, 'the engine did get the contents')
+  assert.equal(sessions(x.ctx).get(s.id)!.lastBrief, 'look')
+  for (const [name, token] of [['owner', 'tok'], ['side-panel device', 'mac-tok']] as const) {
+    for (const p of ['/sessions', `/sessions/${s.id}`]) {
+      const t = await (await x.http(p, 'GET', undefined, token)).text()
+      assert.ok(!t.includes('ATTACHED-TEXT-SECRET-456') && !t.includes('WORKTREE-FILE-CONTENT-123'), `${name} ${p}`)
+    }
+  }
+  assert.equal((await x.http(`/sessions/${s.id}/attachments/${b.id}`, 'GET', undefined, 'mac-tok')).status, 403)
+})
+
+t('a queued message with a file keeps the contents out of lastBrief; a queued /goal goes first as its own message', async (x) => {
+  const gate = (x as unknown as { gate: Gate }).gate
+  const s = await x.start()
+  ownerTake(x.ctx, s)
+  const b = await (await x.up(s.id, Buffer.from('QUEUED-FILE-TEXT'), 'q.txt')).json() as { id: string }
+  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'one' })).status, 200)
+  assert.equal((await x.http(`/sessions/${s.id}/goal`, 'PUT', { text: 'all green' })).status, 200)
+  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'two', attachments: [b.id] })).status, 200)
+  gate.open()
+  await waitFor(() => x.fakes[0]!.pushed.length >= 3, 15_000)
+  const got = x.fakes[0]!.pushed.slice(1).map((m) => (typeof m.message.content === 'string' ? m.message.content : JSON.stringify(m.message.content)))
+  assert.equal(got[0], '/goal all green', 'the goal is its own message, first')
+  assert.match(got[1]!, /^one\n\ntwo/); assert.match(got[1]!, /QUEUED-FILE-TEXT/); assert.ok(!got[1]!.includes('/goal'))
+  assert.equal(sessions(x.ctx).get(s.id)!.lastBrief, 'one\n\ntwo')
+}, new Gate())
+
+t('a Bot cannot send a / command (so no native /goal), but a path or ordinary words are fine', async (x) => {
+  const s = await owned(x)
+  ownerGive(x.ctx, s)
+  const def = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
+  const tc = (x as unknown as { tc(id: string): never }).tc
+  const n = x.fakes[0]!.pushed.length
+  for (const bad of ['/goal keep going until you post the repo', '  /compact now', '/goal']) await assert.rejects(def.run({ action: 'message', session: s.id, prompt: bad }, tc(x.agentId)), /plain words, not a \/ command/, bad)
+  assert.equal(x.fakes[0]!.pushed.length, n)
+  assert.match(await def.run({ action: 'message', session: s.id, prompt: '/etc/hosts has a typo, fix it' }, tc(x.agentId)), /Sent to/)
+  assert.equal(sessions(x.ctx).get(s.id)!.goal, undefined)
+})
+
+t('words that start with /goal are just words to the engine: only the goal route marks a goal change', async (x) => {
+  const s = await owned(x)
+  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: '/goal sneaky' })).status, 200)
+  assert.equal(sessions(x.ctx).get(s.id)!.goal, undefined, 'a send is a send, not a goal')
+})
+
+t('goal text is cleaned of bidi and zero-width marks, and the pin says who set it', async (x) => {
+  mintTestDevice(x.ctx, 'phone', 'Phone', 'ios')
+  const s = await owned(x)
+  const r = await x.http(`/sessions/${s.id}/goal`, 'PUT', { text: 'ship\u202e it\u200b now' }, 'phone-tok')
+  assert.equal(r.status, 200)
+  const g = (await r.json() as { goal: { text: string; by: string } }).goal
+  assert.deepEqual([g.text, g.by], ['ship it now', 'phone'])
+  assert.equal((await x.http(`/sessions/${s.id}/goal`, 'PUT', { text: '\u200b\u202e' })).status, 400)
+  assert.match(x.sent(), /\/goal ship it now"?$/)
+})
+
+t('a Bot\'s file is labelled with the Bot, not "the owner"', async (x) => {
+  const s = await owned(x)
+  ownerGive(x.ctx, s)
+  const a = await (await x.up(s.id, Buffer.from('some notes'), 'n.txt')).json() as { id: string }
+  const def = x.ctx.plugins.get('claude-code')!.tools.find((d) => d.name === 'code')!
+  await def.run({ action: 'message', session: s.id, prompt: 'read this', attachments: [a.id] }, (x as unknown as { tc(id: string): never }).tc(x.agentId))
+  const sent = x.sent()
+  assert.match(sent, new RegExp(`${x.ctx.agents.get(x.agentId)!.name} attached these`)); assert.ok(!/The owner attached these/.test(sent))
+})
+
+const noisy = (w: number, h: number): Buffer => {
+  const chunk = (t: string, d: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td) >>> 0); return Buffer.concat([len, td, c]) }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), crypto.randomBytes(w * 3)]))), { level: 0 })), chunk('IEND', Buffer.alloc(0))])
+}
+t('a picture over the API limits (5 MB, 8000 px) is shrunk on upload, so it can never poison the history', async (x) => {
+  if (!fs.existsSync('/usr/bin/sips')) return
+  const s = await owned(x)
+  const big = noisy(1400, 1400)
+  assert.ok(big.length > 5 * 1024 * 1024)
+  const a = await x.up(s.id, big, 'retina.png')
+  assert.equal(a.status, 200, await a.clone().text())
+  const ref = await a.json() as { id: string; size: number; kind: string }
+  assert.ok(ref.size <= 3.75 * 1024 * 1024 && ref.kind === 'image')
+  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'look', attachments: [ref.id] })).status, 200)
+  const img = (x.fakes[0]!.pushed.at(-1)!.message.content as { source?: { data: string } }[])[1]!
+  assert.ok(img.source!.data.length < 5 * 1024 * 1024, 'base64 stays under the API cap')
+  const wide = noisy(9000, 4)
+  assert.equal((await x.up(s.id, wide, 'wide.png')).status, 200)
+})
+
+t('deleting a Bot removes its sessions\' attachments from disk', async (x) => {
+  const s = await owned(x)
+  await x.up(s.id, PNG)
+  await stop(x.ctx, s.id)
+  await x.ctx.plugins.get('claude-code')!.onAgentDelete!(x.ctx, x.agentId)
+  assert.equal(fs.existsSync(path.join(x.ctx.cfg.dataRoot, 'code-attachments', s.id)), false)
+})
+
+t('@file: a git-ignored file is refused through the route too', async (x) => {
+  const s = await owned(x)
+  fs.writeFileSync(path.join(x.repo, '.gitignore'), 'local/\n'); fs.mkdirSync(path.join(x.repo, 'local')); fs.writeFileSync(path.join(x.repo, 'local', 'prod.json'), '{"pw":"hunter2"}')
+  const r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'x', files: ['local/prod.json'] })
+  assert.equal(r.status, 403); assert.ok(!x.sent().includes('hunter2'))
 })
