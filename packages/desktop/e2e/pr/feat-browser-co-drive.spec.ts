@@ -1,0 +1,315 @@
+import { createServer, type Server } from 'node:http'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import type { Page } from '@playwright/test'
+import { expect, test } from '../fixtures'
+
+// B1: the owner and a Bot share a tab with no button pressed first. Neither webview is inert; desktop main tells the owner's real input from the Bot's CDP input and tells the server,
+// which pauses the Bot's ACTS on that tab (reads still work) until the owner has been idle for 4 s. 127.0.0.1 fixture pages, a scripted model, no real site, no provider key.
+const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/browser-co-drive'
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
+const SOFT = /^The owner is using this tab right now, so nothing was done/
+const SECRET = 'hunter2-Zq9-secret'
+let srv: Server, port = 0
+test.use({ keys: false })
+test.beforeAll(async () => {
+  srv = createServer((req, res) => {
+    const p = (req.url ?? '/').split('?')[0]!
+    res.setHeader('content-type', 'text/html')
+    res.end(`<!doctype html><title>Work ${p}</title><body style="margin:0;font:20px sans-serif;background:#fff;color:#111"><h1 style="margin:12px">Work ${p}</h1>
+<button id="b" style="margin:12px;padding:12px 24px;font-size:20px" onclick="n.textContent=+n.textContent+1">Press</button> <span id="n">0</span><br>
+<input id="a" aria-label="Note" style="margin:12px;width:300px;height:36px;font-size:20px"><br>
+<input id="pw" type="password" aria-label="Secret" style="margin:12px;width:300px;height:36px;font-size:20px"><div style="height:4000px">tall</div>
+<script>window.k=[];addEventListener('keydown',e=>k.push(e.key));window.w=0;addEventListener('wheel',()=>w++,{passive:true})</script>`)
+  })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  port = (srv.address() as AddressInfo).port
+})
+test.afterAll(() => { srv.close() })
+let before = ''
+test.beforeEach(async ({ env }) => { before = readFileSync(env.fakeScript, 'utf8') })
+test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
+
+type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
+const base = () => `http://127.0.0.1:${port}`
+const step = (input: Record<string, unknown>, holdMs?: number) => ({ tool: 'boathouse_browser', input, ...(holdMs ? { holdMs } : {}) })
+const put = (env: Env, extra: Record<string, unknown>) => writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), ...extra }))
+const guestOf = (env: Env, part: string) => env.app.evaluate(({ webContents }, p) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes(p))?.id ?? null, part)
+const inGuest = <T,>(env: Env, id: number, js: string) => env.app.evaluate(({ webContents }, [i, code]) => webContents.fromId(i as number)!.executeJavaScript(code as string) as Promise<T>, [id, js] as const)
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function bot(page: Page, env: Env) {
+  const call = async (m: string, p: string, body?: unknown): Promise<any> => {
+    const r = await fetch(env.url + p, { method: m, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`)
+    return r.json()
+  }
+  const id = (await call('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 05').id
+  const approve = setInterval(() => { void call('GET', '/api/approvals').then((l: { approvalId: string; actionHash: string }[]) => l.forEach((ap) => call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {}))).catch(() => {}) }, 400)
+  const status = async () => (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id).status as string
+  const idle = async () => { for (let i = 0; i < 400; i++) { if ((await status()) === 'idle' && i > 3) return; await sleep(400) } throw new Error('the run did not finish') }
+  const start = (text: string) => call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text })
+  const outputs = async (): Promise<string[]> => ((await call('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; name?: string; output?: string } }[]).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser').map((e) => e.body.output ?? '')
+  const run = async (text: string) => { const n = (await outputs()).filter(Boolean).length; await start(text); await idle(); await sleep(1500); return (await outputs()).filter(Boolean).slice(n) }
+  /** Waits until this many outputs exist in all (a step of a running script has finished). */
+  const until = async (n: number) => { for (let i = 0; i < 300 && (await outputs()).filter(Boolean).length < n; i++) await sleep(100) }
+  /** Reports the app saw as the owner's real input (the renderer is told by main for every report it also sends the server). */
+  const oi = () => page.evaluate(() => (window as unknown as { __oi: number }).__oi)
+  return { call, id, run, start, idle, outputs, until, oi, stop: () => { clearInterval(approve); void call('POST', '/api/interrupt', { agentId: id }).catch(() => {}) } }
+}
+const listen = (page: Page) => page.evaluate(() => { const w = window as unknown as { __oi: number }; w.__oi = 0; window.desktop.botweb!.onOwnerInput(() => { w.__oi++ }) })
+
+/** A real click or key from the owner: the host window's own pointer and keyboard routed into the webview by Chromium, exactly as a mouse would. */
+async function ownerClick(page: Page, env: Env, view: ReturnType<Page['locator']>, guest: number, sel: string) {
+  await inGuest(env, guest, 'scrollTo(0,0)') // the control is in view
+  const r = JSON.parse(await inGuest<string>(env, guest, `JSON.stringify(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`)) as { x: number; y: number; width: number; height: number }
+  const b = (await view.boundingBox())!
+  const x = b.x + r.x + r.width / 2, y = b.y + r.y + r.height / 2
+  await page.mouse.move(x, y); await page.mouse.click(x, y)
+}
+
+/** Click a field as the owner until the page says it is focused, then type: a keystroke sent before focus lands is lost. */
+async function ownerType(page: Page, env: Env, view: ReturnType<Page['locator']>, guest: number, sel: string, text: string) {
+  for (let i = 0; i < 4; i++) {
+    await ownerClick(page, env, view, guest, sel)
+    await view.evaluate((el) => (el as HTMLElement).focus()) // host focus on the webview as well as the page's own
+    await sleep(400)
+    await page.keyboard.type(text)
+    await sleep(300)
+    if ((await inGuest<string>(env, guest, `document.querySelector(${JSON.stringify(sel)}).value`)).includes(text)) return
+    await inGuest(env, guest, `document.querySelector(${JSON.stringify(sel)}).value=''`)
+  }
+}
+
+test('Bot tab: the owner clicks, types and scrolls without Take over; the Bot never reads as the owner; acts pause for 4 s, reads do not', async ({ page, env, theme, size: vp }) => {
+  test.setTimeout(540_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` })
+  const b = await bot(page, env)
+  try {
+    put(env, { 'cd-open': { match: 'cd open', steps: [step({ action: 'tab_new', url: `${base()}/work` }), step({ action: 'read_page' })] } })
+    await page.reload(); await page.locator('.rail').waitFor()
+    await listen(page)
+    await page.locator(`.rail [data-id="${b.id}"]`).first().click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await page.keyboard.press(`${MOD}+i`)
+    const opened = await b.run('cd open')
+    const ref = (name: string) => new RegExp(`\\[(e\\d+)\\] [a-z]+ "${name}"`).exec(opened.at(-1) ?? '')?.[1]
+    const [btn, note, secret] = [ref('Press'), ref('Note'), ref('Secret')]
+    expect([btn, note, secret].every(Boolean), `read_page listed the controls: ${opened.at(-1)}`).toBe(true)
+    const botTab = page.locator('.bs-tab[data-kind="botweb"]')
+    await expect(botTab).toHaveCount(1, { timeout: 20_000 })
+    await botTab.locator('.bs-body').click()
+    const view = page.locator('.bw-view')
+    await expect(view).toBeVisible()
+    await expect(view, 'a shown Bot page takes the owner\'s pointer and keys with no Take over').not.toHaveAttribute('inert', '')
+    const g = (await guestOf(env, '/work'))!
+    await expect(page.locator('.bt-ctl')).not.toContainText('You have control')
+
+    // a. The Bot clicks, types text, presses keys (plain, shifted, ctrl) and scrolls, five rounds: none of it reads as the owner, and none of it is refused.
+    const round = [step({ action: 'read_page' }), step({ action: 'click', ref: btn, snapshotId: '$snapshotId' }), step({ action: 'read_page' }), step({ action: 'type', ref: note, snapshotId: '$snapshotId', text: 'bot text' }), step({ action: 'key', keys: 'a' }), step({ action: 'key', keys: 'shift+a' }), step({ action: 'key', keys: 'Tab' }), step({ action: 'key', keys: 'ctrl+a' }), step({ action: 'scroll', direction: 'down' }), step({ action: 'scroll', direction: 'up' })]
+    put(env, { 'cd-bot': { match: 'cd bot works', steps: Array.from({ length: 5 }, () => round).flat() } })
+    const botOuts = await b.run('cd bot works')
+    expect(botOuts).toHaveLength(50)
+    expect(botOuts.filter((o) => /owner is using/.test(o)), 'no Bot step was refused as if the owner had used the tab').toEqual([])
+    expect(await b.oi(), 'no Bot dispatch registered as owner input').toBe(0)
+    expect(await inGuest<string>(env, g, 'document.querySelector("#n").textContent'), 'the Bot\'s five clicks really landed').toBe('5')
+    expect(await inGuest<number>(env, g, 'k.length'), 'the Bot\'s keys really reached the page').toBeGreaterThanOrEqual(20)
+
+    // b. The owner's real click, keys and wheel land in the page and register (the page proves they arrived; the app proves main reported them).
+    await ownerClick(page, env, view, g, '#b')
+    await expect.poll(() => b.oi(), { timeout: 5000 }).toBe(1)
+    expect(await inGuest<string>(env, g, 'document.querySelector("#n").textContent')).toBe('6')
+    await sleep(600)
+    await ownerType(page, env, view, g, '#a', 'owner typed')
+    await expect.poll(() => inGuest<string>(env, g, 'document.querySelector("#a").value')).toContain('owner typed')
+    await sleep(600)
+    const bw = (await view.boundingBox())!
+    await page.mouse.move(bw.x + 300, bw.y + 300); await page.mouse.wheel(0, 400)
+    await expect.poll(() => inGuest<number>(env, g, 'w'), { timeout: 5000 }).toBeGreaterThan(0)
+    await expect.poll(() => b.oi()).toBeGreaterThanOrEqual(3)
+    await sleep(4300) // let the soft hold lapse before the timed section
+
+    // Timed section. Pacing is the script's own `holdMs` (the wait before a step): the owner clicks right after the first read, then
+    //   +2.5 s scroll (refused: inside the 4 s), find (a read: fine), tab_switch/tabs_list (touch no page: fine), key and scroll (refused), then +5.5 s scroll (fine again).
+    put(env, { 'cd-soft': { match: 'cd soft hold', steps: [step({ action: 'read_page' }), step({ action: 'scroll', direction: 'down' }, 2500), step({ action: 'find', query: 'Note' }), step({ action: 'tabs_list' }), step({ action: 'key', keys: 'Tab' }), step({ action: 'tab_close' }), step({ action: 'scroll', direction: 'down' }, 5500), step({ action: 'read_page' }, 25_000)] } })
+    await inGuest(env, g, 'scrollTo(0,0)') // the controls are in view for the owner's click
+    const n0 = (await b.outputs()).filter(Boolean).length
+    await b.start('cd soft hold')
+    await b.until(n0 + 1)
+    await ownerClick(page, env, view, g, '#b')
+    // The Bot is paused on this very tab: the mark says whose turn it is, and it does not block the page.
+    await expect(page.locator('.bt-ctl')).toContainText("You're driving. Bot 05 is paused.", { timeout: 8000 })
+    await shot('you-are-driving')
+    await b.until(n0 + 8)
+    const o = (await b.outputs()).filter(Boolean).slice(n0)
+    expect(o[0]).toContain('snapshotId')
+    expect(o[1], 'scroll inside the hold').toMatch(SOFT)
+    expect(o[1].split('\n')).toHaveLength(1)
+    expect(o[2], 'a read during the soft hold succeeds').toContain('Note')
+    expect(o[2]).not.toMatch(SOFT)
+    expect(o[3], 'tabs_list is a read').toContain('tabId')
+    expect(o[4], 'key inside the hold').toMatch(SOFT)
+    expect(o[5], 'tab_close of the held tab').toMatch(SOFT)
+    expect(o[6], 'about 4 s after the owner\'s last input the Bot acts again').toBe('Scrolled.')
+    expect(await inGuest<number>(env, g, 'window.scrollY'), 'it really scrolled').toBeGreaterThan(0)
+    await expect(page.locator('.bt-ctl')).not.toContainText("You're driving")
+    await b.idle()
+  } finally { b.stop() }
+})
+
+test('Bot tab: page script cannot take or release the hold, a Bot cannot release it, the password the owner typed never reaches a read, Take over still blocks reads', async ({ page, env, theme, size: vp }) => {
+  test.setTimeout(540_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` })
+  const b = await bot(page, env)
+  try {
+    put(env, { 'cd-open2': { match: 'cd open two', steps: [step({ action: 'tab_new', url: `${base()}/guarded` }), step({ action: 'read_page' })] } })
+    await page.reload(); await page.locator('.rail').waitFor()
+    await listen(page)
+    await page.locator(`.rail [data-id="${b.id}"]`).first().click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await page.keyboard.press(`${MOD}+i`)
+    await b.run('cd open two')
+    await page.locator('.bs-tab[data-kind="botweb"]').locator('.bs-body').click()
+    const view = page.locator('.bw-view')
+    await expect(view).toBeVisible()
+    const g = (await guestOf(env, '/guarded'))!
+    const spam = `(()=>{window.__spam=setInterval(()=>{const a=document.querySelector('#a');a.click();document.body.click();a.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));document.dispatchEvent(new KeyboardEvent('keydown',{key:'q',bubbles:true}));window.dispatchEvent(new WheelEvent('wheel',{deltaY:80}))},25)})()`
+    const hush = `clearInterval(window.__spam)`
+
+    // c. Page script (element.click, dispatchEvent of mouse, key and wheel events, every 25 ms for 3 s) cannot take the hold: no report, and the Bot still acts.
+    await inGuest(env, g, spam)
+    await sleep(3000)
+    expect(await b.oi(), 'synthetic input is never owner input').toBe(0)
+    put(env, { 'cd-free': { match: 'cd free act', steps: [step({ action: 'scroll', direction: 'down' })] } })
+    expect((await b.run('cd free act'))[0], 'the Bot acts while the page spams events').toBe('Scrolled.')
+    await inGuest(env, g, hush)
+
+    // c/d. The owner's real click takes the hold; page script spam does not release or shorten it, and nothing the Bot calls does either.
+    put(env, { 'cd-held': { match: 'cd held acts', steps: [step({ action: 'read_page' }), step({ action: 'tab_switch' }, 1200), step({ action: 'tabs_list' }), step({ action: 'find', query: 'Note' }), step({ action: 'scroll', direction: 'down' }), step({ action: 'key', keys: 'Tab' }), step({ action: 'scroll', direction: 'up' }, 1200), step({ action: 'read_page' }, 6000)] } })
+    const n0 = (await b.outputs()).filter(Boolean).length
+    await b.start('cd held acts')
+    await b.until(n0 + 1)
+    await ownerClick(page, env, view, g, '#a')
+    await inGuest(env, g, spam) // an adversarial page tries to look like the owner (take) and to clear the hold (release): it does neither
+    await page.keyboard.type(SECRET.slice(0, 0)) // (nothing: the password is typed in the next section)
+    await b.until(n0 + 7)
+    await inGuest(env, g, hush)
+    const o = (await b.outputs()).filter(Boolean).slice(n0)
+    expect(o[1], 'tab_switch touches no page').not.toMatch(SOFT)
+    expect(o[2]).toContain('tabId'); expect(o[3]).toContain('Note')
+    expect(o[4], 'scroll still refused after the Bot read, switched tabs and listed them').toMatch(SOFT)
+    expect(o[5]).toMatch(SOFT)
+    expect(o[6], 'and after page script spam: not released').toMatch(SOFT)
+    await b.idle()
+    await sleep(4300)
+
+    // Password: the owner types a password into the Bot's page. No read the Bot has returns it.
+    await ownerType(page, env, view, g, '#pw', SECRET)
+    expect(await inGuest<string>(env, g, 'document.querySelector("#pw").value'), 'the owner really typed it').toBe(SECRET)
+    await sleep(4300)
+    put(env, { 'cd-pw': { match: 'cd read secret', steps: [step({ action: 'read_page' }), step({ action: 'find', query: 'Secret' }), step({ action: 'get_text' })] } })
+    const pw = await b.run('cd read secret')
+    expect(pw).toHaveLength(3)
+    expect(pw[1]).toContain('Secret') // the field itself is listed ...
+    for (const out of pw) expect(out, 'the typed password is not in any read').not.toContain(SECRET)
+    expect(JSON.stringify(await b.call('GET', `/api/agents/${b.id}/transcript`))).not.toContain(SECRET)
+
+    // Explicit Take over is unchanged: reads are refused too, and Give back ends it.
+    const bar = page.locator('.bt-ctl')
+    if (await bar.getByRole('button', { name: 'Keep tab' }).count()) await bar.getByRole('button', { name: 'Keep tab' }).click()
+    await bar.getByRole('button', { name: 'Take over' }).click()
+    await expect(bar).toContainText('You have control')
+    put(env, { 'cd-taken': { match: 'cd read while taken', steps: [step({ action: 'read_page' }), step({ action: 'scroll', direction: 'down' })] } })
+    const t = await b.run('cd read while taken')
+    expect(t[0]).toMatch(/^The owner is using the browser right now\. Stop and wait/)
+    expect(t[1]).toMatch(/^The owner is using the browser right now\. Stop and wait/)
+    await shot('take-over-still-holds')
+    await bar.getByRole('button', { name: 'Give back' }).click()
+  } finally { b.stop() }
+})
+
+test('handed owner tab: the owner can still click and type in it while a Bot drives, the Bot pauses, and the Bot stays on the tab\'s site', async ({ page, env, theme, size: vp }) => {
+  test.setTimeout(540_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` })
+  const b = await bot(page, env)
+  try {
+    await page.reload(); await page.locator('.rail').waitFor()
+    await listen(page)
+    await page.locator(`.rail [data-id="${b.id}"]`).first().click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await page.keyboard.press(`${MOD}+t`)
+    const nt = page.getByTestId('newtab').getByRole('combobox')
+    await nt.waitFor({ timeout: 5000 })
+    await nt.fill(`${base()}/mine`); await nt.press('Delete'); await nt.press('Enter')
+    await expect.poll(() => guestOf(env, '/mine'), { timeout: 20_000 }).not.toBeNull()
+    const g = (await guestOf(env, '/mine'))!
+    // Hand the tab to the Bot (the owner's own gesture in the app window): no more `inert`.
+    await page.evaluate(([bot, guest]) => window.desktop.botweb!.handTab(bot as string, guest as number), [b.id, g] as const)
+    const banner = page.locator('.wtb-drive')
+    await expect(banner).toContainText('Bot 05 is driving')
+    const view = page.locator('.web-view').first()
+    await expect(view, 'a handed tab is not inert').not.toHaveAttribute('inert', '')
+    await ownerClick(page, env, view, g, '#b')
+    await expect.poll(() => inGuest<string>(env, g, 'document.querySelector("#n").textContent')).toBe('1') // the owner's click reached the page
+    await expect.poll(() => b.oi(), { timeout: 5000 }).toBe(1)
+    await expect(banner).toContainText("You're driving. Bot 05 is paused.")
+    await shot('handed-you-are-driving')
+    await sleep(600)
+    await ownerType(page, env, view, g, '#a', 'mine')
+    await expect.poll(() => inGuest<string>(env, g, 'document.querySelector("#a").value')).toBe('mine')
+    await expect(banner).toContainText('Bot 05 is driving', { timeout: 8000 }) // 4 s after the last input the mark is the quiet one again
+    await expect(banner.getByRole('button', { name: 'Take back' })).toBeVisible()
+    await shot('handed-bot-driving')
+
+    // The Bot takes the very tab (its card is approved by the harness), reads it, and cannot leave the site. Owner input pauses its acts.
+    put(env, { 'cd-handed': { match: 'cd handed tab', steps: [step({ action: 'take_owner_tab', tabId: `o${g}` }), step({ action: 'read_page' }), step({ action: 'navigate', url: `http://localhost:${port}/other` }), step({ action: 'get_text' }), step({ action: 'scroll', direction: 'down' }, 3000), step({ action: 'read_page' }, 25_000)] } })
+    const n0 = (await b.outputs()).filter(Boolean).length
+    await sleep(4300)
+    await b.start('cd handed tab')
+    for (let i = 0; i < 200 && !(await b.outputs()).filter(Boolean).slice(-4).some((x) => /handed to you for|Open other sites/.test(x)); i++) await sleep(100) // the site-lock refusal is the step before the one the owner interrupts
+    await ownerClick(page, env, view, g, '#b')
+    for (let i = 0; i < 300 && !SOFT.test((await b.outputs()).filter(Boolean).at(-1) ?? ''); i++) await sleep(100) // (the transcript read is a window of the latest calls, so read from the end)
+    const o = (await b.outputs()).filter(Boolean).slice(-6)
+    const all = JSON.stringify(o)
+    expect(o.some((x) => x.includes(`Took over the owner's tab t${g}`)), all).toBe(true)
+    expect(o.some((x) => x.includes('Note')), 'read_page works').toBe(true)
+    expect(o.some((x) => /handed to you for 127\.0\.0\.1|Open other sites in your own tab/.test(x)), 'every grant check stays: the site lock refuses another site').toBe(true)
+    expect(o.some((x) => x.includes('Work /mine') && !SOFT.test(x)), 'get_text works').toBe(true)
+    expect(o.some((x) => SOFT.test(x)), 'owner input on a handed tab pauses the Bot\'s acts').toBe(true)
+    expect(await inGuest<string>(env, g, 'location.href')).toContain('/mine') // nothing moved the owner's tab
+    await b.idle()
+    await banner.getByRole('button', { name: 'Take back' }).click().catch(() => {})
+  } finally { b.stop() }
+})
+
+// Last on purpose: it leaves an owner webview focused, which the real-keyboard sections above should not inherit.
+test('premise: Electron reports a Bot\'s CDP input exactly like the owner\'s (so the shim must mark its own), and never page-script input', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('combobox').waitFor({ timeout: 5000 }).catch(() => {})
+  const field = (await page.getByTestId('newtab').getByRole('combobox').isVisible().catch(() => false)) ? page.getByTestId('newtab').getByRole('combobox') : page.getByTestId('omnibox').getByRole('textbox')
+  await field.fill(`${base()}/premise`); await field.press('Delete'); await field.press('Enter')
+  await expect.poll(() => guestOf(env, '/premise'), { timeout: 20_000 }).not.toBeNull()
+  const g = (await guestOf(env, '/premise'))!
+  await env.app.evaluate(({ webContents }, i) => { const w = webContents.fromId(i as number)!; const log: string[] = ((globalThis as unknown as { __log: string[] }).__log = []); w.on('input-event', (_e, ev) => { log.push(ev.type) }); if (!w.debugger.isAttached()) w.debugger.attach('1.3') }, g)
+  const seen = () => env.app.evaluate(() => (globalThis as unknown as { __log: string[] }).__log.splice(0))
+  const cdp = (m: string, p: object) => env.app.evaluate(({ webContents }, [i, m, p]) => webContents.fromId(i as number)!.debugger.sendCommand(m as string, p as object), [g, m, p] as const)
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: 50, y: 60, button: 'left', clickCount: 1 })
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 50, y: 60, button: 'left', clickCount: 1 })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', text: 'a' })
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 50, y: 60, deltaX: 0, deltaY: 100 })
+  await sleep(300)
+  const bot = await seen()
+  for (const t of ['mouseDown', 'keyDown', 'mouseWheel']) expect(bot, 'CDP input is reported, so main must tell it apart').toContain(t)
+  await inGuest(env, g, `(()=>{const a=document.querySelector('#a');a.click();a.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));a.dispatchEvent(new KeyboardEvent('keydown',{key:'x',bubbles:true}));a.dispatchEvent(new WheelEvent('wheel',{deltaY:50}));document.body.click()})()`)
+  await sleep(300)
+  expect(await seen(), 'page script never reaches the input pipeline').toEqual([])
+  const b = (await page.locator('.web-view').first().boundingBox())!
+  await page.mouse.click(b.x + 60, b.y + 60); await page.keyboard.type('b'); await page.mouse.wheel(0, 120)
+  await sleep(300)
+  const owner = await seen()
+  for (const t of ['mouseDown', 'keyDown', 'mouseWheel']) expect(owner).toContain(t)
+})

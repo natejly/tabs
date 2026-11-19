@@ -45,6 +45,16 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     },
     openOwner: (agentId, url) => { try { win().webContents.send('botweb:open-owner', { agentId, url }) } catch { /* the window is closing */ } },
     handed: (wc, agentId) => { try { const e = wc as unknown as Electron.WebContents; const h = e.hostWebContents; if (h && !h.isDestroyed()) h.send('botweb:handed', { guestId: wc.id, agentId }) } catch { /* gone */ } },
+    watchInput(wc, cb) {
+      const e = wc as unknown as Electron.WebContents
+      const h = (_ev: Electron.Event, i: Electron.InputEvent) => { const m = i as { x?: number; y?: number; key?: string }; cb({ type: i.type, x: m.x, y: m.y, key: m.key }) } // the event carries `key` at runtime though the typings omit it
+      e.on('input-event', h)
+      return () => { try { e.removeListener('input-event', h) } catch { /* destroyed */ } }
+    },
+    ownerInput(agentId, wc) {
+      sendEv?.({ ev: 'owner-input', agentId, targetId: `t${wc.id}` })
+      try { win().webContents.send('botweb:owner-input', { guestId: wc.id }) } catch { /* the window is closing */ }
+    },
     revoked: (agentId, targetId, reason) => sendEv?.({ ev: 'revoked', agentId, targetId, reason }),
     sessionOf: ses,
     async openTab(agentId, url) {
