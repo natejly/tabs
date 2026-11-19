@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
 import { sessionRoutes } from './routes.sessions.js'
 import { termRoutes } from './termroutes.js'
+import { viewRoutes } from './viewroutes.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
   const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: 'Claude Code is off. Turn it on from the Apps page' }, 404) : next()
@@ -11,4 +12,5 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   sessionRoutes(app, ctx)
   checkpointRoutes(app, ctx)
   termRoutes(app, ctx)
+  viewRoutes(app, ctx)
 }
