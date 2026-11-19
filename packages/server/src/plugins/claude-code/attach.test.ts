@@ -7,9 +7,11 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { attachRefusal, CODE_ATTACH_LIMITS as L, parseGoal, slashFor } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { dropAll, isSecretPath, listFiles, listMeta, load, readCapped, readFileRef, remove, resolve, sniff, store } from './attach.js'
+import { dropAll, isSecretPath, listFiles, listMeta, load, readCapped, readFileRef, remove, resetSweep, resolve, sniff, store, sweep } from './attach.js'
+import { fitImage } from './imagefit.js'
 import { assemble, contentOf, toAcpPrompt, toCodexInput } from './attachmap.js'
-import { pinnedGoal, syncGoal } from './goal.js'
+import { cleanGoal, goalOf, markGoal, pinnedGoal, syncGoal } from './goal.js'
+import { deflateSync, crc32 as zcrc } from 'node:zlib'
 
 // ---- fixtures: whole files of each kind ----
 const crc = (b: Buffer): Buffer => { const x = Buffer.alloc(4); x.writeUInt32BE(crc32(b) >>> 0); return x }
@@ -148,26 +150,26 @@ test('listFiles: tracked and new files, never ignored or secret ones; every word
     assert.deepEqual(await listFiles(d, 'dist'), [])
   } finally { fs.rmSync(d, { recursive: true, force: true }) }
 })
-test('readFileRef: traversal, absolute paths, symlinks out, hardlinks, secrets and binaries are refused; big files are cut', () => {
+test('readFileRef: traversal, absolute paths, symlinks out, hardlinks, secrets and binaries are refused; big files are cut', async () => {
   const d = repoWith({ 'src/a.ts': 'const a = 1\n', '.env': 'K=1', 'big.txt': 'x'.repeat(L.fileRefBytes + 50) })
   const outside = path.join(os.tmpdir(), `cc-out-${crypto.randomBytes(4).toString('hex')}.txt`); fs.writeFileSync(outside, 'outside')
   try {
-    assert.deepEqual(readFileRef(d, 'src/a.ts'), { path: 'src/a.ts', text: 'const a = 1\n', cut: false })
-    const big = readFileRef(d, 'big.txt'); assert.equal(big.text.length, L.fileRefBytes); assert.ok(big.cut)
-    for (const bad of ['../x', 'src/../../x', '/etc/passwd', outside, '', 'src\0a.ts', 'src/..']) assert.throws(() => readFileRef(d, bad), (e: { status?: number }) => [400, 404].includes(e.status ?? 0), bad)
-    assert.throws(() => readFileRef(d, '.env'), /secret/)
-    assert.throws(() => readFileRef(d, '.ENV'), /secret|not in/)
+    assert.deepEqual(await readFileRef(d, 'src/a.ts'), { path: 'src/a.ts', text: 'const a = 1\n', cut: false })
+    const big = await readFileRef(d, 'big.txt'); assert.equal(big.text.length, L.fileRefBytes); assert.ok(big.cut)
+    for (const bad of ['../x', 'src/../../x', '/etc/passwd', outside, '', 'src\0a.ts', 'src/..']) await assert.rejects(readFileRef(d, bad), (e: { status?: number }) => [400, 404].includes(e.status ?? 0), bad)
+    await assert.rejects(readFileRef(d, '.env'), /secret/)
+    await assert.rejects(readFileRef(d, '.ENV'), /secret|not in/)
     fs.symlinkSync(outside, path.join(d, 'link.txt'))
-    assert.throws(() => readFileRef(d, 'link.txt'), /not inside/)
+    await assert.rejects(readFileRef(d, 'link.txt'), /not inside/)
     fs.symlinkSync(path.join(d, '.env'), path.join(d, 'innocent.txt'))
-    assert.throws(() => readFileRef(d, 'innocent.txt'), /secret/, 'a link inside the worktree to a secret file')
+    await assert.rejects(readFileRef(d, 'innocent.txt'), /secret/, 'a link inside the worktree to a secret file')
     fs.linkSync(outside, path.join(d, 'hard.txt'))
-    assert.throws(() => readFileRef(d, 'hard.txt'), /hard link/)
+    await assert.rejects(readFileRef(d, 'hard.txt'), /hard link/)
     fs.writeFileSync(path.join(d, 'bin.dat'), Buffer.from([1, 0, 2]))
-    assert.throws(() => readFileRef(d, 'bin.dat'), /not a text file/)
-    assert.throws(() => readFileRef(d, 'src'), /not a file/)
+    await assert.rejects(readFileRef(d, 'bin.dat'), /not a text file/)
+    await assert.rejects(readFileRef(d, 'src'), /not a file|ignored/)
     const real = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-dir-')); fs.symlinkSync(real, path.join(d, 'dirlink')); fs.writeFileSync(path.join(real, 'f.txt'), 'f')
-    assert.throws(() => readFileRef(d, 'dirlink/f.txt'), /not inside/, 'a folder link out of the worktree')
+    await assert.rejects(readFileRef(d, 'dirlink/f.txt'), /not inside/, 'a folder link out of the worktree')
     fs.rmSync(real, { recursive: true, force: true })
   } finally { fs.rmSync(d, { recursive: true, force: true }); fs.rmSync(outside, { force: true }) }
 })
@@ -232,4 +234,85 @@ test('pinnedGoal only wraps a goal the engine does not hold; syncGoal follows Cl
   assert.equal(syncGoal(s, { condition: 'tests green', iterations: 2, last_reason: 'two failing' }), true)
   assert.deepEqual([s.goal!.text, s.goal!.native, s.goal!.iterations, s.goal!.reason], ['tests green', true, 2, 'two failing'])
   assert.equal(syncGoal(s, null), true); assert.equal(s.goal, undefined)
+})
+
+// ---- review round: the probes, kept ----
+test('isSecretPath: the gaps the review found (.envrc, secrets folders, terraform state, .p8, kubeconfig, yarn auth, tokens, fullwidth dot)', () => {
+  for (const p of ['.envrc', 'secrets/prod.yaml', 'a/Secrets/x.txt', 'infra/terraform.tfstate', 'infra/terraform.tfstate.backup', 'prod.tfvars', 'AuthKey_ABC123.p8', '.yarnrc.yml', 'config/master.key', 'deploy/.ssh/id_ed25519', '\uff0eenv', 'kubeconfig', 'firebase-adminsdk-x.json', 'token.txt', '.terraform/terraform.tfstate', '.git-crypt/keys/default/0/abc.gpg']) assert.ok(isSecretPath(p), p)
+  for (const p of ['src/tokenizer.ts', 'docs/secretary.md', 'src/kube.ts']) assert.ok(!isSecretPath(p), p)
+})
+test('readFileRef: a parent folder swapped for a link between the checks and the open is refused, never read', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rt-wt-'))), out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rt-out-')))
+  fs.mkdirSync(path.join(root, 'sub')); fs.writeFileSync(path.join(root, 'sub', 'a.txt'), 'inside\n'); fs.writeFileSync(path.join(out, 'a.txt'), 'OUTSIDE-SECRET\n')
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  const orig = fs.openSync
+  let swapped = false
+  ;(fs as { openSync: typeof fs.openSync }).openSync = ((p: fs.PathLike, ...a: never[]) => {
+    if (!swapped && String(p) === path.join(root, 'sub', 'a.txt')) { swapped = true; fs.renameSync(path.join(root, 'sub'), path.join(root, 'sub-old')); fs.symlinkSync(out, path.join(root, 'sub')) }
+    return (orig as (...x: unknown[]) => number)(p, ...a)
+  }) as typeof fs.openSync
+  try {
+    const r = await readFileRef(root, 'sub/a.txt').then((x) => x.text, (e: Error) => `refused: ${e.message}`)
+    assert.ok(!r.includes('OUTSIDE-SECRET'), r)
+    assert.ok(swapped)
+  } finally { (fs as { openSync: typeof fs.openSync }).openSync = orig; fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true }) }
+})
+test('readFileRef: a git-ignored file is refused, as the picker never offers it', async () => {
+  const d = repoWith({ '.gitignore': 'local/\n', 'local/prod-config.json': '{"dbPassword":"hunter2"}', 'ok.txt': 'ok' })
+  try {
+    await assert.rejects(readFileRef(d, 'local/prod-config.json'), /ignored by git/)
+    assert.equal((await readFileRef(d, 'ok.txt')).text, 'ok')
+  } finally { fs.rmSync(d, { recursive: true, force: true }) }
+})
+
+const solid = (w: number, h: number, noise = false): Buffer => {
+  const chunk = (t: string, d: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(zcrc(td) >>> 0); return Buffer.concat([len, td, c]) }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  const row = (): Buffer => Buffer.concat([Buffer.from([0]), noise ? crypto.randomBytes(w * 3) : Buffer.alloc(w * 3, 120)])
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: h }, row)), { level: noise ? 0 : 6 })), chunk('IEND', Buffer.alloc(0))])
+}
+const hasSips = fs.existsSync('/usr/bin/sips')
+test('fitImage: a small picture is untouched; a Retina-size or over-5MB picture is shrunk to what the API takes', { skip: !hasSips && 'no sips here' }, async () => {
+  const small = solid(64, 64)
+  assert.equal(await fitImage(small), small)
+  const wide = solid(9000, 8) // over 8000 px, tiny in bytes
+  const fitted = await fitImage(wide)
+  assert.equal(sniff(fitted).kind, 'image'); assert.ok(fitted.length <= L.imageBytes)
+  const noisy = solid(1300, 1300, true) // ~5 MB of PNG
+  assert.ok(noisy.length > L.imageBytes, `fixture is ${noisy.length}`)
+  const g = await fitImage(noisy)
+  assert.ok(g.length <= L.imageBytes); assert.equal(sniff(g).kind, 'image')
+})
+test('store: a picture over the API limits is refused even if the route did not shrink it', withCtx((ctx) => {
+  assert.throws(() => store(ctx, 's', 'wide.png', solid(9000, 8), 'owner'), /too large/)
+  assert.equal(store(ctx, 's', 'ok.png', solid(8, 8), 'owner').kind, 'image')
+}))
+test('unsent attachments expire after a day; sent ones stay; the global cap counts every session', withCtx((ctx) => {
+  const a = store(ctx, 'old', 'a.txt', Buffer.from('x'), 'owner'), b = store(ctx, 'old', 'b.txt', Buffer.from('y'), 'owner')
+  const meta = path.join(ctx.cfg.dataRoot, 'code-attachments', 'old', `${b.id}.json`)
+  fs.writeFileSync(meta, JSON.stringify({ ...b, sentAt: Date.now() - 1e9, createdAt: Date.now() - 1e9 }))
+  const ja = path.join(ctx.cfg.dataRoot, 'code-attachments', 'old', `${a.id}.json`)
+  fs.writeFileSync(ja, JSON.stringify({ ...a, createdAt: Date.now() - L.unsentMs - 1000 }))
+  resetSweep(); sweep(ctx)
+  assert.deepEqual(listMeta(ctx, 'old').map((m) => m.id), [b.id])
+}))
+test('resolve: the per-message size is checked before a chat upload is copied into the session', withCtx((ctx) => {
+  const bot = ctx.agents.ensureMain().id
+  const put = (id: string, text: string) => ctx.store<{ id: string }>('attachments').put({ id, agentId: bot, name: `${id}.txt`, mediaType: 'text/plain', text, createdAt: 1 } as never)
+  const big = 'x'.repeat(L.textBytes)
+  for (let i = 0; i < 6; i++) put(`c${i}`, big)
+  const pdf = () => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(L.fileBytes - 100, 32), Buffer.from('\n%%EOF')])
+  const m1 = store(ctx, 's', 'm1.pdf', pdf(), 'owner'), m2 = store(ctx, 's', 'm2.pdf', pdf(), 'owner')
+  const before = listMeta(ctx, 's').length
+  assert.throws(() => resolve(ctx, 's', [m1.id, m2.id, 'c0'], bot), /at most 20 MB/)
+  assert.equal(listMeta(ctx, 's').length, before, 'nothing was copied in')
+}))
+
+test('cleanGoal drops bidi and zero-width marks and controls; a goal change is a marked message, never words', () => {
+  assert.equal(cleanGoal('  ship\u202e it\u200b now\n\n please \u0007 '), 'ship it now please')
+  assert.equal(cleanGoal('\u200b\u202e'), '')
+  const m = markGoal({ type: 'user' }, 'x'); assert.deepEqual(goalOf(m), { text: 'x' })
+  assert.equal(goalOf({ type: 'user', message: { content: '/goal evil' } }), undefined)
+  const s: { goal?: import('@boathouse/protocol').CodeGoal } = { goal: { text: 'a', native: true, setAt: 1, by: 'phone' } }
+  syncGoal(s, { condition: 'b\u202e', iterations: 1 }); assert.deepEqual([s.goal!.text, s.goal!.by], ['b', 'phone'])
 })
