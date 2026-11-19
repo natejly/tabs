@@ -42,3 +42,9 @@ test('hidden characters in the command: no Approve, and they are shown as marks'
   await expect(c.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
   await expect(c).toContainText('‹U+202E›')
 })
+
+test('a homoglyph (Cyrillic i) or a combining mark: no Approve either, plain ASCII only', async ({ page, env }) => {
+  const c = await load(page, env, { detail: 'git clone https://іgithub.com/x' })
+  await expect(c.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+  await expect(c.getByRole('note')).toContainText('Open the session')
+})

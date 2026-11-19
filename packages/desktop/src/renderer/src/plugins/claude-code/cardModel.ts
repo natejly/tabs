@@ -1,4 +1,4 @@
-import type { CodeCardData, CodePhase, CodeWaiting } from '@boathouse/protocol'
+import { wholeCommandShown, type CodeCardData, type CodePhase, type CodeWaiting } from '@boathouse/protocol'
 import { visible } from './tab/clean'
 
 /** The one vocabulary for a coding task's state: the chat card chip reads this table and nothing else. */
@@ -97,8 +97,8 @@ export function discardNote(d: Pick<CodeCardData, 'dirty' | 'commitsAhead' | 'pu
   return kept.length ? `Marks it done and stops it. Kept, not deleted: ${kept.join(' and ')}.` : 'Marks it done, stops it and removes its worktree and branch.'
 }
 
-/** The whole command is on the card: short, not cut by the server, and with nothing hidden in it. */
-export const detailShown = (w: Pick<CodeWaiting, 'detail' | 'detailCut'>): boolean => { const d = w.detail ?? ''; return !w.detailCut && d.length <= 240 && d.split('\n').length <= 4 && visible(d) === d }
+/** The whole command is on the card (the shared rule, which the server enforces on the widget's approve action too). */
+export const detailShown = (w: Pick<CodeWaiting, 'detail' | 'detailCut'>): boolean => wholeCommandShown(w)
 
 const LOG: CardModel['menu'][number] = { id: 'log', label: 'Log' }
 const lines = (s: string | undefined, k = 2): string | undefined => s?.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, k).join('\n') || undefined

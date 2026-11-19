@@ -162,7 +162,7 @@ const waitCard = (w: Partial<NonNullable<CodeCardData['waiting']>>): CodeCardDat
 test('session card: Approve only when the whole command is on the card; otherwise Open leads and says why', () => {
   const ids = (d: CodeCardData) => cardModel(d).actions.map((a) => a.id + (a.primary ? '*' : ''))
   assert.deepEqual(ids(waitCard({ detail: 'In /repo\nnpm test' })), ['approve*', 'deny', 'open'])
-  for (const w of [{ detail: 'x'.repeat(300) }, { detail: 'a\nb\nc\nd\ne' }, { detail: 'echo ok\u202e; rm -rf x' }, { detail: 'echo ok', detailCut: true as const }, { detail: 'echo\u{E0041}' }]) {
+  for (const w of [{ detail: 'x'.repeat(300) }, { detail: 'a\nb\nc\nd\ne' }, { detail: 'echo ok\u202e; rm -rf x' }, { detail: 'echo ok', detailCut: true as const }, { detail: 'echo\u{E0041}' }, { detail: 'git clone https://\u0456github.com/x' }, { detail: 'echo e\u0301' }, { detail: 'echo \uFE0F' }, { detail: 'echo\u034Fx' }, { detail: 'echo\u180Ex' }, { detail: 'echo \u2800' }, { detail: 'echo\u0085x' }, { detail: 'echo\u0007x' }, { detail: 'a\rb' }]) {
     const m = cardModel(waitCard(w))
     assert.deepEqual(ids(waitCard(w)), ['open*', 'deny'], JSON.stringify(w).slice(0, 40))
     assert.match(m.wait!.note!, /Open the session/)
