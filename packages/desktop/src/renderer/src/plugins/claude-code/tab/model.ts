@@ -39,10 +39,14 @@ export function editedFile(name: string, input: unknown): string | undefined {
   return str(i.file_path) ?? str(i.path) ?? str(i.filePath) ?? str(i.notebook_path)
 }
 
-export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string }
+export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string }
+/** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
+export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
+export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
 export type Row =
   | { kind: 'text'; seq: number; text: string }
   | ToolRow
+  | PlanRow
   | { kind: 'owner'; seq: number; text: string; queued: boolean }
   | { kind: 'bot'; seq: number; text: string; botId?: string }
   | { kind: 'note'; seq: number; text: string }
@@ -52,9 +56,11 @@ const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' 
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
 
 /** Events to transcript rows: a tool result folds into its call; consecutive text events merge; status churn is dropped (the header says it). */
-export function buildRows(events: CodeEvent[]): Row[] {
+export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
   const rows: Row[] = []
   const byId = new Map<string, ToolRow>()
+  const plans = new Map<string, PlanRow>()
+  let shown = false // ACP: the first progress plan of a turn draws a read-only plan card
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
@@ -64,15 +70,28 @@ export function buildRows(events: CodeEvent[]): Row[] {
         break
       }
       case 'tool_use': {
+        if (e.name === 'ExitPlanMode') {
+          const row: PlanRow = { kind: 'plan', seq: e.seq, id: e.id, text: str(obj(e.input).plan) ?? '', status: 'pending' }
+          plans.set(e.id, row); rows.push(row)
+          break
+        }
+        if (e.name === 'TodoWrite') { // the checklist above the composer shows it; ACP's first one per turn is also its plan
+          const todos = todosFrom(e.input)
+          if (o.engine === 'acp' && !e.agent && !shown && todos.length) { shown = true; rows.push({ kind: 'plan', seq: e.seq, id: e.id, text: todos.map((t) => `- [${t.status === 'completed' ? 'x' : ' '}] ${t.content}`).join('\n'), status: 'shown' }) }
+          break
+        }
         const command = commandOf(e.name, e.input)
         const file = editedFile(e.name, e.input)
         const t = target(obj(e.input))
-        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running' }
+        const sub = e.name === 'Task' || e.name === 'Agent' ? str(obj(e.input).subagent_type) : undefined
+        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : sub ? `Subagent ${sub}${t ? `: ${t}` : ''}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running', ...(e.agent ? { agent: e.agent } : {}) }
         byId.set(e.id, row)
         rows.push(row)
         break
       }
       case 'tool_result': {
+        const p = plans.get(e.toolUseId)
+        if (p) { p.status = e.isError ? 'rejected' : /^Plan proposed/.test(e.tail) ? 'proposed' : 'accepted'; break }
         const r = byId.get(e.toolUseId)
         if (r) { r.status = e.isError ? 'error' : 'ok'; if (e.tail) r.tail = e.tail }
         break
@@ -85,12 +104,58 @@ export function buildRows(events: CodeEvent[]): Row[] {
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
       }
-      case 'result': rows.push({ kind: 'turn', seq: e.seq, text: `Turn finished · $${e.costUsd.toFixed(2)}` }); break
+      case 'result': shown = false; rows.push({ kind: 'turn', seq: e.seq, text: `Turn finished · $${e.costUsd.toFixed(2)}` }); break
       case 'status': break
     }
   }
+  // A plan an engine did not wait on is answered once the owner has written after it.
+  rows.forEach((r, i) => { if (r.kind === 'plan' && r.status === 'proposed' && rows.slice(i + 1).some((x) => x.kind === 'owner')) r.status = 'answered' }) // a Bot's message is not the owner's answer
   return rows
 }
+
+/** One checklist item, in Claude's TodoWrite shape (Codex and ACP plans are mapped to it by the server). */
+export type Todo = { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }
+export function todosFrom(input: unknown): Todo[] {
+  const a = obj(input).todos
+  if (!Array.isArray(a)) return []
+  return a.slice(0, 50).flatMap((t): Todo[] => {
+    const x = obj(t)
+    const content = str(x.content)
+    return content ? [{ content, status: x.status === 'in_progress' || x.status === 'completed' ? x.status : 'pending', ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }] : []
+  })
+}
+/** The live checklist: the session's own latest TodoWrite (a subagent's list is its own). */
+export function todosOf(events: CodeEvent[]): Todo[] {
+  for (let i = events.length - 1; i >= 0; i--) { const e = events[i]!; if (e.kind === 'tool_use' && e.name === 'TodoWrite' && !e.agent) return todosFrom(e.input) }
+  return []
+}
+/** "2 of 5 done" plus the item in progress, for the checklist's collapsed line. */
+export function todoSummary(todos: Todo[]): { done: number; total: number; current?: string } {
+  const cur = todos.find((t) => t.status === 'in_progress')
+  return { done: todos.filter((t) => t.status === 'completed').length, total: todos.length, ...(cur ? { current: cur.activeForm ?? cur.content } : {}) }
+}
+
+/** The text of the latest plan an engine proposed (Claude's ExitPlanMode, Codex's plan item). */
+export function lastPlanText(events: CodeEvent[]): string | undefined {
+  for (let i = events.length - 1; i >= 0; i--) { const e = events[i]!; if (e.kind === 'tool_use' && e.name === 'ExitPlanMode') return str(obj(e.input).plan) }
+  return undefined
+}
+
+/** The rows the transcript draws: a pending plan row is hidden only while the session waits on that very plan (the ask at the foot of the tab shows it); one nobody waits on stays, as not answered. `waitingPlan` = the waiting call's id, or '*' when the id is unknown (the latest plan). */
+export function drawable(rows: Row[], waitingPlan: string | undefined): Row[] {
+  const last = rows.findLast((r): r is PlanRow => r.kind === 'plan')?.id
+  return rows.filter((r) => !(r.kind === 'plan' && r.status === 'pending' && waitingPlan !== undefined && (waitingPlan === '*' ? r.id === last : r.id === waitingPlan)))
+}
+
+/** The plan of the ExitPlanMode call `toolUseId` (the one the session waits on), not the newest: a later call must not stand in for it. */
+export function planTextFor(events: CodeEvent[], toolUseId: string | undefined): string | undefined {
+  if (!toolUseId) return undefined
+  const e = events.find((x) => x.kind === 'tool_use' && x.name === 'ExitPlanMode' && x.id === toolUseId)
+  return e && e.kind === 'tool_use' ? str(obj(e.input).plan) : undefined
+}
+
+/** The plan the session waits on (a Claude ExitPlanMode ask): its approval id, so an answer names the ask it saw. */
+export const planAskId = (s: Pick<CodeSession, 'waiting'>): string | undefined => (s.waiting?.kind === 'approval' && s.waiting.toolName === 'ExitPlanMode' ? s.waiting.approvalId : undefined)
 
 /** Edited files of a run, deduped, in first-edit order. */
 export const editedFiles = (rows: Row[]): string[] => [...new Set(rows.flatMap((r) => (r.kind === 'tool' && r.file ? [r.file] : [])))]

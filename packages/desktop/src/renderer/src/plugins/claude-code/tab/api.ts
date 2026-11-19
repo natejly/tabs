@@ -1,4 +1,4 @@
-import type { EntryBody, CodeEvent, CodeBotsRes, CodeOwnerSendRes } from '@boathouse/protocol'
+import type { EntryBody, CodeEvent, CodeBotsRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeOwnerSendRes } from '@boathouse/protocol'
 import { req } from '../../../api'
 
 const B = '/api/claude-code/sessions'
@@ -10,5 +10,9 @@ export const tabApi = {
   approval: (id: string) => req<Extract<EntryBody, { kind: 'approval' }> | null>('GET', `${B}/${encodeURIComponent(id)}/approval`),
   addBot: (id: string, botId: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/bots`, { botId }),
   removeBot: (id: string, botId: string) => req<CodeBotsRes>('DELETE', `${B}/${encodeURIComponent(id)}/bots/${encodeURIComponent(botId)}`),
+  /** Owner-only answers. A Claude plan settles the waiting ask; any other plan sends a message to the session. */
+  plan: (id: string, b: CodePlanAnswerReq) => req<CodePlanAnswerRes>('POST', `${B}/${encodeURIComponent(id)}/plan`, b),
+  question: (id: string) => req<CodeQuestionCard | null>('GET', `${B}/${encodeURIComponent(id)}/question`),
+  answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
   send: (id: string, text: string, steer: boolean) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}) }),
 }

@@ -46,7 +46,8 @@ echo "$@" >> "$d/calls.log"
 case "$1" in
   --version) echo "gh version 2.0.0"; exit 0 ;;
   auth) if [ -f "$d/signedout" ]; then echo "You are not logged into any GitHub hosts. To log in, run: gh auth login" >&2; exit 1; fi; exit 0 ;;
-  pr) key=$(printf '%s' "$3" | tr '/:' '__')
+  pr) if [ "$2" = create ]; then if [ -f "$d/createfail" ]; then echo "GraphQL: boom" >&2; exit 1; fi; if [ -f "$d/created.url" ]; then cat "$d/created.url"; else echo https://github.com/o/r/pull/9; fi; exit 0; fi
+      key=$(printf '%s' "$3" | tr '/:' '__')
       if [ -f "$d/pr-$key.json" ]; then cat "$d/pr-$key.json"; exit 0; fi
       if [ -f "$d/offline" ]; then echo "error connecting to api.github.com" >&2; exit 1; fi
       echo "no pull requests found for branch \\"$3\\"" >&2; exit 1 ;;
