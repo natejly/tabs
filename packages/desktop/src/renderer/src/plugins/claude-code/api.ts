@@ -1,10 +1,23 @@
-import type { CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, NativeEngine, NativeListing, NativeTranscript } from '@boathouse/protocol'
+import type { CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
 const B = '/api/claude-code'
 
 export interface CodeCandidate { path: string; label: string; lastUsedAt: number }
+
+/** Engine accounts (profiles). Listing the names is open; the rest is owner-only. */
+export const profilesApi = {
+  list: () => req<ProfilesRes>('GET', `${B}/profiles`),
+  add: (engine: ProfileEngine, name: string) => req<EngineProfile>('POST', `${B}/profiles`, { engine, name }),
+  rename: (id: string, name: string) => req<EngineProfile>('PATCH', `${B}/profiles/${id}`, { name }),
+  remove: (id: string) => req<{ removed: EngineProfile }>('DELETE', `${B}/profiles/${id}?confirm=1`),
+  status: (engine: ProfileEngine, profile: string) => req<ProfileStatus>('GET', `${B}/profile-status?engine=${engine}&profile=${profile}`),
+  login: (engine: ProfileEngine, profile: string) => req<ProfileLogin>('GET', `${B}/profile-login?engine=${engine}&profile=${profile}`),
+  startLogin: (engine: ProfileEngine, profile: string) => req<ProfileLogin>('POST', `${B}/profile-login`, { engine, profile }),
+  cancelLogin: (engine: ProfileEngine, profile: string) => req<ProfileLogin>('POST', `${B}/profile-login/cancel`, { engine, profile }),
+  sendCode: (engine: ProfileEngine, profile: string, code: string) => req<ProfileLogin>('POST', `${B}/profile-login/code`, { engine, profile, code }),
+}
 
 export const codeApi = {
   summary: () => req<CodeSummary>('GET', `${B}/summary`),
