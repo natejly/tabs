@@ -271,6 +271,8 @@ t('attachments and /goal reach Codex in its own shapes: an image item with a dat
   assert.equal(lines().find((l) => l['thread/goal/clear'])!['thread/goal/clear'].origin, 'user')
   await waitFor(() => x.get(id).goal === undefined, 20_000)
   await waitFor(() => x.get(id).state === 'idle', 60_000)
+})
+
 t('resuming a Codex thread that no longer exists answers with the friendly message, for a plain resume and for an adopted fork', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
@@ -300,6 +302,18 @@ t('an adopted thread forks on its first resume: thread/fork, a new thread id, an
   await resume(x.ctx, id, 'and again')
   await waitFor(() => lines().some((l) => l['thread/resume']), 30_000)
   assert.equal(lines().filter((l) => l['thread/fork']).length, forks) // later resumes continue the copy, never fork again
+})
+
+t('a turn that starts and completes in the same chunk as its reply does not leave the session running, and a goal after it still starts work', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const turns = x.get(id).turns
+  await steer(x.ctx, id, 'INSTANT one')
+  await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 60_000)
+  await steer(x.ctx, id, '/goal ship', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'ship' } })
+  await waitFor(() => lines().some((l) => l['thread/goal/set']), 20_000)
+  await waitFor(() => lines().some((l) => /Work toward this goal: ship/.test(String(l.turn))), 20_000) // goal() did not return early on a stale turn id
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
 })
 
 t('a failed turn ends with its message and the sign-in hint', async (x) => {

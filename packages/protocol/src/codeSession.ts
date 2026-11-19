@@ -64,7 +64,7 @@ export const CODE_ATTACH_LIMITS = { fileBytes: 10 * 1024 * 1024, textBytes: 1024
 export interface CodeSendExtras { attachments?: string[]; files?: string[] }
 
 /** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Boathouse re-sends it as context each message. */
-export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac or a paired phone. A Bot cannot. */ by?: 'owner' | 'phone'; /** Engine-reported progress, native goals only. */ status?: string; iterations?: number; reason?: string }
+export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac, a paired phone, or the agent itself (it rewrote the goal). A Bot cannot. */ by?: 'owner' | 'phone' | 'agent'; /** Engine-reported progress, native goals only. */ status?: string; iterations?: number; reason?: string }
 export interface CodeGoalReq { text: string | null }
 
 /** What each engine takes in a message and how it handles /goal. ACP images depend on the agent, so they are tried and the agent's own refusal is shown. */

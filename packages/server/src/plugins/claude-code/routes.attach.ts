@@ -17,7 +17,7 @@ const SEEN = 'See what I attached.'
 export interface SendBody { text: string; steer?: boolean; attachments?: string[]; files?: string[] }
 /** The owner's message with its files: ids resolved, @file paths read (each checked), shaped for the session's engine, then sent. The files are marked sent only once the message is on its way. */
 export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ queued: boolean }> {
-  const items = resolve(ctx, s.id, b.attachments ?? [])
+  const items = await resolve(ctx, s.id, b.attachments ?? [])
   const files: Awaited<ReturnType<typeof readFileRef>>[] = []
   for (const f of (b.files ?? []).slice(0, L.fileRefs)) files.push(await readFileRef(s.cwd, f))
   const extra: Extra | undefined = assemble(s.engine, items, files)
