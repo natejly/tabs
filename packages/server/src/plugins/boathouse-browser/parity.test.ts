@@ -354,11 +354,11 @@ test('accepting a dialog is judged by what the dialog says: a payment or send me
   assert.equal(pay._sensitive, 'payment', 'asks even though the site is allowed')
   assert.equal(browserTool.destructive!(pay), true)
   assert.equal(await browserTool.present!(c.ctx, pay, {} as never).then((p) => p.fields![0]!.value), 'Accept a page dialog "Confirm payment of $500?"')
-  s.l.desktop = false // hidden browser: the message cannot be read, so accepting is a send, dismissing is not
+  ;(s.l as { desktop: boolean }).desktop = false // hidden browser: the message cannot be read, so accepting is a send, dismissing is not
   st.dialog = undefined
   assert.equal((await prepareBrowser(c, { action: 'dialog', accept: true }))._sensitive, 'send')
   assert.equal((await prepareBrowser(c, { action: 'dialog', accept: false }))._sensitive, undefined)
-  s.l.desktop = true
+  ;(s.l as { desktop: boolean }).desktop = true
   st.dialog = { type: 'confirm', message: 'Post this comment publicly?' }
   assert.equal((await prepareBrowser(c, { action: 'dialog', accept: true }))._sensitive, 'send')
   assert.equal((await prepareBrowser(c, { action: 'dialog', accept: false }))._sensitive, undefined)
