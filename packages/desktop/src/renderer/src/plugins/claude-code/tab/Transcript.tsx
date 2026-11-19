@@ -1,6 +1,8 @@
 import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/icons'
+import { PreviewCard } from '../../../components/PreviewCard'
+import { findPreviewUrls } from '../../../../../shared/previewUrl'
 import { Button, Spinner } from '../../../ui'
 import { capped, visible } from './clean'
 import { buildRows, drawable, editedFiles, summarize, type Row, type ToolRow } from './model'
@@ -69,6 +71,8 @@ export function Transcript({ events, hideTools, botName, session, waitingPlan, o
   const tools = rows.length - rows.filter((r) => r.kind !== 'tool').length
   const files = editedFiles(rows)
   const lastGroup = list.findLastIndex((b) => b.kind === 'group')
+  // A dev server prints its address over and over, and its pages link to each other: one "Open preview" per server (origin), the first address seen, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
+  const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   const turnNo = useMemo(() => new Map(rows.filter((r) => r.kind === 'turn').map((r, i) => [r.seq, i + 1])), [rows]) // the nth turn row is checkpoint turn n
   return (
     <div className="ct-scroll" ref={box} onScroll={() => { const b = box.current!; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 48 }}>
@@ -86,6 +90,7 @@ export function Transcript({ events, hideTools, botName, session, waitingPlan, o
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
           : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span>{onForkTurn && forkTurns?.has(turnNo.get(b.seq) ?? 0) && <Button size="sm" variant="ghost" className="ct-fork" onClick={() => onForkTurn(turnNo.get(b.seq)!)}>Fork from this turn</Button>}</div>
           : <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>)}
+        {servers.map((u) => <PreviewCard key={u} text={u} agentId={session.agentId} />)}
         <div ref={end} />
       </div>
     </div>

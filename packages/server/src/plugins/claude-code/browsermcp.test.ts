@@ -12,7 +12,9 @@ import { runWidgetAction } from '../core/widgets.js'
 import { relayOf } from '../boathouse-browser/relay.js'
 import '../cursor-engine/index.js' // registers the engines the next test asks about
 import '../opencode/index.js'
-import { ALLOWED, closeBrowserMcp, ensureBrowserMcp, sdkServers, isLoopbackOrigin, MCP_TOOL, strictCard, writeMcpConfig } from './browsermcp.js'
+import { Hono } from 'hono'
+import { codeRoutes } from './routes.js'
+import { ALLOWED, closeBrowserMcp, ensureBrowserMcp, sessionPages, sdkServers, isLoopbackOrigin, MCP_TOOL, strictCard, writeMcpConfig } from './browsermcp.js'
 import { claudeArgs } from './interactive.js'
 import { Gate, init, installFake, newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
@@ -938,3 +940,37 @@ test('B3: a preview tab the session did not open, and one whose port was not gra
   } finally { await x.done() }
 })
 
+
+test('session pages: the owner reads this session\'s tabs (kind, title, no query); a device, a list and a session without tabs get none', async () => {
+  const x = await rig(2)
+  try {
+    const [a, b] = x.ids as [string, string]
+    assert.deepEqual(await sessionPages(x.ctx, a), [], 'no tab opened yet: nothing (the bot chat tab and owner tab are not the session\'s)')
+    const c = await x.client(0)
+    const q = x.call(c, { action: 'tab_new', url: OK + 'docs?token=secret#frag' })
+    await waitFor(() => x.pending().length === 1)
+    allow(x)
+    const r = await q
+    assert.equal(r.isError, false, r.text)
+    const id = /tabId (\S+?)\.?$/m.exec(r.text)![1]!
+    x.tabs.get(id)!.title = '<img src=x onerror=alert(1)> Docs'
+    const pages = await sessionPages(x.ctx, a)
+    assert.equal(pages.length, 1)
+    assert.deepEqual(pages[0], { id, kind: 'web', title: '<img src=x onerror=alert(1)> Docs', url: 'http://allowed.example/docs' })
+    assert.deepEqual(await sessionPages(x.ctx, b), [], 'another session never sees it')
+    assert.deepEqual(await sessionPages(x.ctx, 'nope'), [])
+    x.tabs.get(id)!.preview = true
+    assert.equal((await sessionPages(x.ctx, a))[0]!.kind, 'preview')
+    x.setFail()
+    assert.deepEqual(await sessionPages(x.ctx, a), [], 'a failed lookup is none')
+    const app = new Hono()
+    app.use('*', async (cx, next) => { (cx as unknown as { set(k: string, v: unknown): void }).set('principal', { kind: cx.req.header('x-kind') ?? 'owner' }); await next() })
+    codeRoutes(app, x.ctx)
+    const get = async (kind: string, path: string) => (await app.request(path, { headers: { 'x-kind': kind } })).json() as Promise<any>
+    assert.equal((await get('owner', `/api/claude-code/sessions/${a}?pages=1`)).pages?.length, 1)
+    assert.equal((await get('owner', `/api/claude-code/sessions/${a}`)).pages, undefined, 'only a read that asks gets the browser lookup')
+    assert.equal((await get('device', `/api/claude-code/sessions/${a}?pages=1`)).pages, undefined)
+    assert.equal((await get('owner', `/api/claude-code/sessions/${b}?pages=1`)).pages, undefined)
+    assert.ok(!(await get('owner', '/api/claude-code/sessions')).some((s: any) => s.pages))
+  } finally { await x.done() }
+})
