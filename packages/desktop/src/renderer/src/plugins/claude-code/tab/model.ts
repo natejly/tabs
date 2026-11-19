@@ -60,6 +60,8 @@ export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; com
 export type Row =
   | { kind: 'text'; seq: number; text: string }
   | ToolRow
+  | { kind: 'owner'; seq: number; text: string; queued: boolean }
+  | { kind: 'bot'; seq: number; text: string; botId?: string }
   | { kind: 'note'; seq: number; text: string }
   | { kind: 'turn'; seq: number; text: string }
 
@@ -92,7 +94,14 @@ export function buildRows(events: CodeEvent[]): Row[] {
         if (r) { r.status = e.isError ? 'error' : 'ok'; if (e.tail) r.tail = e.tail }
         break
       }
-      case 'note': rows.push({ kind: 'note', seq: e.seq, text: e.text }); break
+      case 'note': {
+        // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
+        const m = /^(?:Owner|Bot|Relay)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
+        if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1] })
+        else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}) })
+        else rows.push({ kind: 'note', seq: e.seq, text: e.text })
+        break
+      }
       case 'result': rows.push({ kind: 'turn', seq: e.seq, text: `Turn finished · $${e.costUsd.toFixed(2)}` }); break
       case 'status': break
     }
@@ -118,4 +127,13 @@ export function approvalView(a: Approval): Approval {
 export function routeMissing(e: unknown): boolean {
   const x = e as { status?: number; message?: string } | null
   return x?.status === 405 || x?.status === 501 || (x?.status === 404 && /^(404 )?(not found|cannot (get|post).*)?$/i.test((x.message ?? '').trim()))
+}
+
+/** A run of consecutive tool rows, for the collapsible "Ran 3 commands, edited 2 files" header. */
+export function summarize(tools: ToolRow[]): string {
+  const cmds = tools.filter((t) => t.command).length
+  const edits = new Set(tools.filter((t) => t.file).map((t) => t.file)).size
+  const other = tools.length - cmds - tools.filter((t) => t.file).length
+  const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`
+  return [cmds && `Ran ${n(cmds, 'command')}`, edits && `${cmds ? 'edited' : 'Edited'} ${n(edits, 'file')}`, other > 0 && `${cmds || edits ? 'used' : 'Used'} ${n(other, 'other tool', 'other tools')}`].filter(Boolean).join(', ')
 }
