@@ -13,6 +13,7 @@ import { scratchRootProblem } from './scratch.js'
 import { candidates } from './candidates.js'
 import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
+import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
@@ -95,7 +96,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json(config(ctx))
   })
 
-  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path))))
+  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path), 8, claudeConfigDirs(ctx))))
   app.post('/api/claude-code/repos', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
