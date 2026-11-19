@@ -131,7 +131,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map(pub)))
   app.get('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
-    const owner = (c.get('principal') as { kind?: string } | undefined)?.kind === 'owner'
+    const owner = ((c as unknown as { get(k: string): unknown }).get('principal') as { kind?: string } | undefined)?.kind === 'owner'
     const pages = c.req.query('pages') === '1' && owner && s.live ? await sessionPages(ctx, s.id) : [] // only the coding tab's own read asks (a browser lookup per fetch would slow every other caller); owner only: page titles and addresses are not for a paired device
     return c.json(pages.length ? { ...pub(s), pages } : pub(s))
   })
