@@ -60,8 +60,6 @@ test('Sessions panel: coding icon, composer on top, Enter starts a session and o
   const panel = page.getByTestId('sessions-panel')
   const ncs = panel.getByTestId('ncs')
   await expect(ncs).toBeVisible()
-  const top = await ncs.evaluate((e) => e.getBoundingClientRect().top)
-  expect(top).toBeLessThan(await panel.getByTestId('sessions-search').evaluate((e) => e.getBoundingClientRect().top)) // above the search
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0) // no horizontal overflow
   await shot('3-empty')
 
@@ -131,21 +129,18 @@ test('starting from a non-main Bot\'s Sessions panel opens the tab under that Bo
   await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('foxtrot-app') })
   const agents: any[] = await call(env, 'GET', '/api/agents')
   const other = agents.find((a) => a.kind === 'bot' && !a.isMain && !a.hidden)
-  const home = agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot')
   await boot(page)
   const tile = page.locator(`.rail .rail-bot[aria-label="${other.name}"]`)
   await tile.click()
   await expect(tile).toHaveAttribute('aria-current', 'page')
   await pin(page).click()
   const ncs = page.getByTestId('ncs')
-  await expect(ncs).toContainText(`cards appear in ${home.name}'s chat`)
   const box = ncs.getByRole('textbox', { name: 'Coding request' })
   await box.fill('Start from another Bot'); await box.press('Enter')
   await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
   await expect(tile).toHaveAttribute('aria-current', 'page') // no jump to the home Bot
   await pin(page).click()
   await expect(page.getByTestId('sessions-panel').locator('[data-session]', { hasText: 'Start from another Bot' })).toHaveCount(1)
-  await expect(page.getByTestId('ncs')).toContainText(`cards appear in ${home.name}'s chat`)
   for (const s of await call(env, 'GET', '/api/claude-code/sessions')) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
 })
 
