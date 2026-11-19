@@ -177,6 +177,7 @@ function globLeak(dir: string, rest: string[], own: string, budget = { n: 4000 }
     if (budget.n-- <= 0) return false // ponytail: a huge folder is only sampled
     if (!segMatches(seg, e.name)) continue
     const p = path.join(dir, e.name)
+    if (more.length === 0 && SECRET.test(p)) return true // the last segment matches a real secret file (`.?nv`, `?d_rsa`, `*_rsa`, `*.p?m`): exact, so a plain `*` still passes
     if (e.isSymbolicLink()) { const r = real(p); if (!under(r, own) || (more.length && globLeak(r, more, own, budget))) return true } else if (e.isDirectory() && more.length && globLeak(p, more, own, budget)) return true
   }
   return false
@@ -207,12 +208,16 @@ function expWord(w: string, n = { left: BRACE_CAP }): string[] {
   return [w]
 }
 const PATHY_BRACE = /\{[^{}"':\s]*(\/|~|\.\.)[^{}"':\s]*\}/
+/** One plain comma group with only names inside, text around it (`{src,lib}/a.ts`): the only brace form that is not asked about when a path appears after the `{`. */
+const SIMPLE_BRACE = /^[^{},]*\{[^{}\/~,]+(,[^{}\/~,]+)+\}[^{},]*$/ // every alternative non-empty: `{x,}` may be a substitution that was lifted out
 export function expandArgv(argv: string[]): { argv: string[]; ask?: string } {
   const out: string[] = []
   let ask: string | undefined
   for (const w of argv) {
     if (!w.includes('{') || w.startsWith('{') && w === '{}') { out.push(w); continue }
-    if (PATHY_BRACE.test(w) && /[,]|\.\./.test(w)) ask ??= 'a brace group that names a path (it expands into several files)'
+    // The parser has already removed quotes and backslashes, so `{x\},/data/server.json}` reads like `{x}` plus a path while bash makes two words: any `{` with a comma and a path-like part after it asks, however the braces balance.
+    const bare = w.replace(/\$\{[^}]*\}/g, ''), k = bare.indexOf('{')
+    if (k >= 0 && ((bare.includes(',', k) && /(\/|~|\.\.)/.test(bare.slice(k)) && !SIMPLE_BRACE.test(bare)) || /\{[^{}]*\.\.[^{}]*\}/.test(bare))) ask ??= 'a brace group that names a path (it expands into several files)'
     try { out.push(...expWord(w)) } catch (e) { if (!(e instanceof TooMany)) throw e; ask ??= 'a brace expansion with too many words to judge'; out.push(w) }
   }
   return { argv: out, ...(ask ? { ask } : {}) }
@@ -244,7 +249,7 @@ function opRule(i: PolicyInput, x: string, write: boolean, deep: boolean, follow
   const from = i.from ?? i.cwd, baseAbs = path.resolve(from, base), rest = path.relative(baseAbs, path.resolve(from, e)).split(path.sep).filter(Boolean)
   if (globReaches(i, baseAbs, rest, deep)) return Q('a pattern that can match a folder of secrets or credentials')
   const own = real(path.resolve(i.cwd)), dir = real(baseAbs)
-  return under(dir, own) && globLeak(dir, rest, own) ? Q('a symlink in the worktree leads out of it') : r
+  return under(dir, own) && globLeak(dir, rest, own) ? Q('a pattern that matches a secret file here, or a symlink in the worktree that leads out of it') : r
 }
 /** Rules for every file operand of a command that reads or copies files. */
 function operandRules(i: PolicyInput, name: string, args: string[]): R[] {
@@ -719,7 +724,7 @@ export function withProfileVars(ctx: Ctx, rec: Pick<Rec, 'profile' | 'engine'>, 
   return out
 }
 /** The call names one of those variables (so the session's account folder), by name. */
-export const namesProfileVar = (input: Record<string, unknown>): boolean => Object.values(input).some((v) => typeof v === 'string' && v.includes('$') && new RegExp(VAR_USE.source).test(v))
+export const namesProfileVar = (input: Record<string, unknown>): boolean => Object.values(input).some((v) => typeof v === 'string' && new RegExp(`\\b(${PROFILE_VARS.join('|')})\\b`).test(v)) // the name anywhere, `$` or not: ${CODEX_HOME%/}, ${!v}, $(printenv CODEX_HOME)
 export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput: withProfileVars(ctx, rec, toolInput), cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}), ...(rec.privateHome ? { home: rec.privateHome } : {}) })
 const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
 
