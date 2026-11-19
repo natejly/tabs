@@ -11,10 +11,16 @@ export const TRAFFIC_BUTTON = 14
 export const TRAFFIC_PITCH = 20
 /** Native cluster width: 3 buttons at native pitch. */
 export const TRAFFIC_CLUSTER = TRAFFIC_PITCH * 2 + TRAFFIC_BUTTON
-/** Lights inset from the window corner, same on both axes. */
+/** Lights' left inset from the window corner. */
 export const TRAFFIC_INSET = FRAME_GAP
-/** Sidebar header row (.rail-drag): gap + button + gap, so rail content starts right below the lights. */
-export const RAIL_HEADER = FRAME_GAP + TRAFFIC_BUTTON + FRAME_GAP
+/** Top rail height (.top-rail). */
+export const TOP_RAIL_H = 40
+/** The top rail's vertical centre in window coordinates: the .main frame gap, its 1px border, half the rail. The traffic lights, the Show sidebar button and the Bot pill all sit on this line (the way Chrome centres its lights on the tab row). Mirrored by --top-rail-cy in openbot.css; frame.test checks both. */
+export const TOP_RAIL_CENTRE = FRAME_GAP + 1 + TOP_RAIL_H / 2
+/** Lights' top inset: puts the 14px buttons' centre on TOP_RAIL_CENTRE. */
+export const TRAFFIC_Y = TOP_RAIL_CENTRE - TRAFFIC_BUTTON / 2
+/** Sidebar header row (.rail-drag on the Mac): the lights, then a frame gap, so rail content starts below them. */
+export const RAIL_HEADER = TRAFFIC_Y + TRAFFIC_BUTTON + FRAME_GAP
 
 /** Left inset of a centered tile in the collapsed rail. */
 export const railInset = () => (RAIL_MIN - RAIL_TILE) / 2
@@ -24,6 +30,6 @@ export function darwinFrame(platform: string) {
   if (platform !== 'darwin') return {}
   return {
     titleBarStyle: 'hiddenInset' as const,
-    trafficLightPosition: { x: TRAFFIC_INSET, y: TRAFFIC_INSET },
+    trafficLightPosition: { x: TRAFFIC_INSET, y: TRAFFIC_Y },
   }
 }

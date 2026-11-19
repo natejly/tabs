@@ -7,6 +7,7 @@ import { codeApi } from '../plugins/claude-code/api'
 import { askConfirm, Button, Popover, Tip } from '../ui'
 import { Menu, type MenuEntry } from '../ui/Menu'
 import { Combobox } from '../ui/Select'
+import { consumeComposerFocus, on } from '../lib/bus'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
 import type { OpenItem } from '../lib/stage'
@@ -111,8 +112,8 @@ function ModeChip({ mode, onMode }: { mode: PermissionStep; onMode(m: Permission
   )
 }
 
-/** The New tab's "Coding session" composer (T3 style, in the chat composer's card): project, then the box with engine+model and mode chips and Send, then workspace and "With" under it. Enter starts the session through the owner-only start route. */
-export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem): void; onBack(): void }) {
+/** The coding-session composer, now at the top of the Sessions panel (the file and `ncs-*` ids keep their New tab names). T3 style, in the chat composer's card: project, then the box with engine+model and mode chips and Send, then workspace and "With" under it. Enter starts the session through the owner-only start route. */
+export function NewTabCoding({ onStarted }: { onStarted(item: OpenItem): void }) {
   const { settings, navigate, agents } = useApp()
   const [repos, setRepos] = useState<CodeRepo[] | null>(null)
   const [engines, setEngines] = useState<CodeEngineView[] | null>(null)
@@ -129,7 +130,11 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
     void codeApi.engines().then((e) => { if (!dead) setEngines(e) }).catch((e) => { if (!dead) { setEngines([]); setErr(errText(e)) } })
     return () => { dead = true }
   }, [])
-  useEffect(() => { if (repos && engines) box.current?.focus() }, [repos, engines])
+  // The box takes focus when asked for (⌘T > "Start a coding task…"), not on every panel open. `want` survives the engines loading.
+  const want = useRef(false)
+  const focusBox = useCallback(() => { want.current = true; if (box.current) { box.current.focus(); want.current = false } }, [])
+  useEffect(() => { if (consumeComposerFocus()) want.current = true; return on('code-compose', () => { consumeComposerFocus(); focusBox() }) }, [focusBox])
+  useEffect(() => { if (repos && engines && want.current) focusBox() }, [repos, engines, focusBox])
 
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
   const scratch = prefs.repoId === SCRATCH
@@ -159,6 +164,7 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
       const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), prompt: text.trim(), ...(withBot !== 'none' ? { botId: withBot } : {}), ...(confirm ? { confirm } : {}) })
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, mode: engine.decides ? prefs.mode : mode, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
+      setText(''); setBusy(false)
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
 
@@ -174,10 +180,10 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
   const bots = agents.filter((a) => a.kind === 'bot' && a.id !== home?.id)
   const lowMem = !!err && /start anyway/.test(err)
   return (
-    <div className="ncs" data-testid="ncs" onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); onBack() } }}>
+    <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
       <Combobox label="Project" value={scratch ? SCRATCH : repo?.id ?? ''} placeholder={repos.length ? 'Pick a project…' : 'No project yet'} onChange={(v) => (v === ADD ? void addRepo() : set({ repoId: v }))} options={projects} />
       <div className="ncs-card">
-        <textarea ref={box} aria-label="Coding request" rows={3} value={text} maxLength={50_000} placeholder="What should it build or fix?" disabled={busy}
+        <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="What should it build or fix?" disabled={busy}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go() } }} />
         {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}

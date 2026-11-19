@@ -8,7 +8,7 @@ import { botStyleOf } from '../lib/botColor'
 import { HAND_MIME, attachPage, registerWebView } from '../lib/pageAttach'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
-import { browserWho, lastWebBot, openWebBeside, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { browserWho, lastWebBot, openWebTab, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
@@ -62,7 +62,7 @@ const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 
 /**
  * `web` tab: a normal browser page the owner drives, in an Electron <webview> on its own persistent session (main/web.ts hardens it).
- * The address opens the Open box (⌘L); "Hand to <Bot>" moves the page to the Bot's own browser; "@ this page" in the composer sends it as data.
+ * The address opens the Open box (⌘L); "Hand to <Bot>" moves the page to the Bot's own browser.
  * ponytail: driving this same session together with the Bot (CDP into the webview, one shared login) is a later phase; today the Bot gets its own browser.
  */
 /** Plain words for the usual load failures; the raw net:: code is not something the owner can act on. */
@@ -203,16 +203,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }, [sync])
 
   useEffect(() => registerWebView(tab.id, () => (ready.current && wv.current ? wv.current.getWebContentsId() : null)), [tab.id]) // so a chat can attach this page (lib/pageAttach.ts)
-  // A link that wanted a new window arrives from main with this page's id: it opens as another Browser tab beside this one.
+  // A link that wanted a new window arrives from main with this page's id: it opens as a new, focused Browser tab in the strip.
   useEffect(() => window.desktop.web?.onOpen((e) => {
-    if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) openWebBeside(tab.botId, e.url)
+    if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) openWebTab(tab.botId, e.url)
   }), [tab.botId])
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
-  // Shortcuts the page swallowed (main forwards them) are replayed as ordinary keydowns, so ⌘T, ⌘W and the tab keys work with the page focused.
-  useEffect(() => focused ? window.desktop.web?.onKey((k) => {
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k.key, code: k.code, shiftKey: k.shift, metaKey: k.meta, ctrlKey: k.control, bubbles: true, cancelable: true }))
-  }) : undefined, [focused])
-
   const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
   const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('clearSelection') } catch { /* gone */ } }
   useEffect(() => {
@@ -271,10 +266,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     loadShared()
     setPop(false)
   }
-  // The "@ this page" chip follows the page last in focus; it stays while the owner types in the chat beside it, and goes when the tab closes.
+  // The page last in focus (lib/currentPage.ts) stays current while the owner types in the chat beside it, and goes when the tab closes.
   useEffect(() => { if (focused && url) setCurrentPage({ url, title: title || webLabel(url) }, tab.id) }, [focused, url, title, tab.id])
   useEffect(() => () => setCurrentPage(null, tab.id), [tab.id])
-  useEffect(() => on('page-handed-off', (d) => { // "@ this page" or a drag onto a Bot rail: this page becomes that Bot's view
+  useEffect(() => on('page-handed-off', (d) => { // a drag onto a Bot rail or the toolbar: this page becomes that Bot's view
     const e = d as { botId: string; url: string }
     if (e.url === url && tab.id === currentPage()?.key) { rememberWebBot(e.botId); moveToBot(e.botId, e.url) }
   }), [focused, url]) // eslint-disable-line react-hooks/exhaustive-deps
