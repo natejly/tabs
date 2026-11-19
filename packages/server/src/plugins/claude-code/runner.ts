@@ -112,6 +112,10 @@ interface Live {
   rows?: number
   /** Interactive mode: the real `claude` TUI in a pty. `query` is a stub, so there are no events, no canUseTool gating and no turn-end signal (see spawnInteractive). */
   pty?: PtyProc
+  /** Interactive: texts Boathouse itself typed into the pty (steer, first prompt) and has already logged; the UserPromptSubmit hook for each is skipped, any other prompt was typed by the owner in the terminal. */
+  typed?: { text: string; at: number }[]
+  /** Interactive: tool_use ids shown as running (a Stop or a denied call ends them). */
+  open?: Set<string>
   /** Interactive mode: clears the hooks tail and the startup timer. */
   unwatch?: () => void
 }
@@ -170,7 +174,9 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
     } catch { /* ctx closed */ }
   }, SYNC_MS).unref())
 }
-export const note = (ctx: Ctx, s: Rec, text: string, by?: { from: 'owner' | 'bot' | 'system'; botId?: string; name?: string }): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}) } : {}) })
+/** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
+export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string }
+export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}) } : {}), ...(first ? { first: true } : {}) })
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
@@ -250,8 +256,10 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
   if (m.type === 'system' && m.subtype === 'init') {
     s.sdkSessionId = m.session_id
+    delete s.forkOnResume // the fork has its own id now
     s.model = m.model
     s.startedAt ??= clock.now()
+    s.step = 'Thinking' // else the chip says Starting for the whole turn when it writes text only
     if (s.state !== 'waiting') setState(ctx, s, 'running')
     else save(ctx, s, true)
   } else if (m.type === 'assistant') {
@@ -625,7 +633,8 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 }
 
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
-function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
+/** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null): void {
   const c = config(ctx)
   const eng = engineFor(s)
   if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, `The ${engineLabel(s)} engine is not available`)
@@ -643,14 +652,14 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
-  const interactive = !eng && c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
+  const interactive = !eng && c.interactive === true && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
     input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${eng?.hint ?? CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
-      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
+      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       ...isolation(useGlobalSetup(ctx)), env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
@@ -660,6 +669,9 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
   }
+  const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
+  if (!eng && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true) // the brief is the first row of the tab, as the one who sent it
+  if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
   const live = l
   live.activeAt = clock.now()
   livesOf(ctx).set(s.id, live)
@@ -686,27 +698,47 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
 export const timing = { steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000 }
-const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
+const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure']
 // eslint-disable-next-line no-control-regex
 /** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
 const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;]*[GC]/g, ' ').replace(/\x1b[_P][^\x1b]*(?:\x1b\\|$)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b[()][A-Z0-9]/g, '').replace(/\r/g, '').replace(/[ \t]+/g, ' ')
+
+/** The files an interactive session leaves in jobs/ (hook lines, settings with its secret, cost marker, log). */
+export function dropJobFiles(ctx: Ctx, id: string): void {
+  for (const f of ['hooks.jsonl', 'hooks.jsonl.cost', 'settings.json', 'log']) fs.rmSync(path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.${f}`), { force: true })
+}
 
 /** One Claude Code hook payload (a JSON line from the hooks file) -> session state. */
 function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   const s = l.rec
   const ev = h.hook_event_name
   if (l.done) return
+  if (ev === 'StatusLine') { // Claude Code's own running cost; display only, and not progress (it fires while the TUI sits idle)
+    const cost = (h.status as { cost?: { total_cost_usd?: unknown } } | undefined)?.cost?.total_cost_usd
+    if (typeof cost === 'number' && Number.isFinite(cost) && cost > s.costUsd && cost < 1e6) (s.costUsd = cost, save(ctx, s))
+    return
+  }
   l.activeAt = clock.now()
   if (ev !== 'Notification') delete l.blocked // any real progress means the terminal prompt was answered
   const running = () => { if (s.state === 'waiting' || s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running')) }
   if (ev === 'SessionStart') {
-    if (typeof h.session_id === 'string') s.sdkSessionId = h.session_id
+    if (typeof h.session_id === 'string') { s.sdkSessionId = h.session_id; delete s.forkOnResume }
     if (typeof h.model === 'string') s.model = h.model
     s.step = 'Thinking'
     delete s.error
     if (s.state === 'waiting') setState(ctx, s, 'running') // the trust prompt was answered
     else save(ctx, s, true)
   } else if (ev === 'UserPromptSubmit') {
+    const flat = (x: string): string => x.replace(/\s+/g, ' ').trim()
+    const prompt = typeof h.prompt === 'string' ? flat(h.prompt) : ''
+    const own = l.typed ?? []
+    const txt = own.map((x) => x.text)
+    // Exactly what Boathouse typed (several queued sends may arrive joined as one prompt). Anything else was typed in the terminal: shown as that, never as the owner.
+    let used = prompt ? txt.findIndex((x) => flat(x) === prompt) : -1
+    let take = used >= 0 ? 1 : 0
+    if (!take && prompt) for (let k = 2; k <= own.length; k++) if (flat(txt.slice(0, k).join(' ')) === prompt) { used = 0; take = k; break }
+    if (take) own.splice(used, take)
+    else if (prompt) note(ctx, s, `${SENDER.terminal}: ${prompt.slice(0, 500)}`, { from: 'terminal' })
     if (s.state === 'idle') s.turnAt = clock.now()
     delete s.error
     s.step = 'Thinking'
@@ -717,11 +749,20 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     s.step = stepOf(s.cwd, h.tool_name, input)
     l.toolSince = clock.now()
     const p = EDIT.has(h.tool_name) ? pathOf(input) : undefined
+    if (typeof h.tool_use_id === 'string') { (l.open ??= new Set()).add(h.tool_use_id); addEvent(ctx, s.id, { kind: 'tool_use', id: h.tool_use_id, name: h.tool_name, input: EDIT.has(h.tool_name) ? { ...(p ? { file_path: p } : {}) } : capEventInput(h.tool_name, input) }) } // an edit's contents are the diff's, not the transcript's
     if (p) addFile(s, p)
     running()
     save(ctx, s, true)
-  } else if (ev === 'PostToolUse') {
+  } else if (ev === 'PostToolUse' || ev === 'PostToolUseFailure') {
     delete l.toolSince
+    if (typeof h.tool_use_id === 'string' && l.open?.delete(h.tool_use_id)) {
+      const r = h.tool_response as { stdout?: unknown; stderr?: unknown; content?: unknown; is_error?: unknown } | string | undefined
+      const out = EDIT.has(String(h.tool_name)) ? '' // the response carries the file's contents
+        : typeof r === 'string' ? r
+        : r && (typeof r.stdout === 'string' || typeof r.stderr === 'string') ? [r.stdout, r.stderr].filter((x): x is string => typeof x === 'string' && !!x).join('\n')
+        : textOf(r?.content) || (typeof h.error === 'string' ? h.error : '')
+      addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: h.tool_use_id, tail: tailOf(out, 2048), isError: ev === 'PostToolUseFailure' || (typeof r === 'object' && !!r?.is_error) })
+    }
     if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
   } else if (ev === 'Notification') {
     if (h.notification_type !== 'permission_prompt') return
@@ -731,6 +772,9 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
   } else if (ev === 'Stop') {
     s.turns++ // no SDK result on this path: a Stop is one turn
+    for (const id of l.open ?? []) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: id, tail: 'Did not finish', isError: true }) // denied or cut: no Post hook comes
+    l.open?.clear()
+    l.typed = l.typed?.filter((x) => x.at >= (s.turnAt ?? 0)) // what Boathouse typed before this turn began and never arrived is stale
     s.tokens = transcriptTokens(h.transcript_path) ?? s.tokens // transcript totals include earlier turns of a resumed session
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
       s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
@@ -765,16 +809,18 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   const cmd = `/usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
   // PreToolUse and PermissionRequest (fires only when the TUI would prompt) ask the server and prints Claude's hook JSON, waiting for the owner up to a day.
   // No answer (curl fails, 204, server gone) = exit 0 with no output = the TUI's own prompt.
+  // Appends only when the cost changed (the TUI runs this on every refresh). Prints nothing: the status line stays empty.
+  const statusCmd = `p=$(cat); c=$(printf '%s' "$p" | /usr/bin/sed -n 's/.*"total_cost_usd": *\\([0-9.eE+-]*\\).*/\\1/p' | /usr/bin/head -n 1); [ -n "$c" ] && [ "$c" = "$(/bin/cat ${q(`${hooksFile}.cost`)} 2>/dev/null)" ] && exit 0; printf '%s' "$c" > ${q(`${hooksFile}.cost`)}; printf '{"hook_event_name":"StatusLine","status":%s}\\n' "$(printf '%s' "$p" | /usr/bin/tr '\\n' ' ')" >> ${q(hooksFile)}`
   const secret = newHookSecret(s.id)
   const permCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
   try {
     fs.mkdirSync(jobs, { recursive: true })
     fs.writeFileSync(hooksFile, '', { mode: 0o600 })
-    fs.writeFileSync(settings, JSON.stringify({ permissions: { deny: DENY_RULES }, hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
+    fs.writeFileSync(settings, JSON.stringify({ permissions: { deny: DENY_RULES }, statusLine: { type: 'command', command: statusCmd }, hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -920,9 +966,9 @@ const need = (ctx: Ctx, id: string): Rec => {
 }
 
 /** The word before a logged message: who sent it (the structured `from` on the event is what the UI trusts). */
-const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay' } as const
+const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay', terminal: 'Terminal' } as const
 
-export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: { from: 'owner' | 'bot' | 'system'; botId?: string; name?: string } = { from: 'owner' }): Promise<void> {
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: By = { from: 'owner' }): Promise<void> {
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
@@ -935,6 +981,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     throw new HttpError(400, 'Nothing to send')
   }
   if (l.pty) {
+    ;(l.typed ??= []).push({ text, at: clock.now() })
     l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')
@@ -965,7 +1012,7 @@ export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: bo
   if (!ownerHolds(s)) throw new HttpError(409, `The owner does not hold "${s.title}". Take control first.`)
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
   if (!livesOf(ctx).has(id)) {
-    const r = await resume(ctx, id, text)
+    const r = await resume(ctx, id, text, undefined, undefined, { from: 'owner' })
     if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Send again once memory is free.`)
     return { queued: false }
   }
@@ -1024,14 +1071,17 @@ export function haltSessions(ctx: Ctx): number {
 export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
 
 /** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
-export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
+/** `by` is the caller's, never the session's: the owner's route, a Bot's tool call and the post-restart relay each name themselves. */
+export async function resume(ctx: Ctx, id: string, prompt?: undefined, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined>
+export async function resume(ctx: Ctx, id: string, prompt: string | undefined, confirm: boolean | undefined, addDirs: string[] | undefined, by: By): Promise<CodeNeedsConfirm | undefined>
+export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[], by?: By): Promise<CodeNeedsConfirm | undefined> {
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   const ask = admit(ctx, confirm)
   if (ask) return ask
-  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)
+  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
 }
 
 /** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */

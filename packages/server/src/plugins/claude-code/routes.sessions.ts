@@ -12,11 +12,12 @@ import { ownWorktree } from './ship.js'
 import { candidates } from './candidates.js'
 import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
+import { dropFromIndex } from './search.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
 import { ownerGive, ownerTake } from './control.js'
-import { ownerSend, resume, steer, stop } from './runner.js'
+import { dropJobFiles, ownerSend, resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
@@ -167,7 +168,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Resume, true)
     get(c.req.param('id'))
-    const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
+    const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm, undefined, { from: 'owner' })
     return r ? c.json(r) : c.json(pub(get(c.req.param('id'))))
   })
   app.post('/api/claude-code/sessions/:id/refresh', async (c) => {
@@ -201,7 +202,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
+    dropJobFiles(ctx, s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
+    dropFromIndex(ctx, s.id)
     return c.json({ ok: true })
   })
   app.get('/api/claude-code/sessions/:id/term', (c) => {

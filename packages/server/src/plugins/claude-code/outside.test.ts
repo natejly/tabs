@@ -232,3 +232,14 @@ t('engines: an attended-only engine refuses an outside start; one whose agent de
   assert.match((await p).text, /Not started/)
   assert.match((await x.call(agent.id, 'start_session', { repo: 'r1', prompt: 'Go', engine: 'telnet' })).text, /"engine" must be one of/)
 })
+
+t('a message to a stopped session resumes it under the agent\'s own name, and the session turns untrusted', async (x) => {
+  const { agent } = mint(x.ctx, { name: 'Term', client: 'claude', scopes: { repos: 'all', start: 'auto', message: true, finish: true, stop: true } })
+  const id = idOf((await x.call(agent.id, 'start_session', { repo: 'r1', prompt: 'Go' })).text)
+  assert.match((await x.call(agent.id, 'stop_session', { session: id })).text, /Stopped/)
+  const r = await x.call(agent.id, 'send_message', { session: id, prompt: 'pick it up again' })
+  assert.match(r.text, /Resumed/)
+  const n = events(x.ctx, id, 0, 500).find((e) => e.kind === 'note' && /pick it up again/.test(e.text))
+  assert.ok(n && n.kind === 'note' && n.from === 'bot' && n.name === 'Term (outside agent)', JSON.stringify(n))
+  assert.ok(sessions(x.ctx).get(id)!.taintSources?.includes('outside-agent'))
+})
