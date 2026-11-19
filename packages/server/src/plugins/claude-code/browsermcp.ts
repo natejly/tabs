@@ -33,7 +33,7 @@ export const ALLOWED = ['navigate', 'read_page', 'find', 'get_text', 'click', 't
 /** Coding agents never take or hand over the owner's tabs (decision 2026-11-19); refused in the handler even if asked. */
 export const REFUSED = ['handoff', 'take_owner_tab', 'give_tab'] as const
 
-interface Host { host: McpHost; ac: AbortController; botId: string; tabs: Set<string>; current?: string; turn: TurnState }
+interface Host { host: McpHost; ac: AbortController; botId: string; tabs: Set<string>; current?: string; turn: TurnState; /** The session turn `turn` belongs to: site grants live for one turn, as for a Bot's run. */ turnId?: string }
 const hostsOf = new CtxWeakMap<Map<string, Host>>()
 const hosts = (ctx: Ctx): Map<string, Host> => hostsOf.get(ctx) ?? hostsOf.set(ctx, new Map()).get(ctx)!
 
@@ -146,7 +146,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   const b = B.browsersOf(ctx)
   // The Bot's open tabs now. A failed lookup is "unknown", never "none": it prunes and adopts nothing.
   const sess0 = b.sessions.get(agent.id)
-  const live = sess0 ? await B.pages(sess0).then((p) => p.filter((x) => !x.owner).map((x) => x.targetId), () => undefined) : undefined
+  const live: string[] | undefined = sess0 ? await B.pages(sess0).then((p) => p.filter((x) => !x.owner).map((x) => x.targetId), () => undefined) : []
   if (live) { for (const x of h.tabs) if (!live.includes(x)) h.tabs.delete(x); if (h.current && !h.tabs.has(h.current)) h.current = undefined } // closed by the owner or the page
   // Tabs are per session: only ones this session opened. A named tab outside the set (the Bot's chat tab, another session's, an owner tab) is refused.
   const named = typeof input.tabId === 'string' ? input.tabId : undefined
@@ -157,10 +157,12 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
     else if (!on) return fail('This session has no tab yet: use navigate with a URL first.')
     else input.tabId = on
   }
-  if (input.action === 'tab_new' && live && live.length >= B.MAX_TABS) return fail(`The browser already has ${B.MAX_TABS} tabs open; close one of yours with tab_close first. A session never closes tabs that are not its own.`) // tab_new would close the least recently used tab, which may be another session's or the Bot's
+  if (input.action === 'tab_new' && (!live || live.length >= B.MAX_TABS)) return fail(!live ? 'The browser could not list its tabs just now, so no tab was opened (opening one could close a tab that is not yours). Try again.' : `The browser already has ${B.MAX_TABS} tabs open; close one of yours with tab_close first. A session never closes tabs that are not its own.`) // tab_new would close the least recently used tab, which may be another session's or the Bot's
 
   // ---- the gate: prepare, classify, ask, approved, run ----
+  if (h.turnId !== rec.turnId) { h.turn = { quiet: false, tainted: false, sources: new Set(), chat: new Set(), source: rec.source }; h.turnId = rec.turnId } // a new prompt or resume starts with no site grants (taint stays on the record)
   const turn = h.turn
+  turn.source = rec.source
   turn.tainted = !!rec.tainted
   for (const x of rec.taintSources ?? []) turn.sources.add(x)
   const policy = ctx.plugins.policy(ID, NAME)
@@ -207,7 +209,8 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
         })
       } finally { untrack?.(signal.aborted) }
       if (!g.ok) {
-        if (signal.aborted) return fail('Call cancelled')
+        if (signal.aborted || h.ac.signal.aborted) return fail('The session was stopped, so this call was withdrawn and nothing ran.')
+        if (ctx.settings.get().halted) return fail(HALTED)
         if (g.repeat) return fail('The owner was already asked this in this run and did not answer, so it did not run and no new card was shown. Do not retry it; carry on with other steps.')
         if (g.steered) return fail('The owner replied instead of approving, so it did not run. Ask again only if it still matters.')
         if (g.reason === EXPIRED_REASON) return fail('The owner did not answer in time, so it did not run. It was not declined: ask again later if it still matters.')
@@ -221,8 +224,6 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   if (ctx.settings.get().halted) return fail(HALTED) // Stop all hit while the card waited
   if (signal.aborted) return fail('Call cancelled')
   const images: { mediaType: string; dataBase64: string }[] = []
-  // tab_new sets the Bot's active tab itself (tool.ts): put it back right after, with no card wait in between.
-  const sess = b.sessions.get(agent.id), cur0 = sess?.current
   let out: string
   try {
     out = await browserTool.run(prepared, {
@@ -232,9 +233,6 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
   } catch (e) {
     ctx.audit.log('code_browser_call', agent.id, { session: rec.id, action: act, outcome: 'error', ...where(prepared) })
     return fail(errMsg(e))
-  } finally {
-    const s2 = b.sessions.get(agent.id)
-    if (prepared.action === 'tab_new' && s2 && (!sess || s2 === sess)) s2.current = cur0
   }
   out = scrub(out)
   // The session's own tab: the id this session's own tab_new call returned on its first line, never a list diff (another session or the Bot may open tabs meanwhile).
