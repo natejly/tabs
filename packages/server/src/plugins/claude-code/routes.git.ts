@@ -91,6 +91,13 @@ export interface CodeGitView {
 const cur = (ctx: Ctx, id: string): Rec | undefined => liveRec(ctx, id) ?? sessions(ctx).get(id)
 const busy = new Set<string>()
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
+/** One git action at a time per folder (two sessions can share one). */
+export async function exclusive<T>(s: Rec, run: () => Promise<T>): Promise<T> {
+  const lock = real(s.cwd)
+  if (busy.has(lock)) throw new HttpError(409, 'Another git action is running in this folder. Wait for it to finish.')
+  busy.add(lock)
+  try { return await run() } finally { busy.delete(lock) }
+}
 
 /** `status --porcelain -z`: `XY path\0`, a rename adds `\0old`. */
 export function porcelain(z: string): GitFile[] {
@@ -229,6 +236,64 @@ export function scrubDiff(patch: string, wanted?: Set<string>, cap = 8_000): str
     .replace(/(["']?[\w.-]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D|CREDENTIAL)[\w.-]*["']?\s*[:=]\s*)(["'])[^"'\n]+\2/gi, '$1$2[redacted]$2'))
 }
 
+/** A commit message from the changes (background model, secret paths dropped, diff scrubbed and capped), else a plain one. Used by the Suggest button and by a Bot's finish on an engine that cannot commit. Never throws. */
+export async function suggestMessage(ctx: Ctx, s: Rec, view: CodeGitView, paths?: string[]): Promise<{ message: string; generated: boolean }> {
+  const want = paths ? new Set(paths) : undefined
+  const files = view.changed.filter((f) => !f.secret && (!want || want.has(f.path)))
+  let patch = ''
+  try { patch = scrubDiff((await og(s.cwd, ['diff', 'HEAD'], { maxBuffer: 2 * 1024 * 1024 }).catch(() => '')), new Set(files.map((f) => f.path))).slice(0, 8_000) } catch { /* the file list still goes */ }
+  const raw = `<changes>\n${files.slice(0, 100).map((f) => `${f.status} ${f.path}`).join('\n')}\n\n${patch}\n</changes>`
+  const user = redactSecrets(ctx.vault?.scrubAll?.(raw) ?? raw)
+  try {
+    const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: SYSTEM, user, schema: SCHEMA, agentId: s.agentId, source: 'code-commit-message' })) as { subject?: unknown; body?: unknown }
+    const subject = typeof out?.subject === 'string' ? out.subject.replace(/\s+/g, ' ').trim().slice(0, 72) : ''
+    const more = typeof out?.body === 'string' ? out.body.trim().slice(0, 400) : ''
+    if (subject) return { message: more ? `${subject}\n\n${more}` : subject, generated: true }
+  } catch { /* fall through to the plain message */ }
+  return { message: plainMessage(files), generated: false }
+}
+
+/** Stage and commit exactly `picked` (the owner's ticks, or a Bot's finish after the secrets check), hooks off unless the repo opted in. */
+export async function doCommit(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, picked: GitFile[], message: string, who: string): Promise<string> {
+      const spec = [...new Set(picked.flatMap((f) => [f.path, ...(f.from ? [f.from] : [])]))]
+      try {
+        await og(s.cwd, ['add', '--', ...spec], { hooks: v.hooks })
+        await og(s.cwd, ['commit', ...(v.hooks ? [] : ['--no-verify']), '-m', message, '--', ...spec], { hooks: v.hooks, timeout: v.hooks ? 120_000 : 30_000 })
+      } catch (e) { throw new HttpError(409, `The commit did not go through: ${why(e)}`) }
+      const [sha, subject] = [(await og(s.cwd, ['rev-parse', '--short', 'HEAD']).catch(() => '')).trim(), (await og(s.cwd, ['log', '-n', '1', '--format=%s']).catch(() => '')).trim()]
+      const r = await remeasure(ctx, s.id, ship, { noPr: true })
+      return `${who} committed${sha ? ` ${sha}` : ''}${subject ? ` "${subject.slice(0, 100)}"` : ''} on ${v.branch} (${picked.length} file${picked.length === 1 ? '' : 's'}). ${measuredLine(r)}`
+}
+
+/** The one pinned push (#1072's shape), then a measured check that origin has the commit. */
+export async function doPush(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, who: string): Promise<string> {
+      const spec = `refs/heads/${v.branch}:refs/heads/${v.branch}`
+      try { await og(s.cwd, ['push', ...(v.hooks ? [] : ['--no-verify']), '-u', '--no-follow-tags', 'origin', spec], { timeout: 120_000, hooks: v.hooks }) } catch (e) { throw new HttpError(409, `The push did not go through: ${why(e)}`) }
+      const r = await remeasure(ctx, s.id, ship, { noPr: false })
+      if (!r.pushed) throw new HttpError(409, `git finished, but origin/${v.branch} does not contain the latest commit. ${measuredLine(r)}`)
+      return `${who} pushed ${v.branch} to origin. ${measuredLine(r)}`
+}
+
+/** Open the pull request through the task forge's allowlisted create shape, then check it with the forge. */
+export async function doPr(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, b: { title: string; body?: string; draft?: boolean }, who: string): Promise<string> {
+      const kind = ship.forge ?? repoOf(ctx, s.repoId)?.forge
+      const f = forgeOf(kind)
+      await refreshPr(ctx, s.id).catch(() => {}) // one that already exists (opened outside the tab) is a fact, not something to create twice
+      const have = cur(ctx, s.id)?.result?.pr
+      if (have?.state === 'open') throw new HttpError(409, `${f.noun[0]!.toUpperCase()}${f.noun.slice(1)} #${have.number} is already open: ${have.url}`)
+      const base = baseName(ship.base ?? s.ship?.base)
+      const argv = createArgv(kind, base, v.branch!, b.title, b.body ?? '', !!b.draft)
+      if (!base || !argv || !createAllowed(f.create, argv, base, v.branch!)) throw new HttpError(409, `Boathouse cannot open a ${f.noun} on ${f.label}.`)
+      let out: string
+      try {
+        const [bin, ...args] = argv
+        out = String((await cliEnv.execFile(bin!, args, { cwd: s.cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', GH_PROMPT_DISABLED: '1', NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false', AZURE_CORE_NO_COLOR: 'true', AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no' } })).stdout)
+      } catch (e) { throw new HttpError(409, `The ${f.noun} was not opened: ${firstLine(redactSecrets(String((e as { stderr?: unknown }).stderr || errMsg(e))), 'the CLI failed')}`) }
+      const r = await remeasure(ctx, s.id, ship, { noPr: false, message: out })
+      if (r.pr) return `${who} opened ${f.noun} #${r.pr.number}. ${prLine(r)}`
+      return `${who} ran the ${f.noun} command, but Boathouse could not confirm it: ${r.prNote ?? 'the forge was not reachable'}${r.claimedPrUrl ? ` (it printed ${r.claimedPrUrl})` : ''}`
+}
+
 export function gitRoutes(app: Hono, ctx: Ctx): void {
   const B = '/api/claude-code/sessions/:id/git'
   const own = (id: string): Rec => {
@@ -239,10 +304,7 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
   }
   /** Run one action under the same re-check the buttons use, one at a time per worktree (two sessions can share a folder). */
   async function act(c: { json(b: unknown, s?: number): Response }, s: Rec, key: 'commit' | 'push' | 'pr', run: (v: CodeGitView, ship: CodeShip, files: GitFile[]) => Promise<string>): Promise<Response> {
-    const lock = real(s.cwd)
-    if (busy.has(lock)) throw new HttpError(409, 'Another git action is running in this folder. Wait for it to finish.')
-    busy.add(lock)
-    try {
+    return exclusive(s, async () => {
       const { view, ship } = await gitView(ctx, own(s.id))
       const reason = view.can[key]
       if (reason) return c.json({ error: reason, view }, 409)
@@ -250,7 +312,7 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
       ctx.audit.log('code_git', s.agentId, { sessionId: s.id, action: key, branch: view.branch, by: 'owner' })
       note(ctx, cur(ctx, s.id)!, line)
       return c.json({ ok: true, line, view: (await gitView(ctx, own(s.id))).view })
-    } finally { busy.delete(lock) }
+    })
   }
 
   // State for the split button. `?pr=1` also asks the forge about the PR first (a network call, so only on open and after an action).
@@ -268,19 +330,7 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
     const s = own(c.req.param('id'))
     const { view } = await gitView(ctx, s)
     if (view.can.commit) throw new HttpError(409, view.can.commit)
-    const want = b.paths ? new Set(b.paths) : undefined
-    const files = view.changed.filter((f) => !f.secret && (!want || want.has(f.path)))
-    let patch = ''
-    try { patch = scrubDiff((await og(s.cwd, ['diff', 'HEAD'], { maxBuffer: 2 * 1024 * 1024 }).catch(() => '')), new Set(files.map((f) => f.path))).slice(0, 8_000) } catch { /* the file list still goes */ }
-    const raw = `<changes>\n${files.slice(0, 100).map((f) => `${f.status} ${f.path}`).join('\n')}\n\n${patch}\n</changes>`
-    const user = redactSecrets(ctx.vault?.scrubAll?.(raw) ?? raw)
-    try {
-      const out = (await ctx.claude.review({ model: ctx.settings.lowModel(ctx.agents.get(s.agentId)), system: SYSTEM, user, schema: SCHEMA, agentId: s.agentId, source: 'code-commit-message' })) as { subject?: unknown; body?: unknown }
-      const subject = typeof out?.subject === 'string' ? out.subject.replace(/\s+/g, ' ').trim().slice(0, 72) : ''
-      const more = typeof out?.body === 'string' ? out.body.trim().slice(0, 400) : ''
-      if (subject) return c.json({ message: more ? `${subject}\n\n${more}` : subject, generated: true })
-    } catch { /* fall through to the plain message */ }
-    return c.json({ message: plainMessage(files), generated: false })
+    return c.json(await suggestMessage(ctx, s, view, b.paths))
   })
   app.post(`${B}/commit`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -292,25 +342,14 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
       const picked = files.filter((f) => b.paths.includes(f.path))
       if (picked.length !== new Set(b.paths).size) throw new HttpError(409, 'A ticked file is not among the changed files. Review the list again.')
       if (v.working && !b.confirmWorking) throw new HttpError(409, 'The session is still working. Commit anyway?')
-      const spec = [...new Set(picked.flatMap((f) => [f.path, ...(f.from ? [f.from] : [])]))]
-      try {
-        await og(s.cwd, ['add', '--', ...spec], { hooks: v.hooks })
-        await og(s.cwd, ['commit', ...(v.hooks ? [] : ['--no-verify']), '-m', b.message, '--', ...spec], { hooks: v.hooks, timeout: v.hooks ? 120_000 : 30_000 })
-      } catch (e) { throw new HttpError(409, `The commit did not go through: ${why(e)}`) }
-      const [sha, subject] = [(await og(s.cwd, ['rev-parse', '--short', 'HEAD']).catch(() => '')).trim(), (await og(s.cwd, ['log', '-n', '1', '--format=%s']).catch(() => '')).trim()]
-      const r = await remeasure(ctx, s.id, ship, { noPr: true })
-      return `Owner committed${sha ? ` ${sha}` : ''}${subject ? ` "${subject.slice(0, 100)}"` : ''} on ${v.branch} (${picked.length} file${picked.length === 1 ? '' : 's'}). ${measuredLine(r)}`
+      return doCommit(ctx, s, v, ship, picked, b.message, 'Owner')
     })
   })
   app.post(`${B}/push`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     return act(c, own(c.req.param('id')), 'push', async (v, ship) => {
       const s = own(c.req.param('id'))
-      const spec = `refs/heads/${v.branch}:refs/heads/${v.branch}`
-      try { await og(s.cwd, ['push', ...(v.hooks ? [] : ['--no-verify']), '-u', '--no-follow-tags', 'origin', spec], { timeout: 120_000, hooks: v.hooks }) } catch (e) { throw new HttpError(409, `The push did not go through: ${why(e)}`) }
-      const r = await remeasure(ctx, s.id, ship, { noPr: false })
-      if (!r.pushed) throw new HttpError(409, `git finished, but origin/${v.branch} does not contain the latest commit. ${measuredLine(r)}`)
-      return `Owner pushed ${v.branch} to origin. ${measuredLine(r)}`
+      return doPush(ctx, s, v, ship, 'Owner')
     })
   })
   app.post(`${B}/pr`, async (c) => {
@@ -318,22 +357,7 @@ export function gitRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Pr)
     return act(c, own(c.req.param('id')), 'pr', async (v, ship) => {
       const s = own(c.req.param('id'))
-      const kind = ship.forge ?? repoOf(ctx, s.repoId)?.forge
-      const f = forgeOf(kind)
-      await refreshPr(ctx, s.id).catch(() => {}) // one that already exists (opened outside the tab) is a fact, not something to create twice
-      const have = cur(ctx, s.id)?.result?.pr
-      if (have?.state === 'open') throw new HttpError(409, `${f.noun[0]!.toUpperCase()}${f.noun.slice(1)} #${have.number} is already open: ${have.url}`)
-      const base = baseName(ship.base ?? s.ship?.base)
-      const argv = createArgv(kind, base, v.branch!, b.title, b.body ?? '', !!b.draft)
-      if (!base || !argv || !createAllowed(f.create, argv, base, v.branch!)) throw new HttpError(409, `Boathouse cannot open a ${f.noun} on ${f.label}.`)
-      let out: string
-      try {
-        const [bin, ...args] = argv
-        out = String((await cliEnv.execFile(bin!, args, { cwd: s.cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', GH_PROMPT_DISABLED: '1', NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false', AZURE_CORE_NO_COLOR: 'true', AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no' } })).stdout)
-      } catch (e) { throw new HttpError(409, `The ${f.noun} was not opened: ${firstLine(redactSecrets(String((e as { stderr?: unknown }).stderr || errMsg(e))), 'the CLI failed')}`) }
-      const r = await remeasure(ctx, s.id, ship, { noPr: false, message: out })
-      if (r.pr) return `Owner opened ${f.noun} #${r.pr.number}. ${prLine(r)}`
-      return `Owner ran the ${f.noun} command, but Boathouse could not confirm it: ${r.prNote ?? 'the forge was not reachable'}${r.claimedPrUrl ? ` (it printed ${r.claimedPrUrl})` : ''}`
+      return doPr(ctx, s, v, ship, b, 'Owner')
     })
   })
 }
