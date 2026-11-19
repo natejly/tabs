@@ -142,9 +142,14 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   // (no screencast: the webview is the page). View-only (inert) until Take over.
   const { entries, pages } = useBotWeb()
   const mine = entries.filter((e) => e.agentId === agentId)
-  const entry = fixedKey ? mine.find((e) => e.key === fixedKey) : state?.desktop ? (mine.find((e) => e.wc !== undefined && `t${e.wc}` === state.tabId) ?? mine.at(-1)) : undefined // the tab the Bot last acted on, else its newest
+  // The page follows the tab the Bot last acted on, except while you are using the page shown: a Bot read or tab switch elsewhere must not park it mid-typing.
+  const shownWc = useRef<number | undefined>(undefined)
+  const youHere = useOwnerDriving(shownWc.current)
+  const followed = state?.desktop ? (mine.find((e) => e.wc !== undefined && `t${e.wc}` === state.tabId) ?? mine.at(-1)) : undefined // the tab the Bot last acted on, else its newest
+  const entry = fixedKey ? mine.find((e) => e.key === fixedKey) : (youHere ? mine.find((e) => e.wc === shownWc.current) : undefined) ?? followed
+  shownWc.current = entry?.wc
   const pageKey = entry?.key
-  const youOn = useOwnerDriving(entry?.wc)
+  const youOn = youHere
   // Control is per tab: this page is held when its own relay id is in the Bot's held list (a hold with no tab known reads as the tab the Bot last acted on).
   const relayTab = entry?.wc !== undefined ? `t${entry.wc}` : undefined
   const held = isHeldTab(state, relayTab, live)

@@ -56,11 +56,13 @@ export interface ShimHost {
 
 /** An input event the Bot's own CDP dispatch is about to cause (or just caused). */
 interface Mark { kind: 'mouseDown' | 'mouseWheel' | 'key'; x?: number; y?: number; keys: string[]; until: number }
-interface Watch { off(): void; last: number; marks: Mark[] }
+interface Watch { off(): void; last: number; marks: Mark[]; trail?: ReturnType<typeof setTimeout> }
 /** At most one owner-input report per tab in this span. */
 export const OWNER_REPORT_MS = 500
 /** A Bot dispatch keeps vouching for its event this long after the command returned (Chromium may report it just after the ack). */
 const MARK_TAIL_MS = 150
+/** A command a page keeps pending cannot vouch for owner input beyond this. */
+const MARK_MAX_MS = 2000
 /** The kinds of input that count as the owner driving. Moves and releases do not: crossing a tab with the mouse must not pause the Bot. */
 const kindOf = (type: string): Mark['kind'] | null => (type === 'mouseDown' ? 'mouseDown' : type === 'mouseWheel' ? 'mouseWheel' : type === 'keyDown' || type === 'rawKeyDown' || type === 'char' ? 'key' : null)
 
@@ -94,19 +96,19 @@ export class BotShim {
       const t = this.now()
       w.marks = w.marks.filter((m) => m.until > t)
       if (w.marks.some((m) => m.kind === kind && (kind === 'mouseWheel' || (kind === 'key' ? e.key !== undefined && m.keys.some((k) => k.toLowerCase() === e.key!.toLowerCase()) : Math.abs((m.x ?? NaN) - (e.x ?? NaN)) <= 1 && Math.abs((m.y ?? NaN) - (e.y ?? NaN)) <= 1)))) return
-      if (t - w.last < OWNER_REPORT_MS) return
-      w.last = t
-      this.host.ownerInput!(agentId, wc)
+      const send = () => { w.trail = undefined; w.last = this.now(); this.host.ownerInput!(agentId, wc) }
+      if (t - w.last >= OWNER_REPORT_MS) { clearTimeout(w.trail); send() }
+      else { clearTimeout(w.trail); w.trail = setTimeout(send, OWNER_REPORT_MS - (t - w.last)) } // trailing report: the hold counts from the last input, not the last one let through
     })
     this.watches.set(wc, w)
   }
-  private unwatch(wc: BotWc): void { try { this.watches.get(wc)?.off() } catch { /* destroyed */ } this.watches.delete(wc) }
+  private unwatch(wc: BotWc): void { clearTimeout(this.watches.get(wc)?.trail); try { this.watches.get(wc)?.off() } catch { /* destroyed */ } this.watches.delete(wc) }
   /** Vouch for the event this CDP input command will cause. Returns the release (kept a moment past the ack). */
   private mark(wc: BotWc, method: string, p: Record<string, unknown>): () => void {
     const w = this.watches.get(wc)
     const kind = method === 'Input.dispatchMouseEvent' ? (p.type === 'mousePressed' ? 'mouseDown' : p.type === 'mouseWheel' ? 'mouseWheel' : null) : method === 'Input.dispatchKeyEvent' ? 'key' : null
     if (!w || !kind) return () => {}
-    const m: Mark = { kind, x: Number(p.x), y: Number(p.y), keys: [p.key, p.text].filter((k): k is string => typeof k === 'string'), until: Infinity }
+    const m: Mark = { kind, x: Number(p.x), y: Number(p.y), keys: [p.key, p.text].filter((k): k is string => typeof k === 'string'), until: this.now() + MARK_MAX_MS }
     w.marks = w.marks.filter((x) => x.until > this.now())
     w.marks.push(m)
     return () => { m.until = this.now() + MARK_TAIL_MS }

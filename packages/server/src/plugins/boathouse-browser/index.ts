@@ -43,7 +43,11 @@ const boathouseBrowser: PluginManifest = {
   // A turn ending ends every tab the owner handed over for it; a tab taken back, closed or moved off the site is forgotten by the session.
   turnDone: (ctx, e) => { if (relayOf(ctx).connected()) void relayOf(ctx).call(e.agentId, 'Boathouse.releaseAll').catch(() => {}) },
   start(ctx) {
-    relayOf(ctx).onOwnerInput = (agentId, targetId) => ownerInput(ctx, agentId, targetId)
+    relayOf(ctx).onOwnerInput = (agentId, targetId) => {
+      ownerInput(ctx, agentId, targetId)
+      const s = B.browsersOf(ctx).sessions.get(agentId)
+      if (s) s.lastUsed = Date.now() // the owner is using this browser: the idle sweep and the browser cap must not take it
+    }
     relayOf(ctx).onRevoked = (agentId, targetId) => {
       const s = B.browsersOf(ctx).sessions.get(agentId)
       release(ctx, targetId)
