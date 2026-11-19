@@ -88,8 +88,8 @@ function announce(ctx: Ctx, s: Rec, want: State): void {
   if (!codeNoteAllowed(notifyMode(ctx), want.kind)) return
   const note = noteFor(s, want)
   ctx.hub.publish('codenote', note) // the desktop shows the banner or toast; a viewer of that very tab hears nothing (decided there, where focus is known)
-  // Phone: an approval or plan already has its own push, so does a question (prompts.ts), and a Bot-started session's end (runner pushEnded). The rest would reach nobody.
+  // Phone: an approval or plan already has its own push, so does a question (prompts.ts), a Bot-started session's failure (runner pushEnded), and a finished turn is never pushed (the owner is usually at the Mac driving it). The rest would reach nobody.
   // ntfy topics are public: no title and no session name, only the state.
-  const covered = (want.kind === 'needs' && (want.ask === 'approval' || want.ask === 'plan' || want.ask === 'question')) || ((want.kind === 'finished' || want.kind === 'failed') && originOf(s) === 'agent')
+  const covered = (want.kind === 'needs' && (want.ask === 'approval' || want.ask === 'plan' || want.ask === 'question')) || want.kind === 'finished' || (want.kind === 'failed' && originOf(s) === 'agent')
   if (!covered) void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { message: PHONE[want.kind], click: `boathouse://chat/${s.agentId}` })).catch(() => {})
 }
