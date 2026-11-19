@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { botPartition } from '@boathouse/protocol'
 import { botRequestBlocked, isBlockedIp } from '../shared/netGuard'
@@ -302,9 +305,10 @@ function logTab() {
     debugger: { isAttached: () => true, attach() {}, async sendCommand(m: string, p?: object) { w.sent.push([m, p]); return {} }, on(_e: 'message', cb: (e: unknown, m: string, p?: Record<string, unknown>) => void) { w.emit = (m, p) => cb({}, m, p) } },
     emit() {},
   } as unknown as Pw
-  const shim = new BotShim({ sessionOf: sess, async openTab() { return w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, watchPage: (_w, cb) => { logs.cb = cb; return () => { logs.off++ } } })
+  const shim = new BotShim({ sessionOf: sess, async openTab() { return w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, uploadsDir: (a) => path.join(UP, a), watchPage: (_w, cb) => { logs.cb = cb; return () => { logs.off++ } } })
   return { shim, w, logs }
 }
+const UP = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-uploads-'))
 const mkTab = async (t: ReturnType<typeof logTab>) => {
   const { targetId } = await t.shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
   const { sessionId } = await t.shim.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
@@ -355,6 +359,52 @@ test('status and dialog: a pending JS dialog shows in Boathouse.status without a
 
 test('the new CDP methods run on a Bot tab', async () => {
   const t = logTab(); const tab = await mkTab(t)
-  for (const m of ['DOM.setFileInputFiles', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia']) await tab.send(m, {})
+  const f = path.join(UP, A, 'r1', 'a.txt'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x')
+  for (const [m, p] of [['DOM.setFileInputFiles', { files: [f], backendNodeId: 1 }], ['Emulation.setDeviceMetricsOverride', {}], ['Emulation.clearDeviceMetricsOverride', {}], ['Emulation.setEmulatedMedia', {}]] as const) await tab.send(m, p)
   assert.deepEqual(t.w.sent.slice(-4).map(([m]) => m), ['DOM.setFileInputFiles', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia'])
+})
+
+test('DOM.setFileInputFiles takes only files the browser staged for this Bot: no other path, no .., no link, no other Bot\'s copy', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const mine = path.join(UP, A, 'r2', 'ok.txt'), theirs = path.join(UP, 'agentB', 'r2', 'no.txt')
+  for (const f of [mine, theirs]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x') }
+  fs.symlinkSync('/etc/hosts', path.join(UP, A, 'r2', 'link.txt'))
+  const n = t.w.sent.length
+  const bad: unknown[] = [['/etc/hosts'], [path.join(UP, A, '..', '..', '..', '..', '..', 'etc', 'hosts')], [path.join(UP, A, 'r2', '..', '..', 'agentB', 'r2', 'no.txt')], [theirs], [path.join(UP, A, 'r2', 'link.txt')], [path.join(UP, A, 'r2')], ['a.txt'], [mine, '/etc/hosts'], [path.join(UP, A, 'r2', 'missing.txt')], [], 'x', undefined, [7]]
+  for (const files of bad) await assert.rejects(tab.send('DOM.setFileInputFiles', { files, backendNodeId: 1 }), /not one the browser staged/, JSON.stringify(files))
+  assert.equal(t.w.sent.length, n, 'nothing reached the page')
+  await tab.send('DOM.setFileInputFiles', { files: [mine], backendNodeId: 1 })
+  assert.deepEqual(t.w.sent.at(-1), ['DOM.setFileInputFiles', { files: [fs.realpathSync(mine)], backendNodeId: 1 }])
+  // a host that does not say where uploads live takes none
+  const bare = new BotShim({ sessionOf: sess, async openTab() { return t.w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} } })
+  const { targetId } = await bare.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+  const { sessionId } = await bare.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
+  await assert.rejects(bare.handle({ agentId: A, method: 'DOM.setFileInputFiles', sessionId, params: { files: [mine] } }), /not one the browser staged/)
+})
+
+test('a key event never carries a clipboard command, on any tab; selectAll, undo and redo pass', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const n = t.w.sent.length
+  for (const commands of [['paste'], ['copy'], ['cut'], ['selectAll', 'paste'], ['pasteAndMatchStyle'], 'paste', [1], [['paste']]]) await assert.rejects(tab.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'v', modifiers: 4, commands }), /never pastes, copies or cuts/, JSON.stringify(commands))
+  assert.equal(t.w.sent.length, n)
+  for (const commands of [['selectAll'], ['undo'], ['redo'], undefined]) await tab.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', modifiers: 4, ...(commands ? { commands } : {}) })
+  assert.equal(t.w.sent.length, n + 4)
+})
+
+test('resize and appearance are undone when the owner takes the tab and when the run ends; only for tabs the Bot changed, only by its own Bot', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const clears = () => t.w.sent.filter(([m]) => m === 'Emulation.clearDeviceMetricsOverride').length
+  await t.shim.handle({ agentId: A, method: 'Boathouse.resetView', params: { targetId: tab.targetId } })
+  assert.equal(clears(), 0, 'nothing was changed, nothing is sent')
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 0, mobile: false })
+  await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
+  await assert.rejects(t.shim.handle({ agentId: 'agentB', method: 'Boathouse.resetView', params: { targetId: tab.targetId } }), /No such tab/)
+  await t.shim.handle({ agentId: A, method: 'Boathouse.resetView', params: { targetId: tab.targetId } })
+  assert.equal(clears(), 1)
+  assert.deepEqual(t.w.sent.at(-1), ['Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] }])
+  await t.shim.handle({ agentId: A, method: 'Boathouse.resetView', params: { targetId: tab.targetId } })
+  assert.equal(clears(), 1, 'once')
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 500, height: 400, deviceScaleFactor: 0, mobile: false })
+  await t.shim.handle({ agentId: A, method: 'Boathouse.releaseAll' }) // the run ended
+  assert.equal(clears(), 2)
 })

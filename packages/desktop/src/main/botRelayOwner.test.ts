@@ -148,3 +148,12 @@ test('parity actions: a file into a file input, dialog answers, viewport and col
   t.shim.revokeGuest(w.id, 'taken-back')
   await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.status', params: { targetId } }), /No such tab|not handed/)
 })
+
+test('key commands: paste, copy and cut are refused on an owner tab too (a Bot would read or write the owner\'s clipboard); selectAll still runs', async () => {
+  const t = mk(); const w = owner('https://example.com/'); t.tabs.push(w)
+  const { targetId } = await take(t, w); const sid = await attach(t, targetId)
+  const n = w.sent.length
+  for (const commands of [['paste'], ['copy'], ['cut']]) await assert.rejects(t.shim.handle({ agentId: A, method: 'Input.dispatchKeyEvent', sessionId: sid, params: { type: 'rawKeyDown', key: 'v', modifiers: 4, commands } }), /never pastes, copies or cuts/)
+  assert.equal(w.sent.length, n)
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Input.dispatchKeyEvent', sessionId: sid, params: { type: 'rawKeyDown', key: 'a', modifiers: 4, commands: ['selectAll'] } }), { ran: 'Input.dispatchKeyEvent' })
+})

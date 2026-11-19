@@ -35,3 +35,8 @@ export function stage(c: ToolCtx, f: BotFile): string {
   writeFileSync(file, bytes, { mode: 0o600 })
   return file
 }
+
+/** Deletes staged upload copies: one Bot's (its turn ended, it was stopped or deleted) or everyone's (server start). The page may still need a path it was given only until then. */
+export function sweepUploads(dataRoot: string, agentId?: string): void {
+  try { rmSync(join(dataRoot, 'boathouse-browser', 'uploads', ...(agentId ? [agentId] : [])), { recursive: true, force: true }) } catch { /* nothing staged */ }
+}

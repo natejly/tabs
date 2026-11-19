@@ -382,8 +382,8 @@ const VK: Record<string, number> = { enter: 13, tab: 9, escape: 27, esc: 27, bac
 const KEYNAME: Record<string, string> = { enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape', backspace: 'Backspace', delete: 'Delete', space: ' ', arrowleft: 'ArrowLeft', arrowup: 'ArrowUp', arrowright: 'ArrowRight', arrowdown: 'ArrowDown', home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown' }
 /** What shift types on a US layout for the keys that change. */
 const SHIFTED: Record<string, string> = { '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^', '7': '&', '8': '*', '9': '(', '0': ')', '-': '_', '=': '+', '[': '{', ']': '}', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?', '`': '~', '\\': '|' }
-/** Edit chords the page does not run from a bare key event (Chromium runs them as commands). */
-const EDIT: Record<string, string> = { a: 'selectAll', c: 'copy', x: 'cut', v: 'paste', z: 'undo' }
+/** Edit chords the page does not run from a bare key event (Chromium runs them as commands). Never paste, copy or cut: paste reads the owner's system clipboard with no permission check, and copy and cut let a page-chosen text onto it. Desktop main refuses those commands too (protocol KEY_COMMANDS). */
+const EDIT: Record<string, string> = { a: 'selectAll', z: 'undo' }
 /** The CDP key event(s) for a combination such as "Enter", "shift+a" or "ctrl+a". Exported for tests. */
 export function keyEvent(combo: string): { key: string; code?: string; modifiers: number; windowsVirtualKeyCode: number; text?: string; commands?: string[] } {
   const parts = combo.trim().split('+').map((p) => p.trim()).filter(Boolean)

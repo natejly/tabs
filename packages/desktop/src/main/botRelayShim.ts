@@ -1,6 +1,8 @@
 // Pure half of the Bot-tab relay (main/botRelay.ts wires it to Electron): CDP as the server's boathouse-browser tool speaks it, mapped onto
 // webContents.debugger of Boathouse tabs. Electron-free: tests load it with fakes. Only main ever touches webContents.debugger.
-import { BOT_SAFE_ID, isSensitiveSite, NAVIGATING_METHODS, ownerTabDenied, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
+import fs from 'node:fs'
+import path from 'node:path'
+import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ownerTabDenied, RELAY_METHODS, registrableDomain, type RelayRequest } from '@boathouse/protocol'
 
 /** The slice of Electron's WebContents the shim uses. */
 export interface BotWc {
@@ -51,6 +53,8 @@ export interface ShimHost {
   handed?(wc: BotWc, agentId: string | null): void
   /** Listen for input Chromium reports on this tab (Electron `input-event`: it fires for the Bot's CDP dispatches too, which the shim tells apart). Returns the undo. */
   watchInput?(wc: BotWc, cb: (e: { type: string; x?: number; y?: number; key?: string }) => void): () => void
+  /** Where the tool stages files for this Bot's uploads (`<data root>/boathouse-browser/uploads/<agentId>`). DOM.setFileInputFiles takes nothing outside it. */
+  uploadsDir?(agentId: string): string
   /** Console messages and failed loads of a Bot's own tab, as they happen. Returns the undo. */
   watchPage?(wc: BotWc, cb: (e: PageLog) => void): () => void
   /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
@@ -92,6 +96,8 @@ export class BotShim {
 
   private grants = new Map<string, Grant>()
   private pages = new Map<BotWc, PageState>()
+  /** Bot tabs whose viewport or colour scheme a Bot changed: cleared when the owner takes the tab and when the run ends. */
+  private emulated = new Set<BotWc>()
   private watches = new Map<BotWc, Watch>()
   now = () => Date.now()
 
@@ -138,6 +144,31 @@ export class BotShim {
     }) ?? (() => {})
     this.pages.set(wc, st)
     return st
+  }
+  /** Puts a Bot's tab back to the owner's own size and colour scheme (the Bot's resize and appearance do not outlive its turn). Never throws. */
+  private async resetView(agentId: string, only?: string): Promise<void> {
+    for (const t of this.tabsOf(agentId)) {
+      if ((only && t.targetId !== only) || !this.emulated.has(t.wc)) continue
+      this.emulated.delete(t.wc)
+      try {
+        if (!t.wc.debugger.isAttached()) continue
+        await t.wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride')
+        await t.wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] })
+      } catch { /* the tab is gone */ }
+    }
+  }
+  /** The files a Bot may put in a file input: real files, not links, inside its own uploads folder (a link or `..` cannot lead out). */
+  private staged(agentId: string, files: unknown): string[] {
+    const root = this.host.uploadsDir?.(agentId)
+    if (!root || !Array.isArray(files) || !files.length || files.length > 10) throw new Error('That file is not one the browser staged for this Bot')
+    return files.map((f) => {
+      try {
+        if (typeof f !== 'string' || !path.isAbsolute(f) || fs.lstatSync(f).isSymbolicLink()) throw new Error('x')
+        const real = fs.realpathSync(f), base = fs.realpathSync(root)
+        if (!real.startsWith(base + path.sep) || !fs.statSync(real).isFile()) throw new Error('x')
+        return real
+      } catch { throw new Error('That file is not one the browser staged for this Bot') }
+    })
   }
   private untrackPage(wc: BotWc): void { try { this.pages.get(wc)?.off() } catch { /* destroyed */ } this.pages.delete(wc) }
   /** Enables the Page domain and listens for JS dialogs on this debugger, once per tab. `status` reads the result, and the Bot's `dialog` answer is checked against it. */
@@ -238,6 +269,7 @@ export class BotShim {
     this.revokeWc(wc, 'closed')
     this.unwatch(wc)
     this.untrackPage(wc)
+    this.emulated.delete(wc)
     for (const [id, t] of this.targets) if (t.wc === wc) { this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
   }
   /** Drops everything of one Bot (its tabs are closed by the caller). */
@@ -249,6 +281,7 @@ export class BotShim {
     if (typeof agentId !== 'string' || !BOT_SAFE_ID.test(agentId)) throw new Error('Bad Bot id')
     if (typeof method !== 'string' || !RELAY_METHODS.has(method)) throw new Error(`${method} is not available in the Bot's tab`)
     if (NAVIGATING_METHODS.has(method) && typeof p.url === 'string' && p.url !== 'about:blank') await this.host.checkUrl(p.url)
+    if (method === 'Input.dispatchKeyEvent') { const why = keyCommandsDenied(p); if (why) throw new Error(why) } // any tab, the owner's too
 
     switch (method) {
       case 'Target.createTarget': {
@@ -307,7 +340,8 @@ export class BotShim {
         st.dropped = 0
         return { entries, dropped }
       }
-      case 'Boathouse.releaseAll': return { released: this.revokeAgent(agentId, 'run-ended') }
+      case 'Boathouse.releaseAll': { await this.resetView(agentId); return { released: this.revokeAgent(agentId, 'run-ended') } }
+      case 'Boathouse.resetView': { if (p.targetId !== undefined) this.own(agentId, p.targetId); await this.resetView(agentId, typeof p.targetId === 'string' ? p.targetId : undefined); return {} }
       case 'Boathouse.openOwner': {
         const url = typeof p.url === 'string' ? p.url : ''
         if (!hostOf(url)) throw new Error('Only a website can be opened')
@@ -338,6 +372,7 @@ export class BotShim {
     }
     if (method === 'Page.bringToFront') return {}
     let args = p
+    if (method === 'DOM.setFileInputFiles') args = { ...p, files: this.staged(agentId, p.files) }
     if (method === 'Page.handleJavaScriptDialog') {
       // Owner tabs never get here (not in OWNER_TAB_METHODS). On a Bot tab: only the dialog that is really open, and a leave-page prompt is never accepted for the owner.
       const d = this.pages.get(t.wc)?.dialog
@@ -349,6 +384,7 @@ export class BotShim {
     const done = this.mark(t.wc, method, args)
     let out: unknown
     try { out = await t.wc.debugger.sendCommand(method, args) } finally { done() }
+    if (method === 'Emulation.setDeviceMetricsOverride' || method === 'Emulation.setEmulatedMedia') this.emulated.add(t.wc)
     await this.noteAct(agentId, t, method, p, out)
     return out
   }

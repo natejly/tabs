@@ -18,17 +18,17 @@ function setup(o: { owner?: boolean; url?: string } = {}) {
   const ctx = m.ctx
   ctx.settings.put({ trustedDomains: ['allowed.example'] }, 'owner')
   const calls: Calls = []
-  const st = { dialog: undefined as undefined | { type: string; message: string }, loading: false, logs: [] as string[], text: 'Hello' }
+  const st = { dialog: undefined as undefined | { type: string; message: string }, loading: false, logs: [] as string[], text: 'Hello', url: o.url ?? 'https://allowed.example/', dropText: 'Drop here' }
   const cdp = {
     async send(method: string, params: any, sid?: string) {
       calls.push({ method, params, sid })
       switch (method) {
-        case 'Target.getTargets': return { targetInfos: [{ targetId: 'tA', type: 'page', url: o.url ?? 'https://allowed.example/', title: 'Page A', ...(o.owner ? { owner: true } : {}) }] }
+        case 'Target.getTargets': return { targetInfos: [{ targetId: 'tA', type: 'page', url: st.url, title: 'Page A', ...(o.owner ? { owner: true } : {}) }] }
         case 'Target.attachToTarget': return { sessionId: 'sid-' + params.targetId }
-        case 'DOM.resolveNode': return { object: { objectId: 'o1' } }
+        case 'DOM.resolveNode': return { object: { objectId: 'o' + params.backendNodeId } }
         case 'Runtime.callFunctionOn': {
           const fn = String(params.functionDeclaration)
-          return { result: { value: fn.includes('this.options') ? { label: 'Green' } : fn.includes("this.type==='file'") ? true : { text: 'Thing', type: 'text' } } }
+          return { result: { value: fn.includes('this.options') ? { label: 'Green' } : fn.includes("this.type==='file'") ? true : { text: params.objectId === 'o8' ? st.dropText : 'Thing', type: 'text' } } }
         }
         case 'Runtime.evaluate': return { result: { value: st.text } }
         case 'DOM.getContentQuads': return { quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }
@@ -290,4 +290,79 @@ test('an upload is a Skip-permissions floor: the kernel keeps asking for it', as
   const p = await prepareBrowser(c, { action: 'upload', ...ref, text: 'a.txt' })
   assert.equal(skipFloor('boathouse_browser', p), 'takeover')
   assert.equal(skipFloor('boathouse_browser', await prepareBrowser(c, { action: 'hover', ...ref })), undefined, 'control: a hover is waived by Skip')
+})
+
+test('upload on a blank tab is refused at prepare (no card for nothing), and a call that did not carry the floor never uploads', async () => {
+  const blank = setup({ url: 'about:blank' })
+  createFile(blank.ctx, bot, 'a.txt', 'x', 'owner')
+  await assert.rejects(prepareBrowser(blank.c, { action: 'upload', ...ref, text: 'a.txt' }), /The tab is blank/)
+  const { ctx, c, calls } = setup()
+  createFile(ctx, bot, 'a.txt', 'x', 'owner')
+  const p = await prepareBrowser(c, { action: 'upload', ...ref, text: 'a.txt' })
+  for (const forged of [{ ...p, _sensitive: undefined }, { ...p, _sensitive: 'payment' }, { action: 'upload', ...ref, text: 'a.txt', _allowed: true, _site: 'allowed.example' }]) {
+    assert.match(String(await browserTool.run(forged, c).catch((e: Error) => e.message)), /always needs its approval card/)
+  }
+  assert.equal(calls.some((x) => x.method === 'DOM.setFileInputFiles'), false)
+  assert.match(String(await browserTool.run(p, c)), /^Put "a\.txt"/, 'control: with the floor it runs')
+})
+
+test('upload is refused when the page moved to another site after the card was approved', async () => {
+  const { ctx, c, calls, st } = setup()
+  createFile(ctx, bot, 'a.txt', 'x', 'owner')
+  const p = await prepareBrowser(c, { action: 'upload', ...ref, text: 'a.txt' })
+  assert.equal(p._site, 'allowed.example')
+  st.url = 'https://evil.example/login' // the page navigated itself between the card and the run
+  const out = String(await browserTool.run(p, c))
+  assert.match(out, /^The page moved to evil\.example after you were asked, so nothing was uploaded/)
+  assert.equal(calls.some((x) => x.method === 'DOM.setFileInputFiles'), false)
+  st.url = 'https://allowed.example/other' // the same site is fine
+  assert.match(String(await browserTool.run(p, c)), /^Put /)
+})
+
+test('staged upload copies are deleted when the turn ends, the Bot is stopped or deleted, and on start', async () => {
+  const { default: plugin } = await import('./index.js')
+  const sweeps: [string, (ctx: Parameters<NonNullable<typeof plugin.turnDone>>[0]) => unknown][] = [
+    ['turn end', (ctx) => plugin.turnDone!(ctx, { agentId: bot } as never)], ['stop', (ctx) => plugin.haltAgent!(ctx, bot)], ['delete', (ctx) => plugin.onAgentDelete!(ctx, bot)], ['start', (ctx) => (plugin.start!(ctx) as (() => void) | undefined)?.()],
+  ]
+  for (const [why, sweep] of sweeps) {
+    const { ctx, c, calls } = setup()
+    createFile(ctx, bot, 'a.txt', 'x', 'owner')
+    await browserTool.run(await prepareBrowser(c, { action: 'upload', ...ref, text: 'a.txt' }), c)
+    const f = calls.filter((x) => x.method === 'DOM.setFileInputFiles').at(-1)!.params.files[0] as string
+    assert.ok(existsSync(f), `${why}: staged`)
+    sweep(ctx)
+    assert.equal(existsSync(f), false, `${why}: gone`)
+  }
+})
+
+test('accepting a dialog is judged by what the dialog says: a payment or send message always asks, on a trusted site too; dismiss never does', async () => {
+  const { c, st } = setup()
+  assert.equal((await prepareBrowser(c, { action: 'dialog', accept: true }))._sensitive, undefined, 'no dialog open: nothing to judge')
+  st.dialog = { type: 'confirm', message: 'Confirm payment of $500?' }
+  const pay = await prepareBrowser(c, { action: 'dialog', accept: true })
+  assert.equal(pay._site, 'allowed.example'); assert.equal(pay._allowed, true)
+  assert.equal(pay._sensitive, 'payment', 'asks even though the site is allowed')
+  assert.equal(browserTool.destructive!(pay), true)
+  assert.equal(await browserTool.present!(c.ctx, pay, {} as never).then((p) => p.fields![0]!.value), 'Accept a page dialog "Confirm payment of $500?"')
+  st.dialog = { type: 'confirm', message: 'Post this comment publicly?' }
+  assert.equal((await prepareBrowser(c, { action: 'dialog', accept: true }))._sensitive, 'send')
+  assert.equal((await prepareBrowser(c, { action: 'dialog', accept: false }))._sensitive, undefined)
+  st.dialog = { type: 'alert', message: 'Saved.' }
+  const ok = await prepareBrowser(c, { action: 'dialog', accept: true })
+  assert.equal(ok._sensitive, undefined); assert.equal(browserTool.destructive!(ok), false)
+  // the dialog changed between the card and the run: the approval was for another message
+  st.dialog = { type: 'confirm', message: 'Confirm payment of $500?' }
+  const out = String(await browserTool.run(ok, c))
+  assert.match(out, /not the one you were approved for/)
+})
+
+test('drag judges the drop target as well as the source: dropping on a pay or send control always asks', async () => {
+  const { c, st } = setup()
+  const plain = await prepareBrowser(c, { action: 'drag', ...ref, toRef: 'e2' })
+  assert.equal(plain._sensitive, undefined); assert.equal(plain._to, 'Drop here')
+  st.dropText = 'Buy now'
+  const buy = await prepareBrowser(c, { action: 'drag', ...ref, toRef: 'e2' })
+  assert.equal(buy._sensitive, 'payment'); assert.equal(buy._allowed, true)
+  st.dropText = 'Send message'
+  assert.equal((await prepareBrowser(c, { action: 'drag', ...ref, toRef: 'e2' }))._sensitive, 'send')
 })

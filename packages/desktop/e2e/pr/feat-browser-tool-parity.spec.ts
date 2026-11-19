@@ -24,7 +24,7 @@ test.beforeAll(async () => {
 <input id="a" aria-label="Note" style="margin:8px 12px;width:260px;height:30px;font-size:18px"><br>
 <input id="file" type="file" aria-label="Attachment" style="margin:8px 12px"> <span id="fileout">no file</span><br>
 <button id="al" style="margin:8px 12px;padding:8px 16px;font-size:18px" onclick="setTimeout(()=>alert('Hello from the page'),30)">Alert me</button>
-<span id="sz"></span>
+<button id="cnt" style="margin:8px 12px;padding:8px 16px;font-size:18px" onclick="cn.textContent=+cn.textContent+1">Count</button><span id="cn">0</span>
 <script>
 hv.addEventListener('mouseenter',()=>{tip.style.display='inline'});
 sel.addEventListener('change',()=>{selout.textContent=sel.value});
@@ -173,17 +173,23 @@ test('each new action works on a Bot tab; the Bot\'s hover, select, drag and key
     const d4 = await b.run('tp dialog gone')
     expect(d4[0]).toMatch(/dialog: none/); expect(d4[1]).toBe('No dialog is open on this tab.')
 
-    // f. resize and appearance change what the page reports.
-    put(env, { 'tp-view': { match: 'tp view', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'appearance', text: 'dark' })] }, 'tp-view2': { match: 'tp unview', steps: [step({ action: 'resize', text: 'fill' }), step({ action: 'appearance', text: 'light' })] } })
+    // f. resize and appearance change what the page reports for the turn, fill and light undo them, and the end of the turn puts the tab back for the owner.
+    put(env, { 'tp-view': { match: 'tp view', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'appearance', text: 'dark' }), step({ action: 'status' }, 9000)] }, 'tp-fill': { match: 'tp fill', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'resize', text: 'fill' }), step({ action: 'appearance', text: 'dark' }), step({ action: 'appearance', text: 'light' }), step({ action: 'status' }, 4000)] } })
     const dims = () => inGuest<number[]>(env, g, '[innerWidth, innerHeight]')
+    const dark = () => inGuest<boolean>(env, g, `matchMedia('(prefers-color-scheme: dark)').matches`)
     const natural = await dims()
-    await b.run('tp view')
-    expect(await dims(), 'resize changed the viewport').toEqual([500, 400])
-    expect(await inGuest<boolean>(env, g, `matchMedia('(prefers-color-scheme: dark)').matches`)).toBe(true)
+    await b.start('tp view')
+    await expect.poll(dims, { message: 'resize changed the viewport', timeout: 20_000 }).toEqual([500, 400])
+    await expect.poll(dark, { timeout: 10_000 }).toBe(true)
     await shot('resized')
-    await b.run('tp unview')
-    expect(await dims(), 'fill restores the tab\'s own size').toEqual(natural)
-    expect(await inGuest<boolean>(env, g, `matchMedia('(prefers-color-scheme: dark)').matches`)).toBe(false)
+    await b.idle()
+    await expect.poll(dims, { message: 'the end of the turn gives the owner their own size back', timeout: 10_000 }).toEqual(natural)
+    expect(await dark(), 'and their own colours').toBe(false)
+    await b.start('tp fill')
+    await b.until((await b.outputs()).filter(Boolean).length + 4)
+    expect(await dims(), 'fill restores the tab\'s own size inside the turn').toEqual(natural)
+    expect(await dark(), 'light undoes dark inside the turn').toBe(false)
+    await b.idle()
     await page.getByRole('button', { name: /^Steps/ }).click().catch(() => {})
     await sleep(500)
     await shot('steps')
@@ -287,5 +293,75 @@ test('a handed owner tab: hover, select, wait_for and status work; upload, dialo
     expect(await inGuest<string>(env, g, 'sel.value'), 'select changed the owner page').toBe('g')
     expect(await inGuest<number>(env, g, 'innerWidth'), 'resize never reached the owner page').toBeGreaterThan(500)
     expect(await dark(), 'appearance never reached the owner page').toBe(darkBefore)
+  } finally { b.stop() }
+})
+
+test('a Bot cannot paste, copy or cut through the owner\'s clipboard, and shift+a and ctrl+a still work', async ({ page, env }) => {
+  test.setTimeout(400_000)
+  const MARK = 'clip-marker-Zq9-owner-copied-secret'
+  const prev = await env.app.evaluate(({ clipboard }) => clipboard.readText())
+  await env.app.evaluate(({ clipboard }, m) => clipboard.writeText(m), MARK)
+  const b = await bot(page, env)
+  try {
+    put(env, { 'tp-clip-open': { match: 'tp clip open', steps: [step({ action: 'tab_new', url: `${base()}/clip` }), step({ action: 'read_page' })] } })
+    await page.reload(); await page.locator('.rail').waitFor()
+    await page.locator(`.rail [data-id="${b.id}"]`).first().click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await page.keyboard.press(`${MOD}+i`)
+    const opened = await b.run('tp clip open')
+    const note = refs(opened.at(-1) ?? '', ['Note'])['Note']
+    expect(note).toBeTruthy()
+    await page.locator('.bs-tab[data-kind="botweb"] .bs-body').click()
+    await expect(page.locator('.bw-view')).toBeVisible()
+    const g = (await guestOf(env, '/clip'))!
+    const snap = '$snapshotId', read = step({ action: 'read_page' })
+    put(env, { 'tp-clip': { match: 'tp clip paste', steps: [read, step({ action: 'click', ref: note, snapshotId: snap }), step({ action: 'key', keys: 'ctrl+v' }), step({ action: 'key', keys: 'meta+v' }), step({ action: 'key', keys: 'cmd+shift+v' }), step({ action: 'key', keys: 'ctrl+shift+v' }), read] } })
+    const outs = await b.run('tp clip paste')
+    expect(JSON.stringify(outs), 'the owner\'s clipboard text never reached a read').not.toContain(MARK)
+    expect(await inGuest<string>(env, g, 'a.value'), 'nothing was pasted into the field').toBe('')
+    // shift+a types "A", ctrl+a selects all, copy and cut change nothing on the clipboard.
+    put(env, { 'tp-keys': { match: 'tp clip keys', steps: [read, step({ action: 'click', ref: note, snapshotId: snap }), step({ action: 'key', keys: 'shift+a' }), step({ action: 'key', keys: 'ctrl+a' }), step({ action: 'key', keys: 'ctrl+c' }), step({ action: 'key', keys: 'meta+x' }), read] } })
+    await b.run('tp clip keys')
+    expect(await inGuest<string>(env, g, 'a.value'), 'shift+a typed "A", and cut did not remove it').toBe('A')
+    expect(await inGuest<number[]>(env, g, '[a.selectionStart, a.selectionEnd]'), 'ctrl+a selected all').toEqual([0, 1])
+    expect(await env.app.evaluate(({ clipboard }) => clipboard.readText()), 'copy and cut never touched the owner\'s clipboard').toBe(MARK)
+  } finally {
+    b.stop()
+    await env.app.evaluate(({ clipboard }, t) => clipboard.writeText(t), prev)
+  }
+})
+
+test('a Bot\'s clicks in a resized tab never count as the owner, and the owner\'s Take over gives the tab its own size back', async ({ page, env }) => {
+  test.setTimeout(400_000)
+  const b = await bot(page, env)
+  try {
+    put(env, { 'tp-rz-open': { match: 'tp rz open', steps: [step({ action: 'tab_new', url: `${base()}/rz` }), step({ action: 'read_page' })] } })
+    await page.reload(); await page.locator('.rail').waitFor()
+    await listen(page)
+    await page.locator(`.rail [data-id="${b.id}"]`).first().click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await page.keyboard.press(`${MOD}+i`)
+    const opened = await b.run('tp rz open')
+    const count = refs(opened.at(-1) ?? '', ['Count'])['Count']
+    expect(count).toBeTruthy()
+    await page.locator('.bs-tab[data-kind="botweb"] .bs-body').click()
+    await expect(page.locator('.bw-view')).toBeVisible()
+    const g = (await guestOf(env, '/rz'))!
+    const dims = () => inGuest<number[]>(env, g, '[innerWidth, innerHeight]')
+    const snap = '$snapshotId', read = step({ action: 'read_page' })
+    put(env, { 'tp-rz': { match: 'tp rz clicks', steps: [step({ action: 'resize', text: 'phone' }), ...Array.from({ length: 5 }, () => [read, step({ action: 'click', ref: count, snapshotId: snap })]).flat(), step({ action: 'status' }, 12_000)] } })
+    const n0 = (await b.outputs()).filter(Boolean).length
+    await b.start('tp rz clicks')
+    await b.until(n0 + 11)
+    expect(await dims(), 'the tab is at the phone size').toEqual([390, 844])
+    const o = (await b.outputs()).filter(Boolean).slice(n0)
+    expect(o.filter((x) => /owner is using|stale/.test(x)), 'no click was refused').toEqual([])
+    expect(await inGuest<string>(env, g, 'cn.textContent'), 'the five clicks landed under the emulated viewport').toBe('5')
+    expect(await b.oi(), 'no Bot click registered as the owner under an emulated viewport').toBe(0)
+    // The owner takes the tab (the explicit Take over): the Bot's size and colours are gone.
+    await b.call('POST', `/api/boathouse-browser/${b.id}/control`, { on: true, tab: `t${g}` })
+    await expect.poll(async () => (await dims())[0]! > 600, { message: 'Take over restores the tab\'s own size (it was 390 wide)', timeout: 10_000 }).toBe(true)
+    await b.call('POST', `/api/boathouse-browser/${b.id}/control`, { on: false, tab: `t${g}` })
+    await b.idle()
   } finally { b.stop() }
 })
