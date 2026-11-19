@@ -316,3 +316,14 @@ t('browser: an outside agent\'s session gets no server; a stop then resume adds 
   const second = x.f.cfg!
   assert.ok(second.url !== first.url && bearer(second) !== bearer(first), 'a new host, a new bearer: never the stale one')
 })
+
+t('browser: an owner server named boathouse_boathouse (its tool `browser` would be called boathouse_boathouse_browser too): ours is not added and that call takes the normal card', async (x) => {
+  const br = browser(x)
+  const id = await x.start({ prompt: `BROWSE: ${NEW}` })
+  await x.approve(id, true) // the normal card: the early allow would raise none
+  await idle(x, id)
+  assert.equal(x.get(id).state, 'idle', x.get(id).error)
+  assert.equal(x.f.puts, 0)
+  assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')), 'our handler never ran')
+  assert.ok(notes(x, id).some((n) => /Waiting for approval: mcp__boathouse\(owner\)__boathouse_browser|Waiting for approval: boathouse_browser/.test(n)), notes(x, id).join('\n'))
+}, { owner: ['boathouse_boathouse'] })

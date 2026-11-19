@@ -12,7 +12,7 @@ test.use({ keys: false }) // no provider keys anywhere
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { for (const d of ['status of 404', 'status of 409']) info.annotations.push({ type: 'allow-console-error', description: d }) }) // 409: the tab's checkpoints list for a session in the checkout itself (not a task worktree)
 
-// An "Other agents" (ACP) session (real server, scripted fake agent: fakeacp.mjs connects to the MCP server it was given in session/new, as an ACP agent does) drives Boathouse's browser: ONE card, then the page opens as a tab the owner can see.
+// An "Other agents" (ACP) session (real server, scripted fake agent: fakeacp.mjs connects to the MCP server it was given in session/new, as an ACP agent does) drives Boathouse's browser: two cards, then the page opens as a tab the owner can see.
 // 127.0.0.1 fixture only (the e2e server allows loopback for the browser tool); the fake engine runs the same permission check and MCP calls the real one would.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-browser-engines'
 const FAKE = join(import.meta.dirname, '../../../server/src/plugins/acp-engine/fakeacp.mjs')
@@ -30,7 +30,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.close() })
 
-test('an ACP agent session opens a page in its own browser tab: one card in the session tab, then the page is a tab', async ({ page, env }, info) => {
+test('an ACP agent session opens a page in its own browser tab: the ACP card then the handler card in the session tab, then the page is a tab', async ({ page, env }, info) => {
   test.skip(!['large-dark', 'small-light'].includes(info.project.name), 'large-dark and small-light only')
   test.setTimeout(240_000)
   mkdirSync(SHOTS, { recursive: true })
@@ -53,10 +53,15 @@ test('an ACP agent session opens a page in its own browser tab: one card in the 
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible({ timeout: 20_000 })
   const ask = tab.locator('.approval.pending')
+  // ACP gets two approvals on purpose (the agent's own permission card is never the early allow: the agent sets its own titles), one at a time.
   await expect(ask).toBeVisible({ timeout: 60_000 })
-  await expect(ask).toContainText('127.0.0.1')
+  await expect(ask).toContainText('boathouse_browser')
   await expect(page.locator('.approval.pending')).toHaveCount(1)
-  await expect.poll(async () => (await call(env, 'GET', '/api/approvals')).length, { timeout: 5000 }).toBe(1) // not a second one from the agent's own permission request
+  await shot('acp-card')
+  await ask.getByRole('button', { name: /^Approve/ }).click()
+  await expect(ask).toContainText('127.0.0.1', { timeout: 30_000 }) // the handler's card for the page
+  await expect(page.locator('.approval.pending')).toHaveCount(1)
+  await expect.poll(async () => (await call(env, 'GET', '/api/approvals')).length, { timeout: 5000 }).toBe(1)
   await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   await shot('approval-card')
   await ask.getByRole('button', { name: /^Approve/ }).click()
