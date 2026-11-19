@@ -8,9 +8,8 @@ import { showChat } from '../stage'
 // The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 
-// Real server, fake engine (BOATHOUSE_FAKE_PROVIDER): the take/give/send routes, the codecontrol event, transcript events and approvals are the production ones.
-// The only stub is the last test, which makes the control routes 404 to check the read-only path.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-tab'
+// Real server, fake engine (BOATHOUSE_FAKE_PROVIDER): the send and participant routes, transcript events and approvals are the production ones. Co-input: the owner and the Bots share the session, no one drives.
+const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/co-input'
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-tab-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', a, { cwd: d }); return d }
 const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
   const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
@@ -18,7 +17,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
   return r.json() as Promise<any>
 }
 
-test('coding tab on the real routes: take over, send and steer, approve in the tab clears the chat card, hand back', async ({ page, env }, info) => {
+test('coding tab on the real routes: co-input (send and steer at once), approve in the tab clears the chat card, hand to a second Bot and remove it', async ({ page, env }, info) => {
   test.setTimeout(150_000)
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${n}-${info.project.name}.png` })
   const repo = mkRepo('tab-repo')
@@ -33,27 +32,21 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Add farewell') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Add farewell')
-  const holder = async () => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).control?.holder
+  const bots = async (): Promise<string[]> => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).bots ?? [env.throwaway]
   const tab = page.getByTestId('code-session')
   const card = page.locator('.wg').filter({ hasText: 'Add farewell' })
   // The chat card and the tab read one state: same chip word after every change.
   const same = () => expect.poll(async () => [await tab.locator('.ct-head .wg-chip').textContent(), await card.locator('.wg-chip').textContent()].join('|'), { timeout: 15_000 }).toMatch(/^(.+)\|\1$/)
   await expect(tab).toBeVisible({ timeout: 20_000 })
 
-  // The Bot drives: header says so, the composer is a placeholder, and the header holds the only Take over.
+  // Shared: the header names the Bot and there is no switch; the composer is live from the start.
   await expect(tab.locator('.ct-title')).toHaveText('Add farewell')
   await expect(tab).toContainText('Claude Code')
-  await expect(tab.getByTestId('ct-control')).toContainText('Throwaway is driving')
-  await expect(tab.getByLabel('Message to the session')).toBeDisabled()
-  await expect(tab.getByRole('button', { name: 'Take over' })).toHaveCount(1)
-  await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
-  await shot('bot-driving')
-
-  // Take over makes the composer active (server holds it too).
-  await tab.getByRole('button', { name: 'Take over' }).click()
-  await expect(tab.getByTestId('ct-control')).toContainText("You're driving")
+  await expect(tab.getByTestId('ct-shared')).toContainText('Shared with Throwaway')
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
-  expect(await holder()).toBe('owner')
+  await expect(tab.getByRole('button', { name: /Take over|^Hand to Throwaway/ })).toHaveCount(0)
+  await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
+  await shot('shared')
   await same()
 
   // Send (queued behind the running turn) and steer both reach the engine.
@@ -68,7 +61,7 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: hello engine', { timeout: 20_000 })
   await expect(tab.getByTestId('ct-queue')).toHaveCount(0, { timeout: 15_000 })
   await same()
-  await shot('you-driving')
+  await shot('co-input')
 
   // An approval the session raises: shown in the tab, answered there, and the chat card clears.
   await msg.fill('this needs approval')
@@ -98,14 +91,22 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   await expect(tab).toBeVisible()
   await shot('diff-split')
 
-  // Hand to the Bot: the composer goes back to the placeholder.
-  await tab.getByRole('button', { name: /^Hand to / }).click()
-  await expect(tab.getByTestId('ct-control')).toContainText('Throwaway is driving')
-  await expect(tab.getByLabel('Message to the session')).toBeDisabled()
-  expect(await holder()).toBe('bot')
+  // Hand to a second Bot (owner action, no card): the select lists Bots not yet in it; the participant list follows the server; Remove takes it out.
+  const second = await call(env, 'POST', '/api/agents', { name: 'Second Mate' })
+  await page.reload(); await page.locator('.rail').waitFor()
+  await expect(tab.getByTestId('ct-shared')).toContainText('Shared with Throwaway')
+  await tab.getByRole('combobox', { name: 'Hand to a Bot' }).click()
+  await page.getByRole('option', { name: 'Second Mate' }).click()
+  await expect(tab.getByTestId('ct-shared')).toContainText('Shared with Throwaway, Second Mate')
+  expect(await bots()).toEqual([env.throwaway, second.id])
+  await shot('handed')
+  await tab.getByRole('button', { name: 'Remove Second Mate' }).click()
+  await expect(tab.getByTestId('ct-shared')).not.toContainText('Second Mate')
+  expect(await bots()).toEqual([env.throwaway])
+  await expect(tab.getByLabel('Message to the session')).toBeEnabled()
 
-  // One actions row and no horizontal overflow, also squeezed to 320px.
-  const ys = await Promise.all(['Diff', 'Stop', 'Hide tool calls'].map(async (n) => (await tab.getByRole('button', { name: n, exact: true }).boundingBox())!.y))
+  // One actions row (the icon-only Hide button may wrap below it in a narrow panel) and no horizontal overflow, also squeezed to 320px.
+  const ys = await Promise.all(['Diff', 'Stop'].map(async (n) => (await tab.getByRole('button', { name: n, exact: true }).boundingBox())!.y))
   expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(4)
   const overflow = () => tab.evaluate((el) => { const bad: string[] = []; el.querySelectorAll('*').forEach((n) => { const e = n as HTMLElement; if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'visible' && e.clientWidth > 0) bad.push(`${e.className}:${e.scrollWidth}>${e.clientWidth}`) }); return { root: el.scrollWidth - el.clientWidth, bad } })
   expect((await overflow()).root).toBeLessThanOrEqual(0)
@@ -137,7 +138,6 @@ test('an ask in a background session of the same Bot still raises the toast, abo
   const alpha = (await sessions()).find((x) => x.title === 'alpha')
   // Bravo's tab is in front. The ask is raised by alpha, which no tab in front shows.
   await expect(page.getByTestId('code-session').locator('.ct-title')).toHaveText('bravo', { timeout: 20_000 })
-  await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/take`)
   await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/send`, { text: 'this needs approval', steer: true }) // steered: the brief's turn never ends in the fake, so a queued message would be held
   const toast = page.getByTestId('needs-toast')
   if (await page.locator('.chat-stage[data-narrow]').count()) { // the chat is behind the Stage: the ask is raised as a toast, above the front tab's composer
@@ -153,37 +153,4 @@ test('an ask in a background session of the same Bot still raises the toast, abo
   }
   await call(env, 'POST', '/api/approvals/deny-all').catch(() => undefined)
   for (const x of await sessions()) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
-})
-
-// The one stubbed test: a server without the control routes (404) leaves the tab read-only with a plain banner.
-test('coding tab: control routes missing (404) keep it read-only', async ({ page, env }, info) => {
-  const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
-  const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
-  await page.addInitScript(({ agentId, sessionId }) => {
-    const orig = window.fetch.bind(window)
-    const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
-    const now = Date.now()
-    const session = { id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Old server', prompt: 'p', source: 'agent', engine: 'claude-code', state: 'running', live: true, files: [], costUsd: 0, turns: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 1000, startedAt: now - 1000 }
-    const data = { sessionId: 's1', title: 'Old server', repo: 'repo', state: 'running', live: true, phase: 'running', files: [], filesCount: 0, costUsd: 0, turns: 1, startedAt: now - 1000 }
-    window.fetch = async (input, init) => {
-      const p = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href).pathname
-      if (p === `/api/agents/${agentId}/transcript`) return json({ entries: [{ seq: 1, updatedSeq: 1, entryId: 'ro-1', agentId, sessionId, createdAt: now, body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding "Old server"', data } }] })
-      if (p === '/api/claude-code/sessions') return json([session])
-      if (p === '/api/claude-code/sessions/s1') return json(session)
-      if (p === '/api/claude-code/sessions/s1/events') return json([])
-      if (/\/sessions\/s1\/(take|give|send)$/.test(p)) return json({ error: 'Not found' }, 404)
-      return orig(input, init)
-    }
-  }, { agentId: env.throwaway, sessionId })
-  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await showChat(page)
-  await page.locator('.wg').filter({ hasText: 'Old server' }).getByRole('button', { name: 'Open', exact: true }).click()
-  const tab = page.getByTestId('code-session')
-  await tab.getByRole('button', { name: 'Take over' }).click()
-  await expect(tab).toContainText("can't hand control over yet")
-  await expect(tab.getByRole('button', { name: 'Take over' })).toBeEnabled() // read-only clears on the next call that works, so it can be retried
-  await expect(tab.getByLabel('Message to the session')).toBeDisabled()
 })

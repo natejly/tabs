@@ -20,7 +20,6 @@ async function stub(page: import('@playwright/test').Page, agentId: string, sess
       if (path === '/api/coding/terminals/s-tui/input') { w.__sent.push(typeof init?.body === 'string' ? init.body : ''); return json({ ok: true }) }
       if (path.startsWith('/api/coding/terminals/s-tui/')) return json({ ok: true })
       if (path.endsWith('/events')) return json([]) // the session tab's transcript
-      if (path === '/api/claude-code/sessions/s-tui/take') { (session as any).control = { holder: 'owner', since: Date.now() }; return json({ control: (session as any).control }) }
       if (path === '/api/claude-code/sessions') return json([session])
       if (path === '/api/claude-code/sessions/s-tui') return json(session)
       return orig(input, init)
@@ -40,22 +39,16 @@ test('a live interactive terminal renders xterm and takes typing', async ({ page
   await stub(page, env.throwaway, await sessionOf(env), { live: true, interactive: true })
   await expect(page.locator('[data-testid="code-term"] .xterm')).toBeVisible()
   const sent = () => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))
-  // Watching is the default (per-tab control): typing goes nowhere until Take over.
-  await page.getByTestId('code-term').click()
-  await page.keyboard.type('w')
-  await page.waitForTimeout(300)
-  expect(await sent()).toBe('')
-  await page.getByTestId('code-session').getByRole('button', { name: 'Take over' }).click() // the header's switch is the only control
+  // Co-input: the owner types at once, no take over first.
+  await expect(page.getByTestId('code-session').getByRole('button', { name: 'Take over' })).toHaveCount(0)
   await page.getByTestId('code-term').click()
   await page.keyboard.type('q')
   await expect.poll(sent).toContain('q')
-  expect(await sent()).not.toContain('w')
 })
 
 test('an ended terminal is read-only', async ({ page, env }) => {
   await stub(page, env.throwaway, await sessionOf(env), { live: false, interactive: true })
   await expect(page.locator('[data-testid="code-term"] .xterm')).toBeVisible()
-  await expect(page.getByTestId('code-view-terminal').getByRole('button', { name: 'Take over' })).toHaveCount(0) // the terminal view has no control of its own
   await page.getByTestId('code-term').click()
   await page.keyboard.type('q')
   await page.waitForTimeout(300)
