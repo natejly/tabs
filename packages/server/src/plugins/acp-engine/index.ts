@@ -23,6 +23,7 @@ registerEngine({
   },
   describe: (ctx, model) => { const a = pickAgent(readAgents(ctx), model); return 'error' in a ? undefined : { name: a.label, runs: a.line ?? [a.command, ...a.args].join(' ') } },
   attendedOnly: true, // an agent's own sign-in may be a subscription: owner-started turns only, including later messages to a running or resumed session
+  status: async (ctx) => { const on = readAgents(ctx).filter((a) => a.enabled && findBinary(a.command)); return { ready: !ctx.plugins.isOff('acp-engine') && on.length > 0, models: on.map((a) => ({ id: a.id, label: a.label })) } }, // the model word of an other-agent session is the agent's id
   query: acpQuery,
   kill: killGroup,
   // Pid-reuse guard: the process line must start with the exact executable recorded when this pid was spawned (agents and custom commands alike). No record = leave it alone.

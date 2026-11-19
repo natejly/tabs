@@ -5,30 +5,34 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
+import { goalFromCodex, goalOf } from '../claude-code/goal.js'
+import { save } from '../claude-code/runner.js'
+import { toCodexInput } from '../claude-code/attachmap.js'
+import { profileEnv } from '../claude-code/profiles.js'
+import { real } from '../claude-code/perms.js'
+import { gitDirOf, isScratchDir } from '../claude-code/scratch.js'
 import { config, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
 import { pickModel, type Listed } from './models.js'
 import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
+import { PROFILE, profileConfig } from './profile.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
 
-/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. `workspace-write`: an approved command stays in the sandbox (the session folder, plus /tmp and $TMPDIR, no network) UNLESS Codex asked to leave it: see perm.ts `outsideSandbox`, which makes that its own card. Never `never`, never full access. */
+/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
 /** Codex's MCP tool approval arrives as a question with this id prefix. */
 const MCP_APPROVAL = 'mcp_tool_call_approval'
 /** What a free-text question's two card options say; picking one as it is means no answer. */
 const STOCK = ['No preference', 'Decide for me']
 export const APPROVAL_POLICY = 'untrusted'
-export const SANDBOX = 'workspace-write'
-/**
- * Per thread, start and resume: /tmp is not a writable root (the sandbox keeps $TMPDIR, which is a private per-session folder, see below). A shared $TMPDIR held a compile cache
- * (tsx) that code later ran from with full rights, so a sandboxed write there was a way out.
- */
-export const THREAD_CONFIG = { sandbox_workspace_write: { exclude_slash_tmp: true } }
+/** The profile is not confirmed (no `activePermissionProfile`): nothing starts. */
+/** Under the profile .git is read-only and the network is off: Boathouse (the Git tab) commits, pushes and opens the PR, not Codex. */
+export const GIT_NOTE = 'Boathouse handles git commits, pushes and pull requests for this session. Do not run git commit, git push, git checkout, git branch or any command that writes .git; leave your changes in the working tree and say what changed.'
+export const PROFILE_REFUSED = 'Boathouse did not start Codex: Codex did not confirm the Boathouse file-access profile, so a command it runs could reach any file. Update Codex (`brew upgrade codex`), or, if this session is open in another Codex window or app, close it there, then start again.'
 export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
 
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 const promptText = (m: SDKUserMessage): string => text(m.message.content)
-const input = (t: string) => [{ type: 'text', text: t, text_elements: [] }]
 
 /** A turn failure in plain words; an auth failure also says how to sign in. */
 export function failure(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
@@ -45,7 +49,7 @@ export const deps = { resolve: resolveCodex, start: startServer }
 /**
  * The Codex engine as an SDK-shaped query: one `codex app-server` per session, its notifications turned into the messages the runner already reads.
  * Every approval Codex asks for goes to `options.canUseTool` (the gate); nothing is answered any other way. Codex runs with `approvalPolicy: untrusted`
- * in a workspace-write sandbox (see APPROVAL_POLICY): Skip permissions is the gate's to apply, never a Codex flag.
+ * under the `boathouse` permission profile (see APPROVAL_POLICY, profile.ts): Skip permissions is the gate's to apply, never a Codex flag.
  */
 export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query {
   const out = new Chan<SDKMessage>()
@@ -60,6 +64,9 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let rpc: Rpc | undefined
   let tid = ''
   let turnId = ''
+  /** Turns that have completed. A `turn/start` reply can arrive in the same chunk as that turn's own `turn/completed`, so a reply id is only taken while its turn is still open (else `turnId` would stay set for a turn that is over, and nothing would ever end the next wait). */
+  const finished = new Set<string>()
+  const open = (id: string | undefined): void => { if (id && !finished.has(id)) turnId = id }
   let closed = false
   let turnAt = Date.now()
   let lastText = ''
@@ -136,7 +143,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     switch (r.method) {
       // Never acceptForSession or an exec-policy amendment. A command that may leave the sandbox is a distinct floor card (perm.ts outsideSandbox): accept is the only approve there is, and it runs as asked.
       case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' }
-      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item), String(p.itemId))) ? 'accept' : 'decline' }
+      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item, tmp), String(p.itemId))) ? 'accept' : 'decline' }
       case 'mcpServer/elicitation/request': return { action: (await allowAll([mcpCall(p)], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
       case 'item/tool/requestUserInput': return askUser(r)
@@ -156,7 +163,15 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     }
     if (d.threadId && d.threadId !== tid) return // another thread (a sub-agent): not ours to show
     switch (method) {
-      case 'turn/started': turnAt = Date.now(); turnId = d.turn?.id ?? turnId; interrupting = false; break
+      case 'thread/goal/updated': { // Codex's own report: the pin follows it, and a finished goal unpins
+        const g = d.goal as { objective?: string; status?: string } | undefined
+        const next = goalFromCodex(rec.goal, g)
+        if (next) rec.goal = next; else if (g?.status === 'complete') delete rec.goal
+        save(ctx, rec, true)
+        break
+      }
+      case 'thread/goal/cleared': delete rec.goal; save(ctx, rec, true); break
+      case 'turn/started': turnAt = Date.now(); open(d.turn?.id); interrupting = false; break
       case 'item/started': {
         const it = d.item as Record<string, any>
         items.set(it.id, it)
@@ -195,7 +210,10 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'error': if (d.willRetry) options.stderr?.(`Codex: ${d.error?.message ?? 'error'}; retrying\n`); break
       case 'turn/completed': {
         const t = d.turn ?? {}
+        if (d.turn?.id) finished.add(d.turn.id)
         turnId = ''
+        // Codex never completes a command the profile blocked: its row would run forever.
+        for (const it of items.values()) if (it.type === 'commandExecution' && it.status === 'inProgress') { it.status = 'blocked'; toolResult(it.id, 'Blocked by the sandbox', true) }
         if (t.status === 'failed') result({ subtype: 'error_during_execution', error: failure(t.error) })
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
         else result({ subtype: 'success' })
@@ -211,7 +229,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
     fs.rmSync(tmp, { recursive: true, force: true })
     fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
-    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp })
+    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
     rec.pid = server.pid
     if (closed) return void server.kill() // Stop came while it was starting: teardown ran before there was a server to kill
     void server.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`)) })
@@ -237,16 +255,17 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         cursor = page.nextCursor
       }
     }
-    const start = async (): Promise<{ thread: { id: string } }> => {
-      const tc = { ...THREAD_CONFIG, ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
-      const base = { cwd, approvalPolicy: APPROVAL_POLICY, sandbox: SANDBOX, config: tc, ...(pick.model ? { model: pick.model } : {}) }
+    type Started = { thread: { id: string }; activePermissionProfile?: { id?: string } | null }
+    const start = async (): Promise<Started> => {
+      const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
+      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
       return options.resume
-        ? await rpc!.request<{ thread: { id: string } }>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
-        : await rpc!.request<{ thread: { id: string } }>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
+        ? await rpc!.request<Started>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
+        : await rpc!.request<Started>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
     }
-    let t: { thread: { id: string } } | undefined
+    let t: Started | undefined
     for (let n = 0; !t; n++) {
       try { t = await start() } catch (e) {
         const bad = /mcp_servers\.([\w.-]+)/.exec(errMsg(e))?.[1]
@@ -254,15 +273,27 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         off = off.filter((x) => x !== bad)
       }
     }
+    if (t.activePermissionProfile?.id !== PROFILE) throw new Error(PROFILE_REFUSED) // never fall back to a legacy sandbox mode
     tid = t.thread.id
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return
-      const body = input(promptText(m))
+      const g = goalOf(m) // marked by the owner's goal route, never read from the words
+      if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
+      const body = toCodexInput(m.message.content)
       // A message while a turn runs steers it; otherwise it starts the next turn.
       if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', { threadId: tid, input: body }))
-      else turnId = (await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: body })).turn.id
+      else open((await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: body })).turn.id)
     }
+  }
+
+  /** Codex's own thread goal (app-server `thread/goal/*`, codex 0.164). Setting it also starts the work when Codex has not; the runner is waiting for a turn to end, so a clear (which runs none) ends one itself. */
+  async function goal(text: string | null): Promise<void> {
+    if (!rpc || !tid) return
+    if (text === null) { await rpc.request('thread/goal/clear', { threadId: tid, origin: 'user' }).catch(() => undefined); return result({ subtype: 'success', empty: true }) }
+    try { await rpc.request('thread/goal/set', { threadId: tid, objective: text, status: 'active', origin: 'user' }) } catch (e) { result({ subtype: 'success', empty: true }); throw e }
+    if (turnId) return
+    try { open((await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: toCodexInput(`Work toward this goal: ${text}`) })).turn.id) } catch { if (!turnId) result({ subtype: 'success', empty: true }) }
   }
 
   async function interrupt(): Promise<void> {

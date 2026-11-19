@@ -7,17 +7,22 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
+import { dropAll } from './attach.js'
 import { prune } from './checkpoint.js'
 import { ownWorktree } from './ship.js'
+import { scratchRootProblem } from './scratch.js'
 import { candidates } from './candidates.js'
 import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
+import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
-import { dropJobFiles, ownerSend, resume, steer, stop } from './runner.js'
+import { ownerSendWith } from './routes.attach.js'
+import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
+import { dropJobFiles, resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
@@ -40,6 +45,7 @@ const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   ...SCALAR,
   interactive: z.boolean().optional(),
+  scratchRoot: absDir.optional(), // owner-only with the rest of this route; refused below when it is inside the data root or a secret folder
   codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
   worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(),
@@ -54,7 +60,7 @@ const Steer = z.object({
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
-const Send = z.object({ text: z.string().min(1).max(4000), steer: z.boolean().optional() })
+const Send = z.object({ text: z.string().max(4000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -87,12 +93,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
         if ((await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
       }
     }
+    if (p.data.scratchRoot && p.data.scratchRoot !== config(ctx).scratchRoot) { const m = scratchRootProblem(ctx.cfg.dataRoot, p.data.scratchRoot); if (m) throw new HttpError(400, `scratchRoot: ${m}`) }
     if (p.data.worktreeFolder && p.data.worktreeFolder !== config(ctx).worktreeFolder) { const m = safeDir(p.data.worktreeFolder); if (m) throw new HttpError(400, `worktreeFolder: ${m}`) }
     saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
     return c.json(config(ctx))
   })
 
-  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path))))
+  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path), 8, claudeConfigDirs(ctx))))
   app.post('/api/claude-code/repos', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
@@ -130,18 +137,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true })
   })
   // Co-input (docs/t3-parity.md section 3): the owner sends any time; the starting Bot sends through `code message` meanwhile.
-  /** The home device, or a paired iPhone: the phone is the owner away from the Mac. Other device tokens (the side panel) stay out. */
-  const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => {
-    const p = c.get('principal') as { kind: string; deviceId?: string } | undefined
-    if (p?.kind === 'owner') return undefined
-    const row = p?.kind === 'device' && p.deviceId ? ctx.store<{ id: string; platform: string; revokedAt?: number }>('devices').get(p.deviceId) : undefined
-    return row?.platform === 'ios' && !row.revokedAt ? undefined : c.json({ error: 'Only the home device or a paired phone can do that' }, 403)
-  }
+  const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => ownerOrPhoneFor(ctx, c)
   app.post('/api/claude-code/sessions/:id/send', async (c) => {
     const no = ownerOrPhone(c); if (no) return no
     const b = await body(c, Send)
     const s = get(c.req.param('id'))
-    const r = await ownerSend(ctx, s.id, b.text, b.steer === true)
+    const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
   // Participants: the owner (or a paired phone) hands the session to a Bot, or takes one out. No card: it is the owner's own session.
@@ -198,10 +199,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.delete('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
+    if (s.scratch) throw new HttpError(409, 'A scratch session holds a folder. Delete it with "Delete scratch folder" (the owner confirms).') // never leaves a folder behind, and a phone cannot remove one
     const rp = repoOf(ctx, s.repoId)
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
+    dropAll(ctx, s.id)
     dropJobFiles(ctx, s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     dropFromIndex(ctx, s.id)

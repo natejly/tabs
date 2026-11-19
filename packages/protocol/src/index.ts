@@ -2393,6 +2393,8 @@ export interface CodePermissions {
 export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
+  /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
+  scratchRoot?: string
   maxBudgetUsd: number
   idleCloseMin: number
   /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
@@ -2463,6 +2465,8 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
+import type { CodeAttachmentRef, CodeGoal, CodeLink } from './codeSession.js'
+import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
 export interface CodeSession {
   id: string
@@ -2482,6 +2486,10 @@ export interface CodeSession {
   bots?: string[]
   /** Deprecated (co-input): the old who-drives field. Never read or written; old stored records may still carry it. */
   control?: unknown
+  /** The pinned session goal (codeSession.ts): native on Claude Code and Codex, re-sent as context each message elsewhere. */
+  goal?: CodeGoal
+  /** The engine account (profile) it runs under; missing = the Default (the CLI's normal location). Resume uses the same one. */
+  profile?: SessionProfile
   /** From the SDK init message (OpenCode: its session id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
@@ -2509,6 +2517,14 @@ export interface CodeSession {
   discardedAt?: number
   /** The repo's 'edits' mode was on when the task started in its own worktree. */
   editsAuto?: true
+  /** This session ended because it was continued on another engine in the same worktree: the new session. */
+  continuedOn?: CodeLink
+  /** The session this one continues (same worktree, another engine). */
+  continuedFrom?: CodeLink
+  /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
+  forkedFrom?: CodeLink & { turn?: number }
+  /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
+  scratch?: true
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   settledAt?: number
@@ -2521,7 +2537,7 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }
-    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system' | 'terminal' | 'imported'; botId?: string; /** The brief a session started or resumed with: not a steer. */ first?: boolean }
+    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system' | 'terminal' | 'imported'; botId?: string; /** Files sent with this message (their bytes live in the session's attachment folder). */ attachments?: CodeAttachmentRef[]; /** The brief a session started or resumed with: not a steer. */ first?: boolean; /** The sender's display name when it is not a Bot of this Mac (an outside agent over MCP: "<client> (outside agent)"). */ name?: string }
   )
 export interface CodeMergeJob {
   id: string
@@ -2545,6 +2561,8 @@ export interface CodeMergeJob {
 /** `data` of the `claude-code.session` widget. */
 export interface CodeCardData {
   sessionId: string
+  /** Continued on another engine: this session is over for good (no Resume); the new one has the worktree. */
+  continued?: true
   title: string
   repo: string
   branch?: string
@@ -2556,6 +2574,8 @@ export interface CodeCardData {
   filesCount: number
   costUsd: number
   turns: number
+  /** The engine account's name when it is not the Default. */
+  profile?: string
   startedAt: number
   endedAt?: number
   waiting?: CodeWaiting
@@ -2653,5 +2673,7 @@ export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rem
 export * from './settings-registry.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './codeScratch.js'
 export * from './codeNote.js'
 export * from './cursor.js'
+export * from './engineProfiles.js'

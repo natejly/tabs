@@ -1,14 +1,18 @@
 import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@boathouse/protocol'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
+import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
 import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
+import { outsideMcp } from './outside.js'
 import { prune, startCheckpoints } from './checkpoint.js'
 import { codeRoutes } from './routes.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
+import { removeScratchDir } from './scratch.js'
+import { startScratchCap } from './scratchops.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git } from './git.js'
 import { allowRepoWidget } from './allowrepo.js'
@@ -74,7 +78,7 @@ const plugin: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
-  collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config'],
+  collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
@@ -120,7 +124,8 @@ const plugin: PluginManifest = {
     t.unref()
     const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
     const offCk = startCheckpoints(ctx)
-    return () => (clearInterval(t), off(), offCk())
+    const offCap = startScratchCap(ctx)
+    return () => (clearInterval(t), off(), offCk(), offCap())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
@@ -133,11 +138,13 @@ const plugin: PluginManifest = {
         continue
       }
       if (s.live) await stop(ctx, s.id).catch(() => {})
+      dropAll(ctx, s.id) // its attachments go with it
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)
       if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
+      if (s.scratch) removeScratchDir(ctx, s.cwd) // its folder goes with its Bot (deleting the Bot is the confirm)
       if (repo && ownWorktree(s, repo.path)) await prune(repo.path, s.id) // from the repo, even when the folder is already gone
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
@@ -148,7 +155,7 @@ const plugin: PluginManifest = {
   inbox: {
     reconcile: reconcileItems,
   },
-  publicRoutes: hookRoutes,
+  publicRoutes: (app, ctx) => { hookRoutes(app, ctx); outsideMcp(app, ctx) }, // /mcp checks its own token, loopback and Host
   routes: codeRoutes,
   upgrades: (ctx) => [...termUpgrades(ctx), ...shellUpgrades(ctx)],
 }
