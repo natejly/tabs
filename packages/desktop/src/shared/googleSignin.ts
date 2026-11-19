@@ -1,6 +1,6 @@
 import { isWebUrl } from './webUrl'
-// Google refuses sign-in inside embedded browsers (accounts.google.com/v3/signin/rejected, "This browser or app may not be secure"). We do not try to get past that check:
-// the sign-in happens in the owner's real Chrome and is brought over by the existing per-site Chrome import. This is only the page detection.
+// Google refuses sign-in inside embedded browsers (accounts.google.com/v3/signin/rejected, "This browser or app may not be secure"). A preload stub (preload/googleSignin.ts) normally lets
+// sign-in happen directly in the tab; if Google still rejects, the sign-in goes to the owner's real Chrome and is brought over by the existing per-site Chrome import. This is only the page detection.
 
 export interface GoogleSignIn {
   /** Google already refused this app (the "Couldn't sign you in" page). */

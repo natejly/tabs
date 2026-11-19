@@ -91,9 +91,10 @@ test('Google sign-in rejected: banner, Sign in with Chrome opens it there, Bring
     expect((await page.evaluate(() => (window as any).desktop.chromeOwner.status())).cookies).toBe(1) // not the other site's
     await page.screenshot({ path: `${SHOTS}/${tag}-done-${theme}.png` })
 
-    // The sign-in page before the owner tries (an identifier step) offers it too
+    // Google's normal sign-in page works in the tab (preload stub), so it offers nothing; only the rejected page does
     await env.app.evaluate(({ webContents }, u) => { void webContents.getAllWebContents().find((w) => w.getType() === 'webview')?.loadURL(u) }, `${base}/v3/signin/identifier?continue=${encodeURIComponent(`${base}/done`)}`)
-    await expect(banner).toContainText("Google doesn't allow sign-in inside apps")
+    await expect.poll(() => guestText(env)).toContain('Sign in')
+    await expect(banner).toHaveCount(0)
 
     // A Bot driving this tab: no banner (the Bot is told a sign-in needs the owner, via the existing hand-off)
     const g = (await env.app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview')!.id))
