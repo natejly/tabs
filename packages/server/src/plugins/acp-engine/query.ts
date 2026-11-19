@@ -54,6 +54,8 @@ export function agentEnv(base: Record<string, string | undefined>, extra: Record
   return Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => kv[1] !== undefined))
 }
 
+/** Boathouse's own browser server (browsermcp.ts names it). Its calls are never given the early-allow gate name: the agent alone sets a call's title and kind, so any agent-side tool could claim it. They take the normal `mcp__acp__<title>` card, then the handler raises its own. */
+const BROWSER = 'boathouse'
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 const isAuth = (e: unknown): boolean => e instanceof RpcError && e.code === -32000 // ACP auth_required
 const CANCELLED = { outcome: { outcome: 'cancelled' } }
@@ -252,17 +254,29 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     const init = await rpc.request<{ protocolVersion?: number; agentCapabilities?: Record<string, any>; authMethods?: { id?: string; name?: string }[] }>('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'boathouse', title: 'Boathouse', version: '1' } }, 20_000)
     if (init.protocolVersion !== 1) throw new Error(`The agent speaks ACP v${String(init.protocolVersion)}; Boathouse speaks v1.`)
     const caps = init.agentCapabilities ?? {}
-    const base = { cwd, mcpServers: [] as unknown[] } // the owner's MCP servers are not passed: tool calls must reach our own gate, not a second path
+    // The owner's MCP servers are not passed: tool calls must reach our own gate, not a second path. The one exception is Boathouse's own browser (browsermcp.ts), whose every call lands in its handler (one owner card).
+    // HTTP servers are optional in ACP: handed over only when the agent advertised `mcpCapabilities.http`. The bearer travels in this JSON-RPC message (stdio), expanded from the env var the header names; never argv, a file or the agent's environment.
+    const bs = options.mcpServers?.[BROWSER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers)
+    const browser = bs?.url && caps.mcpCapabilities?.http === true ? [{ type: 'http', name: BROWSER, url: bs.url, headers: Object.entries(bs.headers ?? {}).map(([name, v]) => ({ name, value: v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '') })) }] : []
+    let oursOn = browser.length > 0 // only to retry without it
+    /** One session call. An agent that rejects our entry gets the call again without it: a session always starts, just without the browser. */
+    const open = async <T>(method: string, extra: Record<string, unknown>): Promise<T> => {
+      try { return await rpc!.request<T>(method, { ...extra, cwd, mcpServers: oursOn ? browser : [] }) } catch (e) {
+        if (!oursOn || !(e instanceof RpcError) || isAuth(e)) throw e
+        oursOn = false
+        return rpc!.request<T>(method, { ...extra, cwd, mcpServers: [] })
+      }
+    }
     const methods = (init.authMethods ?? []).map((m) => String(m.name || m.id || '').slice(0, 60)).filter(Boolean).slice(0, 3).join(', ')
     authMsg = `${label} isn't signed in. Run its login in Terminal${methods ? ` (${methods})` : ''}, then try again. Boathouse never signs agents in for you.`
     const wrap = (e: unknown): never => { throw isAuth(e) ? new Error(authMsg) : e }
     let created: { sessionId: string }
     if (options.resume) {
       const gone = (e: unknown): never => { throw e instanceof RpcError && e.code !== -32000 ? new Error('That agent session no longer exists. Start a new session.') : e }
-      if (caps.sessionCapabilities?.resume) created = { sessionId: options.resume, ...(await rpc.request<object>('session/resume', { sessionId: options.resume, ...base }).catch(gone).catch(wrap)) }
-      else if (caps.loadSession) { replaying = true; created = { sessionId: options.resume, ...(await rpc.request<object>('session/load', { sessionId: options.resume, ...base }).catch(gone).catch(wrap)) }; replaying = false }
+      if (caps.sessionCapabilities?.resume) created = { sessionId: options.resume, ...(await open<object>('session/resume', { sessionId: options.resume }).catch(gone).catch(wrap)) }
+      else if (caps.loadSession) { replaying = true; created = { sessionId: options.resume, ...(await open<object>('session/load', { sessionId: options.resume }).catch(gone).catch(wrap)) }; replaying = false }
       else throw new Error('This agent cannot resume a session. Start a new session.')
-    } else created = await rpc.request('session/new', base).catch(wrap)
+    } else created = await open<{ sessionId: string }>('session/new', {}).catch(wrap)
     sid = created.sessionId
     msg({ type: 'system', subtype: 'init', model: label, cwd, tools: [], mcp_servers: [], apiKeySource: 'none', permissionMode: 'default' })
     for await (const m of prompt) {
