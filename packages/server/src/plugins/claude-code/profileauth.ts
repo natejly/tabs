@@ -4,11 +4,13 @@ import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
 import { type EngineProfile, type ProfileLogin, type ProfileStatus, type ProfileEngine, DEFAULT_PROFILE_ID } from '@boathouse/protocol'
 import { cliEnv } from '../claude-plan/client.js'
-import { defaultBin } from '../claude-plan/status.js'
+import path from 'node:path'
+import { resolveClaudeCli } from './cli.js'
+import { config } from './store.js'
 import { codexVersion, NOT_INSTALLED as CODEX_MISSING, resolveCodex, startServer, type Server } from '../codex-cli/cli.js'
 import { handshake, Rpc } from '../codex-cli/rpc.js'
 import { NOT_INSTALLED as CURSOR_MISSING, once, parseLine, resolveSdk, startWorker, type Worker } from '../cursor-engine/cli.js'
-import { cursorHome, profileDir, type StoredProfile } from './profiles.js'
+import { cursorHome, ensureDir, type StoredProfile } from './profiles.js'
 
 /**
  * Status and sign-in of an engine account. Both go through the CLI or SDK itself, pointed at the profile's folder: `claude auth status --json`, Codex's `account/read`, Cursor's
@@ -16,8 +18,13 @@ import { cursorHome, profileDir, type StoredProfile } from './profiles.js'
  * Sign-in is the vendor's own flow (Claude's browser login, Codex's device code, Cursor's browser link): the owner signs in themselves; Boathouse holds a link and a one-time code at most.
  */
 export const deps = {
-  /** BOATHOUSE_CLAUDE_BIN is a test seam (a scripted claude); a sealed server never finds the owner's. */
-  claudeBin: (): string | undefined => process.env.BOATHOUSE_CLAUDE_BIN || (offline() ? undefined : defaultBin()),
+  /** The Claude CLI as an absolute path: the Settings override (the one sessions use), else the installed CLI. BOATHOUSE_CLAUDE_BIN is a test seam (a scripted claude); a sealed server never finds the owner's. */
+  claudeBin: (ctx: Ctx): string | undefined => {
+    if (process.env.BOATHOUSE_CLAUDE_BIN) return process.env.BOATHOUSE_CLAUDE_BIN
+    if (offline()) return undefined
+    const c = config(ctx).cliPath
+    try { const b = resolveClaudeCli(c || undefined, c ? {} : { preferInstalled: true }); return b && path.isAbsolute(b) ? b : undefined } catch { return undefined }
+  },
 }
 const HOSTS: Record<ProfileEngine, RegExp> = { 'claude-code': /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/, codex: /(^|\.)openai\.com$/, cursor: /(^|\.)cursor\.com$/ }
 /** Only the vendor's own sign-in pages are ever shown as a link. */
@@ -26,15 +33,15 @@ const word = (v: unknown): string | undefined => (typeof v === 'string' && /^[\w
 const keyOf = (p: EngineProfile): string => `${p.engine}:${p.id}`
 
 /** The folder this profile signs in under; undefined for the Default (the CLI's normal location, untouched). */
-const folder = (ctx: Ctx, p: EngineProfile): string | undefined => (p.default ? undefined : p.engine === 'cursor' ? cursorHome(ctx, p as StoredProfile) : profileDir(ctx, p))
+const folder = (ctx: Ctx, p: EngineProfile): string | undefined => (p.default ? undefined : p.engine === 'cursor' ? cursorHome(ctx, p as StoredProfile) : ensureDir(ctx, p as StoredProfile)) // checked: a folder swapped for a link is refused
 const claudeEnv = (dir?: string): Record<string, string> => Object.fromEntries(Object.entries({ ...cliEnv(), ...(dir ? { CLAUDE_CONFIG_DIR: dir } : {}) }).filter((kv): kv is [string, string] => kv[1] !== undefined))
 
 // ---- status ----
 const run = (bin: string, args: string[], env: Record<string, string>): Promise<{ code: number | string; out: string }> =>
   new Promise((resolve) => { execFile(bin, args, { timeout: 8000, env: env as NodeJS.ProcessEnv, maxBuffer: 256 * 1024, killSignal: 'SIGKILL' }, (err, out) => resolve({ code: err ? ((err as NodeJS.ErrnoException).code ?? 1) : 0, out: String(out ?? '') })) }) // exit 1 (signed out) still prints its JSON
 
-async function claudeStatus(dir: string | undefined): Promise<ProfileStatus> {
-  const bin = deps.claudeBin()
+async function claudeStatus(ctx: Ctx, dir: string | undefined): Promise<ProfileStatus> {
+  const bin = deps.claudeBin(ctx)
   if (!bin) return { state: 'not_installed', hint: 'Claude Code is not installed.' }
   const env = claudeEnv(dir)
   const st = await run(bin, ['auth', 'status', '--json'], env)
@@ -70,8 +77,9 @@ async function cursorStatus(home: string | undefined): Promise<ProfileStatus> {
 }
 
 export function profileStatus(ctx: Ctx, p: EngineProfile): Promise<ProfileStatus> {
-  const dir = folder(ctx, p)
-  return p.engine === 'claude-code' ? claudeStatus(dir) : p.engine === 'codex' ? codexStatus(dir) : cursorStatus(dir)
+  let dir: string | undefined
+  try { dir = folder(ctx, p) } catch (e) { return Promise.resolve({ state: 'error', hint: e instanceof Error ? e.message.slice(0, 200) : 'The account folder is not usable' }) }
+  return p.engine === 'claude-code' ? claudeStatus(ctx, dir) : p.engine === 'codex' ? codexStatus(dir) : cursorStatus(dir)
 }
 
 // ---- sign-in ----
@@ -95,22 +103,22 @@ export function startLogin(ctx: Ctx, p: EngineProfile): ProfileLogin {
   try { dir = folder(ctx, p)! } catch (e) { return fail(e instanceof Error ? e.message.slice(0, 200) : 'The account folder is not usable') }
   r.timer = setTimeout(() => end({ phase: 'failed', error: 'The sign-in timed out. Try again.' }), LIMIT_MS)
   r.timer.unref()
-  if (p.engine === 'claude-code') claudeLogin(r, end, fail, dir)
+  if (p.engine === 'claude-code') claudeLogin(ctx, r, end, fail, dir)
   else if (p.engine === 'codex') codexLogin(r, end, fail, dir)
   else cursorLogin(r, end, fail, dir)
   return { ...r.state }
 }
 
-function claudeLogin(r: Run, end: (n: ProfileLogin) => void, fail: (m: string) => ProfileLogin, dir: string): void {
-  const bin = deps.claudeBin()
+function claudeLogin(ctx: Ctx, r: Run, end: (n: ProfileLogin) => void, fail: (m: string) => ProfileLogin, dir: string): void {
+  const bin = deps.claudeBin(ctx)
   if (!bin) { fail('Claude Code is not installed.'); return }
   let child: ChildProcess
   try { child = spawn(bin, ['auth', 'login', '--claudeai'], { env: claudeEnv(dir), stdio: ['pipe', 'pipe', 'pipe'] }) } catch { fail('Could not start the Claude CLI.'); return }
   let buf = ''
   const onData = (d: Buffer): void => {
     buf = (buf + d.toString()).slice(-4000)
-    const url = !r.state.url && /https:\/\/[^\s"'<>]+/.exec(buf)?.[0] // the CLI opens the browser itself; the printed URL is the manual fallback
-    const safe = url ? safeUrl('claude-code', url) : undefined
+    // the CLI opens the browser itself; the first printed URL on a Claude host is the manual fallback (others, such as a docs link, are skipped)
+    const safe = r.state.url ? undefined : [...buf.matchAll(/https:\/\/[^\s"'<>]+/g)].map((m) => safeUrl('claude-code', m[0])).find(Boolean)
     if (safe && r.state.phase === 'waiting') r.state = { ...r.state, url: safe }
     if (/paste|enter.*code|code.*here/i.test(buf) && r.state.phase === 'waiting' && !r.state.needsCode) r.state = { ...r.state, needsCode: true }
   }
@@ -121,7 +129,7 @@ function claudeLogin(r: Run, end: (n: ProfileLogin) => void, fail: (m: string) =
   child.once('error', () => fail('Could not start the Claude CLI.'))
   child.once('close', (code) => { // the exit alone proves nothing: ask the CLI whether this account is now signed in
     if (r.state.phase !== 'waiting') return
-    void claudeStatus(dir).then((s) => end(s.state === 'signed_in' ? { phase: 'done' } : { phase: 'failed', error: code === 0 ? 'Sign-in did not finish.' : 'Sign-in failed or was cancelled.' }), () => end({ phase: 'failed', error: 'Sign-in failed.' }))
+    void claudeStatus(ctx, dir).then((s) => end(s.state === 'signed_in' ? { phase: 'done' } : { phase: 'failed', error: code === 0 ? 'Sign-in did not finish.' : 'Sign-in failed or was cancelled.' }), () => end({ phase: 'failed', error: 'Sign-in failed.' }))
   })
 }
 
@@ -165,4 +173,13 @@ export function cancelLogin(p: EngineProfile): ProfileLogin {
   const r = runs.get(keyOf(p))
   if (r?.state.phase === 'waiting') { clearTimeout(r.timer); const s = r.stop; r.stop = undefined; r.state = { phase: 'idle' }; s?.() }
   return loginState(p)
+}
+
+/** Sign a Claude account out in its own folder before the folder is deleted, so its Keychain item goes too. Only ever a stored profile's folder (never the default, which has no folder here); best effort. */
+export function logoutClaude(ctx: Ctx, p: StoredProfile): Promise<void> {
+  const bin = p.engine === 'claude-code' ? deps.claudeBin(ctx) : undefined
+  if (!bin) return Promise.resolve()
+  let dir: string
+  try { dir = ensureDir(ctx, p) } catch { return Promise.resolve() }
+  return run(bin, ['auth', 'logout'], claudeEnv(dir)).then(() => undefined)
 }

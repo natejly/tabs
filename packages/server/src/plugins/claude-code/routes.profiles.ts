@@ -4,8 +4,8 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { cancelLogin, dropLogins, loginState, profileStatus, startLogin, submitCode } from './profileauth.js'
-import { allProfiles, createProfile, getProfile, removeProfile, renameProfile } from './profiles.js'
+import { cancelLogin, dropLogins, loginState, logoutClaude, profileStatus, startLogin, submitCode } from './profileauth.js'
+import { allProfiles, checkRemovable, createProfile, getProfile, removeProfile, renameProfile } from './profiles.js'
 
 const Ref = z.object({ engine: z.string(), profile: z.string().min(1).max(40) })
 const Create = z.object({ engine: z.string(), name: z.string().max(200) })
@@ -31,12 +31,14 @@ export function profileRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/profiles', (c) => c.json(allProfiles(ctx)))
   app.post('/api/claude-code/profiles', async (c) => { const no = denyNonOwner(c); if (no) return no; const b = await json(c, Create); return c.json(createProfile(ctx, b.engine, b.name), 201) })
   app.patch('/api/claude-code/profiles/:id', async (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(renameProfile(ctx, c.req.param('id'), (await json(c, Rename)).name)) })
-  app.delete('/api/claude-code/profiles/:id', (c) => {
+  app.delete('/api/claude-code/profiles/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     if (c.req.query('confirm') !== '1') throw new HttpError(400, 'Deleting an account deletes its folder: confirm it')
-    const out = removeProfile(ctx, c.req.param('id'))
-    dropLogins(c.req.param('id'))
-    return c.json(out)
+    const id = c.req.param('id')
+    const s = checkRemovable(ctx, id) // refuses a running session first
+    dropLogins(id) // a pending sign-in is stopped before its folder goes
+    await logoutClaude(ctx, s)
+    return c.json(removeProfile(ctx, id))
   })
   app.get('/api/claude-code/profile-status', async (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(await profileStatus(ctx, ref(c.req.query('engine'), c.req.query('profile')))) })
   app.get('/api/claude-code/profile-login', (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(loginState(ref(c.req.query('engine'), c.req.query('profile')))) })

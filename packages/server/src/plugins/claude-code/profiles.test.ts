@@ -16,7 +16,12 @@ import { classify } from './policy.js'
 import { cancelLogin, deps as authDeps, loginState, profileStatus, startLogin, submitCode } from './profileauth.js'
 import { claudeConfigRoot, createProfile, cursorProfileHome, getProfile, listProfiles, matchProfile, profileDir, profileEnv, profilesRoot, removeProfile, renameProfile } from './profiles.js'
 import { create, resume, stop } from './runner.js'
-import { sessions } from './store.js'
+import { saveConfig, DEFAULT_CONFIG, sessions } from './store.js'
+import { allowRepoWidget } from './allowrepo.js'
+import { askAgents } from './watch.js'
+import { candidates } from './candidates.js'
+import { ccAlive, env as renv } from '../recovery/reconcile.js'
+import { claudeConfigDirs } from './profiles.js'
 import { codeTools } from './tools.js'
 
 const devPlugin: PluginManifest = {
@@ -42,7 +47,7 @@ test('profiles: add makes a 0700 folder under the data root, names are unique an
   for (const d of [profilesRoot(ctx), path.dirname(dir), dir]) assert.equal(mode(d), 0o700, d)
   assert.throws(() => createProfile(ctx, 'claude-code', 'work'), /already a Claude Code account/)
   assert.doesNotThrow(() => createProfile(ctx, 'codex', 'work')) // the same name on another engine is fine
-  for (const bad of ['', '   ', 'a'.repeat(41), '../x', 'a/b', 'Default', ' default ', 'main']) assert.throws(() => createProfile(ctx, 'claude-code', bad), `${bad}`)
+  for (const bad of ['', '   ', 'a'.repeat(41), '../x', 'a/b', 'Default', ' default ', 'main', 'claude', 'Claude Code', ' CODEX ', 'cursor', 'OpenCode']) assert.throws(() => createProfile(ctx, 'claude-code', bad), `${bad}`)
   for (const e of ['opencode', 'acp', 'nope']) assert.throws(() => createProfile(ctx, e, 'x'), /Accounts are for/)
   for (let i = 0; i < 7; i++) createProfile(ctx, 'cursor', `acct ${i}`)
   createProfile(ctx, 'cursor', 'acct 7')
@@ -297,4 +302,120 @@ test('Codex: status asks the app-server with CODEX_HOME set to the account folde
     const st = await profileStatus(ctx, w)
     assert.deepEqual([st.state, st.plan, st.method], ['signed_in', 'plus', 'ChatGPT'])
   })
+}))
+
+test('sign-in: the first printed link on a Claude host is shown even after another https link; the account folder is checked before a sign-in uses it', bare(async (ctx) => {
+  const r = rig({ auth: { loggedIn: false, authMethod: 'none' }, login: { pre: 'https://docs.example.org/help', url: 'https://claude.ai/oauth/authorize?z=1', hang: true }, turns: [[]] })
+  try {
+    await withEnv({ BOATHOUSE_CLAUDE_BIN: FAKE_CLAUDE }, async () => {
+      const w = createProfile(ctx, 'claude-code', 'Work')
+      startLogin(ctx, w)
+      await waitFor(() => !!loginState(w).url)
+      assert.equal(loginState(w).url, 'https://claude.ai/oauth/authorize?z=1')
+      cancelLogin(w)
+      // a link swapped in for the folder is refused: nothing runs against it
+      const b = createProfile(ctx, 'claude-code', 'B')
+      fs.rmSync(profileDir(ctx, w), { recursive: true }); fs.symlinkSync(profileDir(ctx, b), profileDir(ctx, w))
+      const out = startLogin(ctx, w)
+      assert.equal(out.phase, 'failed')
+      assert.match(out.error ?? '', /not where Boathouse put it/)
+      assert.equal((await profileStatus(ctx, w).catch((e: Error) => ({ state: 'error', hint: e.message }))).state, 'error')
+    })
+  } finally { r.cleanup() }
+}))
+
+test('the Claude CLI for status and sign-in is the Settings path as an absolute path (never a bare name)', bare(async (ctx) => {
+  const r = rig({ auth: { loggedIn: false, authMethod: 'none' }, turns: [[]] })
+  try {
+    saveConfig(ctx, { ...DEFAULT_CONFIG, cliPath: FAKE_CLAUDE })
+    assert.equal(authDeps.claudeBin(ctx), process.env.BOATHOUSE_CLAUDE_BIN ?? (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : FAKE_CLAUDE))
+    await withEnv({ BOATHOUSE_CLAUDE_BIN: undefined, BOATHOUSE_FAKE_PROVIDER: undefined }, async () => {
+      assert.equal(authDeps.claudeBin(ctx), FAKE_CLAUDE)
+      const w = createProfile(ctx, 'claude-code', 'Work')
+      assert.equal((await profileStatus(ctx, w)).state, 'signed_out')
+      assert.equal(r.of('status').at(-1)!.configDir, profileDir(ctx, w))
+      saveConfig(ctx, { ...DEFAULT_CONFIG, cliPath: 'claude' }) // relative: refused by the resolver, so not used
+      assert.equal(authDeps.claudeBin(ctx), undefined)
+    })
+  } finally { r.cleanup() }
+}))
+
+t('removing a Claude account stops a pending sign-in and signs that folder out first; Codex and the Default are not logged out', hold, async (x) => {
+  const r = rig({ auth: { loggedIn: false, authMethod: 'none' }, login: { hang: true }, turns: [[]] })
+  try {
+    await withEnv({ BOATHOUSE_CLAUDE_BIN: FAKE_CLAUDE }, async () => {
+      const w = createProfile(x.ctx, 'claude-code', 'Work'), cx = createProfile(x.ctx, 'codex', 'Work')
+      startLogin(x.ctx, w)
+      assert.equal(loginState(w).phase, 'waiting')
+      assert.equal((await x.http(`/profiles/${w.id}?confirm=1`, 'DELETE')).status, 200)
+      assert.equal(loginState(w).phase, 'idle') // the pending sign-in was stopped
+      const logouts = r.of('status').filter((e) => (e.argv as string[])[1] === 'logout')
+      assert.equal(logouts.length, 1)
+      assert.equal(logouts[0]!.configDir, profileDir(x.ctx, w)) // only that account's folder
+      assert.equal((await x.http(`/profiles/${cx.id}?confirm=1`, 'DELETE')).status, 200)
+      assert.equal(r.of('status').filter((e) => (e.argv as string[])[1] === 'logout').length, 1)
+      // a running session refuses the removal before anything is signed out
+      const y = createProfile(x.ctx, 'claude-code', 'Busy')
+      const s = await create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', worktree: 'none', prompt: 'p', profile: y.id }) as { id: string }
+      await waitFor(() => x.fakes.length === 1)
+      assert.equal((await x.http(`/profiles/${y.id}?confirm=1`, 'DELETE')).status, 409)
+      assert.equal(r.of('status').filter((e) => (e.argv as string[])[1] === 'logout').length, 1)
+      await stop(x.ctx, s.id)
+    })
+  } finally { r.cleanup() }
+})
+
+t('the Allow-repo card keeps the account (a valid id only) and names it; allowing starts the session under it', hold, async (x) => {
+  const w = createProfile(x.ctx, 'claude-code', 'Work')
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pf-other-')))
+  for (const a of [['init', '-q', '-b', 'main'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i']]) execFileSync('git', a, { cwd: other })
+  try {
+    let posted: { type: string; data: any; fallback: string } | undefined
+    const c = { ...ctxOf(x), authorizedBy: 'approval', widget: (type: string, data: unknown, fallback: string) => (posted = { type, data, fallback }, true) }
+    const out = await tool(x).run({ action: 'start', repo: other, prompt: 'p', worktree: 'none', profile: w.id } as never, c as never)
+    assert.match(String(out), /Allow card/)
+    assert.equal(posted!.data.brief.profile, w.id)
+    assert.match(posted!.data.question, /Work account/)
+    const parsed = allowRepoWidget.parse(posted!.data) as { brief: { profile?: string } }
+    assert.equal(parsed.brief.profile, w.id)
+    assert.equal((allowRepoWidget.parse({ ...posted!.data, brief: { ...posted!.data.brief, profile: '../../x' } }) as { brief: { profile?: string } }).brief.profile, undefined)
+    await allowRepoWidget.actions!.allow!.run!(x.ctx, { agentId: x.agentId, body: { data: parsed } } as never, {} as never, {} as never)
+    await waitFor(() => x.fakes.length === 1)
+    assert.equal(x.fakes[0]!.options.env!.CLAUDE_CONFIG_DIR, profileDir(x.ctx, w))
+    assert.equal(sessions(x.ctx).list().find((s) => s.cwd === other)?.profile?.id, w.id)
+  } finally { fs.rmSync(other, { recursive: true, force: true }) }
+})
+
+test('signals: `claude agents` is asked once per config folder and merged; recovery and the repo candidates look in the account folder', bare(async (ctx, root) => {
+  const w = createProfile(ctx, 'claude-code', 'Work')
+  const bin = path.join(root, 'fake-claude.sh')
+  fs.writeFileSync(bin, '#!/bin/sh\necho "[{\\"sessionId\\":\\"s-$(basename "$CLAUDE_CONFIG_DIR")\\",\\"state\\":\\"idle\\"}]"\n', { mode: 0o755 })
+  assert.deepEqual(claudeConfigDirs(ctx), [undefined, profileDir(ctx, w)])
+  const m = await askAgents(bin, claudeConfigDirs(ctx))
+  assert.deepEqual([...m!.keys()].sort(), ['s-', `s-${w.id}`].sort())
+  assert.equal(await askAgents(path.join(root, 'nope'), [undefined]), undefined) // could not ask: unknown, never "dead"
+  // recovery: the transcript of an account's session is found through its record's folder
+  const sid = '11111111-1111-4111-8111-111111111111'
+  fs.mkdirSync(path.join(profileDir(ctx, w), 'projects', 'x'), { recursive: true })
+  fs.writeFileSync(path.join(profileDir(ctx, w), 'projects', 'x', `${sid}.jsonl`), '')
+  assert.equal(renv.transcriptMtime(sid), undefined)
+  assert.ok(renv.transcriptMtime(sid, profileDir(ctx, w)) !== undefined)
+  const agentId = ctx.agents.ensureMain().id
+  const plain = newRec(agentId, root, { sdkSessionId: sid }), onAcct = newRec(agentId, root, { sdkSessionId: sid, profile: { id: w.id, name: 'Work' } })
+  sessions(ctx).put(plain); sessions(ctx).put(onAcct)
+  const prev = { alive: renv.alive }
+  renv.alive = () => false
+  try {
+    assert.equal(await ccAlive(ctx, { data: { recId: onAcct.id, sdkSessionId: sid } } as never, new Set()), true)
+    assert.equal(await ccAlive(ctx, { data: { recId: plain.id, sdkSessionId: sid } } as never, new Set()), false)
+  } finally { renv.alive = prev.alive }
+  // candidates: a repo only the account's transcripts mention
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pf-cand-')))
+  try {
+    for (const a of [['init', '-q', '-b', 'main'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i']]) execFileSync('git', a, { cwd: repo })
+    fs.mkdirSync(path.join(profileDir(ctx, w), 'projects', 'slug'), { recursive: true })
+    fs.writeFileSync(path.join(profileDir(ctx, w), 'projects', 'slug', 'a.jsonl'), JSON.stringify({ cwd: repo }) + '\n')
+    assert.ok(!(await candidates([], 8, [undefined])).some((c) => c.path === repo))
+    assert.ok((await candidates([], 8, claudeConfigDirs(ctx))).some((c) => c.path === repo))
+  } finally { fs.rmSync(repo, { recursive: true, force: true }) }
 }))

@@ -24,7 +24,7 @@ export function profileDir(ctx: Ctx, p: Pick<StoredProfile, 'id' | 'engine'>): s
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
 
 /** Make the folder (0700, also the two above it) and prove it is the real one under the root: a symlink swapped in for it would point a session at another folder. */
-function ensureDir(ctx: Ctx, p: StoredProfile): string {
+export function ensureDir(ctx: Ctx, p: StoredProfile): string {
   const dir = profileDir(ctx, p)
   const root = profilesRoot(ctx)
   for (const d of [root, path.dirname(dir), dir]) { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.chmodSync(d, 0o700) }
@@ -51,6 +51,7 @@ export function getProfile(ctx: Ctx, engine: string, id: string): EngineProfile 
 }
 
 const WORDS_DEFAULT = /^(default|normal|main|usual|regular)$/
+const RESERVED_NAME = /^(default|normal|main|usual|regular|claude|claude code|codex|cursor|opencode)$/ // the CLI's own sign-in, and engine names ("use my claude" must never mean an account)
 const DEFAULT_WORD = /\b(default|normal|main|usual|regular)\b/
 /**
  * An account named in the owner's words ("work", "my personal claude", an id). Exact id or name first, then a profile whose whole name appears as words inside the phrase, then "default"-like words.
@@ -76,7 +77,7 @@ function cleanName(raw: unknown): string {
   if (!n) throw new HttpError(400, 'Give the account a name')
   if (n.length > PROFILE_NAME_MAX) throw new HttpError(400, `Use at most ${PROFILE_NAME_MAX} characters`)
   if (!NAME.test(n)) throw new HttpError(400, 'Use letters, numbers, spaces and . _ - only')
-  if (WORDS_DEFAULT.test(norm(n))) throw new HttpError(400, `"${n}" is reserved for the CLI's own sign-in`)
+  if (RESERVED_NAME.test(norm(n))) throw new HttpError(400, `"${n}" is reserved (the CLI's own sign-in, or an engine name)`)
   return n
 }
 
@@ -112,10 +113,14 @@ export function renameProfile(ctx: Ctx, id: string, nameRaw: unknown): EnginePro
 /** Does any live session run under this profile? */
 export const profileBusy = (ctx: Ctx, id: string): boolean => sessions(ctx).list().some((r) => r.profile?.id === id && r.live)
 
-/** Delete the profile and its folder. Refused while a session runs under it. The CLI's keychain item (Claude Code on macOS) is not touched: it stays under the CLI's own name. */
-export function removeProfile(ctx: Ctx, id: string): { removed: EngineProfile } {
+/** Delete the profile and its folder. Refused while a session runs under it. The route signs a Claude account out first (its own folder only) so its Keychain item goes too. */
+export function checkRemovable(ctx: Ctx, id: string): StoredProfile {
   const s = stored(ctx, id)
   if (profileBusy(ctx, id)) throw new HttpError(409, `A session is running under "${s.name}". Stop it first.`)
+  return s
+}
+export function removeProfile(ctx: Ctx, id: string): { removed: EngineProfile } {
+  const s = checkRemovable(ctx, id)
   const dir = profileDir(ctx, s)
   try {
     const st = fs.lstatSync(dir)
@@ -161,4 +166,8 @@ export function claudeConfigRoot(ctx: Ctx, rec: Pick<Rec, 'profile' | 'engine'>,
   let d: string | undefined
   try { d = profileEnv(ctx, rec)?.CLAUDE_CONFIG_DIR } catch { /* removed: no transcripts to find */ }
   return path.resolve(d ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(home, '.claude'))
+}
+/** The config folders `claude` may be running under: its own location (undefined) and every stored Claude Code account's folder that exists. Paths only; nothing is created or opened. */
+export function claudeConfigDirs(ctx: Ctx): (string | undefined)[] {
+  return [undefined, ...coll(ctx).list().filter((s) => s.engine === 'claude-code').map((s) => profileDir(ctx, s)).filter((d) => fs.existsSync(d))]
 }
