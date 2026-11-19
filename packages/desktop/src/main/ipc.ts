@@ -220,7 +220,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!url) throw new Error('Unsupported pane')
     await shell.openExternal(url)
   })
-  // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no preload, so a page cannot reach it.
+  // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no app preload (only the sandboxed Google sign-in stub, which exposes nothing), so a page cannot reach it.
   handle('desktop:openInChrome', (url) => openInChrome(url, process.platform, chromeLauncher((u) => shell.openExternal(u))))
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
