@@ -20,12 +20,15 @@ type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
   'PUT /api/acp/agents': 'owner',
+  'POST /api/claude-code/sessions/:id/plan': 'owner',
+  'POST /api/claude-code/sessions/:id/question': 'owner',
   'POST /api/claude-code/sessions/:id/git/commit': 'owner',
   'POST /api/claude-code/sessions/:id/git/message': 'owner',
   'POST /api/claude-code/sessions/:id/git/pr': 'owner',
   'POST /api/claude-code/sessions/:id/git/push': 'owner',
   'POST /api/claude-code/sessions/:id/redo-turn': 'owner',
   'POST /api/claude-code/sessions/:id/undo-turn': 'owner',
+  'PUT /api/agents/:id/chatprefs': 'owner',
   'POST /api/agents/:id/box/cleanup': 'owner',
   'PATCH /api/agents/:id/box/prefs': 'owner',
   'POST /api/agents/:id/box/reset': 'owner',
@@ -73,11 +76,16 @@ const CLASS: Record<string, Class> = {
   'PUT /api/claude-code/config': 'owner',
   'POST /api/claude-code/repos': 'owner',
   'POST /api/claude-code/sessions/:id/discard': 'owner',
+  'POST /api/claude-code/import/adopt': 'owner',
+  'POST /api/claude-code/sessions/:id/pin': 'owner',
+  'POST /api/claude-code/sessions/:id/settle': 'owner',
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
   'POST /api/claude-code/sessions/:id/continue': 'owner',
   'POST /api/claude-code/sessions/:id/fork': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
   'POST /api/claude-code/sessions/:id/steer': 'owner',
+  'POST /api/claude-code/sessions/:id/shells': 'owner', // the owner's own terminal in the worktree (viewroutes.ts)
+  'DELETE /api/claude-code/sessions/:id/shells/:sid': 'owner',
   'PUT /api/claude-plan/config': 'owner',
   'DELETE /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin': 'owner',
@@ -282,9 +290,9 @@ const CLASS: Record<string, Class> = {
   'POST /api/voice/transcribe': 'device',
   'POST /api/voice/turn': 'device',
   // mixed
-  'POST /api/claude-code/sessions/:id/give': 'mixed',
+  'DELETE /api/claude-code/sessions/:id/bots/:botId': 'mixed',
+  'POST /api/claude-code/sessions/:id/bots': 'mixed',
   'POST /api/claude-code/sessions/:id/send': 'mixed',
-  'POST /api/claude-code/sessions/:id/take': 'mixed',
   'POST /api/agents': 'mixed',
   'PATCH /api/agents/:id': 'mixed',
   'POST /api/approvals/:id/resolve': 'mixed',
@@ -375,6 +383,15 @@ async function withServer<T>(fn: (h: { ctx: ReturnType<typeof boot>['ctx']; dev:
   const hit = (tok: string) => (m: string, p: string, b?: unknown) => fetch(base + p, { method: m, headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) })
   try { return await fn({ ctx, dev: hit('dev-token'), own: hit(ensureToken(root)), base, token: ensureToken(root) }) } finally { server.close(); cleanup() }
 }
+
+test('claude-code import and search read the owner\'s private transcripts: a paired device is refused on every one, the owner is not', async () => {
+  await withServer(async ({ dev, own }) => {
+    for (const p of ['/api/claude-code/import?repo=x', '/api/claude-code/import/transcript?engine=claude-code&id=11111111-aaaa-4bbb-8ccc-000000000001', '/api/claude-code/search?q=x']) {
+      assert.equal((await dev('GET', p)).status, 403, p)
+      assert.notEqual((await own('GET', p)).status, 403, p)
+    }
+  })
+})
 
 test('settings: a device cannot flip allowUnsignedPlugins, pluginCatalog, allowWebhooks or agentBox; the owner can; theme and the whole page back still work', async () => {
   await withServer(async ({ ctx, dev, own }) => {
@@ -505,6 +522,7 @@ test('device-OK routes stay open: routines, files, memories, crews, approvals de
 const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/agents\\/([^/]+)\\/display\\/ws$': 'view-only', // RfbClientFilter lets input through only for the owner (display.ts canType)
   '^\\/api\\/coding\\/terminals\\/([^/]+)\\/ws$': 'view-only', // termroutes.ts: principal.kind === 'owner' drives; iOS Terminal.swift:135 watches
+  '^\\/api\\/claude-code\\/sessions\\/([^/]+)\\/shells\\/([^/]+)\\/ws$': 'owner', // viewroutes.ts: refused for any non-owner principal, a phone cannot watch
   '^\\/api\\/voice\\/live\\/ws$': 'device', // LiveTranscriber.swift:43: the phone streams microphone audio for transcription
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'owner',
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
@@ -527,7 +545,7 @@ const MIXED_PROOF: Record<string, string> = {
   'PATCH /api/routines/:id': 'routeclass.test.ts (routines)', 'POST /api/suggestions/:id/accept': 'routeclass.test.ts (suggestions)',
   'POST /api/approvals/:id/resolve': 'routeclass.test.ts (grant card Always)', 'POST /api/uc/credential': 'routeclass.test.ts (uc)',
   'PUT /api/apps/imessage/recipients/:id': 'plugins/imessage/ownerwrites.test.ts', 'PATCH /api/apps/google/accounts/:id': 'plugins/imessage/ownerwrites.test.ts',
-  'POST /api/claude-code/sessions/:id/take': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/give': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
+  'POST /api/claude-code/sessions/:id/send': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'POST /api/claude-code/sessions/:id/bots': 'plugins/claude-code ownerOrPhone: a non-phone device is refused', 'DELETE /api/claude-code/sessions/:id/bots/:botId': 'plugins/claude-code ownerOrPhone: a non-phone device is refused',
   'POST /api/widgets/:entryId/action': 'ownergate.test.ts (widget action ownerOnly)', 'DELETE /api/devices/:id': 'plugins/devices (notPhone, home machine refused)',
 }
 test('every mixed route names its proof', () => {

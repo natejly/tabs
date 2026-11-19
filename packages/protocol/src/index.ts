@@ -161,6 +161,10 @@ export interface AutoReviewSettings {
 }
 export type ToolPolicy = 'allow' | 'ask' | 'block'
 export type Effort = 'low' | 'medium' | 'high'
+/** One chat's own model and thinking effort (chatprefs plugin). A missing field follows the Bot (its model, else Settings; effort from Settings). */
+export interface ChatPrefs { model?: string; effort?: Effort }
+/** GET/PUT /api/agents/:id/chatprefs: this chat's picks plus what each one falls back to. */
+export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
@@ -496,6 +500,8 @@ export interface Agent {
   color: string
   instructions: string
   model: string
+  /** Turn view only, never stored: this chat's thinking-effort pick (chatprefs plugin). Missing = Settings.effort. */
+  effort?: Effort
   kind: 'bot'
   isMain: boolean
   status: AgentStatus
@@ -1300,6 +1306,8 @@ export interface CtxPanelResponse {
 export interface SystemPromptResponse { blocks: { text: string; cached: boolean }[]; chars: number }
 export interface ExactRequest {
   model: string
+  /** The thinking effort the request carried. */
+  effort?: Effort
   system: unknown[]
   tools: unknown[]
   messages: unknown[]
@@ -1478,11 +1486,11 @@ export interface SseChannelMap {
   threads: { agentId: string; threads: ThreadInfo[] }
   /** The whole Settings blob after any write (any client or endpoint); replaces polling. Same readers as GET /api/settings. */
   settings: Settings
-  /** A coding session's holder changed (codeSession.ts). Refetch or merge `control`. */
-  codecontrol: CodeControlChanged
+  /** A coding session reached a state worth a notification (codeNote.ts): one per change, gated by Settings → Coding. */
+  codenote: CodeNote
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings', 'codecontrol']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings', 'codenote']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -1827,6 +1835,8 @@ export interface DesktopApi {
   setDevMode(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
   setVisibleChat?(agentId: string | null): Promise<void>
+  /** The coding sessions whose tab is on screen right now (ids), so a note about one the owner is looking at stays quiet. */
+  setViewingCode?(sessionIds: string[]): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
   /** Takes effect after a restart. Rejects on an invalid URL. */
   setRemoteServer(s: ServerConnection | null): Promise<void>
@@ -2284,6 +2294,7 @@ export * from './where/where.js'
 export * from './display.js'
 export * from './browserTab.js'
 export * from './plugin.js'
+export * from './codeImport.js'
 export * from './library.js'
 export * from './missions.js'
 
@@ -2408,7 +2419,7 @@ export interface CodeConfig {
   autoCleanup?: boolean
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
-export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The raw command or change as the worker gave it, without the derived `In <dir>` and `Steps:` lines that `detail` adds. The approve rule runs on this. */ command?: string; /** The server cut `command` (or `detail` when there is no `command`): its cap, as opposed to worker text that merely looks cut. */ detailCut?: true; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
+export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The raw command or change as the worker gave it, without the derived `In <dir>` and `Steps:` lines that `detail` adds. The approve rule runs on this. */ command?: string; /** The server cut `command` (or `detail` when there is no `command`): its cap, as opposed to worker text that merely looks cut. */ detailCut?: true; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean; /** The SDK call that raised this ask (ExitPlanMode): the tab shows that event's text, not the newest. */ toolUseId?: string }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 /** The task's stored phase (plugins/claude-code/phase.ts derives it; `state` stays the process state). */
@@ -2450,7 +2461,8 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
-import type { CodeControl, CodeControlChanged, CodeLink } from './codeSession.js'
+import type { CodeLink } from './codeSession.js'
+import type { CodeNote } from './codeNote.js'
 export interface CodeSession {
   id: string
   agentId: string
@@ -2465,8 +2477,10 @@ export interface CodeSession {
   origin?: 'user' | 'agent'
   /** The engine that runs it. Missing = 'claude-code' (every record from before OpenCode). */
   engine?: CodeEngineId
-  /** Who may drive it (codeSession.ts). Missing = the starting Bot; read through controlOf. */
-  control?: CodeControl
+  /** Participant Bots (codeSession.ts codeBotsOf): missing = just the starting Bot; `[]` = an owner-started session no Bot has joined. */
+  bots?: string[]
+  /** Deprecated (co-input): the old who-drives field. Never read or written; old stored records may still carry it. */
+  control?: unknown
   /** From the SDK init message (OpenCode: its session id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
@@ -2500,16 +2514,19 @@ export interface CodeSession {
   continuedFrom?: CodeLink
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
   forkedFrom?: CodeLink & { turn?: number }
+  /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
+  pinnedAt?: number
+  settledAt?: number
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
   (
     | { kind: 'text'; text: string }
-    | { kind: 'tool_use'; id: string; name: string; input: unknown }
+    | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string }
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }
-    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system'; botId?: string }
+    | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system' | 'terminal' | 'imported'; botId?: string; /** The brief a session started or resumed with: not a steer. */ first?: boolean }
   )
 export interface CodeMergeJob {
   id: string
@@ -2641,4 +2658,5 @@ export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rem
 export * from './settings-registry.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './codeNote.js'
 export * from './cursor.js'
