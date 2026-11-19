@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Hono } from 'hono'
+import { HOME_SECRET_DIRS, SECRET, secretDest, secretRoots, under } from './secretpaths.js'
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { profileEnv } from './profiles.js'
@@ -27,22 +28,12 @@ export type Judge = (i: PolicyInput) => Promise<Verdict>
 
 const RANK: Record<Rule, number> = { allow: 0, gray: 1, ask: 2, deny: 3 }
 const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' }); return rs.some((x) => x.out) ? { ...w, out: true } : w }
+export { HOME_SECRET_DIRS, SECRET, secretDest }
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
 
-export const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
-/** Folders under the home folder that hold credentials, keys or tokens: the folder, anything under it, and the owner's server data folder. */
-export const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone',
-  // the coding agents' own sign-in and config folders: tokens, auth.json, .credentials.json, session transcripts
-  '.cursor', '.codex', '.claude', '.claude.json', '.config/opencode', '.local/share/opencode', '.gemini', '.t3',
-  // Boathouse's own signing key and Electron userData (cookie stores), browsers' profiles and cookies, mail and messages, shell history, other tools' tokens
-  '.boathouse-signing', 'Library/Application Support/Boathouse', 'Library/Application Support/@grokbot', 'Library/Application Support/grokbot', 'Library/Application Support/Grok Bot',
-  'Library/Application Support/Google', 'Library/Application Support/BraveSoftware', 'Library/Application Support/Arc', 'Library/Application Support/Firefox', 'Library/Cookies', 'Library/Safari', 'Library/Messages', 'Library/Mail',
-  '.zsh_history', '.bash_history', '.supabase', '.config/github-copilot', 'Library/Application Support/com.vercel.cli', '.cache/huggingface', '.terraform.d', '.npmrc', '.pypirc', '.git-credentials']
 /** Parts of ~/.claude that are shared content, not sign-in: a session may read the skills, commands, agents and plugins it was given. */
 const OPEN_UNDER_CLAUDE = ['skills', 'commands', 'agents', 'plugins'].map((d) => path.join(os.homedir(), '.claude', d))
-const secretRoots = (i: PolicyInput): string[] => [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ...(i.dataRoot ? [i.dataRoot] : [])].flatMap((d) => [d, real(d)])
-const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
 /** The secret folder this path is, or is under, by its plain or its real (symlink-resolved) spelling. A path inside the task's own worktree is the worktree's, even when the data folder happens to contain it. */
 function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefined {
   const own = real(path.resolve(i.cwd))
@@ -57,12 +48,6 @@ function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefine
 /** Under the folder that holds the users' homes (/Users) but not under this user's own: someone else's files. */
 const otherHome = (abs: string, rl: string): boolean => { const base = path.dirname(os.homedir()); return base !== path.sep && [abs, rl].some((p) => p.startsWith(base + path.sep) && !under(p, os.homedir()) && !p.startsWith(path.join(base, 'Shared') + path.sep) && p !== path.join(base, 'Shared')) }
 const secretBelow = (i: PolicyInput, abs: string, rl: string): boolean => secretRoots(i).some((d) => d !== abs && d !== rl && (d.startsWith(abs + path.sep) || d.startsWith(rl + path.sep) || abs === path.sep))
-/** The secret folder a path the owner picks as a project's home is, or is under (any spelling of the case), or undefined. Used by Turn into project. */
-export function secretDest(dataRoot: string | undefined, abs: string): string | undefined {
-  const rl = real(abs), lo = (x: string): string => x.toLowerCase()
-  const hit = secretRoots({ dataRoot } as PolicyInput).find((d) => [abs, rl].some((x) => under(lo(x), lo(d))))
-  return hit ? path.basename(hit) : SECRET.test(abs) || SECRET.test(rl) ? path.basename(abs) : undefined
-}
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
 export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string, cwd?: string): boolean => {
