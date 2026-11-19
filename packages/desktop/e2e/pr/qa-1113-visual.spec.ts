@@ -21,11 +21,11 @@ test('visual capture', async ({ page, env, theme, size }) => {
       const box = page.getByRole('textbox', { name: 'Message' })
       await expect(box).toBeVisible()
       await page.screenshot({ path: `${OUT}/chat-${tag}.png` })
-      // At rest the composer is one thin line (44-48px). On the second pass a page is open, so the "@ this page" chip row sits above the input row inside the box (+32px, intended).
+      // At rest the composer is the two-line card (#1076): textarea row + chip row = 82px. On the second pass a page is open, so the "@ this page" chip row sits above them inside the box (+32px, intended).
       const chipRow = await page.locator('.composer > :not(.composer-row)').count()
       const composerH = async () => Math.round((await page.locator('.composer').first().boundingBox())!.height)
-      await expect.poll(composerH, { message: 'composer at rest is a thin single line (owner: 44-48px)', timeout: 5000 }).toBeGreaterThanOrEqual(44)
-      await expect.poll(composerH, { timeout: 5000 }).toBeLessThanOrEqual(chipRow ? 82 : 50)
+      await expect.poll(composerH, { message: 'composer at rest is the two-line card (82px)', timeout: 5000 }).toBeGreaterThanOrEqual(80)
+      await expect.poll(composerH, { timeout: 5000 }).toBeLessThanOrEqual(chipRow ? 114 : 84)
       await box.fill('a typed message that is long enough to see the composer at rest and typed')
       await page.screenshot({ path: `${OUT}/chat-typed-${tag}.png` })
       await box.fill('')
