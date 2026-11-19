@@ -16,6 +16,8 @@ export interface CodeEngine {
   describe?(ctx: Ctx, model?: string): { name: string; runs: string } | undefined
   /** Turns only run when the owner started them (an agent's own sign-in may be a subscription). Checked again for every later message to the session. */
   attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
+  /** false = the worker's sandbox cannot commit or push (Codex: .git read-only, no network), so a finish is done by Boathouse itself (shipself.ts). Absent = true. */
+  shipsItself?: boolean
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
   enforcesAsk: boolean
   /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
@@ -37,6 +39,9 @@ const engines = new Map<string, CodeEngine>()
 export const registerEngine = (e: CodeEngine): void => void engines.set(e.id, e)
 /** The engine a record runs on; undefined for Claude Code (the built-in path). */
 export const engineFor = (s: { engine?: CodeEngineId }): CodeEngine | undefined => (s.engine && s.engine !== 'claude-code' ? engines.get(s.engine) : undefined)
+
+/** Can the worker commit and push on its own? Only an engine that says `shipsItself: false` cannot. */
+export const shipsItself = (s: { engine?: CodeEngineId }): boolean => engineFor(s)?.shipsItself !== false
 
 type DefaultReader = (ctx: Ctx) => CodeEngineId | undefined
 let defaultReader: DefaultReader = () => undefined
