@@ -967,9 +967,10 @@ test('session pages: the owner reads this session\'s tabs (kind, title, no query
     app.use('*', async (cx, next) => { (cx as unknown as { set(k: string, v: unknown): void }).set('principal', { kind: cx.req.header('x-kind') ?? 'owner' }); await next() })
     codeRoutes(app, x.ctx)
     const get = async (kind: string, path: string) => (await app.request(path, { headers: { 'x-kind': kind } })).json() as Promise<any>
-    assert.equal((await get('owner', `/api/claude-code/sessions/${a}`)).pages?.length, 1)
-    assert.equal((await get('device', `/api/claude-code/sessions/${a}`)).pages, undefined)
-    assert.equal((await get('owner', `/api/claude-code/sessions/${b}`)).pages, undefined)
+    assert.equal((await get('owner', `/api/claude-code/sessions/${a}?pages=1`)).pages?.length, 1)
+    assert.equal((await get('owner', `/api/claude-code/sessions/${a}`)).pages, undefined, 'only a read that asks gets the browser lookup')
+    assert.equal((await get('device', `/api/claude-code/sessions/${a}?pages=1`)).pages, undefined)
+    assert.equal((await get('owner', `/api/claude-code/sessions/${b}?pages=1`)).pages, undefined)
     assert.ok(!(await get('owner', '/api/claude-code/sessions')).some((s: any) => s.pages))
   } finally { await x.done() }
 })

@@ -31,7 +31,8 @@ export const codeApi = {
   engines: async () => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/start-engines`)).engines,
   /** Owner only: start a session from the New tab (no start card; the owner's Enter is the approval). */
   start: (b: CodeStartReq) => req<CodeStartRes>('POST', `${B}/sessions`, b),
-  session: (id: string) => req<CodeSession>('GET', `${B}/sessions/${id}`),
+  /** `pages`: the coding tab's own read also asks for the browser pages the session opened (owner only; one browser lookup). */
+  session: (id: string, pages?: boolean) => req<CodeSession>('GET', `${B}/sessions/${id}${pages ? '?pages=1' : ''}`),
   stop: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/stop`),
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
   /** The task's changes against its base, per file with a capped patch. 409 with a plain reason when the folder is gone. */
