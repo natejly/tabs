@@ -75,6 +75,14 @@ h('no "who drives" gate: the owner can commit while a Bot holds the session reco
   assert.equal((await x.commit(s, 'mine')).status, 200)
 })
 
+h('a worker file named like the range (origin/main..HEAD) does not hide commits: ahead still counts', async (x) => {
+  const s = x.task('t-ambig', { commit: true })
+  fs.mkdirSync(path.join(s.cwd, 'origin'), { recursive: true })
+  fs.writeFileSync(path.join(s.cwd, 'origin', 'main..HEAD'), 'x')
+  const v = (await x.call('owner', 'GET', U(s, ''))).j
+  assert.equal(v.ahead, 1, 'the ref is read as a ref even when a file has its name')
+})
+
 h('commit: the suggested message comes from the model with secrets redacted, the owner edits it, the line is measured', async (x) => {
   const s = x.task('t-commit', { dirty: true })
   fs.appendFileSync(path.join(s.cwd, 'README.md'), 'key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n')

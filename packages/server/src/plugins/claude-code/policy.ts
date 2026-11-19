@@ -16,18 +16,18 @@ import { ask } from './prompts.js'
 import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
 import { redactSecrets } from '../../redact.js'
-import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gate.js'
+import { fetchNeedsAsk, pii, trustedUrl, urlParts } from '../web/gate.js'
 import { triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
-type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean }
+type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean; /** Sends data out only in a tainted session (gh pr create, publish, a socket one-liner): a Skip floor there. */ ts?: boolean }
 export type Judge = (i: PolicyInput) => Promise<Verdict>
 
 const RANK: Record<Rule, number> = { allow: 0, gray: 1, ask: 2, deny: 3 }
-const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' }); return rs.some((x) => x.out) ? { ...w, out: true } : w }
+const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' }); const o = rs.some((x) => x.out), ts = rs.some((x) => x.ts); return { ...w, ...(o ? { out: true } : {}), ...(ts ? { ts: true } : {}) } }
 export { HOME_SECRET_DIRS, SECRET, secretDest }
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
@@ -306,7 +306,7 @@ const PM_OK = new Set(['test', 't', 'build', 'install', 'i', 'add', 'ci', 'remov
 const PM_ARGFLAGS = new Set(['--filter', '-F', '-C', '--dir', '--prefix', '--cwd', '-w', '--workspace'])
 const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
 const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
-const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
+const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'socat', 'telnet', 'http', 'https', 'httpie', 'xh', 'xhs', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
 const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|GH_HOST|GH_REPO|GH_ENTERPRISE_TOKEN|GITLAB_HOST|GL_HOST|GITLAB_URI|GITLAB_TOKEN|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|ZDOTDIR|PS4|SHELLOPTS|BASHOPTS|PROMPT_COMMAND|FPATH|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
 /** Builtins that assign a shell variable from their operands (printf -v is handled on its own). */
 const ASSIGN_BUILTINS = new Set(['declare', 'typeset', 'local', 'readonly', 'read', 'mapfile', 'readarray', 'getopts', 'let'])
@@ -427,6 +427,33 @@ const shellScript = (a: string[]): string | undefined => { const k = a.findIndex
 const nestsShell = (script: string): boolean => parse(flatten(script)).some((argv) => SHELLS.has(path.basename(progOf(expandArgv(argv).argv) ?? '')))
 /** One simple command. A program reached by a path (`./glab`, `/tmp/x/git`, `./node_modules/.bin/vitest`) is not the program its bare name suggests: it never takes an allow rule, so it asks. Rules that ask or deny still apply by name. The exception is a standard shell run as `-c <literal script>`, one level deep: the script's own commands were judged (all of them) to get here. */
 function argvRule(i: PolicyInput, argv: string[]): R {
+  const r = argvRuleInner(i, argv)
+  return !r.ts && taintSends(argv) ? { ...r, ts: true } : r
+}
+/** Calls the rules may rate `allow` that still reach the network or run inline code: gray when the session is tainted (see taintedAllows). */
+const REMOTE_ARG = /:\/\/|^git\+|^[\w.-]+@[\w.-]+:|^[\w-]+(\.[\w-]+)+:/
+const INLINE = /^(-e|-c|-p|-r|-E|-ne|-pe|-pi?e|--eval(=.*)?|--print(=.*)?|--require(=.*)?|--import(=.*)?)$/
+const TAINT_INTERP = /^(node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|lua|sqlite3|osascript|swift|Rscript|awk|gawk|mawk|nawk)$/
+function taintSends(argv: string[]): boolean {
+  const { a } = unwrap(argv), name = path.basename(a[0] ?? ''), args = a.slice(1)
+  if (argv.slice(0, argv.length - a.length).some((x) => /^[A-Za-z_]\w*=/.test(x))) return true // any VAR= prefix (npm_config_registry, GOPROXY, LESSOPEN...): one rule
+  if (name === 'git') return args.some((x) => REMOTE_ARG.test(x) || x.includes(':') || /^(-c|--config-env|--exec-path)(=|$)/.test(x) || /^-c./.test(x))
+  if (name === 'gh') return args.includes('create') || (args[0] === 'api' && args.some((x) => REMOTE_ARG.test(x) || /^--hostname/.test(x)))
+  if (['glab', 'tea', 'az'].includes(name)) return args.includes('create')
+  if (['pnpm', 'npm', 'yarn', 'bun', 'cargo', 'uv', 'poetry', 'pip', 'pip3', 'npx', 'bunx', 'pnpx'].includes(name) || name.startsWith('python')) {
+    if (args.some((x) => REMOTE_ARG.test(x) || /^--(registry|index-url|extra-index-url|git|proxy|https-proxy)(=|$)/.test(x) || x === 'publish')) return true
+    if (args[0] === 'config' && args[1] === 'set') return true
+    const k = args.findIndex((x) => /^(install|i|add)$/.test(x))
+    if (k >= 0 && args.slice(k + 1).some((x) => !x.startsWith('-'))) return true // a package name (a bare `pnpm install` / `npm ci` stays in the documented limit)
+  }
+  if (name === 'go') return args[0] === 'get' || args[0] === 'install' || args[0] === 'mod'
+  if (name === 'deno' && args[0] === 'eval') return true
+  if (TAINT_INTERP.test(name)) return args.some((x) => INLINE.test(x) || /^\.(shell|system)\b/.test(x) || /system\(/.test(x))
+  return false
+}
+/** Raw-text tells that survive any wrapper or quoting: raw sockets, proxy/config redirection through env or dotfiles. A scan, not a parser: it only ever adds cards. */
+export const RAW_NET = /\/dev\/(tcp|udp)\/|(^|[\s/"'=])\.?(_?curlrc|wgetrc|netrc|npmrc|yarnrc|pnpmrc|gitconfig)\b|\bGIT_[A-Z_]+=|\b(CURL_HOME|WGETRC|NODE_OPTIONS|PYTHONSTARTUP|BASH_ENV|ENV|NODE_EXTRA_CA_CERTS)=|\b(https?|all|ftp|no)_proxy=/i
+function argvRuleInner(i: PolicyInput, argv: string[]): R {
   const r = argvRuleByName(i, argv), { a, wraps } = unwrap(argv), prog = a[0]
   if (r.r === 'gray' && prog && STD_SHELL.test(prog) && a.some((x, n) => n > 0 && /^-[a-zA-Z]*c$/.test(x)) && shellScript(a) === undefined) return Q('a shell -c whose script is not one literal word (a variable, a substitution, or more words after it)')
   if (r.r !== 'allow') return r
@@ -452,6 +479,7 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   }
   if (envs.some((x) => BAD_ENV.test(x))) return Q('sets an environment variable that can run code')
   if (envs.some((x) => /\$\(|`|\$\{/.test(x))) return Q('an environment variable value that runs a command or expands a variable')
+  if (path.basename(a[0] ?? '') === 'sort' && a.some((x) => /^--compress-program(=|$)/.test(x))) return G('sort --compress-program runs a program')
   if (SHELLS.has(path.basename(a[0] ?? '')) && envs.some((x) => !SAFE_SHELL_ENV.test(x))) return Q('a variable in front of a shell can change what the shell runs (PS4, SHELLOPTS, FPATH, ...)')
   if (a.some((x) => ZSH_QUALIFIER.test(x))) return Q('a zsh glob qualifier ((e:...:) or (+fn)) runs code')
   if (!a.length) return sawEnv ? G('prints the environment, which can hold secrets') : A('no command') // a bare `env`, or `env NAME=value` alone, prints it
@@ -649,14 +677,20 @@ export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
 
 /** Does this call send data off the machine (curl, ssh, deploys, git push, outward gh, remote rsync)? Wrappers (sudo, env, sh -c) are seen through like in `classify`. */
 export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!classify(i).out
+/**
+ * Under Skip in a TAINTED session (it has read untrusted content) only a call the rules rate `allow` is waived; gray and ask get a card. `ts` marks calls rated allow that can still reach the network or run
+ * inline code (git with a URL, -c or GIT_* env; interpreters with an inline-code flag; /dev/tcp redirects; gh api with a URL).
+ * KNOWN LIMIT: a script or config file the worker wrote (.yarnrc.yml, bunfig.toml, .cargo/config.toml, a package.json script, a Makefile) and an allowed command runs (`npm test`, `make`, `node file.js`) can still send data out. That is the residual risk of Skip on a tainted session.
+ */
+export const taintedAllows = (i: PolicyInput): boolean => { const c = classify(i); return c.r === 'allow' && !c.ts && !(i.toolName === 'Bash' && RAW_NET.test(s(i.toolInput.command))) }
 
 /**
  * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token, known secret or PII (email, phone, card, SSN) always leaks, even to a trusted host; otherwise
- * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: a suspicious query).
+ * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: only a token, secret or PII in the query).
  */
 export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
   if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return TOKEN.test(u) || redactSecrets(u) !== u || urlParts(u).some(pii) || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
-  if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || pii(q) || suspicious(q, undefined) }
+  if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || pii(q) }
   return false
 }
 
