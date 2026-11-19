@@ -52,6 +52,7 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   let target: Info['target']
   let targetName: string | undefined
   let toName: string | undefined
+  let toFacts: B.Facts | undefined
   let fileName: string | undefined
   let blankPage = false
   if (action === 'navigate' || (action === 'tab_new' && input.url)) url = (await checkUrl(str(input.url, 'url'))).href
@@ -61,12 +62,13 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
     const asked = typeof input.tabId === 'string' ? input.tabId : undefined
     const t = s ? await B.tabOf(s, asked).catch((e) => { if (asked) throw e; return undefined }) : undefined
     if (!s || !t || isBlank(t.url)) blankPage = true
-    else {
+    if (action === 'upload' && blankPage) throw new Error("The tab is blank: open the page with the file field and read it first. An upload always asks, and the card has to name the site.")
+    if (s && t && !blankPage) {
       let backend: number | undefined
       const epoch = epochOf(ctx, id, t.targetId)
       let targetId = t.targetId
       if (REF_ACTS.has(action)) { const r = B.refOf(s, epoch, input.snapshotId, typeof input.ref === 'string' ? input.ref : undefined, t.targetId); backend = r.backend; targetId = r.targetId }
-      if (action === 'drag') toName = B.refOf(s, epoch, input.snapshotId, typeof input.toRef === 'string' ? input.toRef : undefined, t.targetId).name
+      if (action === 'drag') { const to = B.refOf(s, epoch, input.snapshotId, typeof input.toRef === 'string' ? input.toRef : undefined, t.targetId); toName = to.name; toFacts = await B.factsOf(s, to.targetId, to.backend) } // the drop target is judged like the source: dropping on "Pay now" is a click on it
       if (action === 'upload') {
         if ((await B.pages(s)).find((p) => p.targetId === t.targetId)?.owner) throw new Error(OWNER_TAB_NO)
         fileName = fileOf(c as unknown as ToolCtx, input.text).name
@@ -75,13 +77,17 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
       url = t.url
       if (action === 'click' || action === 'type' || action === 'key' || action === 'select' || action === 'drag' || action === 'upload') target = await B.factsOf(s, targetId, backend)
       if (action === 'select' && target) target = { ...target, text: undefined } // a select's text is all its options, not a label that says what it does
+      if (action === 'dialog' && input.accept === true && s.l.desktop) { // accepting is judged by what the dialog says, like a click on a control with that name
+        const d = (await B.pageState(s, t.targetId).catch(() => undefined))?.dialog
+        if (d) { target = { text: d.message }; targetName = d.message }
+      }
       if (REF_ACTS.has(action)) targetName = (typeof input.ref === 'string' ? s.snap?.refs.get(input.ref)?.name : undefined) || target?.text
     }
   }
   const keys = typeof input.keys === 'string' ? input.keys : undefined
   const as = classifyAs(action, input) // hover, select, drag, resize, appearance and dialog are judged as the click or scroll they are like
   const cl = blankPage ? { site: undefined, allowed: true, sensitive: undefined } : classify(as, { url, target, keys, sites: getSites(ctx) })
-  const sensitive = action === 'upload' && !blankPage ? 'takeover' : cl.sensitive // a file into a page is always one card naming the file and the site: the same floor as taking the owner's tab
+  const sensitive = action === 'upload' ? 'takeover' : cl.sensitive ?? (toFacts ? classify('click', { url, target: toFacts, sites: getSites(ctx) }).sensitive : undefined) // a file into a page is always one card naming the file and the site: the same floor as taking the owner's tab
   const host = url ? grantHost(url) : undefined
   const granted = !!host && !sensitive && hasGrant(c.turn, host) && grantCovers(as, { url, keys, target })
   // Always overwritten: the model must not be able to supply its own verdict.
@@ -405,11 +411,17 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const r = B.refOf(s, epoch, args.snapshotId, typeof args.ref === 'string' ? args.ref : undefined, t.targetId)
           const to = act === 'drag' ? B.refOf(s, epoch, args.snapshotId, typeof args.toRef === 'string' ? args.toRef : undefined, t.targetId) : undefined
           const text = act === 'select' || act === 'upload' ? str(args.text, 'text') : ''
+          if (act === 'upload' && _sensitive !== 'takeover') return 'An upload always needs its approval card, and this call did not carry one, so nothing was uploaded.'
           const lib = act === 'upload' ? fileOf(c, text) : undefined
           const file = lib ? stage(c, lib) : '' // read and copied before anything is dispatched
           { const w = again(); if (w) return w }
           if (act === 'hover') { await B.hover(s, r.targetId, r.backend); return `Hovered [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}). Call read_page to see what it showed.` }
-          if (act === 'upload') { await B.setFile(s, r.targetId, r.backend, file); return `Put ${JSON.stringify(lib!.name)} into [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}). It is only in the file field: submit the form yourself.` }
+          if (act === 'upload') {
+            const now = (await B.pages(s)).find((p) => p.targetId === r.targetId)?.url // the owner approved this site: a page that moved since is another site
+            if (siteOf(now ?? '') !== site) return `The page moved to ${siteOf(now ?? '') ?? 'another page'} after you were asked, so nothing was uploaded. Read the page and ask again.`
+            await B.setFile(s, r.targetId, r.backend, file)
+            return `Put ${JSON.stringify(lib!.name)} into [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}). It is only in the file field: submit the form yourself.`
+          }
           if (act === 'select') await B.selectOption(s, r.targetId, r.backend, text)
           else await B.drag(s, r.targetId, r.backend, to!.backend)
           break
@@ -427,6 +439,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const accept = args.accept === true
           const st = await B.pageState(s, t.targetId)
           if (s.l.desktop && !st.dialog) return 'No dialog is open on this tab.'
+          if (accept && st.dialog && String(_target ?? '') !== st.dialog.message) return 'The dialog is not the one you were approved for. Call status, then dialog again.'
           if (accept && st.dialog?.type === 'beforeunload') return "That is a leave-page prompt: the owner answers it. You can dismiss it (accept false) to stay on the page."
           { const w = again(); if (w) return w }
           await s.cdp.send('Page.handleJavaScriptDialog', { accept, ...(accept && typeof args.text === 'string' ? { promptText: args.text.slice(0, 500) } : {}) }, await B.sidOf(s, t.targetId))

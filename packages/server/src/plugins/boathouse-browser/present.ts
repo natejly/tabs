@@ -24,7 +24,7 @@ export const label = (i: Record<string, unknown>): string => {
     case 'drag': { const to = String(i._to ?? '').replace(/\s+/g, ' ').trim().slice(0, 40); return `Drag${at || ' an element'}${to ? ` onto "${to}"` : ''}` }
     case 'upload': return `Upload ${i._file ? `"${short(i._file)}"` : 'a file'}`
     case 'wait_for': return 'Wait for the page'
-    case 'dialog': return i.accept === true ? 'Accept a page dialog' : 'Dismiss a page dialog'
+    case 'dialog': return i.accept === true ? `Accept a page dialog${at}` : 'Dismiss a page dialog'
     case 'console': return 'Read the page console'
     case 'status': return 'Check the tab'
     case 'resize': return `Resize the page to ${short(i.text)}`

@@ -15,7 +15,7 @@ test('keyEvent: shift+a types "A" (not "a"), shift+digit types the shifted symbo
 test('keyEvent: other combinations', () => {
   // ctrl, meta and alt make a shortcut, never a character
   for (const c of ['ctrl+a', 'meta+a', 'cmd+a', 'alt+a', 'ctrl+shift+a']) assert.equal(B.keyEvent(c).text, undefined, c)
-  assert.deepEqual(B.keyEvent('ctrl+a').commands, ['selectAll']); assert.deepEqual(B.keyEvent('cmd+c').commands, ['copy']); assert.deepEqual(B.keyEvent('ctrl+shift+z').commands, ['redo']); assert.deepEqual(B.keyEvent('meta+z').commands, ['undo'])
+  assert.deepEqual(B.keyEvent('ctrl+a').commands, ['selectAll']); assert.deepEqual(B.keyEvent('ctrl+shift+z').commands, ['redo']); assert.deepEqual(B.keyEvent('meta+z').commands, ['undo'])
   assert.equal(B.keyEvent('ctrl+q').commands, undefined)
   assert.equal(B.keyEvent('ctrl+a').modifiers, 2); assert.equal(B.keyEvent('meta+a').modifiers, 4); assert.equal(B.keyEvent('alt+shift+x').modifiers, 9)
   assert.deepEqual(B.keyEvent('Enter'), { key: 'Enter', modifiers: 0, windowsVirtualKeyCode: 13, text: '\r' })
@@ -40,4 +40,9 @@ test('parseSize: fill, presets and WIDTHxHEIGHT within 100 to 4000', () => {
   assert.deepEqual(B.parseSize('phone'), [390, 844]); assert.deepEqual(B.parseSize('tablet'), [820, 1180]); assert.deepEqual(B.parseSize('desktop'), [1440, 900])
   assert.deepEqual(B.parseSize('800x600'), [800, 600]); assert.deepEqual(B.parseSize('1024 × 768'), [1024, 768])
   for (const bad of ['', 'big', '99x500', '4001x500', '800', '800x', 'x600']) assert.throws(() => B.parseSize(bad), /Size must be/, bad)
+})
+
+test('keyEvent never carries a clipboard command: paste reads the owner\'s system clipboard, copy and cut write to it', () => {
+  for (const c of ['ctrl+v', 'meta+v', 'cmd+v', 'command+v', 'ctrl+shift+v', 'ctrl+c', 'meta+c', 'ctrl+x', 'cmd+x', 'alt+meta+v']) assert.equal(B.keyEvent(c).commands, undefined, c)
+  for (const c of ['ctrl+a', 'meta+a', 'ctrl+z', 'ctrl+shift+z', 'meta+shift+z']) assert.ok(B.keyEvent(c).commands!.every((x) => ['selectAll', 'undo', 'redo'].includes(x)), c)
 })
