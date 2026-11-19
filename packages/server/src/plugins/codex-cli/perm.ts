@@ -1,6 +1,6 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { sanitizeText } from '../../present.js'
-import { real } from '../claude-code/perms.js'
 
 /** What the gate (canUseTool) is asked for one Codex approval request: the Claude tool the policy, cards and floors already know, with the exact command or absolute path. */
 export interface GateCall { toolName: string; input: Record<string, unknown> }
@@ -47,12 +47,14 @@ export function commandCall(cwd: string, p: Params, item?: Item, outside?: Outsi
 }
 
 /** `item/fileChange/requestApproval`: one gate call per file the patch touches (added = Write, edited = Edit, deleted = a shell `rm`, since Claude has no delete tool). */
+/** realpath with the on-disk case (`.GIT` -> `.git`) for the part that exists; the rest keeps its spelling and is compared lowercased. */
+const native = (p: string): string => { try { return fs.realpathSync.native(p) } catch { const d = path.dirname(p); return d === p ? p : path.join(native(d), path.basename(p)) } }
 const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
 /** A patch Codex applies once accepted is not held to the profile's write limits: outside the session folder and its $TMPDIR, or under .git, .codex or .agents (hooks, git config: code that later runs unsandboxed), it is marked like a command that leaves the sandbox. */
 export function patchOutside(cwd: string, tmp: string, file: string): boolean {
-  const f = real(file), root = real(cwd)
-  if (!under(f, root) && !(tmp && under(f, real(tmp)))) return true
-  return path.relative(root, f).split(path.sep).some((s) => ['.git', '.codex', '.agents'].includes(s))
+  const f = native(file), root = native(cwd)
+  if (!under(f, root) && !(tmp && under(f, native(tmp)))) return true
+  return path.relative(root, f).split(path.sep).some((s) => ['.git', '.codex', '.agents'].includes(s.toLowerCase())) // APFS serves .GIT as .git
 }
 export function patchCalls(cwd: string, p: Params, item?: Item, tmp?: string): GateCall[] {
   const changes = (Array.isArray(item?.changes) ? item!.changes : []) as { path?: string; kind?: { type?: string; move_path?: string | null }; diff?: string }[]

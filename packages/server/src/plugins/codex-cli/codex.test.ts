@@ -747,7 +747,7 @@ test('patchOutside: only a path in the session folder or its TMPDIR, and not und
   fs.symlinkSync(root, path.join(cwd, 'up'))
   assert.equal(patchOutside(cwd, tmp, path.join(cwd, 'src/a.ts')), false)
   assert.equal(patchOutside(cwd, tmp, path.join(tmp, 'x')), false)
-  for (const p of [path.join(root, 'o.txt'), path.join(cwd, '../o.txt'), path.join(cwd, '.git/config'), path.join(cwd, '.git/hooks/post-checkout'), path.join(cwd, 'sub/.codex/x'), path.join(cwd, '.agents/y'), path.join(cwd, 'up/o.txt'), '/etc/hosts']) assert.equal(patchOutside(cwd, tmp, p), true, p)
+  for (const p of [path.join(root, 'o.txt'), path.join(cwd, '../o.txt'), path.join(cwd, '.git/config'), path.join(cwd, '.GIT/config'), path.join(cwd, '.Git/hooks/x'), path.join(cwd, '.CODEX/x'), path.join(cwd, 'up/.GIT/x'), path.join(cwd, '.git/hooks/post-checkout'), path.join(cwd, 'sub/.codex/x'), path.join(cwd, '.agents/y'), path.join(cwd, 'up/o.txt'), '/etc/hosts']) assert.equal(patchOutside(cwd, tmp, p), true, p)
   fs.rmSync(root, { recursive: true, force: true })
 })
 
