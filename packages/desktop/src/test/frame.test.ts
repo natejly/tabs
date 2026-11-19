@@ -12,7 +12,7 @@ const token = (name: string) => {
   return Number(m[1])
 }
 
-test('traffic lights sit left at the frame gap and centred on the top rail; the default rail is the mockup 76', () => {
+test('traffic lights sit left at a 14px inset and centred on the top rail; the default rail is the mockup 76', () => {
   assert.equal(RAIL_MIN, 76)
   assert.equal(railInset(), (RAIL_MIN - RAIL_TILE) / 2)
   const frame = darwinFrame('darwin')
@@ -23,9 +23,11 @@ test('traffic lights sit left at the frame gap and centred on the top rail; the 
   assert.match(read('../renderer/src/components/toprail.css'), new RegExp(`\\.top-rail \\{[^}]*height:\\s*${TOP_RAIL_H}px`))
   assert.deepEqual(darwinFrame('linux'), {})
   assert.deepEqual(darwinFrame('win32'), {})
-  assert.equal(TRAFFIC_INSET, token('--s-2'), 'lights inset equals the .main frame gap')
+  assert.equal(TRAFFIC_INSET, 14)
+  assert.match(read('../renderer/src/openbot.css'), new RegExp(`--traffic-inset:\\s*${TRAFFIC_INSET}px`), 'CSS token mirrors the inset (the Show sidebar button sits right of the lights)')
   assert.equal(TRAFFIC_CLUSTER, 54)
-  assert.equal(RAIL_HEADER, 44)
+  assert.equal(RAIL_HEADER, FRAME_GAP + 1 + TOP_RAIL_H, 'rail content starts where the top rail row ends')
+  assert.equal(RAIL_HEADER, 49)
   assert.ok(RAIL_HEADER >= TRAFFIC_Y + TRAFFIC_BUTTON + FRAME_GAP, 'rail content starts below the lights')
   assert.ok(TRAFFIC_INSET + TRAFFIC_CLUSTER <= RAIL_MIN)
 
