@@ -1870,7 +1870,7 @@ export interface DesktopApi {
   }
   /** The Bot's browser as real tabs (main/botRelay.ts): main asks the renderer to mount a Bot webview, the renderer reports its webContents id. */
   botweb?: {
-    onOpen(cb: (e: { key: string; agentId: string; url: string }) => void): () => void
+    onOpen(cb: (e: { key: string; agentId: string; url: string; /** A Preview tab a Bot opened (loopback only), not a Bot web tab. */ preview?: boolean }) => void): () => void
     onClose(cb: (e: { key: string }) => void): () => void
     onReveal(cb: (e: { key: string }) => void): () => void
     /** The Bot just clicked or typed on this tab: `rect` is the element's box in the page's CSS pixels (numbers only, never page data). */
