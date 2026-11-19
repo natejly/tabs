@@ -9,6 +9,7 @@ import { apiReadOnly, isDestructive, parse } from '../../destructive.js'
 import { sub2 } from './forge/cli.js'
 import { errMsg } from '../../util.js'
 import { dangerous, inside, real } from './perms.js'
+import { subagentLabel } from './plan.js'
 import { ask } from './prompts.js'
 import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
@@ -28,7 +29,7 @@ const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RA
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
 
-const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
+export const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
 /** Folders under the home folder that hold credentials, keys or tokens: the folder, anything under it, and the owner's server data folder. */
 const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone',
   // the coding agents' own sign-in and config folders: tokens, auth.json, .credentials.json, session transcripts
@@ -656,7 +657,8 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
   const toolInput = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
   if (ev === 'PermissionRequest') {
     if (ANSWERED.has(h.tool_name)) return
-    const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
+    const sub = typeof h.agent_id === 'string' && h.agent_id ? { name: subagentLabel(h.agent_type) } : undefined // the TUI's hook payload names the subagent that asked
+    const v = await ask(ctx, rec, h.tool_name, toolInput, signal, sub ? { sub } : {})
     return { hookSpecificOutput: { hookEventName: ev, decision: v.behavior === 'allow' ? { behavior: 'allow', ...(v.updatedInput !== toolInput ? { updatedInput: v.updatedInput } : {}) } : { behavior: 'deny', message: v.message } } }
   }
   const pre = (permissionDecision: string, permissionDecisionReason: string, updatedInput?: Record<string, unknown>) => ({ hookSpecificOutput: { hookEventName: ev, permissionDecision, permissionDecisionReason, ...(updatedInput ? { updatedInput } : {}) } })

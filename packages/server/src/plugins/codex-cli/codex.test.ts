@@ -15,9 +15,10 @@ import { config, saveConfig, sessions, events, type Rec } from '../claude-code/s
 import { killGroup, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { pickModel } from './models.js'
-import { asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
+import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
 import { APPROVAL_POLICY, SANDBOX } from './query.js'
 import { ask, resumeQuestion } from '../claude-code/prompts.js'
+import { runWidgetAction } from '../core/widgets.js'
 import { callKey } from '../claude-code/prompts.js'
 import { cardDetail } from '../claude-code/perms.js'
 import { createApp } from '../../http.js'
@@ -95,6 +96,10 @@ test('patchCalls: one gate call per file (add = Write, update = Edit, delete = r
 test('mcpCall: an MCP tool ask is gated as mcp__server__tool, never auto-allowed', () => {
   assert.equal(mcpCall({ serverName: 'github', message: 'create issue', _meta: { tool_title: 'create_issue' } }).toolName, 'mcp__github__create_issue')
   assert.equal(mcpCall({ serverName: 'x', message: 'm' }).toolName, 'mcp__x__tool')
+  // as Codex 0.164 really sent it (live probe): no tool name in _meta, the question names it
+  assert.deepEqual(mcpCall({ serverName: 'demo', message: 'Allow the demo MCP server to run tool "echo"?', _meta: { codex_approval_kind: 'mcp_tool_call', persist: ['session', 'always'], tool_params: { text: 'hi' } } }), { toolName: 'mcp__demo__echo', input: { message: 'Allow the demo MCP server to run tool "echo"?', params: { text: 'hi' } } })
+  assert.deepEqual(mcpApprovalCall({ itemId: 'i' }, { question: 'Allow the demo MCP server to run tool "echo"?' }, { server: 'demo', tool: 'echo', arguments: { text: 'hi' } }), { toolName: 'mcp__demo__echo', input: { message: 'Allow the demo MCP server to run tool "echo"?', params: { text: 'hi' } } })
+  assert.equal(mcpApprovalCall({}, { question: 'Allow the x MCP server to run tool "t"?' }).toolName, 'mcp__server__t') // no announced item: the server is unknown, never trusted by name
 })
 
 test('the thread rules are untrusted + workspace-write, never full access or no approvals', () => {
@@ -551,4 +556,97 @@ test('Use my global Codex setup: owner only (a paired device gets 403), saved fo
     assert.equal(await put(ensureToken(root), body), 200)
     assert.equal(config(ctx).codexGlobalSetup, true)
   } finally { server.close(); cleanup() }
+})
+
+// ---- plans, todos and questions (tab plan card) ----
+const toolUses = (x: H, id: string, name: string): { id: string; input: any }[] => events(x.ctx, id, 0, 300).flatMap((e) => (e.kind === 'tool_use' && e.name === name ? [{ id: e.id, input: e.input }] : []))
+
+t('a Codex plan item becomes an ExitPlanMode event with the whole plan; the turn ends and waits for the owner', async (x) => {
+  const id = await x.start({ prompt: 'PLAN: 1. add the route\\n2. test it' })
+  await idle(x, id)
+  assert.deepEqual(toolUses(x, id, 'ExitPlanMode').map((u) => u.input), [{ plan: '1. add the route\n2. test it' }])
+  assert.equal(x.get(id).waiting, undefined) // Codex does not wait on a plan: the card's answer is a message
+})
+
+t('turn/plan/updated becomes a TodoWrite checklist with Claude\'s status words', async (x) => {
+  const id = await x.start({ prompt: 'TODO please' })
+  await idle(x, id)
+  const todos = toolUses(x, id, 'TodoWrite')[0]!.input.todos as { content: string; status: string }[]
+  assert.deepEqual(todos.map((t) => [t.content, t.status]), [['read the code', 'completed'], ['write the fix', 'in_progress'], ['run the tests', 'pending']])
+})
+
+t('a Codex question is a question card through the gate; the owner\'s answer goes back keyed by question id', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: Which database?' })
+  await waitFor(() => x.get(id).waiting?.kind === 'question', 20_000)
+  const entryId = x.get(id).waiting!.entryId!
+  const d = x.ctx.tx.get(entryId)!.body as { data: { questions: { id: string; question: string; options: { id: string; label: string }[] }[] } }
+  assert.deepEqual(d.data.questions[0]!.options.map((o) => o.label), ['Postgres', 'SQLite'])
+  await runWidgetAction(x.ctx, entryId, 'answer', { answers: JSON.stringify({ q1: { options: ['o2'] } }) })
+  await idle(x, id)
+  assert.deepEqual(lines().find((l) => l.answers)!.answers, { db: { answers: ['SQLite'] } })
+})
+
+t('a Codex free-text question gets stock options and takes the Other text; a secret question is never drawn', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: Name the table? FREE' })
+  await waitFor(() => x.get(id).waiting?.kind === 'question', 20_000)
+  const entryId = x.get(id).waiting!.entryId!
+  await runWidgetAction(x.ctx, entryId, 'answer', { answers: JSON.stringify({ q1: { other: 'users' } }) })
+  await idle(x, id)
+  assert.deepEqual(lines().find((l) => l.answers)!.answers, { db: { answers: ['users'] } })
+  const sec = await x.start({ prompt: 'ASKUSER: Your token? SECRET' })
+  await idle(x, sec)
+  assert.equal(x.get(sec).waiting, undefined) // no card was shown
+  assert.deepEqual(lines().filter((l) => l.answers).at(-1)!.answers, {})
+})
+
+// ---- review fixes: Codex's MCP approval question, blocking, resolved, ids, stock options ----
+const lastAnswers = (): Record<string, any> => lines().filter((l) => l.answers).at(-1)!.answers
+
+t('an MCP tool approval question is the MCP gate: Allow only on an allow; the session and always options are never sent', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: MCP' })
+  await waitFor(() => x.get(id).waiting?.kind === 'approval', 20_000)
+  assert.equal(x.get(id).waiting!.toolName, 'mcp__demo__echo') // the announced mcpToolCall names it; no question card
+  assert.equal(x.ctx.tx.get(x.get(id).waiting!.approvalId ? x.ctx.approvals.pending()[0]!.href.split('entry=')[1]! : '')?.body.kind, 'approval')
+  await x.approve(id, true)
+  await idle(x, id)
+  const a = lastAnswers()
+  assert.deepEqual(Object.values(a), [{ answers: ['Allow'] }])
+  assert.ok(!JSON.stringify(a).match(/session|again/i))
+})
+t('an MCP tool approval question that is denied gets no answer at all', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: MCP' })
+  await x.approve(id, false)
+  await idle(x, id)
+  assert.deepEqual(lastAnswers(), {})
+})
+t('a question that does not block is not held up and not shown', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: Which database? NONBLOCK' })
+  await idle(x, id)
+  assert.deepEqual(lastAnswers(), {})
+  assert.equal(x.ctx.tx.page(x.agentId, undefined, 50).some((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.questions'), false)
+})
+t('answers are keyed by question id even when two questions read the same', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: Which database? DUP' })
+  await waitFor(() => x.get(id).waiting?.kind === 'question', 20_000)
+  const entryId = x.get(id).waiting!.entryId!
+  const qs = (x.ctx.tx.get(entryId)!.body as { data: { questions: { question: string }[] } }).data.questions
+  assert.equal(new Set(qs.map((q) => q.question)).size, 2)
+  await runWidgetAction(x.ctx, entryId, 'answer', { answers: JSON.stringify({ q1: { options: ['o1'] }, q2: { options: ['o2'] } }) })
+  await idle(x, id)
+  assert.deepEqual(lastAnswers(), { db: { answers: ['Postgres'] }, db2: { answers: ['SQLite'] } })
+})
+t('a stock option picked as it is means no answer, not the literal words', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: Name the table? FREE' })
+  await waitFor(() => x.get(id).waiting?.kind === 'question', 20_000)
+  await runWidgetAction(x.ctx, x.get(id).waiting!.entryId!, 'answer', { answers: JSON.stringify({ q1: { options: ['o1'] } }) })
+  await idle(x, id)
+  assert.deepEqual(lastAnswers(), { db: { answers: [] } })
+})
+t('serverRequest/resolved closes the open question card: Codex stopped waiting', async (x) => {
+  const id = await x.start({ prompt: 'ASKUSER: Which database? RESOLVE' })
+  await waitFor(() => x.get(id).waiting?.kind === 'question', 20_000)
+  const entryId = x.get(id).waiting!.entryId!
+  await waitFor(() => (x.ctx.tx.get(entryId)!.body as { state: string }).state === 'done', 10_000)
+  await idle(x, id)
+  assert.equal(x.get(id).waiting, undefined)
 })
