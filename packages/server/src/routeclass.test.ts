@@ -90,6 +90,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/pin': 'owner',
   'POST /api/claude-code/sessions/:id/settle': 'owner',
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
+  'POST /api/claude-code/sessions/:id/continue': 'owner',
+  'POST /api/claude-code/sessions/:id/fork': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
   'POST /api/claude-code/sessions/:id/steer': 'owner',
   'POST /api/claude-code/sessions/:id/shells': 'owner', // the owner's own terminal in the worktree (viewroutes.ts)
