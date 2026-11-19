@@ -93,7 +93,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           </ul>
         </section>
       )}
-      {!hits && list !== null && !g.groups.length && !g.settled.length && (q.trim() ? <EmptyState title="No sessions match" /> : <EmptyState title="No coding sessions yet." desc="Your Bot starts them from chat. Import the ones you already ran in a terminal." />)}
+      {!hits && list !== null && !g.groups.length && !g.settled.length && (q.trim() ? <EmptyState title="No sessions match" /> : <EmptyState title="No coding sessions yet." desc="Start one above, or ask your Bot in chat. Import the ones you already ran in a terminal." />)}
       {!hits && g.groups.map((x) => (
         <section key={x.repoId} className="pane-section ss-group" aria-label={x.label} data-testid="sessions-group">
           <h3 className="pane-title ss-title"><Icon name="folder" size={13} /><span className="truncate">{x.label}</span><span className="hint">{x.rows.length}</span></h3>
