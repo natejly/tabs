@@ -10,6 +10,7 @@ import type { TabViewProps } from '../../../lib/tabKinds'
 import { formatElapsed } from '../../../lib/talk/pill'
 import { Banner, Button, EmptyState, Skeleton, Spinner, Tip, useNow } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
+import { useDevMode } from '../../../lib/devMode'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
 import { phaseChip } from '../cardModel'
@@ -45,6 +46,7 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
 export function CodeSessionTab({ tab }: TabViewProps) {
   usePanelOpen()
+  const dev = useDevMode() // the session terminal is a Dev mode tool: the tab shows the rendered transcript
   const id = tab.ref
   const { agents, openHref, selectedId, offline } = useApp()
   const [gone, setGone] = useState(false)
@@ -120,7 +122,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const ctl = controlView(s, botName)
   const phase = phaseOf(s)
-  const chip = phaseChip(phase, s.step)
+  const chip = phaseChip(phase, s.step, s.state)
   const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>, fail: string) => {
@@ -157,7 +159,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             <Button size="sm" variant={ctl.mine ? 'secondary' : 'primary'} disabled={busy} onClick={toggle}>{ctl.actionLabel}</Button>
           </span>
           <span className="ct-actions">
-            {secondaryViews.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
+            {secondaryViews.filter((v) => v.id !== 'terminal' || dev).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
             {header.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
             {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
             {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}

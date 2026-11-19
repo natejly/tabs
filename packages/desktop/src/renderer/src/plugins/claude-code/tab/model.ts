@@ -68,16 +68,14 @@ export type Row =
 const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
 
-/** Events to transcript rows: a tool result folds into its call; consecutive text events merge; status churn is dropped (the header says it). */
+/** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
 export function buildRows(events: CodeEvent[]): Row[] {
   const rows: Row[] = []
   const byId = new Map<string, ToolRow>()
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
-        const last = rows.at(-1)
-        if (last?.kind === 'text') last.text += e.text
-        else rows.push({ kind: 'text', seq: e.seq, text: e.text })
+        rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
       case 'tool_use': {
