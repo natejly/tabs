@@ -13,6 +13,7 @@ import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
 import { stageDispatch } from '../lib/stage'
+import { rememberActive } from '../lib/browserTabs'
 import { useHandedTabs } from '../lib/handedTabs'
 import { takeBack } from '../lib/handOff'
 import { Button, Tip } from '../ui'
@@ -244,6 +245,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (g === null) return
     const r = await window.desktop.botweb?.handTab(id, g).catch(() => null)
     if (!r?.ok) toast(r && !r.ok ? r.error : 'The tab could not be handed over') // the tab stays yours; the task message was already sent
+    // Per-Bot tab sets: the page now belongs to the Bot that drives it, and it stays in front where the owner is looking (the chat follows it), so its banner and Take back are reachable.
+    if (r?.ok) { stageDispatch({ t: 'move', id: tab.id, botId: id }); rememberActive(id, tab.id); select(id); stageDispatch({ t: 'focus', id: tab.id }) }
   }
   const stopSharing = async (g: ChromeWebShare) => {
     try { const r = await api.chromeRevoke(g.id); toast(r.status === 'pending' ? `Your login for ${g.site} will be removed when ${g.agentName}\u2019s browser is back` : `${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
