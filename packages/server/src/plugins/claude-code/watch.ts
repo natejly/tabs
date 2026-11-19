@@ -24,8 +24,8 @@ export const agentStates = (ctx: Ctx): Promise<Map<string, string> | undefined> 
 
 export interface Tail { at: number; endTurn: boolean; text?: string }
 /** The end of `~/.claude/projects/*\/<sessionId>.jsonl` (any project folder: the slug rule is Claude's): did the last message end a turn? */
-export function transcriptTail(sessionId: string): Tail | undefined {
-  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')
+export function transcriptTail(sessionId: string, configRoot?: string): Tail | undefined {
+  const root = path.join(configRoot ?? (process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')), 'projects')
   let file: string | undefined
   try { for (const d of fs.readdirSync(root)) if (fs.existsSync(path.join(root, d, `${sessionId}.jsonl`))) { file = path.join(root, d, `${sessionId}.jsonl`); break } } catch { return undefined }
   if (!file) return undefined
