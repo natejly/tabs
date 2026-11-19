@@ -52,7 +52,7 @@ function blocks(rows: Row[]): Block[] {
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, hairline turn dividers. `hideTools` folds tool rows into one count. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ events, hideTools }: { events: CodeEvent[]; hideTools: boolean }) {
+export function Transcript({ events, hideTools, botName }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string }) {
   const rows = useMemo(() => buildRows(events), [events])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
@@ -75,6 +75,7 @@ export function Transcript({ events, hideTools }: { events: CodeEvent[]; hideToo
           : b.kind === 'group' ? <Group key={b.seq} tools={b.tools} live={i === lastGroup && i === list.length - 1} />
           : b.kind === 'tool' ? <Tool key={b.seq} r={b} />
           : b.kind === 'owner' ? <div key={b.seq} className="ct-owner"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : 'Steer'}</span></div>
+          : b.kind === 'bot' ? <p key={b.seq} className="ct-botsent"><strong>{b.botId && botName ? botName(b.botId) : 'A Bot'} sent</strong> {visible(capped(b.text, 4000))}</p>
           : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span></div>
           : <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>)}
         <div ref={end} />

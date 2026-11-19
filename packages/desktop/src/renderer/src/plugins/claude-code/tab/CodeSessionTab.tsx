@@ -172,7 +172,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript events={events} hideTools={hide} />
+      <Transcript events={events} hideTools={hide} botName={botName} />
       {s.error && <Banner kind="error">{s.error}</Banner>}
       {needsYou(s) && w && (
         <div className="ct-ask">

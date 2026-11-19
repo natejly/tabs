@@ -61,6 +61,7 @@ export type Row =
   | { kind: 'text'; seq: number; text: string }
   | ToolRow
   | { kind: 'owner'; seq: number; text: string; queued: boolean }
+  | { kind: 'bot'; seq: number; text: string; botId?: string }
   | { kind: 'note'; seq: number; text: string }
   | { kind: 'turn'; seq: number; text: string }
 
@@ -94,8 +95,11 @@ export function buildRows(events: CodeEvent[]): Row[] {
         break
       }
       case 'note': {
-        const o = /^Owner( \(queued\))?: ([\s\S]*)$/.exec(e.text) // what the owner sent from the tab: the server logs it as a note
-        rows.push(o ? { kind: 'owner', seq: e.seq, text: o[2]!, queued: !!o[1] } : { kind: 'note', seq: e.seq, text: e.text })
+        // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
+        const m = /^(?:Owner|Bot|Relay)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
+        if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1] })
+        else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}) })
+        else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
       }
       case 'result': rows.push({ kind: 'turn', seq: e.seq, text: `Turn finished · $${e.costUsd.toFixed(2)}` }); break
