@@ -59,7 +59,7 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
 export function CodeSessionTab({ tab }: TabViewProps) {
   usePanelOpen()
   const id = tab.ref
-  const { agents, openHref, selectedId, offline } = useApp()
+  const { agents, openHref, selectedId, offline, devMode } = useApp()
   const [gone, setGone] = useState(false)
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
@@ -164,7 +164,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         <div className="ct-row ct-ctl">
           <Participants s={s} agents={agents} busy={busy} onAdd={(b) => void act(() => tabApi.addBot(id, b))} onRemove={(b) => void act(() => tabApi.removeBot(id, b))} />
           <span className="ct-actions">
-            {secondaryViews.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
+            {secondaryViews.filter((v) => !v.devOnly || devMode).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
             {header.map((a) => a.Component ? <a.Component key={a.id} {...ctx} /> : <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
             {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
             {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
