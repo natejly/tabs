@@ -1,5 +1,5 @@
 import { app, session, type Session } from 'electron'
-import { agentOfPartition, agentPreviews, guardAttach, navVerdict, previewEnv, requestCancelled } from './previewGuard'
+import { agentPreviews, armIfAgent, guardAttach, navVerdict, previewEnv, requestCancelled } from './previewGuard'
 import { openExternalSafe } from './window'
 import { agentPartition } from '../shared/previewUrl'
 import { isWebPartition } from './webGuard'
@@ -20,7 +20,7 @@ export function installPreviewGuard(appUrls: () => string[]): void {
   const lock = (ses: Session, partition: string) => {
     if (locked.has(ses)) return
     locked.add(ses)
-    const bot = agentOfPartition(partition)
+    const bot = armIfAgent(partition) // always strict whoever made the session: dead proxy now, the approved keys join it later
     if (bot) botOf.set(ses, bot)
     ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false))
     ses.setPermissionCheckHandler(() => false)
@@ -35,10 +35,10 @@ export function installPreviewGuard(appUrls: () => string[]): void {
     })
     if (wc.getType() !== 'webview' || isWebSession(wc.session)) return
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
-    const bot = botOf.get(wc.session)
-    wc.setWindowOpenHandler(({ url }) => { if (!bot) openExternalSafe(url); return { action: 'deny' } }) // a Bot's page never opens the owner's default browser
+    const botNow = () => botOf.get(wc.session) // read when the event fires, not once here: an agent tab never gets the owner rule because of event order
+    wc.setWindowOpenHandler(({ url }) => { if (!botNow()) openExternalSafe(url); return { action: 'deny' } }) // a Bot's page never opens the owner's default browser
     const nav = (e: { preventDefault(): void }, url: string) => {
-      const v = navVerdict(bot, url) // an agent's page is cancelled, never handed to the default browser
+      const v = navVerdict(botNow(), url) // an agent's page is cancelled, never handed to the default browser
       if (v !== 'allow') e.preventDefault()
       if (v === 'external') openExternalSafe(url)
     }
