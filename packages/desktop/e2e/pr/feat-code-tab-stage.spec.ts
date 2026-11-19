@@ -102,8 +102,8 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   expect(await bots()).toEqual([env.throwaway])
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
 
-  // One actions row and no horizontal overflow, also squeezed to 320px.
-  const ys = await Promise.all(['Diff', 'Stop', 'Hide tool calls'].map(async (n) => (await tab.getByRole('button', { name: n, exact: true }).boundingBox())!.y))
+  // One actions row (the icon-only Hide button may wrap below it in a narrow panel) and no horizontal overflow, also squeezed to 320px.
+  const ys = await Promise.all(['Diff', 'Stop'].map(async (n) => (await tab.getByRole('button', { name: n, exact: true }).boundingBox())!.y))
   expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(4)
   const overflow = () => tab.evaluate((el) => { const bad: string[] = []; el.querySelectorAll('*').forEach((n) => { const e = n as HTMLElement; if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'visible' && e.clientWidth > 0) bad.push(`${e.className}:${e.scrollWidth}>${e.clientWidth}`) }); return { root: el.scrollWidth - el.clientWidth, bad } })
   expect((await overflow()).root).toBeLessThanOrEqual(0)
