@@ -23,6 +23,9 @@ test('Computer opens with the live screen on top and one Sessions list below', a
 test('typing into a live interactive Claude Code log sends input directly', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only; the page reads it at load
+  await page.reload()
+  await page.locator('.rail').waitFor()
   await page.evaluate(({ agentId, sessionId }) => {
     window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never // the pty stream is down: poll
     const w = window as unknown as { __sent: string[] }
