@@ -146,7 +146,7 @@ const forkOf = (i: Record<string, unknown>): boolean => {
 }
 const minutesAgo = `${OWNER_RECENT_MIN} minutes`
 /** The card for a Bot moving a session onto another engine: raised when the owner wrote to it lately (same class as taking a session over), or when the new engine's agent decides what it asks. Refused here, before a card, when it cannot work. */
-async function prepareFrom(i: Record<string, unknown>, c: ToolCtx, clean: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function prepareFrom(i: Record<string, unknown>, c: Pick<ToolCtx, 'ctx' | 't'>, clean: Record<string, unknown>): Promise<Record<string, unknown>> {
   const src = which(c, i.from)
   const isFork = forkOf(i)
   if (!isFork) notDriving(c, src)
