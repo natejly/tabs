@@ -419,7 +419,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
-      else if (m.channel === 'codecontrol') emit('code:update', { sessionId: m.data.sessionId }) // the coding tab refreshes on it; its polling is only the fallback
       else if (m.channel === 'codenote') { // in-app toast; the owner looking at that session's tab hears nothing, an away window gets the main process's banner
         const n = m.data
         if (n.ask !== 'approval' && deliveryHere(n, { focused: document.hasFocus(), visible: document.visibilityState === 'visible', stage: stageGet(), view: viewRef.current.view }) === 'toast')
