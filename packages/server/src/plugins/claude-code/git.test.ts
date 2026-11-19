@@ -44,7 +44,9 @@ test('git refuses everything outside the allowed shapes before spawning', opts, 
 
 test('a per-file diff failure marks that file instead of failing the endpoint', opts, async () => {
   const orig = env.execFile
-  env.execFile = async (_f, a) => {
+  env.execFile = async (_f, all) => {
+    const a = all.slice(4) // git() puts `-c core.fsmonitor=false -c core.hooksPath=/dev/null` first
+    assert.deepEqual(all.slice(0, 4), ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'])
     if (a[0] === 'merge-base') return { stdout: 'abc\n' }
     if (a[1] === '--name-status') return { stdout: 'M\0a.txt\0M\0b.txt\0' }
     if (a[0] === 'ls-files') return { stdout: '' }

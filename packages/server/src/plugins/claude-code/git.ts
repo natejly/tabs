@@ -55,15 +55,17 @@ const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree']
 const isAddPaths = (a: string[]): boolean => a[0] === 'add' && a[1] === '--' && a.length > 2 && a.slice(2).every((x) => (pathArg as (a: string) => boolean)(x))
 const allowed = (args: string[]): boolean => SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
 
+/** A worker (Codex) can write .git/config and .git/hooks: neither a filesystem monitor nor a hook it left may run when Boathouse runs git, with Boathouse's rights. */
+const NO_EXEC = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
 export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024 }: { timeout?: number; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, ...(extra ? { env: { ...process.env, ...extra } } : {}) })).stdout)
+  return String((await env.execFile('git', [...NO_EXEC, ...args], { cwd, timeout, maxBuffer, ...(extra ? { env: { ...process.env, ...extra } } : {}) })).stdout)
 }
 /** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
 export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
   if (!path.isAbsolute(indexFile) || !(isAddPaths(args) || INDEX_SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!)))))) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...extra, GIT_INDEX_FILE: indexFile } })).stdout)
+  return String((await env.execFile('git', [...NO_EXEC, ...args], { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...extra, GIT_INDEX_FILE: indexFile } })).stdout)
 }
 
 // ---- helpers (all through the allowlisted wrapper) ----

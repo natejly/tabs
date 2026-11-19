@@ -648,7 +648,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (!eng) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let text = beginTurn(s, first)
   const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
-  if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
+  if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!, s.engine)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
