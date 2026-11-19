@@ -829,7 +829,7 @@ export class Loop {
     for (const q of mine) {
       this.unsteer(q)
       if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
-      const att = await this.attachmentContent(t, q.attachments)
+      const att = await this.attachmentContent(agentForTurn(this.ctx, t.agent, t.tSessionId), q.attachments)
       out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(att?.native.filter((b) => b.type === 'image') ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text }) // a steered picture is seen now (history alone holds only its note)
     }
     return out
@@ -949,16 +949,16 @@ export class Loop {
     this.warmed.set(agentId, now)
     const settings = ctx.settings.get()
     try {
-      const snap = this.snapshotFor(agent, agent.currentSessionId) // once: tools and system must come from the same snapshot, buildSystem awaits
+      const snap = this.snapshotFor(view, agent.currentSessionId) // once: tools and system must come from the same snapshot, buildSystem awaits
       const warm = [{ role: 'user' as const, content: 'warmup' }]
       await ctx.claude.prewarm({
         model: ctx.settings.modelFor(view),
-        system: await buildSystem(ctx, agent, snap),
+        system: await buildSystem(ctx, view, snap),
         messages: warm,
         tools: snap.params,
         effort: view.effort ?? settings.effort,
         thinkingDisplay: settings.loop.thinkingDisplay,
-        compaction: compactionOf(ctx, agent, agent.currentSessionId, ctx.settings.contextFor(agent).compaction, warm),
+        compaction: compactionOf(ctx, view, agent.currentSessionId, ctx.settings.contextFor(view).compaction, warm),
         agentId,
       })
       return { warmed: true }
@@ -1173,12 +1173,12 @@ export class Loop {
         const recallP = source === 'user' ? autorecall(ctx, t.agent, m.text) : Promise.resolve(undefined)
         const [notes, att] = await Promise.all([
           notesP,
-          this.attachmentContent(t, m.attachments),
+          this.attachmentContent(view, m.attachments),
         ])
         system = await buildSystem(ctx, view, this.snapshotFor(view, t.mSessionId, { hint, extra: o.extraTools }), o.thread)
         // The wire swaps an image for a text note only the model sees; without this the owner never learns the model was blind to it. Once per turn, owner turns only.
         if (source === 'user' && !m.from && !m.wrapAs && (m.images?.length || att?.native.some((b) => b.type === 'image'))) {
-          if (!capsOf(o.model ?? ctx.settings.modelFor(t.agent)).vision) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_IMAGES_NOTICE }, t.author)
+          if (!capsOf(o.model ?? ctx.settings.modelFor(view)).vision) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_IMAGES_NOTICE }, t.author)
         }
         const recalled = await recallP
         const noted: { text: string }[] = []
@@ -1275,11 +1275,11 @@ export class Loop {
   }
 
   /** The attachments hook of whichever plugin owns them; a failing hook leaves a note instead of failing the turn. */
-  private async attachmentContent(t: Target, refs: AttachmentRef[] | undefined): Promise<{ native: Content; history: Content } | undefined> {
+  private async attachmentContent(agent: Agent, refs: AttachmentRef[] | undefined): Promise<{ native: Content; history: Content } | undefined> {
     const owner = refs?.length ? this.ctx.plugins.list().find((p) => p.attachments) : undefined
     if (!owner) return undefined
     try {
-      return await owner.attachments!(this.ctx, refs!, { documents: capsOf(this.ctx.settings.modelFor(t.agent)).documents, computer: this.ctx.plugins.activeFor(t.agent).some((m) => m.id === 'computer') })
+      return await owner.attachments!(this.ctx, refs!, { documents: capsOf(this.ctx.settings.modelFor(agent)).documents, computer: this.ctx.plugins.activeFor(agent).some((m) => m.id === 'computer') })
     } catch (e) {
       log.error('plugin', `[plugin ${owner.id}] attachments failed: ${errMsg(e)}`)
       const note: Content = [{ type: 'text', text: `(Attachments could not be read: ${refs!.map((r) => r.name).join(', ')})` }]

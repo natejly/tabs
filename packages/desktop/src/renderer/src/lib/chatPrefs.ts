@@ -1,5 +1,6 @@
 import type { ChatPrefs, ChatPrefsView } from '@boathouse/protocol'
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import { useAppOptional } from '../context'
 import { api } from '../api'
 
 /**
@@ -11,8 +12,9 @@ const subs = new Set<() => void>()
 const inflight = new Set<string>()
 const notify = () => subs.forEach((f) => f())
 
-export function loadChatPrefs(agentId: string): void {
-  if (cache.has(agentId) || inflight.has(agentId)) return
+export function loadChatPrefs(agentId: string, force = false): void {
+  if (!force && cache.has(agentId)) return
+  if (inflight.has(agentId)) return
   inflight.add(agentId)
   api.chatPrefs(agentId).then((v) => { cache.set(agentId, v); notify() }).catch(() => {}).finally(() => inflight.delete(agentId))
 }
@@ -25,6 +27,11 @@ export async function setChatPrefs(agentId: string, patch: Patch): Promise<void>
 export function useChatPrefs(agentId: string): { prefs: ChatPrefsView | undefined; set(patch: Patch): Promise<void>; reset(): Promise<void> } {
   const prefs = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => cache.get(agentId))
   useEffect(() => loadChatPrefs(agentId), [agentId])
+  // The fallbacks it shows (the Bot's model, the Settings effort) are the server's view of them: refetch when either changes, so the chips never show a stale default.
+  const app = useAppOptional()
+  const dep = `${app?.agents.find((a) => a.id === agentId)?.model ?? ''}|${app?.settings.model ?? ''}|${app?.settings.effort ?? ''}`
+  const first = useRef(dep)
+  useEffect(() => { if (first.current !== dep) { first.current = dep; loadChatPrefs(agentId, true) } }, [dep, agentId])
   const set = useCallback((patch: Patch) => setChatPrefs(agentId, patch), [agentId])
   const reset = useCallback(() => set({ model: null, effort: null }), [set])
   return { prefs, set, reset }
