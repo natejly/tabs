@@ -12,7 +12,8 @@ import { emit } from '../../lib/bus'
 import { addrParts, allowChip, typedUrl } from '../../lib/browserTab'
 import { foldSteps, isHeldTab, wantsFromStep } from '../../lib/browserTabs'
 import { useBrowserFeed } from '../../lib/browserFeed'
-import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebHover, setBotWebPrompt, useBotWeb } from '../../lib/botWeb'
+import { useOwnerDriving } from '../../lib/ownerDriving'
+import { botWebCtl, claimBotWebSlot, setBotWebHeld, useBotWeb } from '../../lib/botWeb'
 import { LayerPortal } from '../../components/BotWebHost'
 import { AddressBar } from '../../components/AddressBar'
 import { openAppNext } from '../../lib/tour'
@@ -143,6 +144,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const mine = entries.filter((e) => e.agentId === agentId)
   const entry = fixedKey ? mine.find((e) => e.key === fixedKey) : state?.desktop ? (mine.find((e) => e.wc !== undefined && `t${e.wc}` === state.tabId) ?? mine.at(-1)) : undefined // the tab the Bot last acted on, else its newest
   const pageKey = entry?.key
+  const youOn = useOwnerDriving(entry?.wc)
   // Control is per tab: this page is held when its own relay id is in the Bot's held list (a hold with no tab known reads as the tab the Bot last acted on).
   const relayTab = entry?.wc !== undefined ? `t${entry.wc}` : undefined
   const held = isHeldTab(state, relayTab, live)
@@ -155,7 +157,6 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   }, [pageKey])
   const who = useId()
   useEffect(() => { if (!pageKey) return; setBotWebHeld(pageKey, held, who); return () => setBotWebHeld(pageKey, false, who) }, [pageKey, held, who])
-  useEffect(() => () => { if (pageKey) setBotWebHover(pageKey, false) }, [pageKey])
   const working = bot?.status === 'working' || bot?.status === 'thinking'
   const acted = !entry || entry.wc === undefined || !state?.tabId || `t${entry.wc}` === state.tabId // the tab the Bot last acted on
   const appr = useApprovalBar(agentId, relayTab, acted)
@@ -185,13 +186,8 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
     el.addEventListener('wheel', h, { passive: false })
     return () => el.removeEventListener('wheel', h)
   }, [held, toPage, send, frame?.w])
-  // A click or key on a page the Bot is driving does not reach it: an anchored prompt asks first (Take over / Keep watching).
-  const askAt = (x: number, y: number) => { const el = stage.current, k = el && el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1; if (pageKey) setBotWebPrompt(pageKey, { x: x / k, y: y / k }) } // viewport px in, the page box's own px out (compact text size zooms <html>)
   const key = (e: RKeyboardEvent) => {
-    if (!held) {
-      if (driving && e.type === 'keydown' && e.key !== 'Escape' && e.key !== 'Tab' && !e.metaKey && !e.ctrlKey) { const r = stage.current?.getBoundingClientRect(); if (r) askAt(r.width / 2 - 140, r.height / 2) }
-      return
-    }
+    if (!held) return
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return // the paste event carries the text
     e.preventDefault()
     send(keyMsg({ type: e.type, key: e.key, keyCode: e.keyCode, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey }))
@@ -218,6 +214,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const needs = !!appr.pend // the Bot waits on you in this tab
   const drafting = needs && !held && !!draftOf(appr.body) // the draft bar answers it
   const driving = working && !held && acted
+  const you = youOn && driving // using the page the Bot is on: it waits
   const isDone = !!tabId && !!done[tabId] && !held && !working && !needs
   const face = bot ? <Avatar agent={bot} size={20} /> : null
   return (
@@ -243,7 +240,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
             <button type="button" className="bt-btn" onClick={() => close(tabId!)}>Close</button>
           </> : <>
             {needs ? <span className="bt-needs-dot" aria-hidden="true" /> : face}
-            <span className="bt-ctl-t">{needs || state?.handoff ? `${name} needs you${needs ? '' : ' here'}` : driving ? `${name} is driving` : `${name}’s tab`}</span>
+            <span className="bt-ctl-t">{needs || state?.handoff ? `${name} needs you${needs ? '' : ' here'}` : you ? `You're driving. ${name} is paused.` : driving ? `${name} is driving` : `${name}’s tab`}</span>
             <button type="button" className="bt-btn" disabled={!state?.running || !live} onClick={() => ctl(true)}>Take over</button>
             {(driving || needs) && <Tip label={`Stop ${name}`}><button type="button" className="bt-icon" aria-label={`Stop ${name}`} onClick={stop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" fill="currentColor" /></svg></button></Tip>}
           </>}
@@ -260,8 +257,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
       <div className="bt-body">
         <div className="bt-main">
           <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key}
-            onPointerDown={(e) => { if (!held && driving && pageKey) { const r = e.currentTarget.getBoundingClientRect(); askAt(e.clientX - r.left, e.clientY - r.top) } }} aria-label={held ? 'Page: you are driving' : 'Page: view only'}
-            onPointerEnter={() => pageKey && setBotWebHover(pageKey, true)} onPointerLeave={() => pageKey && setBotWebHover(pageKey, false)}
+            aria-label={held ? 'Page: you are driving' : 'Page'}
             onPaste={(e) => { if (!held) return; const t = e.clipboardData.getData('text/plain'); if (t) { e.preventDefault(); send({ t: 'text', text: t }) } }}>
             {!state?.desktop && state?.running && frame
               ? <img ref={img} alt={`${name}'s browser`} className="bt-frame" draggable={false} src={`data:image/jpeg;base64,${frame.data}`} onMouseMove={mouse('move')} onMouseDown={mouse('down')} onMouseUp={mouse('up')} onContextMenu={(e) => { if (held) e.preventDefault() }} />

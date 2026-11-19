@@ -149,3 +149,104 @@ test('acts: a click reports the element box its quads resolved; a focus reports 
   w.debugger.sendCommand = answer
   assert.equal(quadRect([1, 2]), null); assert.equal(quadRect([0, 0, NaN, 0, 1, 1, 0, 1]), null)
 })
+
+// ---- owner input vs the Bot's own (Electron's `input-event` reports both; the shim marks every Input.dispatch* it sends) ----
+type Ev = { type: string; x?: number; y?: number; key?: string }
+function mkWatch() {
+  const reports: number[] = [], offs: number[] = []
+  let fire: (e: Ev) => void = () => {}
+  let clock = 1_000_000
+  let during: ((m: string, p: Record<string, unknown>) => void) | null = null
+  const host: ShimHost = {
+    sessionOf: sess, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} },
+    async openTab(agent) {
+      const w = wc(sess(agent))
+      // Chromium reports the event of a CDP dispatch while the command is pending, as it does for the owner's real input.
+      w.debugger.sendCommand = async (m: string, p?: object) => { during?.(m, (p ?? {}) as Record<string, unknown>); return {} }
+      return w
+    },
+    watchInput(w, cb) { fire = cb; return () => void offs.push(w.id) },
+    ownerInput: (_a, w) => void reports.push(w.id),
+  }
+  const shim = new BotShim(host); shim.now = () => clock
+  const open = async () => {
+    const { targetId } = await shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+    const { sessionId } = await shim.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
+    return { targetId, sessionId, send: (method: string, params: Record<string, unknown>) => shim.handle({ agentId: A, method, sessionId, params }) }
+  }
+  return { shim, open, reports, offs, fire: (e: Ev) => fire(e), tick: (ms: number) => { clock += ms }, setDuring: (f: typeof during) => { during = f } }
+}
+// What Chromium reports for each CDP dispatch the tool makes (observed on Electron 45.3.4 with a real webview: e2e/pr/feat-browser-co-drive.spec.ts).
+const eventOf = (m: string, p: Record<string, unknown>): Ev | null =>
+  m === 'Input.dispatchMouseEvent' ? (p.type === 'mousePressed' ? { type: 'mouseDown', x: p.x as number, y: p.y as number } : p.type === 'mouseWheel' ? { type: 'mouseWheel' } : p.type === 'mouseReleased' ? { type: 'mouseUp', x: p.x as number, y: p.y as number } : { type: 'mouseMove', x: p.x as number, y: p.y as number })
+    : m === 'Input.dispatchKeyEvent' ? { type: p.type as string, key: (p.key ?? p.text) as string } : null
+
+test('owner input: a Bot click, key and scroll through the shim never reports as the owner, over many rapid sequences', async () => {
+  const t = mkWatch(); const tab = await t.open()
+  t.setDuring((m, p) => { const e = eventOf(m, p); if (e) t.fire(e); if (e?.type === 'mouseWheel') t.fire(e) /* Chromium reports two wheel events per dispatch */ })
+  for (let i = 0; i < 300; i++) {
+    t.tick(1) // far inside one report window: only a mis-attribution would show
+    const x = 10 + (i % 97), y = 20 + (i % 53)
+    await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+    await tab.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+    for (const k of ['a', 'Enter', 'Tab', 'ArrowDown']) { await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, text: k.length === 1 ? k : undefined }); await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k }) }
+    await tab.send('Input.dispatchKeyEvent', { type: 'char', text: 'é' })
+    await tab.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 120 })
+    await tab.send('Input.insertText', { text: 'hello' })
+    for (const m of ['Runtime.evaluate', 'Page.captureScreenshot', 'DOM.focus', 'Accessibility.getFullAXTree', 'Page.reload']) await tab.send(m, {})
+  }
+  assert.deepEqual(t.reports, [])
+})
+
+test('owner input: a real click, key or wheel always reports, including one that lands while the Bot is mid-action', async () => {
+  const t = mkWatch(); const tab = await t.open()
+  const lands = (e: Ev, then: Promise<unknown>) => then.then(() => { assert.equal(t.reports.length, 1, JSON.stringify(e)); t.reports.length = 0; t.tick(600) })
+  // Bot clicks at (50,20) while the owner clicks elsewhere
+  t.setDuring((m, p) => { const e = eventOf(m, p); if (e) t.fire(e); if (m === 'Input.dispatchMouseEvent' && p.type === 'mousePressed') t.fire({ type: 'mouseDown', x: 300, y: 200 }) })
+  await lands({ type: 'mouseDown' }, tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 50, y: 20 }))
+  // Bot types 'a' while the owner presses 'b'
+  t.setDuring((m, p) => { const e = eventOf(m, p); if (e) t.fire(e); if (m === 'Input.dispatchKeyEvent') t.fire({ type: 'keyDown', key: 'b' }) })
+  await lands({ type: 'keyDown' }, tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', text: 'a' }))
+  // Bot scrolls while the owner clicks, and Bot clicks while the owner scrolls
+  t.setDuring((m, p) => { const e = eventOf(m, p); if (e) t.fire(e); t.fire({ type: 'mouseDown', x: 5, y: 5 }) })
+  await lands({ type: 'mouseDown' }, tab.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 1, y: 1, deltaY: 100 }))
+  t.setDuring((m, p) => { const e = eventOf(m, p); if (e) t.fire(e); t.fire({ type: 'mouseWheel' }) })
+  await lands({ type: 'mouseWheel' }, tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 9, y: 9 }))
+  // no Bot command at all
+  t.setDuring(null)
+  for (const e of [{ type: 'mouseDown', x: 1, y: 1 }, { type: 'keyDown', key: 'x' }, { type: 'rawKeyDown', key: 'x' }, { type: 'char', key: 'x' }, { type: 'mouseWheel' }]) { t.fire(e); assert.equal(t.reports.length, 1, e.type); t.reports.length = 0; t.tick(600) }
+  // a Bot dispatch vouches only for a moment: the same click a beat after it is the owner's
+  await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 50, y: 20 })
+  t.fire({ type: 'mouseDown', x: 50, y: 20 }); assert.equal(t.reports.length, 0, 'inside the tail it is still the Bot\'s')
+  t.tick(200)
+  t.fire({ type: 'mouseDown', x: 50, y: 20 }); assert.equal(t.reports.length, 1, 'late event, mark expired'); t.reports.length = 0
+})
+
+test('owner input: moves, releases and key-ups do not count; reports are one per 500 ms per tab; the report is for that tab', async () => {
+  const t = mkWatch(); const tab = await t.open()
+  for (const e of [{ type: 'mouseMove', x: 1, y: 1 }, { type: 'mouseUp', x: 1, y: 1 }, { type: 'keyUp', key: 'a' }, { type: 'gestureScrollBegin' }, { type: 'gestureScrollUpdate' }, { type: 'touchStart' }]) t.fire(e)
+  assert.deepEqual(t.reports, [])
+  t.fire({ type: 'mouseDown', x: 1, y: 1 }); t.tick(100); t.fire({ type: 'keyDown', key: 'a' }); t.tick(399); t.fire({ type: 'mouseWheel' })
+  assert.deepEqual(t.reports, [Number(tab.targetId.slice(1))], 'three events in under 500 ms: one report')
+  t.tick(2); t.fire({ type: 'mouseWheel' })
+  assert.equal(t.reports.length, 2)
+})
+
+test('owner input: a tab is watched only while the Bot works in it (created Bot tab, handed owner tab); closing or giving it back stops the watch', async () => {
+  const t = mkWatch(); const tab = await t.open()
+  await t.shim.handle({ agentId: A, method: 'Target.closeTarget', params: { targetId: tab.targetId } })
+  assert.equal(t.offs.length, 1)
+  // an owner tab: watched from the hand-over, unwatched on every way it ends
+  const OWN = { name: 'owner' }
+  const ow = { id: 900, session: OWN, isDestroyed: () => false, getURL: () => 'https://shop.example.com/', getTitle: () => 'T', debugger: { isAttached: () => true, attach() {}, detach() {}, async sendCommand() { return {} } } } as BotWc
+  const offs: number[] = [], reports: number[] = []
+  const shim = new BotShim({ sessionOf: sess, async openTab() { throw new Error('unused') }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, ownerSession: () => OWN, ownerTabs: () => [ow], lockNav: () => () => {}, watchInput: (w) => { return () => void offs.push(w.id) }, ownerInput: (_a, w) => void reports.push(w.id) })
+  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900' } })
+  assert.deepEqual(offs, [])
+  await shim.handle({ agentId: A, method: 'Boathouse.giveTab', params: { targetId: 't900' } })
+  assert.deepEqual(offs, [900])
+  await shim.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: 'o900' } })
+  shim.revokeGuest(900, 'taken-back')
+  assert.deepEqual(offs, [900, 900])
+})
