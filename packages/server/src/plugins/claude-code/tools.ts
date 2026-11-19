@@ -1,6 +1,6 @@
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeEngineId, CodeEvent, CodeForge } from '@boathouse/protocol'
+import type { CodeEngineId, CodeEvent, CodeForge, EngineProfile } from '@boathouse/protocol'
 import { z } from 'zod'
 import { CODE_ENGINE_LABELS, type CodeStatusWait } from '@boathouse/protocol'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
@@ -12,6 +12,7 @@ import { commandRefusal } from './goal.js'
 import { markSent, resolve } from './attach.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
+import { matchProfile } from './profiles.js'
 import { offerImport } from './importcard.js'
 import { assertAttended } from './attended.js'
 import { pickSession, readIntent } from './intent.js'
@@ -68,7 +69,7 @@ const shipSentence = (i: Record<string, unknown>): string => {
 }
 /** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
 const startApproved = new Set<string>()
-const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort])
+const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort, i.profile])
 
 /** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'takeover'` is the kernel Skip floor class (the Bot overriding the owner), so Skip permissions still raise the card. */
 const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'takeover' } as const
@@ -164,6 +165,7 @@ export const codeTools: ToolDef[] = [
       engine: S("start: the coding engine in the owner's words, e.g. codex, cursor, opencode, claude (default: the Bot's setting)"),
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
+      profile: S("start: which of the owner's signed-in accounts for that engine, in their words, e.g. work, personal ('use my work claude' = engine claude, profile work). Omit for the default account. An unknown name is refused, never swapped."),
       worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
       attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along (at most 6): ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
@@ -200,8 +202,13 @@ export const codeTools: ToolDef[] = [
         const e = engineFor({ engine: it.engine })
         try { if (!e) throw new HttpError(409, `${CODE_ENGINE_LABELS[it.engine]} is not available`); e.admit(c.ctx) } catch (x) { throw new Error(`Not started: ${errMsg(x)} Ask the owner whether to use ${CODE_ENGINE_LABELS[dflt]} instead.`) }
       }
-      const { engine: _e, model: _m, effort: _f, ...rest } = q
-      const mapped = { ...rest, engine: eng, ...(it.model ? { model: it.model } : {}), ...(it.effort ? { effort: it.effort } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}) }
+      let prof: EngineProfile | undefined
+      let m = matchProfile(c.ctx, eng, opt(q.profile))
+      if (m === undefined && opt(q.engine)) { const e = matchProfile(c.ctx, eng, opt(q.engine)); if (e && 'id' in e && !e.default) m = e } // "my work claude" said as the engine
+      if (m && !('id' in m)) throw new Error(`Not started: ${'ambiguous' in m ? `"${opt(q.profile)}" fits more than one ${CODE_ENGINE_LABELS[eng]} account (${m.ambiguous.join(', ')})` : m.known.length ? `no ${CODE_ENGINE_LABELS[eng]} account is called "${opt(q.profile)}" (there are: ${m.known.join(', ')})` : `${CODE_ENGINE_LABELS[eng]} has no separate accounts`}. Ask the owner which one to use.`)
+      if (m && !m.default) prof = m
+      const { engine: _e, model: _m, effort: _f, profile: _p, ...rest } = q
+      const mapped = { ...rest, engine: eng, ...(prof ? { profile: prof.id, profileName: prof.name } : {}), ...(it.model ? { model: it.model } : {}), ...(it.effort ? { effort: it.effort } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}) }
       const repo = 'repo' in r0 ? r0.repo : undefined
       const w = opt(q.worktree)
       const mark = engineFor({ engine: eng })?.enforcesAsk === false ? AGENT_DECIDES : {}
@@ -222,7 +229,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'finish') return `Finish coding session ${String(i.about ?? i.session)}: commit, push its task branch and open the pull request when allowed`
       const base = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
       const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined // the configured agent and the command that will run, not just "Other agent"
-      const label = named ? `${named.name} (runs: ${named.runs})` : base
+      const label = `${named ? `${named.name} (runs: ${named.runs})` : base}${typeof i.profileName === 'string' && i.profileName ? ` on the ${i.profileName} account` : ''}`
       return `Start ${label} in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? (typeof i.model === 'string' && i.model ? i.model : label))}` : ''}${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
     },
     detail: (i) => { const { shipPreview: _p, action, ...rest } = i; return action === 'start' ? `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() : String(i.prompt ?? '') },
@@ -261,14 +268,16 @@ export const codeTools: ToolDef[] = [
       const engine = opt(i.engine) as CodeEngineId | undefined // already mapped by prepare; a direct call (owner click, test) is read the same way
       const eff = engine ?? pickEngine(c.ctx, c.t.agent.id)
       if (engineFor({ engine: eff })?.enforcesAsk === false && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[eff])} Starting it needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, never a flag prepare set
-      const brief = { prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), effort: opt(i.effort) as Rec['effort'], engine, resume }
+      const pm = opt(i.profile) ? matchProfile(c.ctx, eff, opt(i.profile)) : undefined // prepare already mapped it to an id; a direct call (owner click, test) is read the same way
+      if (pm && !('id' in pm)) return `Not started: no ${CODE_ENGINE_LABELS[eff]} account is called "${String(i.profile).slice(0, 40)}". Ask the owner which one to use.`
+      const brief = { profile: pm && !pm.default ? pm.id : undefined, prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), effort: opt(i.effort) as Rec['effort'], engine, resume }
       const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
       if ('ask' in r) return `Not started: ${r.ask}`
       if ('unapproved' in r) {
         const { path: p, label } = r.unapproved
         const home = os.homedir()
         const shown = p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
-        const question = `Let ${c.t.agent.name} work in ${label}?`
+        const question = `Let ${c.t.agent.name} work in ${label}${pm && !pm.default ? ` (${CODE_ENGINE_LABELS[eff]}, ${pm.name} account)` : ''}?`
         const posted = c.widget('claude-code.allow_repo', { brief, path: p, shown, label, question }, `${question} ${shown}`)
         if (!posted) return `Not started: ${label} is not an approved repo and no card could be shown. Ask the owner to add it in the Claude Code app.`
         return `Waiting for the owner: an Allow card for ${label} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.`
@@ -279,7 +288,7 @@ export const codeTools: ToolDef[] = [
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
+      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
     },
   },
   {
