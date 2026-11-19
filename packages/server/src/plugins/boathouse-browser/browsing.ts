@@ -23,6 +23,16 @@ export function stepText(action: unknown, input: Record<string, unknown> = {}): 
     case 'type': return 'Typing into the page'
     case 'key': return 'Pressed a key'
     case 'scroll': return 'Scrolled the page'
+    case 'hover': { const t = oneLine(input._target, 60); return t ? `Hovered over ${t}` : 'Hovered over an element' }
+    case 'select': { const t = oneLine(input._target, 60); return t ? `Chose an option in ${t}` : 'Chose an option' }
+    case 'drag': return 'Dragged an element'
+    case 'upload': return `Uploaded a file${site ? ` to ${site}` : ''}`
+    case 'wait_for': return 'Waiting for the page'
+    case 'dialog': return 'Answered a page dialog'
+    case 'console': return 'Read the page console'
+    case 'status': return 'Checked the tab'
+    case 'resize': return 'Resized the page'
+    case 'appearance': return 'Changed the page colours'
     case 'screenshot': return 'Took a screenshot'
     case 'tab_close': return 'Closed a tab'
     case 'tab_switch': return 'Switched tabs'

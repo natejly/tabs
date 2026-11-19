@@ -4,7 +4,7 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { domainTrusted } from '../../trusted.js'
 import { trustedUrl } from '../web/gate.js'
 import { guard } from './guard.js'
-import { canTrust, classify, decide, hostAllowed } from './policy.js'
+import { canTrust, classify, classifyAs, decide, hostAllowed, READ_ONLY } from './policy.js'
 
 test('policy: classify and decide', () => {
   const sites = ['github.com']
@@ -76,4 +76,14 @@ test('exact host: hostAllowed and classify never widen; stored list is only read
   // web_fetch/search matching is untouched
   assert.equal(domainTrusted('mail.google.com', ['google.com']), true)
   assert.equal(trustedUrl('https://docs.google.com/x', ['google.com']), true)
+})
+
+test('classifyAs: the newer actions are judged as the older ones they resemble; reads are read-only', () => {
+  for (const a of ['select', 'drag']) assert.equal(classifyAs(a), 'click', a)
+  assert.equal(classifyAs('dialog', { accept: true }), 'click')
+  for (const a of ['hover', 'resize', 'appearance']) assert.equal(classifyAs(a), 'scroll', a)
+  assert.equal(classifyAs('dialog', { accept: false }), 'scroll'); assert.equal(classifyAs('dialog'), 'scroll')
+  for (const a of ['click', 'type', 'navigate', 'upload', 'wait_for']) assert.equal(classifyAs(a), a, a)
+  for (const a of ['console', 'status', 'wait_for']) assert.ok(READ_ONLY.has(a), a)
+  for (const a of ['hover', 'select', 'drag', 'upload', 'dialog', 'resize', 'appearance']) assert.ok(!READ_ONLY.has(a), a)
 })
