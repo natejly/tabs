@@ -1,18 +1,42 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { SCRATCH_BRANCH, type CodeScratchUsage } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { env as gitEnv } from './git.js'
-import { sessions } from './store.js'
+import { secretDest } from './policy.js'
+import { config, sessions } from './store.js'
 import { childEnv } from './term.js'
 
-/** Scratch sessions (docs/coding-orchestration.md row 12): a fresh git folder under <dataRoot>/code-scratch/<session id>/, no remote. Everything else about the session is the normal worktree path. */
-export const scratchEnv = { capBytes: 2 * 1024 ** 3, /** Test seam: the walk stops this many entries in. */ maxEntries: 200_000 }
+/**
+ * Scratch sessions (docs/coding-orchestration.md row 12): a fresh git folder under the scratch root (default ~/boathouse-scratch, outside the data root), no remote. The folder's `.git` is only a gitfile: the repository itself
+ * (config, hooks, objects) lives in <dataRoot>/code-scratch-git/<id>.git, where the worker cannot write without a card, so a filter or hook it plants in `.git/config` never exists.
+ */
+export const scratchEnv = { capBytes: 2 * 1024 ** 3, /** One session's folder and repo together; checked when a turn ends and every few seconds while it runs. */ sessionCapBytes: 1024 ** 3, /** Test seam: a walk past this many entries counts as over any cap. */ maxEntries: 200_000 }
 
-export const scratchRoot = (ctx: Ctx): string => path.join(ctx.cfg.dataRoot, 'code-scratch')
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
+const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
 const ID = /^[\w-]{1,64}$/
+export const DEFAULT_SCRATCH_ROOT = (): string => path.join(os.homedir(), 'boathouse-scratch')
+
+/** Why `p` cannot be the scratch root, or undefined. Never inside the data root or a folder of secrets; not `/`, the home folder, or a `.git` folder. */
+export function scratchRootProblem(dataRoot: string, p: unknown): string | undefined {
+  if (typeof p !== 'string' || !path.isAbsolute(p) || p.includes('\0') || p.length > 1000) return 'Use an absolute folder'
+  const abs = path.resolve(p)
+  const ok = real(abs)
+  const home = real(os.homedir())
+  if (ok === path.parse(ok).root || ok === home) return 'Pick a folder inside your home folder, not the top of it'
+  if (ok.split(path.sep).includes('.git')) return 'Not inside a .git folder'
+  if (under(ok.toLowerCase(), real(dataRoot).toLowerCase()) || under(abs.toLowerCase(), dataRoot.toLowerCase())) return "Not inside Boathouse's own data folder"
+  const secret = secretDest(dataRoot, ok)
+  if (secret) return `Not inside a folder of secrets or credentials (${secret})`
+  return undefined
+}
+/** The configured scratch root when it passes the rule above (a settings file edited by hand cannot point it at the data root), else the default. */
+export const scratchRoot = (ctx: Ctx): string => { const c = config(ctx).scratchRoot; return c && !scratchRootProblem(ctx.cfg.dataRoot, c) ? path.resolve(c) : DEFAULT_SCRATCH_ROOT() }
+export const gitRoot = (ctx: Ctx): string => path.join(ctx.cfg.dataRoot, 'code-scratch-git')
+export const gitDirOf = (ctx: Ctx, id: string): string => path.join(gitRoot(ctx), `${id}.git`)
 
 /** The scratch folder `p` is, by its real path: a direct child of the scratch root, never the root itself and never a link out. Removal and moves only ever touch folders this accepts. */
 export function isScratchDir(ctx: Ctx, p: string): boolean {
@@ -22,37 +46,48 @@ export function isScratchDir(ctx: Ctx, p: string): boolean {
   return path.dirname(r) === root && ID.test(path.basename(r))
 }
 
-/** Bytes in a tree, without following links. Stops early past `limit` or `maxEntries` (an over-cap answer needs no exact number). */
-export function dirBytes(dir: string, limit = Infinity): number {
+/** Bytes in a tree, without following links, walked asynchronously. A tree with more than `maxEntries` entries (or one that cannot be read) is reported as Infinity: over any cap, never an undercount. Stops early past `limit`. */
+export async function dirBytes(dir: string, limit = Infinity): Promise<number> {
   let total = 0, seen = 0
   const stack = [dir]
-  while (stack.length && total <= limit && seen < scratchEnv.maxEntries) {
+  while (stack.length) {
     const d = stack.pop()!
     let ents: fs.Dirent[]
-    try { ents = fs.readdirSync(d, { withFileTypes: true }) } catch { continue }
+    try { ents = await fs.promises.readdir(d, { withFileTypes: true }) } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; return Infinity }
     for (const e of ents) {
-      seen++
+      if (++seen > scratchEnv.maxEntries) return Infinity
       const f = path.join(d, e.name)
       if (e.isDirectory()) stack.push(f)
-      else try { total += fs.lstatSync(f).size } catch { /* gone while walking */ }
+      else try { total += (await fs.promises.lstat(f)).size } catch { /* gone while walking */ }
     }
+    if (total > limit) return total
   }
   return total
 }
 
-const ids = (ctx: Ctx): string[] => { try { return fs.readdirSync(scratchRoot(ctx)).filter((n) => ID.test(n)) } catch { return [] } }
-export const scratchUsed = (ctx: Ctx): number => ids(ctx).reduce((n, id) => n + dirBytes(path.join(scratchRoot(ctx), id), scratchEnv.capBytes), 0)
+const ids = async (ctx: Ctx): Promise<string[]> => { try { return (await fs.promises.readdir(scratchRoot(ctx))).filter((n) => ID.test(n)) } catch { return [] } }
+/** One scratch session's footprint: its folder and its repository. */
+export const footprint = async (ctx: Ctx, id: string, limit = Infinity): Promise<number> => {
+  const a = await dirBytes(path.join(scratchRoot(ctx), id), limit)
+  return a > limit ? a : a + await dirBytes(gitDirOf(ctx, id), limit - a)
+}
+export async function scratchUsed(ctx: Ctx): Promise<number> {
+  let n = 0
+  for (const id of await ids(ctx)) { n += await footprint(ctx, id, scratchEnv.capBytes); if (n >= scratchEnv.capBytes) return n }
+  return n
+}
 
-/** The cap on all scratch folders together: a new scratch session is refused over it (a running one is never cut off). ponytail: checked at start only; a per-turn check if one runaway session ever fills the disk. */
-export function assertRoom(ctx: Ctx): void {
-  const used = scratchUsed(ctx)
+/** The cap on all scratch folders together: a new scratch session is refused over it (a running one is stopped by the per-session check). */
+export async function assertRoom(ctx: Ctx): Promise<void> {
+  const used = await scratchUsed(ctx)
   if (used >= scratchEnv.capBytes) throw new HttpError(409, `Scratch folders use ${mb(used)} MB of the ${mb(scratchEnv.capBytes)} MB allowed. Delete old scratch sessions first.`)
 }
-const mb = (n: number): number => Math.round(n / 1024 / 1024)
+const mb = (n: number): string | number => (Number.isFinite(n) ? Math.round(n / 1024 / 1024) : 'more than')
 
-export function usage(ctx: Ctx): CodeScratchUsage {
-  const folders = sessions(ctx).list().filter((s) => s.scratch).map((s) => ({ id: s.id, title: s.title, state: s.state, bytes: dirBytes(s.cwd, scratchEnv.capBytes), settled: !s.live && s.state !== 'queued' }))
-  return { usedBytes: scratchUsed(ctx), capBytes: scratchEnv.capBytes, folders }
+export async function usage(ctx: Ctx): Promise<CodeScratchUsage> {
+  const folders = []
+  for (const s of sessions(ctx).list().filter((x) => x.scratch)) folders.push({ id: s.id, title: s.title, state: s.state, bytes: await footprint(ctx, s.id, scratchEnv.capBytes), settled: !s.live && s.state !== 'queued' })
+  return { usedBytes: await scratchUsed(ctx), capBytes: scratchEnv.capBytes, folders }
 }
 
 /** Git for a scratch folder: no global or system config (no templates or hooks of the owner's), no prompts. */
@@ -61,30 +96,35 @@ export async function g(cwd: string, args: string[], env: Record<string, string>
   return String((await gitEnv.execFile('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false', ...args], { cwd, timeout: 20_000, maxBuffer: 1024 * 1024, env: e })).stdout).trim()
 }
 
-/** Make the folder for session `id` and `git init` it on the `scratch` branch with one empty commit (the diff base; checkpoints and undo need a HEAD). No remote. Removed again if anything fails. */
+/** Make the folder for session `id` and `git init` it on the `scratch` branch, its repository in a separate git dir outside the folder, with one empty commit (the diff base; checkpoints and undo need a HEAD). No remote. Removed again if anything fails. */
 export async function makeScratch(ctx: Ctx, id: string): Promise<{ cwd: string; baseSha: string }> {
   if (!ID.test(id)) throw new HttpError(400, 'Bad scratch id')
   const root = scratchRoot(ctx)
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   const cwd = path.join(real(root), id)
+  const gd = gitDirOf(ctx, id)
+  fs.mkdirSync(gitRoot(ctx), { recursive: true, mode: 0o700 })
   fs.mkdirSync(cwd, { mode: 0o700 }) // throws if it exists: one folder per session, never reused
   try {
-    await g(cwd, ['init', '-q', '-b', SCRATCH_BRANCH])
+    await g(cwd, ['init', '-q', '--template=', '-b', SCRATCH_BRANCH, `--separate-git-dir=${gd}`])
     const ident = { GIT_AUTHOR_NAME: 'Boathouse', GIT_AUTHOR_EMAIL: 'scratch@boathouse.local', GIT_COMMITTER_NAME: 'Boathouse', GIT_COMMITTER_EMAIL: 'scratch@boathouse.local' }
     await g(cwd, ['commit', '-q', '--allow-empty', '-m', 'Scratch start'], ident)
-    // The worker's own commits need an identity: the owner's global one when they have it, else a plain local one.
+    // The worker's own commits need an identity: the owner's global one when they have one, else a plain local one.
     const has = await gitEnv.execFile('git', ['config', '--get', 'user.email'], { cwd, timeout: 5000, maxBuffer: 4096, env: { ...childEnv(), GIT_CONFIG_NOSYSTEM: '0' } as NodeJS.ProcessEnv }).then((r) => !!String(r.stdout).trim(), () => false)
     if (!has) { await g(cwd, ['config', 'user.name', 'Boathouse Scratch']); await g(cwd, ['config', 'user.email', 'scratch@boathouse.local']) }
     return { cwd, baseSha: await g(cwd, ['rev-parse', 'HEAD']) }
   } catch (e) {
     removeScratchDir(ctx, cwd)
+    fs.rmSync(gd, { recursive: true, force: true })
     throw new HttpError(500, `Could not make a scratch folder: ${errMsg(e).slice(0, 200)}`)
   }
 }
 
-/** Delete a scratch folder. Refuses anything that is not a direct child of the scratch root (so a record pointing elsewhere can never aim this at a real folder). */
+/** Delete a scratch folder and its repository. Refuses anything that is not a direct child of the scratch root (so a record pointing elsewhere can never aim this at a real folder). */
 export function removeScratchDir(ctx: Ctx, cwd: string): boolean {
   if (!isScratchDir(ctx, cwd)) return false
-  fs.rmSync(real(cwd), { recursive: true, force: true })
+  const r = real(cwd)
+  fs.rmSync(r, { recursive: true, force: true })
+  fs.rmSync(gitDirOf(ctx, path.basename(r)), { recursive: true, force: true })
   return true
 }

@@ -10,7 +10,7 @@ export interface CodeScratchStartReq { prompt: string; engine?: string; model?: 
 export interface CodeScratchStartRes { id: string; agentId: string; title: string }
 /** POST /api/claude-code/sessions/:id/scratch/project (owner only): move the scratch folder to `path` (an empty or new folder) and make it an approved project. */
 export interface CodeScratchProjectReq { path: string; label?: string }
-export interface CodeScratchProjectRes { repoId: string; label: string; path: string; sessionId: string }
+export interface CodeScratchProjectRes { repoId: string; label: string; path: string; sessionId: string; /** E.g. the folder is synced by iCloud Drive. */ warning?: string }
 /** POST /api/claude-code/sessions/:id/scratch/delete: 409 with `needsConfirm` until `confirm: true`. */
 export interface CodeScratchDeleteReq { confirm?: boolean }
 /** GET /api/claude-code/scratch: what scratch folders use now, against the cap. */

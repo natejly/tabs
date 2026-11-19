@@ -10,6 +10,7 @@ import { prune, startCheckpoints } from './checkpoint.js'
 import { codeRoutes } from './routes.js'
 import { haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
+import { startScratchCap } from './scratchops.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git } from './git.js'
 import { allowRepoWidget } from './allowrepo.js'
@@ -116,7 +117,8 @@ const plugin: PluginManifest = {
     t.unref()
     const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
     const offCk = startCheckpoints(ctx)
-    return () => (clearInterval(t), off(), offCk())
+    const offCap = startScratchCap(ctx)
+    return () => (clearInterval(t), off(), offCk(), offCap())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {

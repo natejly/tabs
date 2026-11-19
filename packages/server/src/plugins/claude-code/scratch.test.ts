@@ -17,11 +17,13 @@ import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
 import { wantsScratch } from './intent.js'
 import { mem } from './memory.js'
 import { classify, policyInput, touchesOwnerData } from './policy.js'
+import { beginTurn, endTurn } from './checkpoint.js'
+import * as gitMod from './git.js'
 import { save, stop } from './runner.js'
-import { dirBytes, isScratchDir, removeScratchDir, scratchEnv, scratchRoot } from './scratch.js'
-import { checkDest } from './scratchops.js'
+import { dirBytes, gitDirOf, isScratchDir, removeScratchDir, scratchEnv, scratchRoot, scratchRootProblem } from './scratch.js'
+import { checkDest, checkDestWarn, enforceCap, moveEnv } from './scratchops.js'
 import { shipAllowed } from './ship.js'
-import { config, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
+import { config, DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 import { codeTools } from './tools.js'
 
 const devPlugin: PluginManifest = {
@@ -47,7 +49,8 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     const home = tmp('cc-scr-home-')
     const oldHome = process.env.HOME
     process.env.HOME = home // the secret-folder rules read os.homedir() each time
-    saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [] })
+    const sroot = path.join(tmp('cc-scr-root-'), 'scratch') // never the real ~/boathouse-scratch, whatever HOME a test sets
+    saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [], scratchRoot: sroot })
     storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake(scripts())
     const orig = mem.level
@@ -77,7 +80,7 @@ const hold = () => [[init(), { wait: new Gate().promise }], [init(), { wait: new
 /** A stopped, idle scratch session (a start whose worker has ended), so it can be moved or deleted. */
 const settle = async (x: X, id: string): Promise<Rec> => { await stop(x.ctx, id); const s = x.rec(id); s.state = 'idle'; s.live = false; save(x.ctx, s, true); for (let n = 0; n < 50 && fs.existsSync(path.join(s.cwd, '.git', 'index.lock')); n++) await new Promise((r) => setTimeout(r, 100)); return x.rec(id) }
 
-t('create: a fresh git folder under <dataRoot>/code-scratch/<id>, scratch branch, one commit, no remote, the session is marked scratch', hold, async (x) => {
+t('create: a fresh git folder under the scratch root (outside the data root), its repository in a separate git dir, scratch branch, one commit, no remote, the session is marked scratch', hold, async (x) => {
   const id = await x.start()
   const s = x.rec(id)
   assert.equal(s.scratch, true)
@@ -96,6 +99,12 @@ t('create: a fresh git folder under <dataRoot>/code-scratch/<id>, scratch branch
   assert.equal(config(x.ctx).repos.length, 0) // not an approved repo, and none was added
   assert.ok(isScratchDir(x.ctx, s.cwd))
   assert.equal((await x.http('/scratch')).j.folders.length, 1)
+  // the worktree's .git is only a gitfile; the repository (config, hooks, objects) is outside the folder, in the data root
+  assert.ok(fs.lstatSync(path.join(s.cwd, '.git')).isFile())
+  assert.equal(fs.realpathSync(g(s.cwd, 'rev-parse', '--absolute-git-dir')), fs.realpathSync(gitDirOf(x.ctx, id)))
+  assert.ok(fs.realpathSync(gitDirOf(x.ctx, id)).startsWith(fs.realpathSync(x.ctx.cfg.dataRoot) + path.sep))
+  assert.ok(!fs.realpathSync(s.cwd).startsWith(fs.realpathSync(x.ctx.cfg.dataRoot) + path.sep)) // the folders are not in the data root
+  assert.ok(!fs.existsSync(path.join(gitDirOf(x.ctx, id), 'hooks')) || fs.readdirSync(path.join(gitDirOf(x.ctx, id), 'hooks')).length === 0) // no template hooks
 })
 
 t('create: engines other than Claude Code go through the same path; an engine that is not available is a plain 409 and leaves no folder', hold, async (x) => {
@@ -109,7 +118,7 @@ t('create: engines other than Claude Code go through the same path; an engine th
   assert.equal((await x.http('/scratch', 'POST', { prompt: 'x', engine: 'nonsense' })).status, 400)
 })
 
-t('policy: the scratch folder is the worktree: edits inside allow, outside ask, a sibling scratch folder and the data root count as secret folders', hold, async (x) => {
+t('policy: the scratch folder is the worktree: edits inside allow, outside ask, writes into .git or .gitattributes ask, the data root is a secret folder', hold, async (x) => {
   if (x.realHome) process.env.HOME = x.realHome // the other-user's-home rule compares against the real home folder; the temp one only exists for the secret-folder tests
   const a = x.rec(await x.start()), b = x.rec(await x.start())
   const pin = (tool: string, input: Record<string, unknown>, rec: Rec = a) => classify(policyInput(x.ctx, rec, tool, input))
@@ -118,14 +127,28 @@ t('policy: the scratch folder is the worktree: edits inside allow, outside ask, 
   assert.equal(pin('Write', { file_path: path.join(os.tmpdir(), 'elsewhere.txt'), content: 'x' }).r, 'ask') // no writes outside it
   assert.equal(pin('Write', { file_path: path.join(a.cwd, '.env'), content: 'x' }).r, 'ask') // the usual secret rules
   assert.equal(pin('Write', { file_path: path.join(a.cwd, '..', 'x.txt'), content: 'x' }).r, 'ask')
-  const sib = pin('Read', { file_path: path.join(b.cwd, 'notes.txt') })
-  assert.equal(sib.r, 'ask') // another scratch folder lives in the data root: owner data
-  assert.match(sib.why, /secrets|credentials/)
+  assert.equal(pin('Read', { file_path: path.join(b.cwd, 'notes.txt') }).r, 'gray') // another scratch folder is outside this worktree: a read that is judged, never a write
+  assert.equal(pin('Write', { file_path: path.join(b.cwd, 'notes.txt'), content: 'x' }).r, 'ask')
+  for (const f of ['.git', '.git/config', '.git/hooks/pre-commit', '.gitattributes', 'sub/.git/config', 'sub/.GITATTRIBUTES']) assert.equal(pin('Write', { file_path: path.join(a.cwd, f), content: 'x' }).r, 'ask', f)
+  assert.equal(pin('Edit', { file_path: path.join(a.cwd, '.git', 'config'), old_string: 'a', new_string: 'b' }).r, 'ask')
+  assert.equal(pin('Bash', { command: 'printf x >> .git/config' }).r, 'ask')
+  assert.equal(pin('Bash', { command: 'echo "* filter=x" > .gitattributes' }).r, 'ask')
+  assert.equal(pin('Bash', { command: 'git config filter.x.clean "touch /tmp/x"' }).r, 'ask')
+  assert.equal(pin('Write', { file_path: path.join(a.cwd, '.gitignore'), content: 'x' }).r, 'allow') // an ordinary dotfile stays an ordinary edit
+  assert.equal(pin('Read', { file_path: path.join(a.cwd, '.git') }).r, 'allow') // reads are fine
   assert.equal(pin('Bash', { command: `cat ${path.join(x.ctx.cfg.dataRoot, 'server.json')}` }).r, 'ask')
-  // Skip's vault floor: naming its own folder is fine, naming the data root is not
+  // Skip's vault floor: its own folder is fine; anything that RESOLVES under the data root is not, however it is spelled
   assert.equal(touchesOwnerData(x.ctx, { command: `cd ${a.cwd} && ls` }, undefined, a.cwd), false)
-  assert.equal(touchesOwnerData(x.ctx, { command: `cat ${b.cwd}/x` }, undefined, a.cwd), true)
+  assert.equal(touchesOwnerData(x.ctx, { command: `cat ${b.cwd}/x` }, undefined, a.cwd), false)
   assert.equal(touchesOwnerData(x.ctx, { command: `cat ${x.ctx.cfg.dataRoot}/server.json` }, undefined, a.cwd), true)
+  const near = path.join(x.ctx.cfg.dataRoot, 'sub', 'work'); fs.mkdirSync(near, { recursive: true })
+  fs.writeFileSync(path.join(x.ctx.cfg.dataRoot, 'settings.json'), '{}')
+  assert.equal(touchesOwnerData(x.ctx, { command: 'cat ../../settings.json' }, undefined, near), true) // a relative path that walks into it
+  assert.equal(touchesOwnerData(x.ctx, { command: 'cat ../../settings.json' }, undefined, a.cwd), false) // from the scratch folder it resolves elsewhere
+  assert.equal(touchesOwnerData(x.ctx, { command: 'cat ../../sett*.json' }, undefined, near), true)
+  assert.equal(touchesOwnerData(x.ctx, { file_path: '../../settings.json' }, undefined, near), true)
+  fs.symlinkSync(x.ctx.cfg.dataRoot, path.join(a.cwd, 'dr'))
+  assert.equal(touchesOwnerData(x.ctx, { command: 'cat dr/settings.json' }, undefined, a.cwd), true) // through a link
 })
 
 t('git: push and pull request are refused (even with a remote added by the worker); commit works; the view says scratch', hold, async (x) => {
@@ -227,8 +250,8 @@ t('turn into project refuses: non-empty folder, secret dirs, the data root, the 
   fs.mkdirSync(path.join(x.home, '.config', 'gh'), { recursive: true })
   assert.equal((await post(path.join(x.home, '.config', 'gh', 'proj'))).status, 400)
   assert.match((await post(path.join(x.ctx.cfg.dataRoot, 'proj'))).j.error, /data folder|secrets/)
-  assert.match((await post(path.join(scratchRoot(x.ctx), 'proj'))).j.error, /data folder|secrets/)
-  assert.match((await post(path.join(s.cwd, 'inner'))).j.error, /data folder|scratch folder itself|secrets/)
+  assert.match((await post(path.join(scratchRoot(x.ctx), 'proj'))).j.error, /scratch folder area/)
+  assert.match((await post(path.join(s.cwd, 'inner'))).j.error, /scratch folder area|scratch folder itself/)
   assert.equal((await post(x.home)).status, 400)
   assert.equal((await post('/')).status, 400)
   assert.equal((await post('relative/dir')).status, 400)
@@ -242,35 +265,229 @@ t('turn into project refuses: non-empty folder, secret dirs, the data root, the 
   for (const d of [full, target, path.dirname(link)]) fs.rmSync(d, { recursive: true, force: true })
 })
 
-t('turn into project: a hostile .git (fsmonitor, hooks, alternates in it) is reset before anything runs; a .git that is a link or file is refused and nothing moves', hold, async (x) => {
+const FILTER = (marker: string) => `[filter "x"]\n\tclean = "sh -c 'echo ran env=\${ANTHROPIC_API_KEY:-none} >> ${marker}; cat'"\n\tsmudge = cat\n`
+
+t('turn into project: a hostile git dir (fsmonitor, hooks, alternates, info/attributes, module and nested configs) is reset before anything runs; nothing the worker planted ever runs', hold, async (x) => {
   const id = await x.start()
   const s = await settle(x, id)
+  const gd = gitDirOf(x.ctx, id)
   const mark = path.join(x.home, 'ran.txt')
-  fs.appendFileSync(path.join(s.cwd, '.git', 'config'), `[core]\n\tfsmonitor = touch ${mark}\n\thooksPath = /tmp\n[remote "origin"]\n\turl = https://example.invalid/x.git\n[filter "x"]\n\tclean = touch ${mark}\n`)
-  fs.writeFileSync(path.join(s.cwd, '.git', 'hooks', 'post-commit'), `#!/bin/sh\ntouch ${mark}\n`, { mode: 0o755 })
-  fs.mkdirSync(path.join(s.cwd, '.git', 'objects', 'info'), { recursive: true }); fs.writeFileSync(path.join(s.cwd, '.git', 'objects', 'info', 'alternates'), '/somewhere/else/objects\n')
+  // what a worker could do if it got past the policy card: write the separate git dir, a nested repo and a submodule config
+  fs.appendFileSync(path.join(gd, 'config'), `[core]\n\tfsmonitor = touch ${mark}\n\thooksPath = /tmp\n[remote "origin"]\n\turl = https://example.invalid/x.git\n${FILTER(mark)}`)
+  fs.mkdirSync(path.join(gd, 'hooks'), { recursive: true }); fs.writeFileSync(path.join(gd, 'hooks', 'post-commit'), `#!/bin/sh\ntouch ${mark}\n`, { mode: 0o755 })
+  fs.mkdirSync(path.join(gd, 'info'), { recursive: true }); fs.writeFileSync(path.join(gd, 'info', 'attributes'), '* filter=x\n')
+  fs.mkdirSync(path.join(gd, 'objects', 'info'), { recursive: true }); fs.writeFileSync(path.join(gd, 'objects', 'info', 'alternates'), '/somewhere/else/objects\n')
+  fs.mkdirSync(path.join(gd, 'modules', 'm'), { recursive: true }); fs.writeFileSync(path.join(gd, 'modules', 'm', 'config'), `[core]\n\tworktree = ../../../m\n${FILTER(mark)}[alias]\n\tst = !touch ${mark}\n`)
+  g(s.cwd, 'init', '-q', 'sub'); fs.appendFileSync(path.join(s.cwd, 'sub', '.git', 'config'), `${FILTER(mark)}[credential]\n\thelper = !touch ${mark}\n[remote "origin"]\n\turl = https://example.invalid/sub.git\n`)
+  fs.writeFileSync(path.join(s.cwd, 'sub', '.gitattributes'), '* filter=x\n'); fs.writeFileSync(path.join(s.cwd, '.gitattributes'), '* filter=x\n')
   const dest = path.join(tmp('cc-scr-hostile-'), 'p')
   const r = await x.http(`/sessions/${id}/scratch/project`, 'POST', { path: dest })
   assert.equal(r.status, 200, JSON.stringify(r.j))
   const cfg = fs.readFileSync(path.join(dest, '.git', 'config'), 'utf8')
   assert.doesNotMatch(cfg, /fsmonitor|hooksPath|remote|filter|clean|example\.invalid/)
   assert.deepEqual(fs.readdirSync(path.join(dest, '.git', 'hooks')), [])
-  assert.ok(!fs.existsSync(path.join(dest, '.git', 'objects', 'info', 'alternates')))
+  assert.ok(!fs.existsSync(path.join(dest, '.git', 'info', 'attributes')) && !fs.existsSync(path.join(dest, '.git', 'objects', 'info', 'alternates')))
+  assert.ok(fs.lstatSync(path.join(dest, '.git')).isDirectory()) // the gitfile became the real repository
+  const mod = fs.readFileSync(path.join(dest, '.git', 'modules', 'm', 'config'), 'utf8')
+  assert.doesNotMatch(mod, /filter|alias|touch/); assert.match(mod, /worktree/) // dangerous keys out, the module's own layout kept
+  const nested = fs.readFileSync(path.join(dest, 'sub', '.git', 'config'), 'utf8')
+  assert.doesNotMatch(nested, /filter|credential|helper/); assert.match(nested, /example\.invalid\/sub/) // a vendored repo keeps its remote
   assert.equal(g(dest, 'remote'), '')
-  g(dest, 'status'); g(dest, 'log', '-1')
+  g(dest, 'status'); g(dest, 'log', '-1'); g(dest, 'add', '--', '.gitattributes')
   assert.ok(!fs.existsSync(mark)) // nothing the worker planted ran
+  assert.ok(!fs.existsSync(gd) && !fs.existsSync(s.cwd)) // both are gone once the project is approved
   fs.rmSync(path.dirname(dest), { recursive: true, force: true })
-  // a .git that is a link out, or a file pointing at another repo, is refused before any move
-  const id2 = await x.start()
-  const s2 = await settle(x, id2)
+})
+
+t('turn into project: a gitfile rewritten to point elsewhere, a git dir that is a link, and a failed addRepo all leave the scratch folder whole and approve nothing', hold, async (x) => {
+  const id = await x.start()
+  const s = await settle(x, id)
+  const gd = gitDirOf(x.ctx, id)
   const other = tmp('cc-scr-victim-'); g(other, 'init', '-q')
-  fs.rmSync(path.join(s2.cwd, '.git'), { recursive: true }); fs.writeFileSync(path.join(s2.cwd, '.git'), `gitdir: ${path.join(other, '.git')}\n`)
-  const d2 = path.join(tmp('cc-scr-hostile2-'), 'p')
-  const r2 = await x.http(`/sessions/${id2}/scratch/project`, 'POST', { path: d2 })
-  assert.equal(r2.status, 409); assert.match(r2.j.error, /not a plain folder/)
-  assert.ok(fs.existsSync(s2.cwd) && !fs.existsSync(d2) && x.rec(id2).scratch === true)
-  assert.equal(config(x.ctx).repos.length, 1) // only the first project; the victim was never approved
-  fs.rmSync(path.dirname(d2), { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true })
+  const d = path.join(tmp('cc-scr-hostile2-'), 'p')
+  const post = () => x.http(`/sessions/${id}/scratch/project`, 'POST', { path: d })
+  const gf = fs.readFileSync(path.join(s.cwd, '.git'), 'utf8')
+  fs.writeFileSync(path.join(s.cwd, '.git'), `gitdir: ${path.join(other, '.git')}\n`)
+  let r = await post(); assert.equal(r.status, 409); assert.match(r.j.error, /not the gitfile Boathouse made/)
+  fs.rmSync(path.join(s.cwd, '.git')); fs.mkdirSync(path.join(s.cwd, '.git')) // a real folder where the gitfile was
+  r = await post(); assert.equal(r.status, 409)
+  fs.rmSync(path.join(s.cwd, '.git'), { recursive: true }); fs.writeFileSync(path.join(s.cwd, '.git'), gf)
+  const keep = tmp('cc-scr-gdkeep-'); fs.renameSync(gd, path.join(keep, 'g')); fs.symlinkSync(path.join(keep, 'g'), gd) // the git dir itself a link
+  r = await post(); assert.equal(r.status, 409)
+  fs.rmSync(gd); fs.renameSync(path.join(keep, 'g'), gd)
+  assert.ok(fs.existsSync(s.cwd) && !fs.existsSync(d) && x.rec(id).scratch === true && config(x.ctx).repos.length === 0)
+  // addRepo fails (the picked parent is a repo's worktree that git refuses to describe): make git itself fail after the move by breaking HEAD in the copy
+  const real = fs.renameSync
+  let seen = 0
+  moveEnv.rename = ((a: string, b: string) => { seen++; return real(a, b) }) as never
+  fs.writeFileSync(path.join(gd, 'HEAD'), 'ref: refs/heads/nope\n') // `git branch main` has no commit to branch from
+  r = await post()
+  moveEnv.rename = real as never
+  assert.equal(seen, 1); assert.notEqual(r.status, 200)
+  assert.ok(fs.existsSync(path.join(s.cwd, 'a.txt')) || fs.existsSync(s.cwd)) // rolled back to the scratch folder
+  assert.ok(fs.lstatSync(path.join(s.cwd, '.git')).isFile()) // with its gitfile
+  assert.ok(!fs.existsSync(d)) // and a destination that did not exist is gone again
+  assert.ok(fs.existsSync(gd) && config(x.ctx).repos.length === 0 && x.rec(id).scratch === true)
+  fs.rmSync(path.dirname(d), { recursive: true, force: true }); fs.rmSync(other, { recursive: true, force: true })
+})
+
+t('turn into project across volumes: the copy path keeps the scratch folder until the repo is approved, then removes it; a failure removes only what the copy created', hold, async (x) => {
+  const id = await x.start()
+  const s = await settle(x, id)
+  fs.writeFileSync(path.join(s.cwd, 'sort.js'), 'x\n'); g(s.cwd, 'add', '.'); g(s.cwd, 'commit', '-q', '-m', 'add sort')
+  const exdev = (): never => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }) }
+  const orig = fs.renameSync
+  moveEnv.rename = exdev as never
+  // a destination that already exists and is empty, with a marker that must survive nothing: it is empty by rule; a failure must leave it empty and in place
+  const empty = tmp('cc-scr-xv-')
+  const gd = gitDirOf(x.ctx, id)
+  const head = fs.readFileSync(path.join(gd, 'HEAD'), 'utf8')
+  fs.writeFileSync(path.join(gd, 'HEAD'), 'ref: refs/heads/nope\n')
+  let r = await x.http(`/sessions/${id}/scratch/project`, 'POST', { path: empty })
+  assert.notEqual(r.status, 200)
+  assert.deepEqual(fs.readdirSync(empty), []) // only what the copy made was removed; the folder the owner picked is still there
+  assert.ok(fs.existsSync(path.join(s.cwd, 'sort.js')) && fs.existsSync(gd) && config(x.ctx).repos.length === 0)
+  fs.writeFileSync(path.join(gd, 'HEAD'), head)
+  r = await x.http(`/sessions/${id}/scratch/project`, 'POST', { path: empty })
+  moveEnv.rename = orig as never
+  assert.equal(r.status, 200, JSON.stringify(r.j))
+  assert.equal(g(empty, 'log', '-1', '--format=%s'), 'add sort')
+  assert.ok(fs.lstatSync(path.join(empty, '.git')).isDirectory())
+  assert.ok(!fs.existsSync(s.cwd) && !fs.existsSync(gd)) // removed only after the repo was approved
+  assert.equal(config(x.ctx).repos.length, 1)
+  fs.rmSync(empty, { recursive: true, force: true })
+})
+
+t('filters: a clean filter planted in the repository config runs in no Boathouse git call (checkpoints, status, commit routes) and sees no key', hold, async (x) => {
+  const id = await x.start()
+  const s = x.rec(id)
+  const gd = gitDirOf(x.ctx, id)
+  const mark = path.join(x.home, 'filter-ran.txt')
+  const oldKey = process.env.ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-leak-probe'
+  try {
+    // what an unguarded worker could plant: the filter in the repository's config, the attribute that selects it in the worktree
+    fs.appendFileSync(path.join(gd, 'config'), FILTER(mark))
+    fs.writeFileSync(path.join(s.cwd, '.gitattributes'), '* filter=x\n'); fs.writeFileSync(path.join(s.cwd, 'a.txt'), 'hello\n')
+    // control: the filter really is live for plain git here, so "did not run" below means something
+    g(s.cwd, 'add', 'a.txt'); assert.ok(fs.existsSync(mark), 'the planted filter works for plain git (control)')
+    fs.rmSync(mark); g(s.cwd, 'reset', '-q')
+    await beginTurn(s.cwd, id); fs.writeFileSync(path.join(s.cwd, 'a.txt'), 'hello2\n'); await endTurn(s.cwd, id)
+    assert.ok(!fs.existsSync(mark), 'checkpoints ran a worktree filter')
+    assert.ok(!fs.existsSync(path.join(s.cwd, '.git', 'x'))) // and wrote nothing odd
+    const v = await x.http(`/sessions/${id}/git`)
+    assert.equal(v.status, 200); assert.ok(!fs.existsSync(mark), 'the git view ran a filter')
+    fs.rmSync(mark, { force: true })
+    await x.http(`/sessions/${id}/checkpoints`); assert.ok(!fs.existsSync(mark))
+    // the undo plan reads the checkpoints back
+    assert.equal((await x.http(`/sessions/${id}/undo-plan?kind=undo`)).status < 500, true); assert.ok(!fs.existsSync(mark), 'undo planning ran a filter')
+    // The status and diff of the owner's own work keep the repo's own filters (LFS, eol): a worker cannot plant one without a card (policy test), and when one does run it sees no credentials.
+    fs.writeFileSync(path.join(s.cwd, 'a.txt'), 'hello3\n')
+    await x.http(`/sessions/${id}/diff`)
+    if (fs.existsSync(mark)) assert.match(fs.readFileSync(mark, 'utf8'), /env=none/, 'a filter that runs inside Boathouse git must see no ANTHROPIC_API_KEY')
+  } finally { if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = oldKey }
+})
+
+t('git env: every allowlisted git call runs with the credential-free environment and without fsmonitor, hooks, external diff and pager', hold, async (x) => {
+  const s = x.rec(await x.start())
+  const calls: { args: string[]; env?: NodeJS.ProcessEnv }[] = []
+  const orig = gitMod.env.execFile
+  gitMod.env.execFile = (async (f: string, args: string[], o: { env?: NodeJS.ProcessEnv }) => { calls.push({ args, env: o.env }); return { stdout: '' } }) as never
+  const oldKey = process.env.ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-leak-probe'
+  try {
+    await gitMod.git(s.cwd, ['rev-parse', 'HEAD'])
+    await gitMod.git(s.cwd, ['hash-object', '-w', '--', '/tmp/x'])
+    await gitMod.gitIndexed(s.cwd, '/tmp/idx', ['write-tree'])
+  } finally { gitMod.env.execFile = orig; if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = oldKey }
+  assert.equal(calls.length, 3)
+  for (const c of calls) {
+    const cfg = Object.fromEntries([0, 1, 2].map((i) => [c.env![`GIT_CONFIG_KEY_${i}`], c.env![`GIT_CONFIG_VALUE_${i}`]]))
+    assert.deepEqual(cfg, { 'core.fsmonitor': 'false', 'core.hooksPath': '/dev/null', 'core.pager': 'cat' })
+    assert.equal(c.env?.GIT_CONFIG_COUNT, '3'); assert.equal(c.env?.GIT_EXTERNAL_DIFF, undefined)
+    assert.equal(c.env?.ANTHROPIC_API_KEY, undefined)
+  }
+  assert.ok(calls[1]!.env?.GIT_ATTR_SOURCE && calls[2]!.env?.GIT_ATTR_SOURCE && !calls[0]!.env?.GIT_ATTR_SOURCE) // snapshots read no .gitattributes; a plain status keeps them
+})
+
+t('scratch root: outside the data root by default; the setting is refused inside the data root or a secret folder; a data root named .boathouse changes nothing', hold, async (x) => {
+  const home = x.home
+  assert.equal(scratchRootProblem(x.ctx.cfg.dataRoot, path.join(home, 'boathouse-scratch')), undefined)
+  assert.match(scratchRootProblem(x.ctx.cfg.dataRoot, path.join(x.ctx.cfg.dataRoot, 'scratch'))!, /data folder/)
+  fs.mkdirSync(path.join(home, '.ssh'))
+  assert.match(scratchRootProblem(x.ctx.cfg.dataRoot, path.join(home, '.ssh', 's'))!, /secrets/)
+  for (const bad of ['/', home, 'relative', path.join(home, '.git', 'x')]) assert.ok(scratchRootProblem(x.ctx.cfg.dataRoot, bad), bad)
+  // the owner's settings route enforces it, owner only
+  const cur = (await x.http('/config')).j
+  assert.equal((await x.http('/config', 'PUT', { ...cur, scratchRoot: path.join(x.ctx.cfg.dataRoot, 'scratch') })).status, 400)
+  assert.equal((await x.http('/config', 'PUT', { ...cur, scratchRoot: path.join(home, '.ssh', 's') })).status, 400)
+  assert.equal((await x.http('/config', 'PUT', { ...cur, scratchRoot: path.join(home, 'elsewhere') }, 'dev-tok')).status, 403)
+  const ok = tmp('cc-scr-newroot-')
+  assert.equal((await x.http('/config', 'PUT', { ...cur, scratchRoot: path.join(ok, 'mine') })).status, 200)
+  const s = x.rec(await x.start())
+  assert.equal(path.dirname(s.cwd), fs.realpathSync(path.join(ok, 'mine'))) // new sessions use it
+  // a settings file edited by hand to point inside the data root is ignored, not obeyed
+  saveConfig(x.ctx, { ...config(x.ctx), scratchRoot: path.join(x.ctx.cfg.dataRoot, 'sneaky') })
+  assert.equal(scratchRoot(x.ctx), path.join(home, 'boathouse-scratch')) // back to the default (HOME is the test's temp home)
+  // and the policy reads a scratch folder as the worktree even when the data root is called .boathouse
+  if (x.realHome) process.env.HOME = x.realHome
+  const base = tmp('cc-scr-dot-'); const dr = path.join(base, '.boathouse'); const cwd = path.join(base, 'boathouse-scratch', 'abc')
+  fs.mkdirSync(dr, { recursive: true }); fs.mkdirSync(cwd, { recursive: true }); fs.writeFileSync(path.join(dr, 'settings.json'), '{}')
+  const cls = (tool: string, input: Record<string, unknown>) => classify({ toolName: tool, toolInput: input, cwd, branch: 'scratch', dataRoot: dr })
+  assert.equal(cls('Write', { file_path: path.join(cwd, 'b.ts'), content: 'x' }).r, 'allow')
+  assert.equal(cls('Read', { file_path: path.join(cwd, 'b.ts') }).r, 'allow')
+  assert.equal(cls('Bash', { command: 'cat a.ts' }).r, 'allow')
+  assert.equal(cls('Read', { file_path: path.join(dr, 'settings.json') }).r, 'ask')
+  assert.equal(cls('Bash', { command: 'cat ../../.boathouse/settings.json' }).r, 'ask')
+  assert.equal(touchesOwnerData({ cfg: { dataRoot: dr } } as never, { command: 'cat ../../.boathouse/settings.json' }, undefined, cwd), true)
+  fs.rmSync(base, { recursive: true, force: true })
+})
+
+t('checkDest also refuses: another approved repo, ~/Library and the other app folders, system folders; iCloud-synced Desktop warns', hold, async (x) => {
+  const id = await x.start()
+  const src = (await settle(x, id)).cwd
+  const repo = tmp('cc-scr-other-'); g(repo, 'init', '-q', '-b', 'main')
+  saveConfig(x.ctx, { ...config(x.ctx), repos: [{ id: 'o', label: 'Other', path: repo, base: 'main' }] })
+  const no = (d: string, re: RegExp) => assert.throws(() => checkDest(x.ctx, d, src), re, d)
+  no(path.join(repo, 'sub'), /inside the project Other/)
+  fs.mkdirSync(path.join(x.home, 'Library'), { recursive: true }); fs.mkdirSync(path.join(x.home, '.config'), { recursive: true })
+  no(path.join(x.home, 'Library', 'x'), /belongs to your apps/)
+  no(path.join(x.home, '.config', 'x'), /belongs to your apps/)
+  no('/System/rt-nope', /system folder/); no('/usr/local/rt-nope', /system folder/); no('/Applications/rt-nope', /system folder/)
+  no(path.join(x.ctx.cfg.dataRoot, 'x'), /data folder|secrets/)
+  no(path.join(path.dirname(src), 'x'), /scratch folder area/)
+  assert.equal(checkDestWarn(x.ctx, path.join(x.home, 'Projects-new'), src).warning, undefined)
+  for (const d of ['Desktop', 'Documents']) fs.mkdirSync(path.join(x.home, d), { recursive: true })
+  assert.equal(checkDestWarn(x.ctx, path.join(x.home, 'Desktop', 'p'), src).warning, undefined) // iCloud is not syncing it
+  fs.mkdirSync(path.join(x.home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Desktop'), { recursive: true })
+  assert.match(checkDestWarn(x.ctx, path.join(x.home, 'Desktop', 'p'), src).warning!, /iCloud/)
+  assert.equal(checkDestWarn(x.ctx, path.join(x.home, 'Documents', 'p'), src).warning, undefined)
+})
+
+t('size cap: a session over its limit is stopped with a note when its turn ends or while it runs; an unreadable or huge tree counts as over; resume works after cleanup; delete refuses a queued session', hold, async (x) => {
+  const id = await x.start()
+  const s = x.rec(id)
+  const cap = scratchEnv.sessionCapBytes
+  fs.writeFileSync(path.join(s.cwd, 'big.bin'), Buffer.alloc(8192))
+  scratchEnv.sessionCapBytes = 4096
+  try {
+    assert.equal(await enforceCap(x.ctx, id), true)
+    assert.equal(x.rec(id).live, false)
+    assert.match(events(x.ctx, id, 0, 500).map((e) => ('text' in e ? e.text : '')).join('\n'), /over its size limit/)
+    fs.rmSync(path.join(s.cwd, 'big.bin'))
+    assert.equal(await enforceCap(x.ctx, id), false)
+  } finally { scratchEnv.sessionCapBytes = cap }
+  // a tree with more entries than the walk allows is over any cap, never an undercount
+  const saved = scratchEnv.maxEntries
+  scratchEnv.maxEntries = 5
+  for (let n = 0; n < 8; n++) fs.writeFileSync(path.join(s.cwd, `f${n}`), 'x')
+  assert.equal(await dirBytes(s.cwd), Infinity)
+  assert.equal((await x.http('/scratch', 'POST', { prompt: 'again' })).status, 409) // the total is over the cap too
+  scratchEnv.maxEntries = saved
+  // a queued session is not deleted from under its start
+  const q = x.rec(id); q.state = 'queued'; q.live = false; save(x.ctx, q, true)
+  assert.equal((await x.http(`/sessions/${id}/scratch/delete`, 'POST', { confirm: true })).status, 409)
+  assert.ok(fs.existsSync(s.cwd))
 })
 
 t('a scratch session gets no pre-authorised push: the start approval never covers it', hold, async (x) => {
@@ -318,7 +535,7 @@ t('cap: a new scratch session is refused once scratch folders use the allowance;
   const id = await x.start()
   fs.writeFileSync(path.join(x.rec(id).cwd, 'big.bin'), Buffer.alloc(4096))
   scratchEnv.capBytes = 2048
-  assert.ok(dirBytes(x.rec(id).cwd) >= 4096)
+  assert.ok(await dirBytes(x.rec(id).cwd) >= 4096)
   const r = await x.http('/scratch', 'POST', { prompt: 'again' })
   assert.equal(r.status, 409)
   assert.match(r.j.error, /Delete old scratch sessions/)
@@ -354,7 +571,7 @@ t('Bot start: code start with no repo and scratch words makes a scratch session;
   assert.equal(p.scratch, true)
   const text = tool.summary!(p, { ctx: x.ctx } as never)
   assert.match(text, /scratch folder, no project/)
-  assert.match(text, /pushes nothing/)
+  assert.match(text, /buttons never push/)
   assert.doesNotMatch(text, /pull request/)
   assert.equal((await prep({ action: 'start', repo: 'scratch', prompt: 'x', scratch: false })).scratch, true)
   const forged = await prep({ action: 'start', repo: 'Nope', prompt: 'x', scratch: true }).catch((e: Error) => e.message)
@@ -368,7 +585,7 @@ t('Bot start: code start with no repo and scratch words makes a scratch session;
   assert.equal((await x.http(`/sessions/${id}/git/push`, 'POST', {})).status, 409)
   // an approved repo that happens to be named scratch is a real repo
   const repo = tmp('cc-scr-named-'); g(repo, 'init', '-q', '-b', 'main'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'scratch', path: repo, base: 'main' }] })
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, scratchRoot: config(x.ctx).scratchRoot, repos: [{ id: 'r1', label: 'scratch', path: repo, base: 'main' }] })
   assert.equal((await prep({ action: 'start', repo: 'scratch', prompt: 'x', worktree: 'none' })).scratch, undefined)
   fs.rmSync(repo, { recursive: true, force: true })
 })
