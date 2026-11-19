@@ -12,7 +12,7 @@ import { feedSend, useBrowserFeed } from '../lib/browserFeed'
 import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import { noteOwnerInput, useOwnerDriving } from '../lib/ownerDriving'
-import { openWebBeside } from '../lib/webTab'
+import { openWebTab } from '../lib/webTab'
 import './botweb.css'
 
 interface Webview extends HTMLElement { capturePage(): Promise<{ toDataURL(): string }>; getURL(): string; getTitle(): string; getWebContentsId(): number; goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean }
@@ -154,7 +154,7 @@ export function BotWebHost() {
       d.onAct((m) => setBotWebAct(m.key, m)),
       d.onRelayClosed(() => clearBotWebPresence()),
       d.onOwnerInput((m) => noteOwnerInput(m.guestId)),
-      d.onOpenOwner((m) => openWebBeside(m.agentId, m.url)), // a Bot handed its page back: it opens as the owner's tab
+      d.onOpenOwner((m) => openWebTab(m.agentId, m.url)), // a Bot handed its page back: it opens as the owner's tab
     ]
     return () => offs.forEach((f) => f())
   }, [])
