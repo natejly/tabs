@@ -9,7 +9,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator, type PermissionStep } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
@@ -25,7 +25,7 @@ import { save, saveWith } from './save.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
-import { capEventInput, trackSub } from './plan.js'
+import { capEventInput, planOpen, trackSub } from './plan.js'
 import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
@@ -107,9 +107,7 @@ interface Live {
   steerEnd?: NodeJS.Timeout
   /** Owner messages sent at priority `next` while a turn ran, held here and sent as a user message of their own once that turn ends (see `flushQueued`). */
   /** Held messages, in the order sent by either side; `from` labels them when the senders are mixed. */
-  queuedNext?: { text: string; from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** File text that rode with it (attachmap `tail`): `text` stays the words, so lastBrief and every reader of the record see words only. */ tail?: string }[]
-  /** Pictures and PDFs that came with those queued messages (attachmap.ts), sent with them. */
-  queuedBlocks?: MsgBlock[]
+  queuedNext?: { text: string; from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** File text that rode with it (attachmap `tail`): `text` stays the words, so lastBrief and every reader of the record see words only. */ tail?: string; /** Pictures and PDFs that came with this piece (attachmap.ts): they go out with it and only with it (a plan-held Bot piece keeps its own). */ blocks?: MsgBlock[]; /** An outside agent's name (it is not a Bot here). */ name?: string }[]
   /** Queued goal changes: each goes out as a message of its own, first (never joined into other text). */
   queuedGoals?: { line: string; text: string | null }[]
   /** Step text without the " · 12s" progress suffix. */
@@ -158,8 +156,8 @@ const stale = (s: Rec, expected?: string): void => {
 const userMsg = (text: string, priority?: 'now' | 'next', blocks?: readonly MsgBlock[]): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: contentOf(text, blocks) as SDKUserMessage['message']['content'] }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
 
 /** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
-export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string }
-export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) })
+export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string }
+export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) })
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
@@ -396,7 +394,7 @@ export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   const cut = /^was interrupted by a server restart/.test(what)
   const flat = (x: string, n = 500): string => x.replace(/\s+/g, ' ').trim().slice(0, n) // one line: a title or reason cannot add lines of its own to the notice
   const why = failed ? flat(what.replace(/^failed( to start)?: /, '')) : undefined
-  const who = engineLabel(s)
+  const who = `${engineLabel(s)}${s.parent?.agentId.startsWith('outside:') ? ` (started by ${flat(s.parent.name ?? 'an outside agent', 80)})` : ''}`
   const head = failed ? `${who} ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${flat(s.title, 200)}" (${where})` : cut ? `${who} was interrupted by a server restart on "${flat(s.title, 200)}" (${where})` : `${who} finished "${flat(s.title, 200)}" (${where})`
   const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.'] : []), measuredLine(r), ...[prLine(r)].filter((x): x is string => !!x)]
   const msg = r?.message ?? s.lastText
@@ -470,19 +468,25 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
 function flushQueued(ctx: Ctx, l: Live): boolean {
   const s = l.rec
   if (l.pty && l.queuedNext?.length && ownerTyping(s)) return false // the owner is mid-line in the terminal: keep holding (tick tries again)
-  const q = l.queuedNext?.splice(0) ?? [], goals = l.pty ? [] : l.queuedGoals?.splice(0) ?? []
-  if ((!q.length && !goals.length) || l.done || s.state !== 'idle') return false
+  let q = l.queuedNext?.splice(0) ?? []
+  const goals = l.pty ? [] : l.queuedGoals?.splice(0) ?? []
+  if ((!q.length && !goals.length) || l.done || s.state !== 'idle') { l.queuedNext = [...q, ...(l.queuedNext ?? [])]; return false }
+  if (planOpen(ctx, s) && q.some((m) => m.from === 'bot')) { // a Bot's or outside agent's text must not answer the owner's plan: it waits, with its own files, until the owner has
+    l.queuedNext = q.filter((m) => m.from === 'bot')
+    q = q.filter((m) => m.from !== 'bot')
+    if (!q.length && !goals.length) return false
+  }
   const mixed = new Set(q.map((m) => (m.from === 'bot' ? `bot:${m.botId}` : m.from))).size > 1 // both sides spoke: say who said each piece
-  const who = (m: (typeof q)[number]): string => (m.from === 'owner' ? 'Owner' : m.from === 'bot' ? `Bot ${ctx.agents.get(m.botId ?? '')?.name ?? ''}`.trim() : m.from === 'terminal' ? 'Terminal' : 'Relay')
-  const joined = q.map((m) => (mixed ? `[${who(m)}] ${m.text}` : m.text)).join('\n\n')
+  const joined = q.map((m) => (m.from === 'bot' ? fromLine(ctx, m, m.text) : mixed ? `[${senderOf(ctx, m)}] ${m.text}` : m.text)).join('\n\n') // non-owner text always carries its sender
   const tails = q.map((m) => m.tail ?? '').join('')
+  const blocks = q.flatMap((m) => m.blocks ?? [])
   l.seq = (l.seq ?? 0) + 1
   let first = true
   const turn = (t: string): string => { const r = first ? beginTurn(s, t) : t; first = false; return r }
   for (const g of goals) l.input.push(markGoal(userMsg(turn(g.line)), g.text)) // a goal change is a message of its own, before the rest
   if (q.length) {
     if (l.pty) { const p = l.pty; (l.typed ??= []).push({ text: joined, at: clock.now() }); void (async () => { p.write(joined); await new Promise((r) => setTimeout(r, timing.submitMs)); p.write('\r') })() } // a held Bot message is typed only now, at idle
-    else l.input.push(userMsg(turn(joined) + tails, undefined, l.queuedBlocks?.splice(0)))
+    else l.input.push(userMsg(turn(joined) + tails, undefined, blocks.length ? blocks : undefined))
     s.lastBrief = joined
   }
   delete l.idleAt
@@ -642,7 +646,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { const pe = profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   if (!eng) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
-  let text = beginTurn(s, first)
+  let text = beginTurn(s, by?.from === 'bot' ? fromLine(ctx, by, first) : first) // a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
   const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
   if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!, s.engine)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
@@ -908,7 +912,7 @@ export const defaultBranch = (title: string, prefix = ''): string => {
 }
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The permission step the owner picked on the New tab (ownerstart.ts). */ startMode?: PermissionStep }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
@@ -954,7 +958,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(o.scratch ? { scratch: true as const } : {}), cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(o.scratch ? { scratch: true as const } : {}), cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
@@ -976,6 +980,34 @@ const need = (ctx: Ctx, id: string): Rec => {
 /** Bytes a terminal emulator sends by itself (focus and mouse reports, query replies): not the owner typing. */
 const isTermReply = (d: string): boolean => /^(?:\x1b\[(?:[IO]|<[\d;]*[Mm]|M[\s\S]{3}|[?>]?[\d;]*[cRnt])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/.test(d)
 const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay', terminal: 'Terminal' } as const
+/** Who a piece of text is from, as the worker reads it. */
+export const senderOf = (ctx: Ctx, by: By): string => (by.from === 'owner' ? 'Owner' : by.from === 'bot' ? (by.name ?? `Bot ${ctx.agents.get(by.botId ?? '')?.name ?? ''}`.trim()).replace(/[[\]\n]/g, '') : by.from === 'terminal' ? 'Terminal' : 'Relay')
+/**
+ * The real guard is the sender line fromLine puts first, which nobody else can write. This strip is narrow on purpose: it removes only a copy of Boathouse's OWN label
+ * format at a line start (`[Owner] `, `[Bot <name>] `, `[Relay] `, `[System] `, `[Terminal] `, `[<name> (outside agent)] `, optionally ` (queued)`, in square or fullwidth
+ * brackets, followed by a space and text on that line) and the session-goal line. Case-sensitive, never inside ``` fences or backticks: keys like `owner:`, code, TOML tables and markdown links stay.
+ */
+const OWN_LABEL = /^[ \t]*\[(?:Owner|Relay|System|Terminal|Bot(?: [^\]\n]+?)?|[^\]\n]+ \(outside agent\))(?: \(queued\))?\] +(?=\S)/
+const GOAL_LABEL = /^[ \t]*\[Session goal, set by the owner: [^\n]*\][ \t]*/
+export function stripForged(text: string): string {
+  let fenced = false
+  return text.split('\n').map((line) => {
+    if (/^[ \t]*```/.test(line)) { fenced = !fenced; return line }
+    if (fenced) return line
+    let n = line.normalize('NFKC'), prev = ''
+    if (!OWN_LABEL.test(n) && !GOAL_LABEL.test(n)) return line // untouched, not even normalised
+    while (n !== prev) { prev = n; n = n.replace(OWN_LABEL, '').replace(GOAL_LABEL, '') }
+    return n
+  }).join('\n')
+}
+/** A Bot's or outside agent's text as the worker gets it: its own sender line first, and any sender label it wrote at a line start removed, so it cannot pose as the owner. */
+export const fromLine = (ctx: Ctx, by: By, text: string): string => `[${senderOf(ctx, by)}] ${stripForged(text)}`
+/** Non-owner text typed into a terminal session: one line (a newline would submit early), no control bytes (Esc sequences, a stray Enter), and no shell escape, slash command or memory line at its start. */
+export function ptyText(text: string): string {
+  const t = text.normalize('NFKC').replace(/[ \t]*\r?\n[ \t]*/g, ' ').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
+  if (/^\s*[!/#]/.test(t)) throw new HttpError(400, 'A message from a Bot or an outside agent cannot start with !, / or # in a terminal session: shell escapes, slash commands and memory lines are the owner\'s.')
+  return t
+}
 
 export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: By = { from: 'owner' }, extra?: Extra): Promise<void> {
   assertRunning(ctx)
@@ -985,6 +1017,8 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running; resume it first')
   if (by.from === 'owner' && text.trim()) s.ownerInputAt = clock.now() // a Bot's stop inside 10 minutes of this needs a card (control.ts)
+  if (by.from === 'bot' && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
+  if (by.from === 'bot' && l.pty) text = ptyText(text)
   if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
   if (!text.trim()) {
     if (size) return
@@ -995,12 +1029,13 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if (l.pty) {
     if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
       if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
-        (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId })
+        (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) })
         return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by)
       }
     }
-    ;(l.typed ??= []).push({ text: shown + tail, at: clock.now() })
-    l.pty.write(shown + tail) // typed into the TUI; it decides whether that queues or interrupts
+    const said = (by.from === 'bot' ? fromLine(ctx, by, shown) : shown) + tail
+    ;(l.typed ??= []).push({ text: said, at: clock.now() })
+    l.pty.write(said) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')
     return note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, 500)}`, by)
@@ -1009,13 +1044,13 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const wake = s.state === 'idle'
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
     if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
-    else (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId, ...(tail ? { tail } : {}) })
-    if (extra?.blocks.length) (l.queuedBlocks ??= []).push(...extra.blocks)
+    else (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}), ...(tail ? { tail } : {}), ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) })
     return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
   }
   l.seq = (l.seq ?? 0) + 1
   if (priority === 'now' && !wake) l.steered = true // the CLI aborts what is in flight and answers with a result: not an end of turn
-  const msg = userMsg((wake ? beginTurn(s, shown) : shown) + tail, priority, extra?.blocks)
+  const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
+  const msg = userMsg((wake ? beginTurn(s, said) : said) + tail, priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
   note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
@@ -1101,6 +1136,7 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   undoGuard(id)
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
+  if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
   const ask = admit(ctx, confirm)
   if (ask) return ask
   const why = resumeProblem(ctx, s) // after admit (plugin off, cap, memory) so those answers stay as they were
