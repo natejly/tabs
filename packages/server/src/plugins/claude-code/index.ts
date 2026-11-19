@@ -14,7 +14,7 @@ import { git } from './git.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
-import { importTool, importWidget } from './importcard.js'
+import { importWidget } from './importcard.js'
 import { ensureSearch } from './search.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
@@ -64,7 +64,7 @@ const plugin: PluginManifest = {
   version: '1.0.0',
   app: true,
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
-  tools: [...codeTools, importTool],
+  tools: codeTools,
   untrusted: ['code_status'], // worker text: taints before the call, so a sibling outbound call in the same round is gated too
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / allow_repo via WidgetCards.custom: no `cards` here
