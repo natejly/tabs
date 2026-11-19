@@ -2391,6 +2391,8 @@ export interface CodePermissions {
 export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
+  /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
+  scratchRoot?: string
   maxBudgetUsd: number
   idleCloseMin: number
   /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
@@ -2519,6 +2521,8 @@ export interface CodeSession {
   continuedFrom?: CodeLink
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
   forkedFrom?: CodeLink & { turn?: number }
+  /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
+  scratch?: true
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
   pinnedAt?: number
   settledAt?: number
@@ -2667,6 +2671,7 @@ export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rem
 export * from './settings-registry.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './codeScratch.js'
 export * from './codeNote.js'
 export * from './cursor.js'
 export * from './engineProfiles.js'

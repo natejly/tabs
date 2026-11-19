@@ -55,6 +55,31 @@ export interface CodeContinueReq { engine: CodeEngineId; model?: string; /** An 
 export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: string; profile?: string; prompt?: string }
 /** Both answer the new session's id (the tab opens it). */
 export interface CodeHandoffRes { sessionId: string; session: CodeSession }
+/** Review guide (docs/coding-orchestration.md row 23). The facts are measured by the server from git; the narrative is a model's, written only when the owner presses "Write guide". */
+export const CODE_REVIEW_FLAGS = ['auth', 'policy', 'migration', 'secrets', 'ci', 'lockfile', 'scripts'] as const
+export type CodeReviewFlag = (typeof CODE_REVIEW_FLAGS)[number]
+export interface CodeReviewFile { path: string; status: string; add: number; del: number; area: string; test: boolean; flags: CodeReviewFlag[]; /** A plan exists and neither this path nor its file name appears in it. */ unplanned?: boolean }
+export interface CodeReviewFacts {
+  base?: string
+  branch?: string
+  commits: { sha: string; subject: string }[]
+  commitsMore: number
+  files: CodeReviewFile[]
+  filesMore: number
+  areas: { name: string; files: number; add: number; del: number }[]
+  add: number
+  del: number
+  /** Changed test files (paths). */
+  tests: string[]
+  /** Paths the agent edited that the latest plan does not mention. Missing when the session has no plan. */
+  unplanned?: string[]
+  /** Why part of the facts is missing (no base, folder gone, git failed). */
+  note?: string
+}
+export interface CodeReviewNarrative { summary: string; order: string[]; checks: string[]; model: string; /** USD; missing when the call was not priced (subscription, local). */ costUsd?: number; at: number }
+/** GET /api/claude-code/sessions/:id/review (owner only). `narrative` is the last one written for the same changes. */
+export interface CodeReviewRes { facts: CodeReviewFacts; narrative?: CodeReviewNarrative }
+
 // ---- attachments, @file and /goal (docs/coding-orchestration.md rows 30 and 35) ----
 
 /** What a composer may attach to a coding session, by sniffed type (never the file's name or the client's content type). */
