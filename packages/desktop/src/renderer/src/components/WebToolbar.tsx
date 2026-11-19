@@ -12,7 +12,7 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * or picks another Bot. While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ url, loading, nav, focusToken, bots, bot, onBot, driver, act, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ url, loading, nav, focusToken, bots, bot, onBot, driver, paused, act, onAsk, onHand, onTakeBack }: {
   url: string
   loading: boolean
   nav: { back: boolean; fwd: boolean }
@@ -22,6 +22,8 @@ export function WebToolbar({ url, loading, nav, focusToken, bots, bot, onBot, dr
   bot?: Agent
   onBot(id: string): void
   driver?: Agent
+  /** The owner is using the tab right now: the mark reads "You're driving". */
+  paused?: boolean
   act: { back(): void; forward(): void; reload(): void; stop(): void; go(url: string): void }
   onAsk(): void
   onHand(): void
@@ -53,8 +55,8 @@ export function WebToolbar({ url, loading, nav, focusToken, bots, bot, onBot, dr
           else if (e.key === 'Escape') { e.preventDefault(); setText(url); input.current?.blur() }
         }} />
       {driver
-        ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={`${driver.name} is driving`}>
-            <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate">{driver.name} is driving</span>
+        ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={paused ? `You are driving, ${driver.name} is paused` : `${driver.name} is driving`}>
+            <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate" title={paused ? `You're driving. ${driver.name} is paused.` : undefined}>{paused ? `You're driving. ${driver.name} is paused.` : `${driver.name} is driving`}</span>
             <Button size="sm" onClick={onTakeBack}>Take back</Button>
           </div>
         : bot && <MenuTrigger label={`${bot.name}: hand off or ask about this page`} items={items} side="bottom" align="end">{(p) => (
