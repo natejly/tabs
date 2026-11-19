@@ -2462,6 +2462,7 @@ export interface CodeResult {
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
 import type { CodeLink } from './codeSession.js'
+import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
 export interface CodeSession {
   id: string
@@ -2481,6 +2482,8 @@ export interface CodeSession {
   bots?: string[]
   /** Deprecated (co-input): the old who-drives field. Never read or written; old stored records may still carry it. */
   control?: unknown
+  /** The engine account (profile) it runs under; missing = the Default (the CLI's normal location). Resume uses the same one. */
+  profile?: SessionProfile
   /** From the SDK init message (OpenCode: its session id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
@@ -2561,6 +2564,8 @@ export interface CodeCardData {
   filesCount: number
   costUsd: number
   turns: number
+  /** The engine account's name when it is not the Default. */
+  profile?: string
   startedAt: number
   endedAt?: number
   waiting?: CodeWaiting
@@ -2660,3 +2665,4 @@ export * from './botRelay.js'
 export * from './codeSession.js'
 export * from './codeNote.js'
 export * from './cursor.js'
+export * from './engineProfiles.js'
