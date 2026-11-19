@@ -1,5 +1,6 @@
 // Pure half of the Browser-tab webview guard (main/web.ts wires it to Electron): tests load this directly.
 import { botOfPartition, hostMatches, type ChromeCookie } from '@boathouse/protocol'
+import { isAppChord, type KeyInput } from '../shared/appChords'
 import { isWebNav, isWebUrl, WEB_PARTITION } from '../shared/webUrl'
 
 /** User-origin CSS inserted into every web page (owner and Bot tabs) on dom-ready: scrolling still works, only the bars go. */
@@ -45,12 +46,9 @@ export function popupTitle(url: string, title: string): string {
   return [host, title].filter(Boolean).join(' \u2014 ') || 'Popup'
 }
 
-/** Only the browser chrome's keys (⌘T/N/W/L/R/F, ⌘1-9, ⌘⇧[ and ⌘⇧] to switch tabs, ⌘⇧B the layout, ⌘J the chat drawer, ⌘. stop, ⌘, Settings) go to the app window while the page has focus; every other key, incl. ⌘C/⌘V/⌘A/⌘Z, Tab, Enter and the arrows, stays with the page. */
-const FORWARD = /^(t|n|w|l|r|f|j|\.|,|[1-9])$/i
-export const forwardsToApp = (i: { key: string; code: string; shift: boolean }): boolean => FORWARD.test(i.key) || (i.shift && (/^Bracket(Left|Right)$/.test(i.code) || /^b$/i.test(i.key))) // ⌘B alone is the page's (bold)
-
-/** A key press in a page that leaves for the app: the command key (⌘ on macOS, Ctrl elsewhere) is down, Alt is not, and the key is browser chrome. A plain `.` or `j` is the page's. */
-export const forwardsKey = (i: { type: string; key: string; code: string; shift: boolean; meta: boolean; control: boolean; alt: boolean }, mac: boolean): boolean => i.type === 'keyDown' && (mac ? i.meta : i.control) && !i.alt && forwardsToApp(i)
+/** A key press in a page or frame that leaves for the app: one of the app's shortcuts (shared/appChords.ts, the only list), nothing else. Page zoom is handled before this and editing keys
+ *  (⌘C/V/X/A/Z, arrows, Tab, Enter) are not app shortcuts, so they stay with the page. `ownerTab`: an owner's Browser tab, which also takes ⌘R. */
+export const forwardsKey = (i: KeyInput & { type: string }, mac: boolean, ownerTab = false): boolean => i.type === 'keyDown' && isAppChord(i, mac, ownerTab)
 
 /** Page zoom keys (the caller has already checked ⌘/Ctrl is down and Alt is not): `=`/`+` in, `-`/`_` out, `0` reset. Returns the new zoom level, or null when the key is not a zoom key.
  *  Steps of 0.5 (Electron's factor is 1.2^level), clamped to Chrome's 25%..500% (-7.5..8.5 is 25.5%..471%); ⌘0 returns to 0. */
