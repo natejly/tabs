@@ -1,9 +1,11 @@
+import { controlOf } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
-import { Banner, Spinner } from '../../ui'
+import { Banner, Button, Spinner } from '../../ui'
 import { terminalsApi } from '../coding/api'
 import { usePanelOpen, usePoll } from '../coding/hooks'
 import { TermView, type TermPage } from '../coding/TermView'
 import { codeApi } from './api'
+import { tabApi } from './tab/api'
 
 /** The session's pty: live websocket + typing when it is an interactive terminal, else the polled read-only scrollback. */
 export function SessionTerm({ id, agentId, live, load, typing = true }: { id: string; agentId: string; live: boolean; load: (after: number) => Promise<TermPage>; /** Keys reach the pty (false = watching: the server refuses them too unless the owner drives). */ typing?: boolean }) {
@@ -27,5 +29,13 @@ export function CodeLog({ id }: { id: string }) {
   const { data: s, err, reload } = usePoll(() => codeApi.session(id), 3000, id)
   const load = useCallback((after: number) => codeApi.term(id, after), [id])
   if (!s) return <div className="code-page">{err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <Spinner label="Loading…" />}</div>
-  return <div className="code-page"><SessionTerm id={id} agentId={s.agentId} live={s.live} load={load} /></div>
+  const driving = controlOf(s).holder === 'owner'
+  return (
+    <div className="code-page">
+      {s.live && !driving && (
+        <div className="row gap"><span className="hint grow">A Bot is driving this session. Take over to type.</span><Button size="sm" variant="primary" onClick={() => void tabApi.take(id).then(() => reload()).catch(() => {})}>Take over</Button></div>
+      )}
+      <SessionTerm id={id} agentId={s.agentId} live={s.live} load={load} typing={driving} />
+    </div>
+  )
 }
