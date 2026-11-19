@@ -88,6 +88,10 @@ test('model and effort picks reach the request, persist across reload, reset to 
     await expect(pop).toBeVisible()
     await pop.getByRole('button', { name: /Add to favorites: Haiku/ }).click({ force: true })
     await expect(pop.getByRole('group', { name: 'Favorites' })).toBeVisible()
+    await expect(pop.getByRole('option', { name: /Haiku/ })).toHaveCount(1) // a starred model is listed once, under Favorites
+    const foot = await pop.locator('.mp-foot').boundingBox(); const col = await pop.locator('.mp-effort-col').boundingBox(); const card = await pop.boundingBox()
+    expect(foot!.x + foot!.width).toBeGreaterThanOrEqual(col!.x + col!.width - 1) // the footer spans the effort column too
+    expect(foot!.x).toBeLessThanOrEqual(card!.x + 1)
     await page.screenshot({ path: join(SHOTS, `${testInfo.project.name}-picker.png`) })
     await page.keyboard.press('Escape')
     await page.locator('.composer').screenshot({ path: join(SHOTS, `${testInfo.project.name}-chips.png`) })

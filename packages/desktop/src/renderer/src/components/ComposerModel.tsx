@@ -143,8 +143,9 @@ export function ComposerModel({ agentId }: { agentId: string }) {
     if (needle) return [{ key: 'all', rows: rows.filter((r) => r.label.toLowerCase().includes(needle)) }]
     const route = rows.filter((r) => r.route === shown?.key)
     const fav = rows.filter((r) => favs.includes(r.id))
-    const older = route.filter((r) => LEGACY.test(r.id) && r.id !== current && !favs.includes(r.id))
-    const main = route.filter((r) => !older.includes(r))
+    const rest = route.filter((r) => !favs.includes(r.id)) // a starred model is listed once, under Favorites
+    const older = rest.filter((r) => LEGACY.test(r.id) && r.id !== current)
+    const main = rest.filter((r) => !older.includes(r))
     return [
       ...(fav.length ? [{ key: 'fav', title: 'Favorites', rows: fav }] : []),
       { key: 'main', title: fav.length ? shown?.title : undefined, rows: main },
@@ -249,10 +250,6 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               {visible.length === 0 && !sections.some((s) => s.fold) && <p className="mp-none">No models match.</p>}
             </div>
             {err && <p className="mp-err" role="alert">{err}</p>}
-            <div className="mp-foot">
-              <span>{dead ? 'Not connected: using the Bot\'s model' : picked ? 'Set for this chat' : 'Following the Bot'}</span>
-              <Button variant="ghost" size="sm" className="mp-reset" disabled={!picked} onClick={() => { reset().then(close, fail) }}>Reset to Bot default</Button>
-            </div>
           </div>
           {hasEffort && (
             <div className="mp-effort-col" role="radiogroup" aria-label="Thinking effort">
@@ -265,6 +262,10 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               ))}
             </div>
           )}
+          <div className="mp-foot">
+            <span>{dead ? 'Not connected: using the Bot\'s model' : picked ? 'Set for this chat' : 'Following the Bot'}</span>
+            <Button variant="ghost" size="sm" className="mp-reset" disabled={!picked} onClick={() => { reset().then(close, fail) }}>Reset to Bot default</Button>
+          </div>
         </Popover>
       )}
     </span>
