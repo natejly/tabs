@@ -4,7 +4,7 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { clearGrants } from './policy.js'
 import { findBrowser } from './binary.js'
-import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, release, releaseAll, take } from './control.js'
+import { busyHeld, cancelHandoff, controlFor, handBack, heldTabs, holds, ownerInput, release, releaseAll, take } from './control.js'
 import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
 import { checkUrl } from './net.js'
@@ -43,6 +43,11 @@ const boathouseBrowser: PluginManifest = {
   // A turn ending ends every tab the owner handed over for it; a tab taken back, closed or moved off the site is forgotten by the session.
   turnDone: (ctx, e) => { if (relayOf(ctx).connected()) void relayOf(ctx).call(e.agentId, 'Boathouse.releaseAll').catch(() => {}) },
   start(ctx) {
+    relayOf(ctx).onOwnerInput = (agentId, targetId) => {
+      ownerInput(ctx, agentId, targetId)
+      const s = B.browsersOf(ctx).sessions.get(agentId)
+      if (s) s.lastUsed = Date.now() // the owner is using this browser: the idle sweep and the browser cap must not take it
+    }
     relayOf(ctx).onRevoked = (agentId, targetId) => {
       const s = B.browsersOf(ctx).sessions.get(agentId)
       release(ctx, targetId)

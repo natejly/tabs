@@ -129,7 +129,7 @@ test('owner to Bot: the Bot is asked once, then drives the owner\'s very tab (wh
   await page.evaluate(([bot, guest]) => window.desktop.botweb!.handTab(bot as string, guest as number), [(await mkApi(env)('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 05').id, g] as const)
   const banner = page.locator('.wtb-drive')
   await expect(banner).toContainText('Bot 05 is driving')
-  await expect(page.locator('.web-view').first()).toHaveAttribute('inert', '') // the owner's input pauses while the Bot drives
+  await expect(page.locator('.web-view').first()).not.toHaveAttribute('inert', '') // the owner can use the tab while the Bot drives (feat-browser-co-drive)
   await shot('driving-banner')
   await banner.getByRole('button', { name: 'Take back' }).click()
   await expect(banner).toHaveCount(0)
