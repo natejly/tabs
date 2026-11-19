@@ -89,7 +89,7 @@ async function deliver(c: ToolCtx, s: Rec, text: string): Promise<string> {
     if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
     return `Resumed "${s.title}" with the message (it had finished and closed). The owner is notified when it ends.`
   }
-  await steer(c.ctx, s.id, text, 'now')
+  await steer(c.ctx, s.id, text, 'now', undefined, undefined, { from: 'bot', botId: c.t.agent.id })
   return `Sent to "${s.title}".`
 }
 

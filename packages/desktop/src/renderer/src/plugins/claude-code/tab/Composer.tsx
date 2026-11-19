@@ -13,7 +13,7 @@ function PermissionChip({ s }: { s: CodeSession }) {
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
-  if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Boathouse cannot make it ask first."><span className="ct-chip" tabIndex={0}>Agent decides</span></Tip>
+  if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Boathouse cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
   const me = agents.find((a) => a.id === s.agentId)
   const mode: ComposerMode = modeOf(me, settings.autonomy)
   const label = mode === 'skip' ? 'Skip permissions' : PERMISSION_STEPS.find((p) => p.id === mode)!.label
@@ -58,12 +58,13 @@ export function CodeComposer({ s, ctl, queued, onSend, busy, readOnly }: {
       <div className="ct-bar">
         <PermissionChip s={s} />
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
-        {queued > 0 && <span className="ct-chip" data-testid="ct-queue">{queued} queued</span>}
+        {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
         {mine && (
           <>
             {running && <Button size="sm" disabled={!text.trim() || busy} onClick={() => void go(true)}>Steer</Button>}
-            <Button size="sm" variant="primary" disabled={!text.trim() || busy} onClick={() => void go(false)}>{running ? 'Queue' : 'Send'}</Button>
+            {running ? <Button size="sm" variant="primary" disabled={!text.trim() || busy} onClick={() => void go(false)}>Queue</Button>
+              : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={!text.trim() || busy} onClick={() => void go(false)} />}
           </>
         )}
       </div>

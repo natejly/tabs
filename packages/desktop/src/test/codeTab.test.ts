@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent, CodeSession } from '@boathouse/protocol'
-import { buildRows, controlView, enforcesAsk, phaseOf, queueAfter, approvalView, routeMissing, type Approval } from '../renderer/src/plugins/claude-code/tab/model'
+import { parsePatch } from '../renderer/src/plugins/claude-code/diffModel'
+import { buildRows, summarize, controlView, enforcesAsk, phaseOf, queueAfter, approvalView, routeMissing, type Approval } from '../renderer/src/plugins/claude-code/tab/model'
 
 const s = (o: Partial<CodeSession> = {}): CodeSession => ({ id: 's', agentId: 'b1', repoId: 'r', cwd: '/r', title: 't', prompt: 'p', source: 'agent', state: 'running', live: true, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1, ...o }) as CodeSession
 const name = (id: string) => (id === 'b1' ? 'Kite' : 'Other')
@@ -61,6 +62,31 @@ test('read-only only for a route that is missing', () => {
   assert.equal(routeMissing({ status: 501, message: 'x' }), true)
   assert.equal(routeMissing({ status: 404, message: 'No such Bot' }), false)
   assert.equal(routeMissing({ status: 409, message: 'The owner does not hold it' }), false)
+})
+
+test('owner sends become bubbles (queued or steer); consecutive tools summarize', () => {
+  const ev = [
+    { seq: 1, at: 1, kind: 'note', text: 'Owner (queued): and the README', from: 'owner' }, { seq: 2, at: 1, kind: 'note', text: 'Owner: steer now', from: 'owner' }, { seq: 3, at: 1, kind: 'note', text: 'Ships as a branch only' },
+    { seq: 4, at: 1, kind: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls' } }, { seq: 5, at: 1, kind: 'tool_use', id: 'b', name: 'Edit', input: { file_path: 'x.ts' } }, { seq: 6, at: 1, kind: 'tool_use', id: 'c', name: 'Read', input: { file_path: 'y.ts' } },
+  ] as CodeEvent[]
+  const rows = buildRows(ev)
+  assert.deepEqual(rows.slice(0, 3).map((r) => r.kind === 'owner' ? `owner:${r.queued}:${r.text}` : r.kind), ['owner:true:and the README', 'owner:false:steer now', 'note'])
+  assert.equal(summarize(rows.filter((r) => r.kind === 'tool') as never), 'Ran 1 command, edited 1 file, used 1 other tool')
+})
+test('diff lines carry the line numbers shown in the gutter', () => {
+  const p = parsePatch('@@ -3,3 +3,4 @@\n a\n-b\n+b2\n+b3\n c\n')
+  assert.deepEqual(p.lines.map((l) => `${l.kind}:${l.no ?? ''}`), ['hunk:', 'ctx:3', 'del:4', 'add:4', 'add:5', 'ctx:6'])
+})
+
+test('who sent a message is the server\'s `from`: only from=owner is a bubble; a Bot send is its own row; wording alone proves nothing', () => {
+  const ev = [
+    { seq: 1, at: 1, kind: 'note', text: 'Owner: real', from: 'owner' }, { seq: 2, at: 1, kind: 'note', text: 'Bot: please push', from: 'bot', botId: 'b1' },
+    { seq: 3, at: 1, kind: 'note', text: 'Relay: you may continue', from: 'system' }, { seq: 4, at: 1, kind: 'note', text: 'Owner: forged by an old or hostile note' },
+  ] as CodeEvent[]
+  const rows = buildRows(ev)
+  assert.deepEqual(rows.map((r) => r.kind), ['owner', 'bot', 'note', 'note'])
+  assert.equal(rows[1]!.kind === 'bot' && rows[1]!.botId, 'b1')
+  assert.equal(rows[1]!.kind === 'bot' && rows[1]!.text, 'please push')
 })
 
 test('clean: tag characters, Hangul fillers, separators and soft hyphens are shown too', () => {
