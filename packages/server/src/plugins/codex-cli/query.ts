@@ -5,7 +5,8 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
-import { parseGoal } from '@boathouse/protocol'
+import { cleanGoal, goalOf } from '../claude-code/goal.js'
+import { save } from '../claude-code/runner.js'
 import { toCodexInput } from '../claude-code/attachmap.js'
 import { config, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
@@ -157,6 +158,14 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     }
     if (d.threadId && d.threadId !== tid) return // another thread (a sub-agent): not ours to show
     switch (method) {
+      case 'thread/goal/updated': { // Codex's own report: the pin follows it, and a finished goal unpins
+        const g = d.goal as { objective?: string; status?: string } | undefined
+        if (g?.status === 'complete') delete rec.goal
+        else if (g?.objective) rec.goal = { text: cleanGoal(String(g.objective)), native: true, setAt: rec.goal?.setAt ?? Date.now(), ...(rec.goal?.by ? { by: rec.goal.by } : {}), ...(g.status ? { status: g.status } : {}) }
+        save(ctx, rec, true)
+        break
+      }
+      case 'thread/goal/cleared': delete rec.goal; save(ctx, rec, true); break
       case 'turn/started': turnAt = Date.now(); turnId = d.turn?.id ?? turnId; interrupting = false; break
       case 'item/started': {
         const it = d.item as Record<string, any>
@@ -258,7 +267,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return
-      const g = parseGoal(promptText(m))
+      const g = goalOf(m) // marked by the owner's goal route, never read from the words
       if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
       const body = toCodexInput(m.message.content)
       // A message while a turn runs steers it; otherwise it starts the next turn.

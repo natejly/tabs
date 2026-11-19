@@ -85,10 +85,12 @@ const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.b
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
 async function deliver(c: ToolCtx, s: Rec, text: string, attachmentIds: string[] = []): Promise<string> {
   await assertAttended(c.ctx, c.source, s)
+  // A Bot sends words. A leading `/command` (`/goal`, `/compact`) is the owner's to give from the tab: it would act on the engine itself, not read as a request.
+  if (/^\s*\/[a-z][\w-]*(\s|$)/i.test(text)) throw new Error('Not sent: a message to a coding session is plain words, not a / command. Say what you want in a sentence; only the owner sets a goal.')
   mark(c, s)
   // Files go by id only: ones the owner attached to this session, or this Bot's own chat uploads (attach.ts resolve). Never a path.
   const items = attachmentIds.length ? resolve(c.ctx, s.id, attachmentIds, c.t.agent.id) : []
-  const extra = assemble(s.engine, items, [])
+  const extra = assemble(s.engine, items, [], c.t.agent.name || 'A Bot')
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
     if (extra) throw new Error('Not sent: the session has closed and cannot take attachments. Send the words alone to wake it, then attach.')
     const r = await resume(c.ctx, s.id, text)
