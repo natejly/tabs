@@ -23,7 +23,7 @@ test('inactive chips show their full names while there is room, then shrink to t
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   const rail = page.locator('.top-rail')
-  const open = async (host: string) => { if (await rail.locator('.stage-open').count()) await rail.locator('.stage-open').click(); else await page.keyboard.press(`${MOD}+t`); const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill(`http://${host}.localhost:${port}/`); await f.press('Enter'); await expect(rail.locator('.bs-tab.field')).toBeVisible(); await expect(page.getByTestId('newtab')).toHaveCount(0) }
+  const open = async (host: string) => { if (await rail.locator('.stage-open').count()) await rail.locator('.stage-open').click(); else await page.keyboard.press(`${MOD}+t`); const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill(`http://${host}.localhost:${port}/`); await f.press('Enter'); await expect(rail.locator('.bs-tab.on')).toBeVisible(); await expect(page.getByTestId('newtab')).toHaveCount(0) }
   for (const h of ['youtube', 'github', 'linkedin']) await open(h) // three, not four: Open (after the last chip) takes more room than the old + did
   await page.mouse.move(400, 500); await page.waitForTimeout(400)
   const idle = rail.locator('.bs-tab:not(.on)')
