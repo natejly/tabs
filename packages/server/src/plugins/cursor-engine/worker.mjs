@@ -84,15 +84,10 @@ async function main() {
         const listed = m.model ? await Cursor.models.list().catch(() => []) : []
         const hit = (Array.isArray(listed) ? listed : []).find((x) => x.id === m.model || (Array.isArray(x.aliases) && x.aliases.includes(m.model)))
         if (m.model && !hit) out({ ev: 'log', text: `Cursor does not offer ${m.model}; using its own default\n` })
-        // Boathouse's gate rides on a preToolUse/beforeShellExecution/beforeMCPExecution hook read from the session's own HOME (the "user" layer; hooks.ts). The repo's settings ('project') and plugins stay unloaded: a repo is not trusted. The tool list drops sub-agents, diffs, web and computer use. The sandbox and Auto-review are asked for, but nothing here can confirm they started.
-        // MCP is off unless Boathouse hands over its own browser server (`m.mcp`, in memory only: the SDK's local runtime keeps inline servers in this process): then the "mcp" tool family is on with that one inline server. If the SDK refuses it, the agent starts again without it, so a session always starts.
-        const tools = ['shell', 'read', 'edit', 'grep', 'glob', 'ls', 'readLints', 'updateTodos', 'readTodos']
-        let mcp = m.mcp && typeof m.mcp.url === 'string' ? { type: 'http', url: m.mcp.url, headers: m.mcp.headers && typeof m.mcp.headers === 'object' ? m.mcp.headers : {} } : undefined
-        const build = (withMcp) => ({ model: { id: hit ? hit.id : 'default' }, name: 'Boathouse', mode: 'agent', tools: withMcp ? [...tools, 'mcp'] : tools, ...(withMcp ? { mcpServers: { boathouse: mcp } } : {}), local: { cwd: m.cwd, autoReview: true, sandboxOptions: { enabled: true }, settingSources: ['user', 'team', 'mdm'], enableAgentRetries: true } })
-        const make = (withMcp) => { const o = build(withMcp); return m.resume ? Agent.resume(m.resume, o) : Agent.create(o) }
-        try { agent = await make(!!mcp) } catch (e) { if (!mcp || e?.name === 'AgentNotFoundError') throw e; mcp = undefined; agent = await make(false) }
-        const options = build(false)
-        out({ ev: 'ready', agentId: agent.agentId, model: options.model.id, mcp: !!mcp, options })
+        // Boathouse's gate rides on a preToolUse/beforeShellExecution hook read from the session's own HOME (the "user" layer; hooks.ts). The repo's settings ('project') and plugins stay unloaded: a repo is not trusted. The tool list drops sub-agents, MCP, diffs, web and computer use. The sandbox and Auto-review are asked for, but nothing here can confirm they started.
+        const options = { model: { id: hit ? hit.id : 'default' }, name: 'Boathouse', mode: 'agent', tools: ['shell', 'read', 'edit', 'grep', 'glob', 'ls', 'readLints', 'updateTodos', 'readTodos'], local: { cwd: m.cwd, autoReview: true, sandboxOptions: { enabled: true }, settingSources: ['user', 'team', 'mdm'], enableAgentRetries: true } }
+        agent = m.resume ? await Agent.resume(m.resume, options) : await Agent.create(options)
+        out({ ev: 'ready', agentId: agent.agentId, model: options.model.id, options })
       } catch (e) { out({ ev: 'error', ...plain(e) }); process.exit(0) }
     } else if (m.op === 'send' && agent && !run) {
       try {
