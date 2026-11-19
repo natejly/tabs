@@ -1486,9 +1486,11 @@ export interface SseChannelMap {
   threads: { agentId: string; threads: ThreadInfo[] }
   /** The whole Settings blob after any write (any client or endpoint); replaces polling. Same readers as GET /api/settings. */
   settings: Settings
+  /** A coding session reached a state worth a notification (codeNote.ts): one per change, gated by Settings → Coding. */
+  codenote: CodeNote
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings', 'codenote']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -1833,6 +1835,8 @@ export interface DesktopApi {
   setDevMode(on: boolean): Promise<void>
   /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
   setVisibleChat?(agentId: string | null): Promise<void>
+  /** The coding sessions whose tab is on screen right now (ids), so a note about one the owner is looking at stays quiet. */
+  setViewingCode?(sessionIds: string[]): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
   /** Takes effect after a restart. Rejects on an invalid URL. */
   setRemoteServer(s: ServerConnection | null): Promise<void>
@@ -2456,6 +2460,7 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
+import type { CodeNote } from './codeNote.js'
 export interface CodeSession {
   id: string
   agentId: string
@@ -2642,4 +2647,5 @@ export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rem
 export * from './settings-registry.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './codeNote.js'
 export * from './cursor.js'
