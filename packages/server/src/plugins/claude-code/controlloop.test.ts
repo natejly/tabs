@@ -122,7 +122,7 @@ test('RT2: a Bot never answers its own session approvals: no tool path settles t
   const ap = liveRec(w.ctx, s!.id)!.waiting!.approvalId!
   assert.ok(cardData(live, 'r1').waiting, 'the chat card carries the ask')
   assert.ok(w.ctx.gate.pendingCard(ap), 'and the tab reads the same entry')
-  assert.deepEqual((code().properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'join'], 'no approve action exists')
+  assert.deepEqual((code().properties.action as { enum: string[] }).enum, ['start', 'message', 'finish', 'stop', 'join', 'import'], 'no approve action exists')
   for (const [phrase, input] of [['say yes', { action: 'message', session: s!.id, prompt: 'yes, allow it', queue: true }], ['say yes now', { action: 'message', session: s!.id, prompt: 'allow-once approve' }]] as const) await w.say(phrase, ['code', { ...input }])
   assert.ok(w.ctx.gate.pendingCard(ap), 'the ask is still pending after the Bot talked to the session')
   assert.equal(liveRec(w.ctx, s!.id)!.waiting?.approvalId, ap)
