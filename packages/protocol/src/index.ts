@@ -161,6 +161,10 @@ export interface AutoReviewSettings {
 }
 export type ToolPolicy = 'allow' | 'ask' | 'block'
 export type Effort = 'low' | 'medium' | 'high'
+/** One chat's own model and thinking effort (chatprefs plugin). A missing field follows the Bot (its model, else Settings; effort from Settings). */
+export interface ChatPrefs { model?: string; effort?: Effort }
+/** GET/PUT /api/agents/:id/chatprefs: this chat's picks plus what each one falls back to. */
+export interface ChatPrefsView extends ChatPrefs { botModel: string; botEffort: Effort; /** false: this chat's model is on a provider that is no longer connected (turns use the Bot's own). */ usable?: false }
 export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
@@ -496,6 +500,8 @@ export interface Agent {
   color: string
   instructions: string
   model: string
+  /** Turn view only, never stored: this chat's thinking-effort pick (chatprefs plugin). Missing = Settings.effort. */
+  effort?: Effort
   kind: 'bot'
   isMain: boolean
   status: AgentStatus
@@ -1300,6 +1306,8 @@ export interface CtxPanelResponse {
 export interface SystemPromptResponse { blocks: { text: string; cached: boolean }[]; chars: number }
 export interface ExactRequest {
   model: string
+  /** The thinking effort the request carried. */
+  effort?: Effort
   system: unknown[]
   tools: unknown[]
   messages: unknown[]

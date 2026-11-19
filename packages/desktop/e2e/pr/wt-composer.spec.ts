@@ -12,7 +12,7 @@ async function openBot(page: Page) {
   await expect(page.locator('.composer')).toBeVisible()
 }
 
-/** Plus sits left of the field; mic sits beside send and matches its size. */
+/** The field takes the top line; plus, the chips, mic and send share the bottom line, and mic matches send's size. */
 async function row(page: Page, _dev: boolean) {
   const composer = page.locator('.composer')
   const plus = composer.getByRole('button', { name: 'Attach files' })
@@ -25,17 +25,17 @@ async function row(page: Page, _dev: boolean) {
   await expect(page.getByText('Hold fn to talk')).toHaveCount(0)
   const [p, t, m, s] = await Promise.all([boxOf(plus), boxOf(input), boxOf(mic), boxOf(send)])
   expect(t.height).toBeGreaterThan(p.height + 8)
-  expect(p.x + p.width).toBeLessThanOrEqual(t.x + 1)
-  expect(m.x).toBeGreaterThan(t.x)
+  expect(p.y).toBeGreaterThanOrEqual(t.y + t.height - 1) // the controls line sits under the field
+  expect(m.x).toBeGreaterThan(p.x)
   expect(m.x + m.width).toBeLessThanOrEqual(s.x + 1)
   expect(s.x - (m.x + m.width)).toBeLessThan(20)
   expect(Math.abs(m.width - s.width)).toBeLessThan(2)
   expect(Math.abs(m.height - s.height)).toBeLessThan(2)
   // The row is bottom-aligned (owner decision, align-items: flex-end): the controls sit on the field's bottom edge as it grows.
-  expect(Math.abs(bottom(p) - bottom(t))).toBeLessThan(8)
+  expect(Math.abs(mid(p) - mid(m))).toBeLessThan(8) // plus, mic and send share the bottom line
   expect(Math.abs(mid(m) - mid(s))).toBeLessThan(2)
-  expect(Math.abs(bottom(m) - bottom(t))).toBeLessThan(8)
-  expect(Math.abs(bottom(s) - bottom(t))).toBeLessThan(8)
+  expect(m.y).toBeGreaterThanOrEqual(t.y + t.height - 1) // mic and send sit on the controls line under the field
+  expect(s.y).toBeGreaterThanOrEqual(t.y + t.height - 1)
   // The model picker is one button in the meta row under the field, in plain mode and Dev mode alike.
   const picker = page.locator('.composer-meta').getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
   await expect(picker).toBeVisible() // it mounts once the model list has loaded
