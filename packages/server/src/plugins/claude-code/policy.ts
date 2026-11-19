@@ -49,10 +49,17 @@ function secretDirOf(i: PolicyInput, abs: string, rl: string): string | undefine
 /** Under the folder that holds the users' homes (/Users) but not under this user's own: someone else's files. */
 const otherHome = (abs: string, rl: string): boolean => { const base = path.dirname(os.homedir()); return base !== path.sep && [abs, rl].some((p) => p.startsWith(base + path.sep) && !under(p, os.homedir()) && !p.startsWith(path.join(base, 'Shared') + path.sep) && p !== path.join(base, 'Shared')) }
 const secretBelow = (i: PolicyInput, abs: string, rl: string): boolean => secretRoots(i).some((d) => d !== abs && d !== rl && (d.startsWith(abs + path.sep) || d.startsWith(rl + path.sep) || abs === path.sep))
+/** The secret folder a path the owner picks as a project's home is, or is under (any spelling of the case), or undefined. Used by Turn into project. */
+export function secretDest(dataRoot: string | undefined, abs: string): string | undefined {
+  const rl = real(abs), lo = (x: string): string => x.toLowerCase()
+  const hit = secretRoots({ dataRoot } as PolicyInput).find((d) => [abs, rl].some((x) => under(lo(x), lo(d))))
+  return hit ? path.basename(hit) : SECRET.test(abs) || SECRET.test(rl) ? path.basename(abs) : undefined
+}
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
-export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string): boolean => {
-  const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
+export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string, own?: string): boolean => {
+  const raw = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
+  const t = own ? raw.split(own).join('') : raw // a scratch session's own folder sits inside the data root: naming it is not naming owner data
   // A session with a private HOME (Cursor): that folder holds its hook config and startup files, so naming it, `~` or $HOME is owner data too.
   return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))
 }

@@ -2494,6 +2494,8 @@ export interface CodeSession {
   discardedAt?: number
   /** The repo's 'edits' mode was on when the task started in its own worktree. */
   editsAuto?: true
+  /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
+  scratch?: true
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
@@ -2635,4 +2637,5 @@ export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rem
 export * from './settings-registry.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './codeScratch.js'
 export * from './cursor.js'

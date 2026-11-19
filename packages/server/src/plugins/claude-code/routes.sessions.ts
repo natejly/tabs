@@ -197,6 +197,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.delete('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
+    if (s.scratch) throw new HttpError(409, 'A scratch session holds a folder. Delete it with "Delete scratch folder" (the owner confirms).') // never leaves a folder behind, and a phone cannot remove one
     const rp = repoOf(ctx, s.repoId)
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)
