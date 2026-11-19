@@ -174,7 +174,7 @@ export const sidOf = async (s: Session, targetId: string): Promise<string> => {
   s.sids.set(targetId, r.sessionId)
   return r.sessionId
 }
-export interface TargetInfo { targetId: string; type: string; title?: string; url?: string; /** The owner's own tab, handed to this Bot (desktop main sets it). */ owner?: boolean }
+export interface TargetInfo { targetId: string; type: string; title?: string; url?: string; /** The owner's own tab, handed to this Bot (desktop main sets it). */ owner?: boolean; /** A Preview tab: a loopback dev server the owner approved (desktop main sets it). */ preview?: boolean }
 export const pages = async (s: Session): Promise<TargetInfo[]> => ((await s.cdp.send('Target.getTargets')) as { targetInfos?: TargetInfo[] }).targetInfos?.filter((t) => t.type === 'page') ?? []
 const keepingStore = new AsyncLocalStorage<true>()
 /** Inside keepingCurrent: nothing may move the Bot's active tab (tool.ts's tab_new checks this too). */

@@ -1,33 +1,16 @@
 // Preview allowlist, shared by main (webview guard) and the renderer. Electron-free: tests load it directly.
 // Only servers on this Mac: arbitrary internet URLs belong to a future browser tab.
-export const PREVIEW_REFUSAL = 'Preview only opens servers on this Mac (localhost, 127.0.0.1 or [::1]). Open other sites in your browser.'
+import { isPreviewOrigin, parsePreviewUrl, PREVIEW_REFUSAL, type PreviewUrl } from '@boathouse/protocol'
+export { isPreviewOrigin, parsePreviewUrl, PREVIEW_REFUSAL, type PreviewUrl }
 
-const HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
-
-/** http on a loopback host, any port, no credentials. Matched on the parsed hostname, so localhost.evil.com and 127.0.0.1.evil.com fail. */
-export function isPreviewOrigin(raw: string): boolean {
-  try {
-    const u = new URL(raw)
-    return u.protocol === 'http:' && HOSTS.has(u.hostname) && !u.username && !u.password
-  } catch { return false }
-}
+/**
+ * The partition of a preview a Bot opened: its own, never the owner's `preview-<id>` (a page the owner already has open there could take what the agent's page hands it over BroadcastChannel or shared storage and send it out).
+ * The colon cannot occur in an owner partition (always `preview-` plus [A-Za-z0-9_-]) and the prefix is not `preview-`, so no Bot id makes the two names meet. In memory (no `persist:`).
+ */
+export const agentPartition = (agentId: string): string => `agentpreview:${agentId}`
 
 /** about:blank is what a webview shows before its first load. */
 export const isPreviewNav = (raw: string): boolean => raw === 'about:blank' || isPreviewOrigin(raw)
-
-export type PreviewUrl = { ok: true; url: string } | { ok: false; reason: string }
-
-/** Typed or reported text to a previewable URL. Bare `localhost:3000`, `:3000` and `3000` get http://; 0.0.0.0 (what dev servers print) becomes 127.0.0.1. */
-export function parsePreviewUrl(input: string): PreviewUrl {
-  let s = input.trim()
-  if (/^:?\d{2,5}$/.test(s)) s = `http://localhost:${s.replace(':', '')}`
-  else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?([/?#]|$)/i.test(s)) s = `http://${s}`
-  try {
-    const u = new URL(s)
-    if (u.hostname === '0.0.0.0') u.hostname = '127.0.0.1'
-    return isPreviewOrigin(u.href) ? { ok: true, url: u.href } : { ok: false, reason: PREVIEW_REFUSAL }
-  } catch { return { ok: false, reason: PREVIEW_REFUSAL } }
-}
 
 // The lookahead stops at localhost.evil.com, localhost:3000x and a port that is really something longer.
 const FIND = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?![\w@-]|\.[\w-]|:\d)(?:\/[^\s<>"'`)\]]*)?/gi
