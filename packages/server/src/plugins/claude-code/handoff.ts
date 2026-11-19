@@ -284,6 +284,7 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
   const src = need(ctx, srcId)
   assertMay(src, by)
   if (src.discardedAt) throw new HttpError(409, `"${src.title}" was discarded.`)
+  if (src.scratch) throw new HttpError(409, 'A scratch session has no project, so there is no worktree to fork from. Continue it on another engine instead.')
   const repo = repoOf(ctx, src.repoId)
   if (!repo) throw new HttpError(404, `No such repo "${src.repoId}"`)
   if (!fs.existsSync(src.cwd)) throw new HttpError(409, 'The working folder is gone, so there is nothing to fork from.')
