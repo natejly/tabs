@@ -20,6 +20,8 @@ type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
   'PUT /api/acp/agents': 'owner',
+  'POST /api/claude-code/sessions/:id/plan': 'owner',
+  'POST /api/claude-code/sessions/:id/question': 'owner',
   'POST /api/claude-code/sessions/:id/git/commit': 'owner',
   'POST /api/claude-code/sessions/:id/git/message': 'owner',
   'POST /api/claude-code/sessions/:id/git/pr': 'owner',
