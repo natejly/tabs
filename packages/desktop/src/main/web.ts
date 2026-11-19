@@ -181,7 +181,9 @@ export async function webPick(guestId: number, x: number, y: number, commit: boo
   if (!wc) return { ok: false }
   const zoom = Math.min(5, Math.max(0.25, wc.getZoomFactor() || 1))
   try {
-    const raw = await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: pickJs(x / zoom, y / zoom, commit) }])
+    // A page in a busy loop never answers: give up after 2 s (the overlay then asks again on the next move).
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: pickJs(x / zoom, y / zoom, commit) }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer))
     if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); return element ? { ok: true, zoom, element } : { ok: false } }
     const hover = boundHover(raw)
     return hover ? { ok: true, zoom, hover } : { ok: false }
