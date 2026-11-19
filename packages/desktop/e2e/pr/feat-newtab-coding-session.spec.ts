@@ -1,0 +1,238 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Page } from '@playwright/test'
+import { expect, test } from '../fixtures'
+
+// ⌘T > Coding session: pick project, engine, model and mode, type, Enter: the New tab becomes the coding tab with the first message. Fake provider (no real claude, codex or model); engines are listed from a
+// stub of GET /api/claude-code/engines (the unit tests cover the real readiness), the start itself is the real owner-only POST against the throwaway server and temp git repos.
+test.use({ keys: false })
+const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/newtab-code'
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
+const mkRepo = (name: string) => {
+  const d = join(mkdtempSync(join(tmpdir(), 'cc-ntc-')), name); mkdirSync(d)
+  for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '-q', '--allow-empty', '-m', 'init']]) execFileSync('git', a, { cwd: d })
+  return d
+}
+const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
+}
+const ENGINES: any[] = [
+  { id: 'claude-code', label: 'Claude Code', ready: true, decides: false, models: [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }] },
+  { id: 'codex', label: 'Codex', ready: true, decides: false, models: [{ id: 'gpt-5-codex', label: 'GPT-5 Codex', isDefault: true }, { id: 'gpt-5-mini', label: 'GPT-5 Mini' }] },
+  { id: 'cursor', label: 'Cursor', ready: false, hint: 'Sign in to Cursor in Settings.', preview: true, decides: true, models: [] },
+  { id: 'opencode', label: 'OpenCode', ready: false, hint: 'OpenCode is not installed.', decides: false, models: [] },
+]
+const stubEngines = (page: Page, engines: unknown[]) => page.addInitScript((list) => {
+  const orig = window.fetch.bind(window)
+  ;(window as any).__starts = []
+  window.fetch = async (input: any, init?: any) => {
+    const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
+    if (u.pathname === '/api/claude-code/start-engines') return new Response(JSON.stringify({ engines: list }), { status: 200, headers: { 'content-type': 'application/json' } })
+    if (u.pathname === '/api/claude-code/sessions' && init?.method === 'POST') (window as any).__starts.push(JSON.parse(String(init.body)))
+    return orig(input, init)
+  }
+}, engines)
+
+test('Coding session on the New tab: choose project, engine, model, mode, Enter starts it and the New tab becomes the coding tab; choices are remembered', async ({ page, env, theme, size }) => {
+  test.setTimeout(180_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
+  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${n}-${tag}.png` })
+  const alpha = mkRepo('alpha-app'), beta = mkRepo('beta-api')
+  const ids: Record<string, string> = {}
+  for (const [n, p] of [['alpha-app', alpha], ['beta-api', beta]] as const) ids[n] = (await call(env, 'POST', '/api/claude-code/repos', { path: p })).repoId
+  await page.evaluate(() => localStorage.removeItem('boathouse.newtab.coding'))
+  await stubEngines(page, ENGINES)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+
+  await page.keyboard.press(`${MOD}+t`)
+  const newtab = page.getByTestId('newtab')
+  await expect(newtab).toBeVisible()
+  await newtab.getByRole('radio', { name: 'Coding session' }).click()
+  const ncs = page.getByTestId('ncs')
+  await expect(ncs).toBeVisible()
+  await expect(newtab.getByTestId('omnibox')).toHaveCount(0) // the box is the composer now
+  await expect(ncs.getByRole('textbox', { name: 'Coding request' })).toBeFocused()
+  await shot('1-composer')
+
+  // engine + model picker (the chat composer's card): the rail lists engines, only ready ones can be picked
+  const chip = ncs.getByRole('button', { name: /^Engine and model/ })
+  await chip.click()
+  const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
+  await expect(card.getByRole('button', { name: 'Cursor, set up in Settings' })).toHaveAttribute('data-ready', 'false')
+  await expect(card.getByRole('button', { name: 'OpenCode, set up in Settings' })).toHaveAttribute('data-ready', 'false')
+  await shot('2-engines')
+  await card.getByRole('button', { name: 'Codex', exact: true }).click()
+  await expect(card.getByRole('option', { name: 'GPT-5 Mini' })).toBeVisible() // the model list follows the rail
+  await card.getByRole('button', { name: 'Claude Code', exact: true }).click()
+  await card.getByRole('option', { name: 'Sonnet' }).click()
+  await expect(chip).toContainText('Sonnet')
+
+  // project is a searchable select, never free text, with an add item
+  const project = ncs.getByRole('combobox', { name: 'Project', exact: true })
+  await project.click()
+  await expect(page.getByRole('option', { name: 'Add a repo…' })).toBeVisible()
+  await project.fill('beta')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.getByRole('option', { name: 'beta-api' }).click()
+  await expect(project).toHaveValue('beta-api')
+  await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
+  await page.getByRole('menuitemcheckbox', { name: /Auto \(review/ }).click()
+  await expect(ncs.getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
+  await expect(ncs.getByRole('button', { name: 'With: nobody' })).toBeVisible() // owner-only unless a Bot is picked
+  await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible()
+  await shot('3-chosen')
+
+  // Shift+Enter is a newline; Enter starts
+  const box = ncs.getByRole('textbox', { name: 'Coding request' })
+  await box.fill('Add a /health route')
+  await box.press('Shift+Enter'); await box.type('and a test for it')
+  await expect(box).toHaveValue('Add a /health route\nand a test for it')
+  await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(0)
+  await box.press('Enter')
+
+  const tab = page.locator('.stage-item[data-kind="code"]')
+  await expect(tab).toHaveCount(1)
+  await expect(page.locator('.stage-item[data-kind="newtab"]')).toHaveCount(0) // the New tab became the coding tab
+  const session = page.getByTestId('code-session')
+  await expect(session.locator('.ct-owner .ct-bubble')).toContainText('Add a /health route')
+  await shot('4-started')
+  // co-input: the owner drives their own session at once: no Take over, and a message goes straight in
+  await expect(session.getByRole('button', { name: 'Take over' })).toHaveCount(0)
+  await expect(session.getByRole('button', { name: /^Permission: Auto/ })).toBeVisible() // the tab's chip is about this session's picked mode, not the home Bot's
+  const reply = session.locator('.ct-composer textarea')
+  await expect(reply).toBeEnabled()
+  await reply.fill('also cover the 404 case'); await reply.press('Enter')
+  await expect(session.locator('.ct-owner .ct-bubble').filter({ hasText: 'also cover the 404 case' })).toBeVisible()
+  const sent = await page.evaluate(() => (window as any).__starts)
+  expect(sent).toEqual([{ repoId: ids['beta-api'], engine: 'claude-code', model: 'sonnet', mode: 'review', workspace: 'new', prompt: 'Add a /health route\nand a test for it' }])
+  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title.startsWith('Add a /health route'))
+  expect(made.source).toBe('user'); expect(made.origin).toBe('user'); expect(made.parent.agentId).toBe('owner')
+  expect(made.cwd).not.toBe(beta) // its own worktree
+
+  // remembered: project, engine, model and mode come back on the next one
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  await expect(page.getByTestId('ncs').getByRole('combobox', { name: 'Project', exact: true })).toHaveValue('beta-api')
+  await expect(page.getByTestId('ncs').getByRole('button', { name: /^Engine and model/ })).toContainText('Sonnet')
+  await expect(page.getByTestId('ncs').getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
+  await page.keyboard.press('Escape') // back to Search
+  await expect(page.getByTestId('newtab').getByTestId('omnibox')).toBeVisible()
+  for (const s of await call(env, 'GET', '/api/claude-code/sessions')) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
+})
+
+test('Coding session with no engine set up says where to set one up', async ({ page, theme, size }) => {
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
+  await stubEngines(page, ENGINES.map((e) => ({ ...e, ready: false, models: [], hint: 'Not set up' })))
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  const empty = page.getByTestId('ncs-empty')
+  await expect(empty).toContainText('Set up Claude Code or Codex in Settings → Models')
+  await expect(page.getByTestId('ncs')).toHaveCount(0)
+  await page.screenshot({ path: `${SHOTS}/5-empty-${tag}.png` })
+  await empty.getByRole('button', { name: 'Open Settings' }).click()
+  await expect(page.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('an owner-started session that finishes raises the Finished toast (#1082) while another tab is in front', async ({ page, env, theme, size }) => {
+  test.setTimeout(180_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
+  const repo = mkRepo('toast-app')
+  await call(env, 'POST', '/api/claude-code/repos', { path: repo })
+  for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined) // nothing from an earlier test is still running
+  await page.evaluate(() => localStorage.removeItem('boathouse.newtab.coding'))
+  await stubEngines(page, ENGINES)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  // Looking at the window, not at the session: pinned like feat-code-notify-keys so the run does not depend on real focus
+  await page.evaluate(() => { (Document.prototype as unknown as { hasFocus(): boolean }).hasFocus = () => true })
+  await env.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!; (w as unknown as { isFocused(): boolean }).isFocused = () => true })
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
+  await box.fill('Finish me quickly'); await box.press('Enter')
+  await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
+  const made = async () => (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Finish me quickly')
+  await expect.poll(async () => !!(await made()), { timeout: 20_000 }).toBe(true)
+  // another tab in front, so this one is in the background
+  await page.keyboard.press(`${MOD}+t`)
+  await expect(page.getByTestId('newtab')).toBeVisible()
+  const s = await made()
+  const done = page.locator('[data-sileo-toast]').filter({ hasText: 'Finished: Finish me quickly' })
+  // the finish is the server's to announce 1.5 s after a turn ends: nudge the session to finish again if the first one went by unannounced
+  for (let i = 0; i < 3 && !(await done.isVisible().catch(() => false)); i++) {
+    await call(env, 'POST', `/api/claude-code/sessions/${s.id}/steer`, { text: 'just finish', priority: 'now' }).catch(() => call(env, 'POST', `/api/claude-code/sessions/${s.id}/resume`, { prompt: 'just finish' }).catch(() => undefined))
+    await done.waitFor({ timeout: 14_000 }).catch(() => undefined)
+  }
+  await expect(done).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/6-finished-toast-${tag}.png` })
+  for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
+})
+
+test('an engine that decides shows why, warns on the current checkout, and the composer says where approvals go', async ({ page, theme, size }) => {
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
+  await stubEngines(page, ENGINES.map((e) => (e.id === 'cursor' ? { ...e, ready: true, models: [{ id: 'm', label: 'Composer', isDefault: true }] } : e)))
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  const ncs = page.getByTestId('ncs')
+  await ncs.getByRole('button', { name: /^Engine and model/ }).click()
+  const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
+  await card.getByRole('button', { name: 'Cursor', exact: true }).click()
+  await card.getByRole('option', { name: 'Composer' }).click()
+  await expect(ncs.getByTestId('ncs-decides')).toBeVisible()
+  await expect(ncs.getByRole('button', { name: /^Mode:/ })).toHaveCount(0) // no mode to promise
+  await expect(ncs.getByTestId('ncs-warn')).toHaveCount(0) // a new worktree: no warning
+  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click()
+  await expect(ncs.getByTestId('ncs-warn')).toContainText("decides what it asks")
+  await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
+  await expect(ncs).not.toContainText('Approvals follow the mode you picked') // no mode was picked for an agent that decides
+  await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
+  await ncs.getByRole('button', { name: /^Engine and model/ }).click()
+  await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: 'Claude Code', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('option', { name: 'Sonnet' }).click()
+  await expect(ncs).toContainText("Approvals follow the mode you picked; cards appear in") // a Claude Code session has one
+})
+
+test('Scratch in the project select starts a scratch session (no repo), with the picked mode', async ({ page, env, theme, size }) => {
+  test.setTimeout(120_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
+  // scratch folders go to a temp root, never the owner's ~/boathouse-scratch
+  const root = join(realpathSync(mkdtempSync(join(tmpdir(), 'cc-ntc-scratch-'))), 'scratch')
+  await call(env, 'PUT', '/api/claude-code/config', { ...(await call(env, 'GET', '/api/claude-code/config')), scratchRoot: root })
+  await page.evaluate(() => localStorage.removeItem('boathouse.newtab.coding'))
+  await stubEngines(page, ENGINES)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  const ncs = page.getByTestId('ncs')
+  const project = ncs.getByRole('combobox', { name: 'Project', exact: true })
+  await project.click()
+  await page.getByRole('option', { name: 'Scratch (no project)' }).click()
+  await expect(ncs.getByRole('button', { name: /^Workspace:/ })).toHaveCount(0) // a scratch folder is its own workspace
+  await page.screenshot({ path: `${SHOTS}/8-scratch-${tag}.png` })
+  const box = ncs.getByRole('textbox', { name: 'Coding request' })
+  await box.fill('Try out a small idea'); await box.press('Enter')
+  await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
+  const sent = await page.evaluate(() => (window as any).__starts)
+  expect(sent[0]).toMatchObject({ repoId: 'scratch', scratch: true, engine: 'claude-code' })
+  expect(sent[0].workspace).toBeUndefined()
+  const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Try out a small idea')
+  expect(made.scratch).toBe(true); expect(made.origin).toBe('user')
+  await expect(page.getByTestId('code-session').locator('.ct-owner .ct-bubble')).toHaveCount(1)
+  for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
+})

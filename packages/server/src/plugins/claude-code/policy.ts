@@ -775,6 +775,7 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
   }
   const i = policyInput(ctx, rec, h.tool_name, toolInput), c = classify(i)
   if (c.r === 'deny') return pre('deny', `Boathouse blocked this: ${c.why}`)
+  if (rec.tainted && h.tool_name === 'Bash') return pre('ask', 'This session ran on untrusted input, so every shell command asks.') // repo or global allow rules must not skip the card
   if (c.r === 'ask' || dangerous(h.tool_name, toolInput)) return pre('ask', c.why)
 }
 

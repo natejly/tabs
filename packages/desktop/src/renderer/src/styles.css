@@ -2007,6 +2007,13 @@ button.bchip { cursor: pointer; }
 /* ===== Claude Code (pill, session page, diff, activity) ===== */
 .code-page { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); height: 100%; min-height: 0; min-width: 0; }
 .code-group { margin: 0; font-size: var(--fs-2); font-weight: 600; }
+.oa-snippet { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); min-width: 0; }
+.oa-snippet pre { margin: 0; width: 100%; box-sizing: border-box; padding: var(--s-2) var(--s-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--fs-1); white-space: pre-wrap; word-break: break-all; user-select: text; }
+.oa-activity { list-style: none; margin: var(--s-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-1); max-height: 220px; overflow: auto; }
+.oa-activity li.bad { color: var(--text-2); }
+.oa-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 240px); align-items: center; gap: var(--s-3); text-align: left; }
+.oa-field > :last-child { width: 100%; }
+.oa-repos { padding-left: var(--s-3); }
 .code-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); }
 .code-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); background: var(--surface); border-radius: var(--radius-md); min-width: 0; }
 .code-row.col { flex-direction: column; align-items: stretch; }
