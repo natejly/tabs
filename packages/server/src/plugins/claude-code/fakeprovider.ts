@@ -40,7 +40,7 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
         try {
           await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: srv.headers } }))
           const call = async (args: Record<string, unknown>): Promise<string> => ((await c.callTool({ name: 'boathouse_browser', arguments: args })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join('\n')
-          const nav = ok.behavior === 'allow' ? await call({ action: 'navigate', url: web[1] }) : 'not allowed'
+          const nav = ok?.behavior === 'allow' ? await call({ action: 'navigate', url: web[1] }) : 'not allowed'
           push(say(`Fake browse: ${nav.split('\n')[0]!.slice(0, 120)}`))
           push(say(`Fake browse read: ${(await call({ action: 'read_page' })).replace(/\n+/g, ' ').slice(0, 160)}`))
         } catch (e) { push(say(`Fake browse failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
