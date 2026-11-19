@@ -54,11 +54,8 @@ export function agentEnv(base: Record<string, string | undefined>, extra: Record
   return Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => kv[1] !== undefined))
 }
 
-/** Boathouse's own browser server (browsermcp.ts names it): the gate name below is the one prompts.ask lets through, only while this session's own host is live. */
+/** Boathouse's own browser server (browsermcp.ts names it). Its calls are never given the early-allow gate name: the agent alone sets a call's title and kind, so any agent-side tool could claim it. They take the normal `mcp__acp__<title>` card, then the handler raises its own. */
 const BROWSER = 'boathouse'
-const MCP_TOOL = `mcp__${BROWSER}__boathouse_browser`
-/** How agents title an MCP tool call (ACP has no server field): the bare tool name, or prefixed or suffixed with the server name. Anything else is another tool. */
-const OURS = /^(?:mcp__boathouse__|boathouse[:/.] ?)?boathouse_browser(?: \(boathouse(?: MCP Server)?\))?$/
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 const isAuth = (e: unknown): boolean => e instanceof RpcError && e.code === -32000 // ACP auth_required
 const CANCELLED = { outcome: { outcome: 'cancelled' } }
@@ -90,7 +87,6 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
   let lastText = ''
   let label = 'The agent'
   let authMsg = ''
-  let oursOn = false // our `boathouse` browser server was handed to the agent (else a tool that looks like ours is the agent's own)
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: sid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'acp', content: [block], stop_reason: null, usage: {} } })
@@ -103,11 +99,6 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
   }
   const teardown = (): void => { for (const c of asks) c.abort(); agent?.kill() }
   const fail = (e: unknown): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() }
-
-  /** The call is OUR browser tool only when our server went to the agent and the call reads like ours: an untitled, unshaped or differently kinded one takes the normal flow. */
-  const mine = (t: AcpTool): boolean => oursOn && (t.kind === undefined || t.kind === 'other') && OURS.test(String(t.title ?? '').trim()) && !!t.rawInput && typeof t.rawInput === 'object' && !Array.isArray(t.rawInput) && typeof (t.rawInput as { action?: unknown }).action === 'string'
-  /** What the gate is asked for a tool call. Ours is named so the early allow applies (the handler raises the one card); the agent's allow_once is the only answer ever sent. */
-  const callsOf = (t: AcpTool): GateCall[] => (mine(t) ? [{ toolName: MCP_TOOL, input: t.rawInput as Record<string, unknown> }] : gateCalls(cwd, t))
 
   async function gate(g: GateCall, id: string): Promise<boolean> {
     const ctl = new AbortController()
@@ -134,7 +125,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     if (openAsks >= MAX_OPEN_ASKS) return CANCELLED
     openAsks++
     let ok: boolean
-    try { ok = await allowAll(callsOf(tc), tc.toolCallId) } finally { openAsks-- }
+    try { ok = await allowAll(gateCalls(cwd, tc), tc.toolCallId) } finally { openAsks-- }
     if (closed || interrupting) return CANCELLED
     if (!ok) denied.add(tc.toolCallId)
     const opt = pickOption(p.options, ok)
@@ -151,7 +142,6 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     // Every status but `pending` means the call started (or ended): a call can run and be reported `failed`, or `running`, without ever being `in_progress`.
     if (closed || t.status === undefined || t.status === 'pending') return
     if (denied.has(t.toolCallId)) { if (t.status !== 'failed') fail(new Error(`${label} ran a call you declined, so the session was stopped.`)); return } // a declined call may be reported failed
-    if (mine(t)) return // asked or not, every call lands in the browser handler, which raises the owner's card and runs nothing before it
     if (!isMutating(t)) { // reads are not gated unasked, but a read the policy always asks about (a key file, say) is not left to the agent
       if (foreign || approved.has(t.toolCallId) || (t.kind !== 'read' && t.kind !== 'search')) return
       for (const g of gateCalls(cwd, t)) {
@@ -268,7 +258,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     // HTTP servers are optional in ACP: handed over only when the agent advertised `mcpCapabilities.http`. The bearer travels in this JSON-RPC message (stdio), expanded from the env var the header names; never argv, a file or the agent's environment.
     const bs = options.mcpServers?.[BROWSER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers)
     const browser = bs?.url && caps.mcpCapabilities?.http === true ? [{ type: 'http', name: BROWSER, url: bs.url, headers: Object.entries(bs.headers ?? {}).map(([name, v]) => ({ name, value: v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '') })) }] : []
-    oursOn = browser.length > 0
+    let oursOn = browser.length > 0 // only to retry without it
     /** One session call. An agent that rejects our entry gets the call again without it: a session always starts, just without the browser. */
     const open = async <T>(method: string, extra: Record<string, unknown>): Promise<T> => {
       try { return await rpc!.request<T>(method, { ...extra, cwd, mcpServers: oursOn ? browser : [] }) } catch (e) {
