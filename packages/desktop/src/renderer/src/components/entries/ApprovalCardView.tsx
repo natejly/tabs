@@ -50,15 +50,16 @@ function ApprovalDetails({ children, startOpen = false }: { children: ReactNode;
   )
 }
 
-/** Where the gate cut a long command (util.ts `cap`): the card says so on its face. */
-const CUT_MARK = /\.\.\.\[\d+ chars truncated\]\.\.\./
+const TAIL = 200
 
-function Preview({ view, open = false }: { view: NonNullable<ReturnType<typeof previewOf>>; open?: boolean }) {
+/** `cut`: the server cut this text (the entry's structured `detailCut`, never a marker inside the text itself). The card says so, and shows the end of it beside the start. */
+function Preview({ view, open = false, cut = false }: { view: NonNullable<ReturnType<typeof previewOf>>; open?: boolean; cut?: boolean }) {
   const [all, setAll] = useState(open)
   return (
     <div className="approval-preview">
       <pre className={`approval-preview-text${view.mono ? ' mono' : ''}${view.long && !all ? ' clamp' : ''}`} aria-label={view.label}>{view.text}</pre>
-      {CUT_MARK.test(view.text) && <p className="approval-cut" role="note">Cut: the middle of this command is not shown. Deny it unless you recognize all of it.</p>}
+      {cut && !open && <pre className="approval-preview-text mono approval-tail" aria-label={`End of ${view.label.toLowerCase()}`}>…{view.text.slice(-TAIL)}</pre>}
+      {cut && <p className="approval-cut" role="note">Cut: the middle of {/^command$/i.test(view.label) ? 'this command' : 'this text'} is not shown. Deny it unless you recognize all of it.</p>}
       {view.long && <button type="button" className="approval-preview-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>{all ? 'Show less' : 'Show all'}</button>}
     </div>
   )
@@ -350,7 +351,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       {compact ? (
         <>
           {oneLine && !repeatsTitle(oneLine, title) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
-          {preview && <Preview view={preview} open={fullPreview} />}
+          {preview && <Preview view={preview} open={fullPreview} cut={approval.detailCut === true} />}
           {showDetails && (
             <ApprovalDetails startOpen={detailsOpen}>
               {approval.intent && <div className="approval-intent">{approval.intent}</div>}

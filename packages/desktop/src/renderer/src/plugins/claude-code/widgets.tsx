@@ -62,7 +62,7 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
       <Row><Meta>{m.where}</Meta></Row>
       {m.editsLine && <Row><Meta>{m.editsLine}</Meta></Row>}
       {m.clock && <Status since={d.startedAt} step={m.step} />}
-      {m.wait && <div className="cc-wait"><strong>{m.wait.title}</strong>{m.wait.detail && <span className="cc-detail">{m.wait.detail}</span>}</div>}
+      {m.wait && <div className="cc-wait"><strong>{m.wait.title}</strong>{m.wait.detail && <span className="cc-detail">{m.wait.detail}</span>}{m.wait.note && <span className="cc-note" role="note">{m.wait.note}</span>}</div>}
       {m.error && <div className="cc-error" role="alert">{m.error}</div>}
       {m.facts && <div className="cc-facts"><span className="cc-label">Measured</span> {m.facts}</div>}
       {m.pr && (
