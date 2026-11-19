@@ -5,7 +5,7 @@ import { useApp } from '../../../context'
 import { modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { askConfirm, Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { composerActions } from './index'
-import { enforcesAsk, type ControlView } from './model'
+import { enforcesAsk } from './model'
 
 /** Permission chip: the owning Bot's own three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. */
 function PermissionChip({ s }: { s: CodeSession }) {
@@ -32,17 +32,16 @@ function PermissionChip({ s }: { s: CodeSession }) {
   )
 }
 
-/** Send or steer. The Bot holding control swaps the box for Take over. Enter sends (queues while a turn runs), ⌘Enter steers. */
-export function CodeComposer({ s, ctl, queued, onSend, busy, readOnly }: {
-  s: CodeSession; ctl: ControlView; queued: number; /** The server cannot take messages from here: nothing to type into. */ readOnly?: boolean
+/** Send or steer, any time: the starting Bot may be sending too. Enter sends (queues while a turn runs), ⌘Enter steers. */
+export function CodeComposer({ s, queued, onSend, busy }: {
+  s: CodeSession; queued: number
   onSend(text: string, steer: boolean): Promise<boolean>; busy: boolean
 }) {
   const [text, setText] = useState('')
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
-  const mine = ctl.mine && !readOnly
   const go = async (steer: boolean) => {
     const t = text.trim()
-    if (!t || !mine || busy) return
+    if (!t || busy) return
     if (await onSend(t, steer)) setText('')
   }
   const ctx = { session: s }
@@ -50,8 +49,8 @@ export function CodeComposer({ s, ctl, queued, onSend, busy, readOnly }: {
   return (
     <div className="ct-composer" data-testid="ct-composer">
       <textarea
-        aria-label="Message to the session" rows={2} value={text} disabled={!mine} maxLength={4000}
-        placeholder={mine ? (running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session') : readOnly ? 'Read-only: this server cannot take messages from here yet.' : `${ctl.label}. Take over to message it.`}
+        aria-label="Message to the session" rows={2} value={text} maxLength={4000}
+        placeholder={running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session'}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(e.metaKey || e.ctrlKey) } }}
       />
@@ -60,13 +59,9 @@ export function CodeComposer({ s, ctl, queued, onSend, busy, readOnly }: {
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
-        {mine && (
-          <>
-            {running && <Button size="sm" disabled={!text.trim() || busy} onClick={() => void go(true)}>Steer</Button>}
-            {running ? <Button size="sm" variant="primary" disabled={!text.trim() || busy} onClick={() => void go(false)}>Queue</Button>
-              : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={!text.trim() || busy} onClick={() => void go(false)} />}
-          </>
-        )}
+        {running && <Button size="sm" disabled={!text.trim() || busy} onClick={() => void go(true)}>Steer</Button>}
+        {running ? <Button size="sm" variant="primary" disabled={!text.trim() || busy} onClick={() => void go(false)}>Queue</Button>
+          : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={!text.trim() || busy} onClick={() => void go(false)} />}
       </div>
     </div>
   )

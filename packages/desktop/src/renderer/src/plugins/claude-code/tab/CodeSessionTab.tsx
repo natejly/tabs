@@ -17,10 +17,11 @@ import { usd } from '../text'
 import { tabApi } from './api'
 import { CodeComposer } from './Composer'
 import './GitActions'
+import { Participants } from './Participants'
 import { headerActions, secondaryViews } from './index'
 import { codeKey, stepSession, type CodeKey } from './keys'
 import { ShortcutsHelp } from './Shortcuts'
-import { approvalView, controlView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, routeMissing, todosOf } from './model'
+import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, todosOf } from './model'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
@@ -62,7 +63,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const id = tab.ref
   const { agents, openHref, selectedId, offline, devMode } = useApp()
   const [gone, setGone] = useState(false)
-  // Live updates come from the event stream (`codecontrol`, coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
+  // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
   const root = useRef<HTMLDivElement>(null)
@@ -96,7 +97,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [hide, setHide] = useState(false)
-  const [noControl, setNoControl] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
@@ -153,22 +153,17 @@ export function CodeSessionTab({ tab }: TabViewProps) {
 
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
-  const ctl = controlView(s, botName)
   const todos = todosOf(events)
   const phase = phaseOf(s)
   const chip = phaseChip(phase, s.step, s.state)
   const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
-  const act = async (fn: () => Promise<unknown>, fail: string) => {
+  const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr(null)
-    try { await fn(); setNoControl(false); return true } catch (e) {
-      if (routeMissing(e)) { setErr(fail); setNoControl(true) } else setErr(errText(e))
-      return false
-    } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth about who drives, also after a refusal; the views beside the tab re-read too
+    try { await fn(); return true } catch (e) { setErr(errText(e)); return false } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth, also after a refusal; the views beside the tab re-read too
   }
-  const toggle = () => void act(() => (ctl.action === 'take' ? tabApi.take(id) : tabApi.give(id, ctl.giveTo)), "This server can't hand control over yet, so the tab is read-only.")
-  const send = (text: string, steer: boolean) => act(async () => { const r = await tabApi.send(id, text, steer); if (r.queued) setQueued((q) => q + 1) }, "This server can't take messages from here yet, so the tab is read-only.")
-  const stop = () => void act(() => codeApi.stop(id), 'Stop is not available.')
+  const send = (text: string, steer: boolean) => act(async () => { const r = await tabApi.send(id, text, steer); if (r.queued) setQueued((q) => q + 1) })
+  const stop = () => void act(() => codeApi.stop(id))
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && (!x.devOnly || devMode)) // Terminal is Dev mode only
   keyAct.current = (k) => {
     if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
@@ -184,7 +179,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
   const header = headerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
-    <div className="ct" ref={root} data-testid="code-session" data-holder={ctl.mine ? 'owner' : 'bot'} data-phase={phase}>
+    <div className="ct" ref={root} data-testid="code-session" data-phase={phase}>
       <header className="ct-head">
         <div className="ct-row">
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
@@ -201,10 +196,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
         </div>
         <div className="ct-row ct-ctl">
-          <span className="ct-row ct-control" data-testid="ct-control">
-            <span className={`ct-driver${ctl.mine ? ' me' : ''}`}>{ctl.label}</span>
-            <Button size="sm" variant={ctl.mine ? 'secondary' : 'primary'} disabled={busy} onClick={toggle}>{ctl.actionLabel}</Button>
-          </span>
+          <Participants s={s} agents={agents} busy={busy} onAdd={(b) => void act(() => tabApi.addBot(id, b))} onRemove={(b) => void act(() => tabApi.removeBot(id, b))} />
           <span className="ct-actions">
             {secondaryViews.filter((v) => !v.devOnly || devMode).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
             {header.map((a) => a.Component ? <a.Component key={a.id} {...ctx} /> : <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
@@ -216,7 +208,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       </header>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {noControl && <Banner kind="info">Read-only: this server can't change who drives yet.</Banner>}
       {needsYou(s) && w && (
         <div className="ct-needs" role="status" data-testid="ct-needs">
           <strong>Needs you</strong>
@@ -235,7 +226,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       )}
       <Todos todos={todos} />
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
-      <CodeComposer s={s} ctl={ctl} queued={queued} busy={busy} readOnly={noControl} onSend={send} />
+      <CodeComposer s={s} queued={queued} busy={busy} onSend={send} />
     </div>
   )
 }
