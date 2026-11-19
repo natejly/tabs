@@ -15,6 +15,7 @@ import { emit, on } from '../lib/bus'
 import { stageDispatch } from '../lib/stage'
 import { rememberActive } from '../lib/browserTabs'
 import { useHandedTabs } from '../lib/handedTabs'
+import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { Button, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
@@ -108,6 +109,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const gid = guestId()
   useEffect(() => { if (gid !== null) void window.desktop.botweb?.ownerTab(gid, tab.botId) }, [gid, tab.botId]) // which Bot's tab set this page is in: scopes what that Bot is told about the owner's tabs
   const driver = gid !== null ? agents.find((a) => a.id === handed.get(gid)) : undefined // the Bot driving this very tab, if any
+  const you = useOwnerDriving(gid) // the owner is using it: the Bot is paused (the tab stays the owner's to use while a Bot drives)
+  const handedRef = useRef(false)
+  handedRef.current = !!driver // a Bot's navigation of this tab must not pull keyboard focus into it
   const [sheet, setSheet] = useState(false) // the hand-over sheet
   const [pop, setPop] = useState(false) // the "Shared with" popover
   const [shared, setShared] = useState<ChromeWebShare[]>([])
@@ -184,7 +188,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
       ['did-start-loading', () => setLoading(true)],
       // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
-      ['did-stop-loading', () => { setLoading(false); sync(); if (focusedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
+      ['did-stop-loading', () => { setLoading(false); sync(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
@@ -306,7 +310,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver } : {})}
+      <WebToolbar url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
@@ -326,7 +330,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
-        {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(driver ? { inert: '' } : {}) })}
+        {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>
       {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} unmove={() => { const g = guestId(); if (g !== null) void window.desktop.botweb?.takeBackTab(g) }} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}

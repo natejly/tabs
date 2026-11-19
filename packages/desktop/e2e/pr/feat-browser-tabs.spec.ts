@@ -190,14 +190,6 @@ test('Bot tabs: face, locked tab with a Bot underline while it drives, one toolb
   await expect(page.getByText('its own logins', { exact: false }).first()).toBeHidden().catch(() => {}) // no chip left in the address bar
   await expect(page.locator('.bt-addr .bt-chip')).toHaveCount(0)
 
-  // Hover the page: "You're watching. Take over to click." Only then.
-  await expect(page.locator('.bw-hint')).toHaveCount(0)
-  const sb = (await page.locator('.bt-stage').boundingBox())!
-  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2)
-  await expect(page.locator('.bw-hint')).toContainText("You're watching. Take over to click.")
-  await page.mouse.move(sb.x + sb.width / 2, 10)
-  await expect(page.locator('.bw-hint')).toHaveCount(0)
-
   // Your own tabs stay fully usable while the Bot drives; the Bot's tab is the one locked.
   await tab(page, 'New page').first().locator('.bs-body').click()
   await expect(page.locator('.top-rail .bs-tab[data-kind="web"].on')).toBeVisible() // your page: its address is the active tab
