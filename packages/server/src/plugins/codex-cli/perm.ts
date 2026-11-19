@@ -10,8 +10,8 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const abs = (cwd: string, p: string): string => path.resolve(cwd, p)
 
 /**
- * What Codex's app-server can tell us about whether an approval would run the command OUTSIDE the file sandbox. The protocol has no flag for it and no in-sandbox
- * "approve": `accept` runs the command exactly as the model asked, and the model can ask for `sandbox_permissions: require_escalated`, with or without a reason
+ * What Codex's app-server can tell us about whether an approval would run the command OUTSIDE the `boathouse` permission profile (profile.ts). An accepted ordinary command stays inside it
+ * (verified live: `seatbelt`, denied folders and writes outside the session fail), but the protocol has no flag for the exception: `accept` runs the command exactly as the model asked, and the model can ask for `sandbox_permissions: require_escalated`, with or without a reason
  * (verified live, qa-live/BASELINE.md). The only field that can say so is the experimental `additionalPermissions`. So: a `reason` or non-empty `additionalPermissions` on the request, or a raw model tool call that names an escalation earlier in the same turn, is "asked";
  * a turn we saw no raw model calls for (a resumed thread cannot opt in to them) is "unverified", because it could be either.
  */

@@ -1,0 +1,29 @@
+import os from 'node:os'
+import path from 'node:path'
+import { envPaths } from '../../config.js'
+import { real } from '../claude-code/perms.js'
+import { HOME_SECRET_DIRS } from '../claude-code/policy.js'
+
+/**
+ * The thread's file rules, a named Codex permission profile (`permissions: PROFILE` on thread/start, resume and fork). The old `sandbox: workspace-write` is NOT used:
+ * Codex runs a command it asked about and Boathouse approved with no sandbox at all (verified live on 0.164: `$CODEX_SANDBOX` empty, writes anywhere), so everything the
+ * gate approves without the owner (allow lists, Skip, the quick check, rules) had full disk access. A profile stays in force for an approved command.
+ *  - read: the whole disk, except the deny list (`none`: not even readable). Write: the session folder and its private $TMPDIR; not /tmp, not anywhere else.
+ *  - network: no `network` table, so off, as `workspace-write` was (an approved command that needs the network is still asked as a WebFetch card).
+ * One thing the profile does not cover: a command the model asked to run with `require_escalated` still runs outside it once accepted (verified live). That is its own floor card (perm.ts).
+ */
+export const PROFILE = 'boathouse'
+
+/** Absolute and realpath'd, once each: the owner's secrets (the shared HOME_SECRET_DIRS), the data root and every .env Boathouse loads (a file, not its folder: the repo can live in that folder). */
+export function denyPaths(dataRoot: string, home = os.homedir()): string[] {
+  const all = [dataRoot, ...HOME_SECRET_DIRS.map((d) => path.join(home, d)), ...envPaths()].map((p) => path.resolve(p))
+  return [...new Set(all.flatMap((p) => [p, real(p)]))]
+}
+
+/** The thread `config` that defines and selects the profile. */
+export function profileConfig(dataRoot: string, home?: string): Record<string, unknown> {
+  return {
+    default_permissions: PROFILE,
+    permissions: { [PROFILE]: { filesystem: { ':root': 'read', ':project_roots': { '.': 'write' }, ':tmpdir': 'write', ...Object.fromEntries(denyPaths(dataRoot, home).map((p) => [p, 'none'])) } } },
+  }
+}
