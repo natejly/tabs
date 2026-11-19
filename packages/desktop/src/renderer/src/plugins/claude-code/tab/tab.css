@@ -12,8 +12,7 @@
 .ct-meta > * + *::before { content: '·'; margin-right: var(--s-2); color: var(--text-3); }
 .ct-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-full); font-size: var(--t-12); color: var(--text-2); background: var(--surface); min-width: 0; flex: none; white-space: nowrap; }
 .ct-ctl { flex-wrap: wrap; row-gap: var(--s-1); padding-top: var(--s-1); }
-.ct-driver { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-13); color: var(--text-2); }
-.ct-driver.me { color: var(--text); font-weight: 500; }
+.ct-shared { flex: 1 1 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); min-width: 0; font-size: var(--t-13); color: var(--text-2); }
 .ct-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
 .ct-actions > .btn, .ct-actions > .ui-btn { flex: none; }
 
@@ -78,6 +77,10 @@
 .ct-err { font-size: var(--t-12); }
 .ct-botsent { margin: 0; padding: 0 var(--s-1); font-size: var(--t-13); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .ct-botsent strong { font-weight: 500; color: var(--text); }
+
+/* Text that reached the TUI some way Boathouse did not send it: neutral, never an owner bubble. */
+.ct-typed { margin: 0; padding: 2px var(--s-1); font-size: var(--t-12); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, monospace); }
+.ct-typed-meta { margin-right: var(--s-2); color: var(--text-3); font-family: inherit; }
 
 /* Keyboard shortcuts popover */
 .ct-keys { min-width: 300px; max-width: min(420px, calc(100vw - 2 * var(--s-4))); }

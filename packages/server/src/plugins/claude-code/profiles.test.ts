@@ -173,13 +173,13 @@ t('a session under an account gets that account folder in its environment, recor
   const rec = sessions(x.ctx).get(a.id)!
   assert.deepEqual(rec.profile, { id: w.id, name: 'Work' })
   await stop(x.ctx, a.id)
-  await resume(x.ctx, a.id, 'again')
+  await resume(x.ctx, a.id, 'again', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.fakes.length === 2)
   assert.equal(x.fakes[1]!.options.env!.CLAUDE_CONFIG_DIR, profileDir(x.ctx, w)) // resume: the same account
   await stop(x.ctx, a.id)
   // the account is removed while the session is closed: a resume fails clearly, it never runs on another account
   removeProfile(x.ctx, w.id)
-  await resume(x.ctx, a.id, 'third').catch(() => undefined)
+  await resume(x.ctx, a.id, 'third', undefined, undefined, { from: 'owner' }).catch(() => undefined)
   const after = sessions(x.ctx).get(a.id)!
   assert.equal(x.fakes.length, 2)
   assert.match(after.error ?? '', /"Work" account was removed/)

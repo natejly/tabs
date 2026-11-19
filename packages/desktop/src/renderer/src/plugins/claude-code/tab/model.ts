@@ -1,4 +1,4 @@
-import { controlOf, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
+import { type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
 import { visible } from './clean'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
@@ -17,23 +17,6 @@ export function phaseOf(s: Pick<CodeSession, 'phase' | 'state' | 'live' | 'files
 
 /** Only the generic ACP engine cannot force an agent to ask (docs/t3-parity.md); the others enforce Ask first themselves. Mirrors the server's `enforcesAsk` capability. */
 export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'acp'
-
-export interface ControlView {
-  /** The owner holds control: they may send; the Bot reads only. */
-  mine: boolean
-  label: string
-  action: 'take' | 'give'
-  actionLabel: string
-  /** The Bot a Give hands back to (the one that started the session). */
-  giveTo: string
-}
-/** "Kite is driving" with Take over, or "You're driving" with Hand to Kite. */
-export function controlView(s: CodeSession, botName: (id: string) => string): ControlView {
-  const c = controlOf(s)
-  return c.holder === 'owner'
-    ? { mine: true, label: "You're driving", action: 'give', actionLabel: `Hand to ${botName(s.agentId)}`, giveTo: s.agentId }
-    : { mine: false, label: `${botName(c.botId ?? s.agentId)} is driving`, action: 'take', actionLabel: 'Take over', giveTo: s.agentId }
-}
 
 /** A session is needs-you when it waits on an approval, a question or a post-restart resume. */
 export const needsYou = (s: Pick<CodeSession, 'waiting' | 'state'>): boolean => s.state === 'waiting' && !!s.waiting
@@ -64,7 +47,8 @@ export type Row =
   | { kind: 'text'; seq: number; text: string }
   | ToolRow
   | PlanRow
-  | { kind: 'owner'; seq: number; text: string; queued: boolean }
+  | { kind: 'owner'; seq: number; text: string; queued: boolean; first?: boolean }
+  | { kind: 'typed'; seq: number; text: string }
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string }
   | { kind: 'note'; seq: number; text: string }
@@ -73,7 +57,7 @@ export type Row =
 const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
 
-/** Events to transcript rows: a tool result folds into its call; consecutive text events merge; status churn is dropped (the header says it). */
+/** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
 export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
   const rows: Row[] = []
   const byId = new Map<string, ToolRow>()
@@ -82,9 +66,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
-        const last = rows.at(-1)
-        if (last?.kind === 'text') last.text += e.text
-        else rows.push({ kind: 'text', seq: e.seq, text: e.text })
+        rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
       case 'tool_use': {
@@ -116,9 +98,10 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
       }
       case 'note': {
         // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
-        const m = /^(?:Owner|Bot|Relay)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
+        const m = /^(?:Owner|Bot|Relay|Terminal)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
         if (e.from === 'imported') rows.push({ kind: 'imported', seq: e.seq, text: e.text }) // a line from the native CLI's own history: shown as that, never as something the owner sent here
-        else if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1] })
+        else if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}) })
+        else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Boathouse did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}) })
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
@@ -190,12 +173,6 @@ export function approvalView(a: Approval): Approval {
   const summary = visible(a.summary)
   const presentation = a.presentation ?? { title: visible(a.title), summary, ...(command || derived ? { fields: [...(command ? [{ label: /(^|\.)Bash$/.test(a.toolName ?? '') ? 'Command' : 'Change', value: command }] : []), ...(derived ? [{ label: 'Details', value: derived }] : [])] } : {}) }
   return { ...a, title: visible(a.title), summary, ...(a.intent ? { intent: visible(a.intent) } : {}), detail: a.presentation ? a.detail : '', presentation } as Approval
-}
-
-/** The server has no such route (too old): 405/501, or a bare 404. A 404 that names something ("No such Bot", "No such session") is a real answer, shown as it is. */
-export function routeMissing(e: unknown): boolean {
-  const x = e as { status?: number; message?: string } | null
-  return x?.status === 405 || x?.status === 501 || (x?.status === 404 && /^(404 )?(not found|cannot (get|post).*)?$/i.test((x.message ?? '').trim()))
 }
 
 /** A run of consecutive tool rows, for the collapsible "Ran 3 commands, edited 2 files" header. */
