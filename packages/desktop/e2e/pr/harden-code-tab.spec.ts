@@ -21,6 +21,8 @@ test('code tab: a hung pty socket falls back to polling once per page, and closi
       if (u.pathname === '/api/coding/terminals') return json([{ id: 's-live', agentId, cli: 'Claude Code', title: 'refactor', startedAt: 1, live: true, interactive: true }])
       if (u.pathname.endsWith('/s-live/term')) return term(u)
       if (u.pathname.endsWith('/events')) return json([]) // the session tab's transcript
+      if (u.pathname.endsWith('/s-live/shells')) return json([]) // the Terminal view lists the owner's own shells and scripts (a stubbed session is unknown to the real routes)
+      if (u.pathname.endsWith('/s-live/scripts')) return json({ pm: 'npm', scripts: [] })
       if (u.pathname.endsWith('/resize')) return json({ ok: true }) // the Terminal view sizes the pty as it mounts
       if (u.pathname === '/api/claude-code/sessions') return json([session])
       if (u.pathname === '/api/claude-code/sessions/s-live') return json(session)
