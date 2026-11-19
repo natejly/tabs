@@ -348,7 +348,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
             closed = `(Closed tab ${victim.targetId}, the one you used least, to stay within ${B.MAX_TABS} tabs.)\n`
           }
           const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
-          s.current = r.targetId; s.snap = undefined
+          if (!B.keeping()) s.current = r.targetId; s.snap = undefined
           if (typeof _url === 'string') {
             const err = await B.go(s, r.targetId, _url)
             if (err) return `${closed}The page could not be loaded (${err}). Private, local and cloud-metadata addresses are refused.`
