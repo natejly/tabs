@@ -51,7 +51,7 @@ export async function gather(i: FactsIn): Promise<CodeResult> {
   r.dirty = await ok(async () => !!(await git(cwd, ['status', '--porcelain'], { timeout: T })).trim())
   if (r.dirty === undefined) delete r.dirty
   if (from) {
-    const n = await ok(async () => Number((await git(cwd, ['rev-list', '--count', `${from}..HEAD`], { timeout: T })).trim()))
+    const n = await ok(async () => Number((await git(cwd, ['rev-list', '--count', `${from}..HEAD`, '--'], { timeout: T })).trim()))
     if (n !== undefined && Number.isFinite(n)) r.commitsAhead = n
     const ns = await ok(() => git(cwd, ['diff', '--numstat', '-z', '-M', `${from}...HEAD`], { timeout: T }))
     const st = ns === undefined ? undefined : await ok(() => git(cwd, ['diff', '--name-status', '-z', '-M', `${from}...HEAD`], { timeout: T }))
@@ -66,7 +66,7 @@ export async function gather(i: FactsIn): Promise<CodeResult> {
   }
   if (branch) {
     const has = await ok(() => git(cwd, ['rev-parse', '-q', '--verify', `refs/remotes/origin/${branch}`], { timeout: T }))
-    r.pushed = has === undefined ? false : await ok(() => git(cwd, ['merge-base', '--is-ancestor', 'HEAD', `refs/remotes/origin/${branch}`], { timeout: T }).then(() => true, () => false)) ?? false
+    r.pushed = has === undefined ? false : await ok(() => git(cwd, ['merge-base', '--is-ancestor', 'HEAD', `refs/remotes/origin/${branch}`, '--'], { timeout: T }).then(() => true, () => false)) ?? false
   }
   if (i.noPr) { const c = claimedPr(i.message ?? i.prev?.message, ship?.forge); if (c) r.claimedPrUrl = c } else await verifyPr(r, cwd, i)
   r.reviewOn = r.pr ? 'pr' : r.pushed ? 'branch' : 'local'
