@@ -155,7 +155,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const todos = todosOf(events)
   const phase = phaseOf(s)
-  const chip = phaseChip(phase, s.step)
+  const chip = phaseChip(phase, s.step, s.state)
   const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>) => {
