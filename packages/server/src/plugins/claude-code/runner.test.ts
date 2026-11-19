@@ -443,7 +443,7 @@ t('resume passes the sdk session id and the same cwd; the first message is Conti
   assert.equal(x.get(id).live, true)
   assert.equal(x.get(id).state, 'running')
   await stop(x.ctx, id)
-  await resume(x.ctx, id, 'carry on with tests')
+  await resume(x.ctx, id, 'carry on with tests', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.fakes[2]!.pushed.length === 1)
   assert.equal(x.fakes[2]!.pushed[0]!.message.content, 'carry on with tests')
   assert.equal(x.fakes[0]!.options.resume, undefined)
@@ -1515,7 +1515,7 @@ t('stop() then resume at once: the late measure merges its facts and cannot writ
   const id = await x.start()
   await idle(x, id)
   void stop(x.ctx, id) // starts the unawaited measure, which reads the record before its git await
-  assert.equal(await resume(x.ctx, id, 'more'), undefined)
+  assert.equal(await resume(x.ctx, id, 'more', undefined, undefined, { from: 'owner' }), undefined)
   await settled(id)
   assert.equal(x.get(id).state, 'running', 'the late measure must not write the stopped copy back')
   assert.equal(x.get(id).live, true)
