@@ -28,6 +28,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/git/push': 'owner',
   'POST /api/claude-code/sessions/:id/redo-turn': 'owner',
   'POST /api/claude-code/sessions/:id/undo-turn': 'owner',
+  'PUT /api/agents/:id/chatprefs': 'owner',
   'POST /api/agents/:id/box/cleanup': 'owner',
   'PATCH /api/agents/:id/box/prefs': 'owner',
   'POST /api/agents/:id/box/reset': 'owner',
@@ -78,6 +79,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
   'POST /api/claude-code/sessions/:id/steer': 'owner',
+  'POST /api/claude-code/sessions/:id/shells': 'owner', // the owner's own terminal in the worktree (viewroutes.ts)
+  'DELETE /api/claude-code/sessions/:id/shells/:sid': 'owner',
   'PUT /api/claude-plan/config': 'owner',
   'DELETE /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin': 'owner',
@@ -508,6 +511,7 @@ test('device-OK routes stay open: routines, files, memories, crews, approvals de
 const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/agents\\/([^/]+)\\/display\\/ws$': 'view-only', // RfbClientFilter lets input through only for the owner (display.ts canType)
   '^\\/api\\/coding\\/terminals\\/([^/]+)\\/ws$': 'view-only', // termroutes.ts: principal.kind === 'owner' drives; iOS Terminal.swift:135 watches
+  '^\\/api\\/claude-code\\/sessions\\/([^/]+)\\/shells\\/([^/]+)\\/ws$': 'owner', // viewroutes.ts: refused for any non-owner principal, a phone cannot watch
   '^\\/api\\/voice\\/live\\/ws$': 'device', // LiveTranscriber.swift:43: the phone streams microphone audio for transcription
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'owner',
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
