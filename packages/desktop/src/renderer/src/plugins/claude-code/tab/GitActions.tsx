@@ -7,6 +7,7 @@ import { formatElapsed } from '../../../lib/talk/pill'
 import { Button, Checkbox, Dialog, MenuTrigger, Spinner, Tip, Tooltip, useNow } from '../../../ui'
 import type { MenuEntry } from '../../../ui/index'
 import { registerHeaderAction, type TabCtx } from './index'
+import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import './git.css'
 
 /** The owner's Commit / Push / Open PR split button (GitActionsControl). The server decides what is possible and says why not; this only draws it. The press is the approval (docs/coding-orchestration.md decision 4): no card. Merge is never here. */
@@ -15,6 +16,8 @@ export interface GitView {
   forge: { kind: CodeForge; label: string; noun: string }
   dirty: boolean; changed: { path: string; status: string; from?: string; secret: boolean }[]; changedCount: number
   working: boolean; hooks: boolean
+  /** A scratch session: no Push, no PR; Turn into project instead (ScratchActions.tsx). */
+  scratch?: boolean
   upstream: boolean; ahead: number; behind: number; pushed: boolean
   pr?: CodeResult['pr']; prNote?: string
   can: { commit?: string; push?: string; pr?: string }
@@ -101,7 +104,7 @@ export function GitActions({ session }: TabCtx) {
   const [v, setV] = useState<GitView | null>(null)
   const [gone, setGone] = useState(false)
   const [run, setRun] = useState<{ key: Key; since: number } | null>(null)
-  const [dialog, setDialog] = useState<'commit' | 'pr' | null>(null)
+  const [dialog, setDialog] = useState<'commit' | 'pr' | 'project' | 'delete' | null>(null)
   const seq = useRef(0)
   const load = useCallback((q = '') => {
     const n = ++seq.current
@@ -126,10 +129,16 @@ export function GitActions({ session }: TabCtx) {
     void gitApi.push(id).then((r) => done(r.line), fail).finally(() => setRun(null))
   }
   const view = () => { if (v.pr?.url) void window.desktop.openExternal(v.pr.url) }
-  const primary: 'commit' | 'push' | 'pr' | 'view' = v.next ?? 'commit'
-  const primaryWhy = primary === 'view' ? undefined : v.next ? undefined : v.can.commit && v.can.push && v.can.pr ? (v.can.pr?.includes('already') ? undefined : v.can.commit === 'Nothing to commit.' ? 'Nothing to commit, push or open. Everything is up to date.' : v.can.commit) : v.can.commit
+  const scratch = !!v.scratch
+  const primary: 'commit' | 'push' | 'pr' | 'view' = scratch ? 'commit' : v.next ?? 'commit'
+  const primaryWhy = scratch ? v.can.commit : primary === 'view' ? undefined : v.next ? undefined : v.can.commit && v.can.push && v.can.pr ? (v.can.pr?.includes('already') ? undefined : v.can.commit === 'Nothing to commit.' ? 'Nothing to commit, push or open. Everything is up to date.' : v.can.commit) : v.can.commit
   const label = primary === 'view' ? `View ${n}` : primary === 'pr' ? `Open ${n}` : LABEL[primary]
-  const items: MenuEntry[] = [
+  const items: MenuEntry[] = scratch ? [
+    { label: 'Commit', icon: 'check', disabled: !!v.can.commit || !!run, ...(v.can.commit ? { desc: v.can.commit } : {}), onSelect: () => press('commit') },
+    'sep',
+    { label: 'Turn into project…', icon: 'folder', disabled: !!run, onSelect: () => setDialog('project') },
+    { label: 'Delete scratch folder…', icon: 'trash', onSelect: () => setDialog('delete') },
+  ] : [
     ...(['commit', 'push', 'pr'] as const).map((k): MenuEntry => ({ label: k === 'pr' ? `Open ${n}` : LABEL[k], icon: ICON[k], disabled: !!v.can[k] || !!run, ...(v.can[k] ? { desc: v.can[k] } : k === 'push' ? { desc: `${v.branch} to origin` } : {}), onSelect: () => press(k) })),
     ...(v.pr ? ['sep' as const, { label: `View ${n} #${v.pr.number}`, icon: 'share' as const, onSelect: view }] : []),
   ]
@@ -146,11 +155,14 @@ export function GitActions({ session }: TabCtx) {
             <Tooltip label={tipFor}><span className="gx-tipwrap" tabIndex={0}>{main}</span></Tooltip>
             <MenuTrigger label="Git actions" items={items} align="end">{(p) => <Button {...p} size="sm" variant="secondary" icon="chevron" className="gx-chev" aria-label="More git actions" />}</MenuTrigger>
           </span>
-          {sync && <Tip label={syncTip}><span className="gx-sync tnum" tabIndex={0}>{sync}</span></Tip>}
-          {v.pr && <Tip label={`${v.forge.noun} #${v.pr.number} is ${v.pr.state}${v.pr.draft ? ' (draft)' : ''}, checks ${v.pr.checks}`}><span className={`gx-pr ${v.pr.state}`} tabIndex={0}>#{v.pr.number} {v.pr.state}</span></Tip>}
+          {scratch && <Button size="sm" variant="secondary" icon="folder" data-testid="turn-into-project" onClick={() => setDialog('project')}>Turn into project</Button>}
+          {!scratch && sync && <Tip label={syncTip}><span className="gx-sync tnum" tabIndex={0}>{sync}</span></Tip>}
+          {!scratch && v.pr && <Tip label={`${v.forge.noun} #${v.pr.number} is ${v.pr.state}${v.pr.draft ? ' (draft)' : ''}, checks ${v.pr.checks}`}><span className={`gx-pr ${v.pr.state}`} tabIndex={0}>#{v.pr.number} {v.pr.state}</span></Tip>}
         </>
       )}
       {dialog === 'commit' && <CommitDialog id={id} v={v} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === 'project' && <TurnIntoProjectDialog s={session} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === 'delete' && <DeleteScratchDialog s={session} onClose={() => setDialog(null)} onDone={() => { setDialog(null); emit('code:update', { sessionId: id }) }} />}
       {dialog === 'pr' && <PrDialog id={id} v={v} title={session.title} onClose={() => setDialog(null)} onDone={done} />}
     </span>
   )
