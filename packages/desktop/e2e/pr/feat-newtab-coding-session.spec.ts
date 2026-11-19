@@ -64,8 +64,8 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   const chip = ncs.getByRole('button', { name: /^Engine and model/ })
   await chip.click()
   const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
-  await expect(card.getByRole('button', { name: 'Cursor, set up in Settings' })).toHaveAttribute('aria-disabled', 'true')
-  await expect(card.getByRole('button', { name: 'OpenCode, set up in Settings' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(card.getByRole('button', { name: 'Cursor, set up in Settings' })).toHaveAttribute('data-ready', 'false')
+  await expect(card.getByRole('button', { name: 'OpenCode, set up in Settings' })).toHaveAttribute('data-ready', 'false')
   await shot('2-engines')
   await card.getByRole('button', { name: 'Codex', exact: true }).click()
   await expect(card.getByRole('option', { name: 'GPT-5 Mini' })).toBeVisible() // the model list follows the rail
@@ -82,7 +82,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await page.getByRole('option', { name: 'beta-api' }).click()
   await expect(project).toHaveValue('beta-api')
   await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
-  await page.getByRole('menuitem', { name: /Auto \(review/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: /Auto \(review/ }).click()
   await expect(ncs.getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
   await expect(ncs.getByRole('combobox', { name: 'With', exact: true })).toContainText('nobody') // owner-only unless a Bot is picked
   await expect(ncs.getByRole('combobox', { name: 'Workspace', exact: true })).toContainText('New worktree')

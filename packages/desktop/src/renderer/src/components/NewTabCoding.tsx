@@ -48,15 +48,15 @@ function EnginePicker({ engines, engine, model, onPick }: { engines: CodeEngineV
           <div className="mp-rail" role="group" aria-label="Coding engine">
             {engines.map((e) => (
               <Tip key={e.id} label={e.ready ? e.label : `${e.hint ?? 'Not set up'} Set up in Settings.`} side="right">
-                <Button variant="ghost" className={`mp-route${e.id === shown.id ? ' on' : ''}`} aria-label={e.ready ? e.label : `${e.label}, set up in Settings`} aria-pressed={e.id === shown.id} aria-disabled={!e.ready || undefined}
+                <Button variant="ghost" className={`mp-route${e.id === shown.id ? ' on' : ''}`} aria-label={e.ready ? e.label : `${e.label}, set up in Settings`} aria-pressed={e.id === shown.id} aria-disabled={!e.ready || undefined} data-ready={String(e.ready)}
                   onClick={() => { if (e.ready) { setRail(e.id); setQ('') } }}>
-                  <Icon name="code" size={16} /><span className="mp-route-name">{e.label}</span>{e.preview && <span className="mp-def">Preview</span>}
+                  <span className="mp-route-name">{e.label}</span>
                 </Button>
               </Tip>
             ))}
           </div>
           <div className="mp-main">
-            <div className="mp-head"><strong>{shown.label}</strong><span className="mp-sub">{shown.ready ? (shown.decides ? decidesSentence(shown.label) : 'Models') : `${shown.hint ?? 'Not set up'} Set up in Settings.`}</span></div>
+            <div className="mp-head"><strong>{shown.label}{shown.preview ? ' (Preview)' : ''}</strong><span className="mp-sub">{shown.ready ? (shown.decides ? decidesSentence(shown.label) : 'Models') : `${shown.hint ?? 'Not set up'} Set up in Settings.`}</span></div>
             {shown.models.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder="Search models" aria-label="Search models" value={q} onChange={(e) => setQ(e.target.value)} />}
             <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label="Models">
               {rows.map((m) => (
