@@ -2391,6 +2391,8 @@ export interface CodeConfig {
   permissions?: CodePermissions
   /** Run Claude Code in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
+  /** Codex sessions load the owner's own global Codex plugins, apps, hooks and MCP servers (some control native apps on the desktop). Default off: Boathouse sessions get none of them. Owner only. */
+  codexGlobalSetup?: boolean
   /** Global cap on live Claude Code sessions. Default 3. */
   maxSessions?: number
   /** Worktree settings. Prefix for task branches, e.g. `boathouse/` (git ref rules). Default none. */

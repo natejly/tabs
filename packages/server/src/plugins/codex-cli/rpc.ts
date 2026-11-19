@@ -52,7 +52,7 @@ export class Rpc {
 }
 
 /** initialize + initialized: the handshake every connection starts with. */
-export async function handshake(rpc: Rpc, version: string): Promise<void> {
-  await rpc.request('initialize', { clientInfo: { name: 'boathouse', title: 'Boathouse', version }, capabilities: { experimentalApi: false, requestAttestation: false } }, 20_000)
+export async function handshake(rpc: Rpc, version: string, experimental = false): Promise<void> {
+  await rpc.request('initialize', { clientInfo: { name: 'boathouse', title: 'Boathouse', version }, capabilities: { experimentalApi: experimental, requestAttestation: false } }, 20_000)
   rpc.notify('initialized')
 }
