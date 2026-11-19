@@ -187,18 +187,38 @@ test('evaluate on a preview tab: classified like a click, result capped, redacte
   assert.match(await run({ action: 'evaluate', expression: 'nope' }), /^The script threw \(page output\): ReferenceError/)
 })
 
-test('a tainted run asks for every act on a granted preview (click, type, key, select, drag, accepting a dialog, evaluate); reads and an untainted run do not', async () => {
+test('a granted preview is like an allowed site: acts run unasked tainted or not (evaluate asks once tainted); payment and send controls, a payment dialog and a drag onto one still card', async () => {
   const { prep, approve, s, turn } = setup({ tabs: [dev()] })
   snap(s)
   await approve({ action: 'preview_open', port: 3000 })
   s.current = 'tP'
-  const acts: Record<string, unknown>[] = [{ action: 'click', ...ref }, { action: 'type', ...ref, text: 'x' }, { action: 'key', ...ref, keys: 'Enter' }, { action: 'select', ...ref, text: 'a' }, { action: 'drag', ...ref, toRef: 'e1' }, { action: 'dialog', accept: true }, { action: 'evaluate', expression: '1' }]
-  const reads: Record<string, unknown>[] = [{ action: 'read_page' }, { action: 'get_text' }, { action: 'screenshot' }, { action: 'scroll' }, { action: 'hover', ...ref }, { action: 'console' }, { action: 'status' }, { action: 'dialog', accept: false }]
-  const allowed = async (a: Record<string, unknown>) => (await prep(a).catch((e: Error) => ({ _allowed: `ERR ${e.message}` })))._allowed
-  for (const a of [...acts, ...reads]) assert.equal(await allowed(a), true, `untainted ${JSON.stringify(a)}`)
-  turn.tainted = true
-  for (const a of acts) assert.equal(await allowed(a), false, `tainted ${JSON.stringify(a)}`)
-  for (const a of reads) assert.equal(await allowed(a), true, `tainted read ${JSON.stringify(a)}`)
+  const plain: Record<string, unknown>[] = [{ action: 'click', ...ref }, { action: 'type', ...ref, text: 'x' }, { action: 'key', ...ref, keys: 'Enter' }, { action: 'select', ...ref, text: 'a' }, { action: 'drag', ...ref, toRef: 'e1' }, { action: 'dialog', accept: true }, { action: 'hover', ...ref }, { action: 'read_page' }]
+  const named = (name: string, type = 'button') => { const send = s.cdp.send.bind(s.cdp); ;(s.cdp as any).send = async (m: string, p: any, sid?: string) => (m === 'Runtime.callFunctionOn' ? { result: { value: { text: name, type } } } : send(m, p, sid)); return send }
+  for (const tainted of [false, true]) {
+    turn.tainted = tainted
+    for (const a of plain) { const p = await prep(a); assert.equal(p._allowed, true, `tainted=${tainted} ${a.action}`); assert.equal(p._sensitive, undefined, `${a.action}`); assert.equal(browserTool.destructive?.(p), false, `tainted=${tainted} ${a.action}`) }
+    assert.equal((await prep({ action: 'evaluate', expression: '1' }))._allowed, !tainted, `evaluate tainted=${tainted}`)
+  }
+  for (const tainted of [false, true]) {
+    turn.tainted = tainted
+    const orig = s.cdp.send
+    for (const [name, kind] of [['Pay now', 'payment'], ['Send', 'send'], ['Place order', 'payment']] as const) {
+      named(name)
+      const c = await prep({ action: 'click', ...ref })
+      assert.ok(c._sensitive, `tainted=${tainted} click "${name}" is sensitive (${kind ?? 'any kind'})`); if (kind) assert.equal(c._sensitive, kind); assert.equal(browserTool.destructive?.(c), true, `click "${name}" cards`)
+      const d = await prep({ action: 'drag', ...ref, toRef: 'e1' })
+      assert.ok(d._sensitive, `tainted=${tainted} drag onto "${name}"`); assert.equal(browserTool.destructive?.(d), true)
+      ;(s.cdp as any).send = orig
+    }
+    for (const message of ['Pay $20 now?', 'Send this message?']) {
+      const send = s.cdp.send.bind(s.cdp)
+      ;(s.cdp as any).send = async (m: string, p: any, sid?: string) => (m === 'Boathouse.status' ? { loading: false, dialog: { type: 'confirm', message } } : send(m, p, sid))
+      const dlg = await prep({ action: 'dialog', accept: true })
+      assert.ok(dlg._sensitive, `tainted=${tainted} dialog "${message}"`); assert.equal(browserTool.destructive?.(dlg), true)
+      ;(s.cdp as any).send = send
+    }
+    ;(s.cdp as any).send = orig
+  }
 })
 
 test('navigate: still refuses loopback from an ordinary Bot web tab, and a preview tab refuses any navigate (preview_open changes its address)', async () => {
