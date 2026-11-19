@@ -9,6 +9,7 @@ import { apiReadOnly, isDestructive, parse } from '../../destructive.js'
 import { sub2 } from './forge/cli.js'
 import { errMsg } from '../../util.js'
 import { dangerous, inside, real } from './perms.js'
+import { subagentLabel } from './plan.js'
 import { ask } from './prompts.js'
 import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
@@ -656,7 +657,8 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
   const toolInput = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
   if (ev === 'PermissionRequest') {
     if (ANSWERED.has(h.tool_name)) return
-    const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
+    const sub = typeof h.agent_id === 'string' && h.agent_id ? { name: subagentLabel(h.agent_type) } : undefined // the TUI's hook payload names the subagent that asked
+    const v = await ask(ctx, rec, h.tool_name, toolInput, signal, sub ? { sub } : {})
     return { hookSpecificOutput: { hookEventName: ev, decision: v.behavior === 'allow' ? { behavior: 'allow', ...(v.updatedInput !== toolInput ? { updatedInput: v.updatedInput } : {}) } : { behavior: 'deny', message: v.message } } }
   }
   const pre = (permissionDecision: string, permissionDecisionReason: string, updatedInput?: Record<string, unknown>) => ({ hookSpecificOutput: { hookEventName: ev, permissionDecision, permissionDecisionReason, ...(updatedInput ? { updatedInput } : {}) } })
