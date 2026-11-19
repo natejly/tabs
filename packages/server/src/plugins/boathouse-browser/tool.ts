@@ -55,6 +55,7 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   let toFacts: B.Facts | undefined
   let fileName: string | undefined
   let blankPage = false
+  let blindAccept = false
   if (action === 'navigate' || (action === 'tab_new' && input.url)) url = (await checkUrl(str(input.url, 'url'))).href
   else if (NEEDS_PAGE.has(action)) {
     // No browser yet, or a blank tab: there is no site to name and nothing will act (run() opens the tab and says it is blank), so no card either.
@@ -81,13 +82,14 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
         const d = (await B.pageState(s, t.targetId).catch(() => undefined))?.dialog
         if (d) { target = { text: d.message }; targetName = d.message }
       }
+      if (action === 'dialog' && input.accept === true && !s.l.desktop) blindAccept = true // the hidden browser cannot read the message: accepting is a send, always a card
       if (REF_ACTS.has(action)) targetName = (typeof input.ref === 'string' ? s.snap?.refs.get(input.ref)?.name : undefined) || target?.text
     }
   }
   const keys = typeof input.keys === 'string' ? input.keys : undefined
   const as = classifyAs(action, input) // hover, select, drag, resize, appearance and dialog are judged as the click or scroll they are like
   const cl = blankPage ? { site: undefined, allowed: true, sensitive: undefined } : classify(as, { url, target, keys, sites: getSites(ctx) })
-  const sensitive = action === 'upload' ? 'takeover' : cl.sensitive ?? (toFacts ? classify('click', { url, target: toFacts, sites: getSites(ctx) }).sensitive : undefined) // a file into a page is always one card naming the file and the site: the same floor as taking the owner's tab
+  const sensitive = action === 'upload' ? 'takeover' : cl.sensitive ?? (blindAccept ? 'send' : undefined) ?? (toFacts ? classify('click', { url, target: toFacts, sites: getSites(ctx) }).sensitive : undefined) // a file into a page is always one card naming the file and the site: the same floor as taking the owner's tab
   const host = url ? grantHost(url) : undefined
   const granted = !!host && !sensitive && hasGrant(c.turn, host) && grantCovers(as, { url, keys, target })
   // Always overwritten: the model must not be able to supply its own verdict.
