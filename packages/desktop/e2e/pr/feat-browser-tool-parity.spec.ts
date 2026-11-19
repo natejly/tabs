@@ -175,7 +175,8 @@ test('each new action works on a Bot tab; the Bot\'s hover, select, drag and key
 
     // f. resize and appearance change what the page reports for the turn, fill and light undo them, and the end of the turn puts the tab back for the owner.
     const dark = () => inGuest<boolean>(env, g, `matchMedia('(prefers-color-scheme: dark)').matches`)
-    const darkNatural = await dark() // the tab follows the app theme: dark in the dark project
+    // Cleared emulation makes the tab follow the app's scheme again (dark in the dark project, whatever the guest said before any emulation), so judge against that.
+    const darkNatural = await env.app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)
     const other = darkNatural ? 'light' : 'dark'
     put(env, { 'tp-view': { match: 'tp view', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'appearance', text: other }), step({ action: 'status' }, 9000)] }, 'tp-fill': { match: 'tp fill', steps: [step({ action: 'resize', text: '500x400' }), step({ action: 'resize', text: 'fill' }), step({ action: 'appearance', text: 'dark' }), step({ action: 'appearance', text: 'light' }), step({ action: 'status' }, 4000)] } })
     const dims = () => inGuest<number[]>(env, g, '[innerWidth, innerHeight]')
