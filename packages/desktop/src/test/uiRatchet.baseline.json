@@ -63,7 +63,6 @@
     "plugins/boathouse-browser/BrowserView.tsx": 5,
     "plugins/chromeimport/ChromeImportSheet.tsx": 1,
     "plugins/chromeimport/ThisPageChip.tsx": 1,
-    "plugins/claude-code/tab/ComposerExtras.tsx": 1,
     "plugins/claude-code/widgets.tsx": 2,
     "plugins/claude-plan/ClaudeSignIn.tsx": 1,
     "plugins/computer/ScreenCard.tsx": 2,
