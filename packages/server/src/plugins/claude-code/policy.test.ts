@@ -196,7 +196,8 @@ test('webLeak: clean docs and plain searches pass; tokens, secrets and data-shap
   assert.equal(leak('WebFetch', { url: 'https://trusted.example.com/p?d=sk-abcdefghijklmnopqrstuvwxyz123456' }), true)
   assert.equal(leak('WebSearch', { query: 'node test runner timeout option' }), false)
   assert.equal(leak('WebSearch', { query: 'sk-abcdefghijklmnopqrstuvwxyz123456' }), true)
-  assert.equal(leak('WebSearch', { query: blob }), true)
+  assert.equal(leak('WebSearch', { query: blob }), false, 'a search keeps only the token, secret and PII checks: no length or entropy rule')
+  assert.equal(leak('WebSearch', { query: 'how do I configure the node test runner timeout option for a very long running integration suite on CI' }), false)
   assert.equal(leak('Bash', { url: `https://unknown.example.net/p?d=${blob}` }), false)
 })
 
