@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // Hardening: the code tab keeps working when its pty socket never opens, and a slow scrollback poll never lands the same page twice; closing the tab stops polling and disposes xterm.
 test('code tab: a hung pty socket falls back to polling once per page, and closing the tab stops it', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
