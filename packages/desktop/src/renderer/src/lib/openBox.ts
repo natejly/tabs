@@ -20,6 +20,8 @@ export type BoxAct =
   | { do: 'screen'; botId: string }
   /** Put text in the chat composer and focus it. Never sends. */
   | { do: 'prefill'; text: string }
+  /** Open the Bot's Sessions panel with the coding composer focused. */
+  | { do: 'compose' }
   /** An app command (`>`): lib/useCommands.ts runs it. */
   | { do: 'cmd'; c: OCommand }
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
@@ -51,7 +53,7 @@ export interface BoxSource {
   pages: OPage[]
   files: LibFile[]
   computer?: BoxComputer
-  /** The repo or folder "New coding session" starts in the prompt (the Bot's latest session's). */
+  /** Unused since "Start a coding task…" opens the Sessions composer (was the repo named in the chat starter). */
   repo?: string
   engine?: SearchEngineId
   /** The file picker row ("Open a file…") was chosen: list files instead of the actions. */
@@ -68,8 +70,8 @@ const ACTIONS: BoxRow[] = [
   { id: 'file', group: 'Open', kind: 'file', hint: 'File', label: 'Open a file…', sub: 'Your Library files', act: { do: 'files' } },
   { id: 'lib', group: 'Open', kind: 'doc', hint: 'Library', label: 'From Library', sub: 'Browse everything', act: { do: 'library' } },
 ]
-/** The "New coding session" row: it fills the composer with a starter and starts nothing. */
-const codeStarter = (repo?: string): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code', hint: 'Coding', label: 'Start a coding task…', sub: 'Writes the request in the chat', act: { do: 'prefill', text: `Start a coding session in ${repo || 'this project'}: ` } })
+/** The "New coding session" row: it opens the Sessions panel with the composer focused and starts nothing. */
+const codeStarter = (): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code', hint: 'Coding', label: 'Start a coding task…', sub: 'In the Sessions panel', act: { do: 'compose' } })
 /** The one place a session becomes a Stage item. TODO(browser-mode 1.6): a dedicated `code` tab kind replaces the viewer item (kind 'viewer', ref `code:<id>`) with the attached terminal. */
 export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'terminal'>): OpenItem => itemFor({ type: 'code', id: s.terminal ? `term:${s.id}` : s.id, title: s.title }, s.botId)
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
@@ -111,7 +113,7 @@ export function boxModel(query: string, src: BoxSource): BoxModel {
   if (!q) {
     const favorites = src.home.favorites.map((s, i) => siteRow(s, 'Favorites', i))
     const recent = src.home.recent.map((s, i) => siteRow(s, 'Recent', i))
-    const actions = [...ACTIONS, codeStarter(src.repo)]
+    const actions = [...ACTIONS, codeStarter()]
     const computer = computerRows(src.computer, '', 6)
     return { actions, computer, favorites, recent, results: [], all: [...actions, ...computer, ...favorites, ...recent] }
   }
@@ -161,7 +163,7 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
     const libRows = lib.slice(0, 5).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
     const computer = computerRows(src.computer, '', 6)
-    if (src.computer) computer.push(codeStarter(src.repo))
+    if (src.computer) computer.push(codeStarter())
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'tiles', rows: src.home.favorites.slice(0, 8).map((s, i) => siteRow(s, 'Favorites', i)) },
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
