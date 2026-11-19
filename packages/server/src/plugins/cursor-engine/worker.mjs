@@ -8,6 +8,9 @@ import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 
+// The SDK's `node:sqlite` import prints an ExperimentalWarning on stderr, and a failed run quotes stderr in the owner-facing error. A node flag would break WORKER_CMD (cli.ts), so the default warning printer goes instead (real errors are not warnings).
+process.removeAllListeners('warning')
+
 // session: `session <id> [sdk]` (the id only labels the process, so boot recovery can recognise it); others: `<mode> [sdk]`.
 const [mode, ...rest] = process.argv.slice(2)
 const sdkPath = mode === 'session' ? rest[1] : rest[0]

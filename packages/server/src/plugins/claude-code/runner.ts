@@ -32,7 +32,7 @@ import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { takeUndoNote, undoGuard } from './checkpoint.js'
+import { canCheckpoint, endTurn, takeUndoNote, undoGuard } from './checkpoint.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
@@ -95,8 +95,14 @@ interface Live {
   interrupted?: boolean
   /** An owner steer at priority `now` reached a turn in flight: the CLI aborts the tool or approval and ends that turn with a result of its own, which is not the end of the work. */
   steered?: boolean
+  /** Bumped when the owner sends a message into a running turn (and when a queued one starts a turn): a pending end-of-turn seal that sees it changed does not publish idle. */
+  seq?: number
+  /** finish('idle') is waiting for its end checkpoint: a later finish (a stop) replaces it. */
+  sealing?: boolean
   /** Fallback timer after such a result: no assistant message came within `timing.steerGraceMs` (the CLI folded the steer into the turn that just ended), so that turn really was the end. */
   steerEnd?: NodeJS.Timeout
+  /** Owner messages sent at priority `next` while a turn ran, held here and sent as a user message of their own once that turn ends (see `flushQueued`). */
+  queuedNext?: string[]
   /** Step text without the " · 12s" progress suffix. */
   base?: string
   /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
@@ -456,9 +462,50 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
   if (!err && !byOwner) return turnEnded(ctx, l)
   delete s.step
   l.idleAt = clock.now()
-  setState(ctx, s, 'idle')
-  if (!byOwner) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn')
-  else void measure(ctx, s, true)
+  sealThen(ctx, l, () => {
+    setState(ctx, s, 'idle')
+    const more = flushQueued(ctx, l)
+    if (!byOwner) { if (!more) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn') }
+    else void measure(ctx, s, true)
+  })
+}
+
+/**
+ * Messages the owner queued (`next`) while a turn ran are NOT handed to the CLI mid-turn: it files them inside the running tool's result, and a model can take text found there for an injection and skip it
+ * (live round 2: haiku said it "arrived inside a tool result" and did nothing, 2 of 2). They wait here and go out as a plain user message, the next turn, once this one has ended.
+ * Returns true when a turn was started, so the caller does not tell the Bot the session finished.
+ */
+function flushQueued(ctx: Ctx, l: Live): boolean {
+  const q = l.queuedNext?.splice(0)
+  const s = l.rec
+  if (!q?.length || l.done || s.state !== 'idle') return false
+  l.seq = (l.seq ?? 0) + 1
+  l.input.push(userMsg(beginTurn(s, q.join('\n\n'))))
+  s.lastBrief = q.join('\n\n')
+  delete l.idleAt
+  l.activeAt = clock.now()
+  s.step = 'Thinking'
+  setState(ctx, s, 'running')
+  return true
+}
+
+/**
+ * A turn's end is published (the session reads idle, the Bot is told) only AFTER its `<n>-end` checkpoint exists. The checkpoint used to be taken from the idle event, a few hundred ms later, so a file the owner
+ * saved the moment the session read idle was baked into the turn's end and Undo removed it (live round 2, 4 of 4 at 0 delay). Same-state calls and a session already idle go straight through.
+ * A failed snapshot never holds the idle back: the status listener in checkpoint.ts tries again and warns once.
+ */
+function sealThen(ctx: Ctx, l: Live, then: () => void, skipped?: () => void): void {
+  const s = l.rec
+  if ((s.state !== 'running' && s.state !== 'waiting') || !canCheckpoint(ctx, s)) return then()
+  const turn = s.turnId, seq = l.seq
+  let timer: NodeJS.Timeout | undefined
+  const cap = new Promise<void>((r) => { timer = setTimeout(r, timing.sealMs); timer.unref?.() }) // a hung git call never holds idle (or an interrupt) for long
+  void Promise.race([endTurn(s.cwd, s.id).catch(() => {}), cap]).then(() => {
+    clearTimeout(timer)
+    // Something happened while the snapshot ran: the session ended (a stop wrote `stopped`), a new turn began, or the owner steered the turn on. Idle would be wrong now.
+    if ((s.state !== 'running' && s.state !== 'waiting') || s.turnId !== turn || l.seq !== seq) return skipped?.()
+    then()
+  })
 }
 
 /** First non-empty line of the last message, the worker row's one-line result. */
@@ -471,13 +518,11 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   delete s.step
   delete l.toolSince
   l.idleAt = clock.now()
-  if (originOf(s) === 'agent' && !s.error) {
-    finish(ctx, l, 'idle', undefined, oneLine(s.lastText))
-    shut(l)
-    return env.report(ctx, s, 'finished and was closed; code message continues it')
+  if (originOf(s) === 'agent' && !s.error && !l.queuedNext?.length) {
+    finish(ctx, l, 'idle', undefined, oneLine(s.lastText), () => env.report(ctx, s, 'finished and was closed; code message continues it'))
+    return shut(l)
   }
-  setState(ctx, s, 'idle')
-  env.report(ctx, s, 'finished its turn')
+  sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!flushQueued(ctx, l)) env.report(ctx, s, 'finished its turn') })
 }
 
 async function pump(ctx: Ctx, l: Live): Promise<void> {
@@ -499,8 +544,9 @@ function denyWaiting(ctx: Ctx, s: Rec): void {
 }
 
 /** The one place a live session ends. Idempotent: stop, idle close and the generator ending may all arrive. */
-function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string, summary?: string): void {
-  if (l.done) return
+function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string, summary?: string, after?: () => void): void {
+  if (l.done && !(l.sealing && state === 'stopped')) return // only a stop replaces an idle that is waiting for its checkpoint (the closing process's own `failed` does not)
+  l.sealing = false
   l.done = true
   const s = l.rec
   if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
@@ -512,15 +558,22 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (state === 'stopped') delete s.error // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
   delete s.step
+  if (l.queuedNext?.length) note(ctx, s, `${l.queuedNext.length} queued message${l.queuedNext.length === 1 ? '' : 's'} not delivered: the session ended first`)
   if (state === 'stopped' || state === 'failed') releaseOnEnd(ctx, s, state) // the hold ends with the session
   if (state === 'failed' && error) {
     s.error = error
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
   }
-  setState(ctx, s, state)
-  try { ctx.tasks.finishHandle(`claude-code:${s.id}`, state === 'failed' ? 'failed' : state === 'stopped' ? 'cancelled' : 'done', error ?? summary, false) } catch { /* not registered */ }
-  if (state === 'failed') env.report(ctx, s, `failed: ${error ?? 'unknown error'}`)
-  try { tick(ctx) } catch { /* ctx closed */ }
+  const publish = (): void => {
+    setState(ctx, s, state)
+    try { ctx.tasks.finishHandle(`claude-code:${s.id}`, state === 'failed' ? 'failed' : state === 'stopped' ? 'cancelled' : 'done', error ?? summary, false) } catch { /* not registered */ }
+    if (state === 'failed') env.report(ctx, s, `failed: ${error ?? 'unknown error'}`)
+    try { tick(ctx) } catch { /* ctx closed */ }
+    after?.()
+  }
+  // ponytail: only a clean turn end waits for its checkpoint. A stop or a failure publishes at once (a discard may follow); their end checkpoint still comes from the status listener, so the same race stays open there.
+  if (state === 'idle') { l.sealing = true; sealThen(ctx, l, () => { if (l.sealing) (l.sealing = false, publish()) }, () => { l.sealing = false }) }
+  else publish()
 }
 function shut(l: Live): void {
   l.input.close()
@@ -632,7 +685,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
 
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
-export const timing = { steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000 }
+export const timing = { steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000 }
 const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
 // eslint-disable-next-line no-control-regex
 /** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
@@ -694,8 +747,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     delete s.step
     delete l.toolSince
     l.idleAt = clock.now()
-    setState(ctx, s, 'idle')
-    env.report(ctx, s, `failed: ${s.error}`)
+    sealThen(ctx, l, () => { setState(ctx, s, 'idle'); env.report(ctx, s, `failed: ${s.error}`) })
   }
 }
 
@@ -890,6 +942,11 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const wake = s.state === 'idle'
+  if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
+    (l.queuedNext ??= []).push(text)
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by)
+  }
+  l.seq = (l.seq ?? 0) + 1
   if (priority === 'now' && !wake) l.steered = true // the CLI aborts what is in flight and answers with a result: not an end of turn
   l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority))
   if (!wake) (s.lastBrief = text, save(ctx, s))
@@ -930,7 +987,7 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   delete s.step
   denyWaiting(ctx, s)
   l.idleAt = clock.now()
-  setState(ctx, s, 'idle')
+  await new Promise<void>((done) => sealThen(ctx, l, () => (setState(ctx, s, 'idle'), done()), done))
 }
 
 export async function stop(ctx: Ctx, id: string): Promise<void> {
