@@ -7,13 +7,16 @@ import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg } from '../../util.js'
 import { liveRec } from './runner.js'
 import { scrubDiff } from './routes.git.js'
-import { diffForModel, modelInput, readNarrative, reviewFacts, SCHEMA, SYSTEM } from './reviewguide.js'
+import { diffForModel, measure, modelInput, readNarrative, reviewFacts, SCHEMA, SYSTEM } from './reviewguide.js'
 import { repoOf, sessions, type Rec } from './store.js'
 
 const SOURCE = 'code-review-guide'
 /** The last narrative per session, kept only while the measured facts are unchanged (in memory: a restart just asks the owner to press again). */
 const written = new Map<string, { key: string; narrative: CodeReviewNarrative }>()
 const busy = new Set<string>()
+/** One guide per session per 10 s: a double click or a loop of presses is not ten model calls. */
+const last = new Map<string, number>()
+export const cooldown = { ms: 10_000 } // test seam
 const keyOf = (v: unknown): string => crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16)
 
 /** The Review guide view of the coding tab. Owner only, both routes: a phone gets 403 and no Bot tool reaches the narrative. */
@@ -37,14 +40,16 @@ export function reviewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const s = own(c.req.param('id'))
     if (busy.has(s.id)) throw new HttpError(409, 'A guide is already being written for this session.')
+    if (Date.now() - (last.get(s.id) ?? 0) < cooldown.ms) throw new HttpError(409, 'A guide was just written. Wait a few seconds before writing another.')
     busy.add(s.id)
     try {
-      const facts = await reviewFacts(ctx, s)
+      const { facts, raw } = await measure(ctx, s)
       if (!facts.files.length) throw new HttpError(409, facts.note ?? 'There are no changes to write a guide for.')
       const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base ?? ''
-      const user = modelInput(ctx, facts, s.lastText, await diffForModel(s, facts, base, scrubDiff))
+      const user = modelInput(ctx, facts, s.lastText, await diffForModel(s, facts, raw, base, scrubDiff))
       const model = ctx.settings.lowModel(ctx.agents.get(s.agentId))
       const t0 = Date.now() - 50
+      last.set(s.id, Date.now())
       let out: unknown
       try { out = await ctx.claude.review({ model, system: SYSTEM, user, schema: SCHEMA, agentId: s.agentId, sessionId: s.id, source: SOURCE }) } catch (e) { throw new HttpError(409, `The guide could not be written: ${redactSecrets(errMsg(e)).slice(0, 200)}`) }
       const n = readNarrative(out, facts)
