@@ -23,11 +23,11 @@ import { forgeRule } from './forge/index.js'
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
-type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean }
+type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean; /** Sends data out only in a tainted session (gh pr create, publish, a socket one-liner): a Skip floor there. */ ts?: boolean }
 export type Judge = (i: PolicyInput) => Promise<Verdict>
 
 const RANK: Record<Rule, number> = { allow: 0, gray: 1, ask: 2, deny: 3 }
-const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' }); return rs.some((x) => x.out) ? { ...w, out: true } : w }
+const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' }); const o = rs.some((x) => x.out), ts = rs.some((x) => x.ts); return { ...w, ...(o ? { out: true } : {}), ...(ts ? { ts: true } : {}) } }
 export { HOME_SECRET_DIRS, SECRET, secretDest }
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
@@ -306,7 +306,7 @@ const PM_OK = new Set(['test', 't', 'build', 'install', 'i', 'add', 'ci', 'remov
 const PM_ARGFLAGS = new Set(['--filter', '-F', '-C', '--dir', '--prefix', '--cwd', '-w', '--workspace'])
 const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
 const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
-const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
+const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'socat', 'telnet', 'http', 'https', 'httpie', 'xh', 'xhs', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
 const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PATH|GH_HOST|GH_REPO|GH_ENTERPRISE_TOKEN|GITLAB_HOST|GL_HOST|GITLAB_URI|GITLAB_TOKEN|PAGER|EDITOR|VISUAL|BASH_ENV|ENV|ZDOTDIR|PS4|SHELLOPTS|BASHOPTS|PROMPT_COMMAND|FPATH|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|SHELL|IFS|HOME|XDG_CONFIG_HOME|SSH_ASKPASS)=/
 /** Builtins that assign a shell variable from their operands (printf -v is handled on its own). */
 const ASSIGN_BUILTINS = new Set(['declare', 'typeset', 'local', 'readonly', 'read', 'mapfile', 'readarray', 'getopts', 'let'])
@@ -427,6 +427,21 @@ const shellScript = (a: string[]): string | undefined => { const k = a.findIndex
 const nestsShell = (script: string): boolean => parse(flatten(script)).some((argv) => SHELLS.has(path.basename(progOf(expandArgv(argv).argv) ?? '')))
 /** One simple command. A program reached by a path (`./glab`, `/tmp/x/git`, `./node_modules/.bin/vitest`) is not the program its bare name suggests: it never takes an allow rule, so it asks. Rules that ask or deny still apply by name. The exception is a standard shell run as `-c <literal script>`, one level deep: the script's own commands were judged (all of them) to get here. */
 function argvRule(i: PolicyInput, argv: string[]): R {
+  const r = argvRuleInner(i, argv)
+  return !r.ts && taintSends(argv) ? { ...r, ts: true } : r
+}
+/** Commands that send data out but are fine in a clean session: forge create commands, package publishes, socket one-liners. ponytail: best effort, a script FILE that opens sockets is not seen. */
+const SOCKET_JS = /\b(https?|net|tls|dgram|fetch|XMLHttpRequest|WebSocket)\b/, SOCKET_PY = /\b(socket|urllib|requests|http\.client|httpx|aiohttp|smtplib|ftplib|paramiko|telnetlib)\b/
+function taintSends(argv: string[]): boolean {
+  const { a } = unwrap(argv), name = path.basename(a[0] ?? ''), args = a.slice(1)
+  if (name === 'gh') return /^(pr|issue|repo|release|gist)$/.test(args[0] ?? '') && args.includes('create')
+  if (name === 'glab' || name === 'tea' || name === 'az') return args.includes('create')
+  if (['pnpm', 'npm', 'yarn', 'bun', 'cargo', 'uv', 'poetry'].includes(name)) return args.includes('publish')
+  if (name.startsWith('python')) return (args[0] === '-m' && args[1] === 'twine') || args.some((x, n) => /^-[a-zA-Z]*c$/.test(x) && SOCKET_PY.test(args[n + 1] ?? ''))
+  if (name === 'node' || name === 'deno') return args.some((x, n) => /^(-e|--eval|-p|--print)$/.test(x) && SOCKET_JS.test(args[n + 1] ?? ''))
+  return false
+}
+function argvRuleInner(i: PolicyInput, argv: string[]): R {
   const r = argvRuleByName(i, argv), { a, wraps } = unwrap(argv), prog = a[0]
   if (r.r === 'gray' && prog && STD_SHELL.test(prog) && a.some((x, n) => n > 0 && /^-[a-zA-Z]*c$/.test(x)) && shellScript(a) === undefined) return Q('a shell -c whose script is not one literal word (a variable, a substitution, or more words after it)')
   if (r.r !== 'allow') return r
@@ -492,6 +507,9 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (NET_OUT.has(name)) return QO(`${name} can send data off this machine or touch the system`)
   if (DEPLOY_CMDS.has(name)) return QO(`${name} deploys or changes cloud resources`)
   if (name === 'curl' || name === 'wget') {
+    const urls = args.filter((x) => /^[a-z][a-z0-9+.-]*:\/\//i.test(x) || /^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]|$)/.test(x) || /^localhost\b/i.test(x))
+    const lo = urls.length > 0 && urls.every((x) => /^([a-z]+:\/\/)?(localhost|127(\.\d+){3}|\[::1\])(:\d+)?([/?#]|$)/i.test(x)) && !args.some((x) => /^(--(resolve|connect-to|proxy|preproxy|socks.*|unix-socket|interface)|-x)(=|$)/.test(x)) // loopback only: still a card in a clean session, but not a send
+    const QO = (why: string): R => (lo ? Q(why) : { r: 'ask', why, out: true })
     const bad = args.some((x, n) => /^(-d|-F|-T|--data.*|--form.*|--upload-file|--post-.*|--json|--method=(?!get|head).*)$/i.test(x) || /^-[a-zA-Z]*[dFT]$/.test(x) || (/^(-X|--request)$/.test(x) && !/^(get|head)$/i.test(args[n + 1] ?? '')))
     if (bad) return QO(`${name} sends data`)
     if (args.some((x) => /^(--config|-[a-zA-Z]*K)(=|$)/.test(x))) return Q(`${name} -K reads a config file that can write files`)
@@ -649,6 +667,8 @@ export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
 
 /** Does this call send data off the machine (curl, ssh, deploys, git push, outward gh, remote rsync)? Wrappers (sudo, env, sh -c) are seen through like in `classify`. */
 export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!classify(i).out
+/** Can this Bash call send data off the machine when the session is tainted? `outbound` plus the commands only a tainted session minds. Skip never waives it there. */
+export const taintedSend = (i: PolicyInput): boolean => { if (i.toolName !== 'Bash') return false; const c = classify(i); return !!c.out || !!c.ts }
 
 /**
  * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token, known secret or PII (email, phone, card, SSN) always leaks, even to a trusted host; otherwise
