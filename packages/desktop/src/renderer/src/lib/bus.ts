@@ -3,7 +3,7 @@ import { openPanel, type PanelName } from './stage'
 export const bus = new EventTarget()
 export type BusEvent = 'open-box' | 'open-link' | 'new-tab' | 'newtab-focus' | 'stop-run' | 'open-onboarding' | 'setup-closed' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'open-pane' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'code-compose' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'dictate-insert' | 'dictate-toggle' | 'dictate-cancel' | 'focus-composer' | 'toggle-sidebar' | 'cheatsheet' | 'attach-library' | 'close-focus' | 'omnibox' | 'page-handed-off' | 'hand-page' | 'code:update'
 /** 'hand-page' carries { botId, itemId }: a page's icon was dropped on a Bot in the rail; that page opens its hand-off sheet with the Bot preselected. */
-/** 'page-handed-off' carries { botId, url }: a page was handed to a Bot (toolbar, drag, "@ this page"); whatever shows that page swaps it for the Bot's view. */
+/** 'page-handed-off' carries { botId, url }: a page was handed to a Bot (toolbar, drag); whatever shows that page swaps it for the Bot's view. */
 /** 'close-focus' (⌘W with no popover, menu or modal open): the focused split tile closes, else the open thread (Chat). See lib/closeKey.ts. */
 /** 'focus-composer' carries { agentId } (a widget's Revise button). */
 /** 'dictate-toggle' / 'dictate-cancel' (⌘D / Esc in the composer) carry the agentId string. */
