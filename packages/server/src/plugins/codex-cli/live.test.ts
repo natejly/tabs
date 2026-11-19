@@ -81,7 +81,8 @@ test('real codex: the browser tool connects under the profile, asks once, runs, 
     assert.deepEqual(cards.length, 1, `one owner card, got ${cards.join(',')}`)
     assert.ok(cdpLog.some((l) => l.startsWith('Page.navigate http://8.8.8.8')), 'the page opened through the handler')
     assert.equal(s.tainted, true)
-    assert.ok(ps.length > 0 && ps.every((p) => !/Bearer|[0-9a-f]{64}/.test(p)), 'no bearer in the process list')
+    assert.ok(ps.length > 0, 'no process-list sample was taken while the app-server was alive') // each sample is a `ps` of the live pid; a gone process throws and adds none
+    assert.ok(ps.every((p) => p.includes('app-server') && !/Bearer|[0-9a-f]{64}/.test(p)), 'no bearer in the process list')
   } finally {
     await stop(ctx, rec.id).catch(() => undefined)
     cleanup()
