@@ -433,3 +433,15 @@ h('wake-gap guard: a tick gap far beyond the interval resets live activity clock
   assert.match(x.get(s.id).error ?? '', /Stalled/)
   gate.open()
 })
+
+import { measure } from './runner.js'
+import { discard } from './finish.js'
+h('discard right after a measure started keeps discardedAt (the measure merges its facts into the latest record)', async (x) => {
+  const r = x.task('dr1', { commit: true, push: true })
+  const m = measure(x.ctx, r, true, true) // the end-of-turn measure: it read the record before its git await
+  const out = await discard(x.ctx, r.id)
+  await m
+  assert.ok(x.get(r.id).discardedAt, 'discard was not lost')
+  assert.equal(x.get(r.id).phase, 'done')
+  assert.equal(out.discardedAt, x.get(r.id).discardedAt)
+})

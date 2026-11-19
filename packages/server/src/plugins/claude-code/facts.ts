@@ -16,6 +16,27 @@ const T = 10_000
 const ok = async <X>(f: () => Promise<X>): Promise<X | undefined> => { try { return await f() } catch { return undefined } }
 
 /** Server-measured facts for a task, from git and gh. Never throws; what cannot be read is left out and shows as "could not be read". The worker's message is kept apart as its claim. */
+/** `git diff --numstat -z -M`: `add\tdel\tpath\0`, or `add\tdel\t\0old\0new\0` for a rename. */
+export function numstat(z: string): { path: string; add: number; del: number }[] {
+  const t = z.split('\0'), out: { path: string; add: number; del: number }[] = []
+  for (let i = 0; i < t.length; i++) {
+    const m = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/.exec(t[i]!)
+    if (!m) continue
+    const n = (x: string) => (x === '-' ? 0 : Number(x) || 0)
+    if (m[3] === '') { out.push({ path: t[i + 2] ?? '', add: n(m[1]!), del: n(m[2]!) }); i += 2 } else out.push({ path: m[3]!, add: n(m[1]!), del: n(m[2]!) })
+  }
+  return out
+}
+/** `git diff --name-status -z -M`: path -> A, M, D, R (T counts as M). */
+export function nameStatus(z: string): Map<string, string> {
+  const t = z.split('\0'), out = new Map<string, string>()
+  for (let i = 0; i < t.length; i++) {
+    const c = /^([A-Z])\d*$/.exec(t[i]!)?.[1]
+    if (!c) continue
+    if (c === 'R' || c === 'C') { out.set(t[i + 2] ?? '', c === 'C' ? 'A' : 'R'); i += 2 } else { out.set(t[i + 1] ?? '', c === 'T' ? 'M' : c); i += 1 }
+  }
+  return out
+}
 export async function gather(i: FactsIn): Promise<CodeResult> {
   const { cwd, branch, ship, now } = i
   const base: CodeResult = {
@@ -32,9 +53,11 @@ export async function gather(i: FactsIn): Promise<CodeResult> {
   if (from) {
     const n = await ok(async () => Number((await git(cwd, ['rev-list', '--count', `${from}..HEAD`], { timeout: T })).trim()))
     if (n !== undefined && Number.isFinite(n)) r.commitsAhead = n
-    const ns = await ok(() => git(cwd, ['diff', '--numstat', '--no-renames', `${from}...HEAD`], { timeout: T }))
+    const ns = await ok(() => git(cwd, ['diff', '--numstat', '-z', '-M', `${from}...HEAD`], { timeout: T }))
+    const st = ns === undefined ? undefined : await ok(() => git(cwd, ['diff', '--name-status', '-z', '-M', `${from}...HEAD`], { timeout: T }))
     if (ns !== undefined) {
-      const files = ns.split('\n').filter(Boolean).map((l) => { const [a, d, ...p] = l.split('\t'); return { path: p.join('\t'), status: 'M', add: a === '-' ? 0 : Number(a) || 0, del: d === '-' ? 0 : Number(d) || 0 } })
+      const kind = nameStatus(st ?? '')
+      const files = numstat(ns).map((f) => ({ ...f, status: kind.get(f.path) ?? 'M' }))
       r.filesChanged = files.length
       r.insertions = files.reduce((x, f) => x + f.add, 0)
       r.deletions = files.reduce((x, f) => x + f.del, 0)
