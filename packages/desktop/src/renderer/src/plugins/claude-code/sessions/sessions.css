@@ -33,3 +33,12 @@
 .stage-panel .ss-tile .ss-acts .ui-btn.icon { position: static; opacity: 1; background: none; } /* beats .pane-tile .ui-btn.icon, which floats a lone button top-right */
 .stage-panel .ss-tile:hover .pane-row .hint, .stage-panel .ss-tile:focus-within .pane-row .hint { visibility: visible; }
 .ss-tile:hover .ss-main, .ss-tile:focus-within .ss-main { padding-right: 60px; } /* the hover buttons sit over the row's right edge */
+/* The start page: the composer centred, a little below the middle while there is nothing to list; the session list sits under it as a quiet "Recent". */
+.ss { flex: 1; }
+.ss-hero { width: 100%; max-width: 640px; margin: 0 auto; }
+.ss[data-empty] { justify-content: center; align-items: center; }
+.ss[data-empty] .ss-hero { padding-top: 12vh; }
+.ss-recent { margin: var(--s-4) auto 0; width: 100%; max-width: 640px; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
+.ss > :not(.ss-hero):not([data-empty]) { width: 100%; max-width: 640px; margin-inline: auto; }
+.ss-import-quiet { align-self: center; color: var(--text-3); margin-top: var(--s-2); }
+.ss:not([data-empty]) .ss-group, .ss:not([data-empty]) .ss-top { color: var(--text-2); }
