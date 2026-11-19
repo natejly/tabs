@@ -1,4 +1,4 @@
-import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
@@ -236,7 +236,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       )}
       <Todos todos={todos} />
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
-      <CodeComposer s={s} queued={queued} busy={busy} onSend={send} />
+      {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
+        : <CodeComposer s={s} queued={queued} busy={busy} onSend={send} />}
     </div>
   )
 }
