@@ -771,14 +771,16 @@ test('B3: a session opens a preview with ONE card, then drives it without anothe
     const id = /^tabId (\S+)/.exec(r.text)![1]!
     assert.equal(x.tabs.get(id)!.preview, true)
     const asked = gatedCount(x)
-    // drive it: read, click, type, hover, scroll, screenshot, console, status, resize all run on this session's own tab with no further card
+    // drive it: read, click (asks: the session is tainted), hover, scroll, screenshot, console, status, resize all run on this session's own tab
     const snapId = async () => /snapshotId: (\S+)/.exec((await x.call(c1, { action: 'read_page' })).text)![1]!
     for (const a of [{ action: 'click', ref: 'e1' }, { action: 'hover', ref: 'e1' }, { action: 'scroll', direction: 'down' }, { action: 'screenshot' }, { action: 'console' }, { action: 'status' }, { action: 'resize', text: 'phone' }] as Record<string, unknown>[]) {
       if (a.ref) a.snapshotId = await snapId()
-      const out = await x.call(c1, a)
+      const call = x.call(c1, a)
+      if (a.action === 'click') { await waitFor(() => x.pending().length === 1); allow(x) } // reading the page tainted the session, so an act on the preview asks; reads and hover do not
+      const out = await call
       assert.equal(out.isError, false, `${a.action}: ${out.text}`)
     }
-    assert.equal(gatedCount(x), asked, 'no card for driving a granted preview')
+    assert.equal(gatedCount(x), asked + 1, 'only the click asked (the session is tainted); no card for the reads')
     assert.equal(x.pending().length, 0)
     // the second session names the first one's preview, or reaches for it by default: refused, and its own preview_open opens another tab
     errs(await x.call(c2, { action: 'read_page', tabId: id }), /not one of this session's tabs/)
