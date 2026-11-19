@@ -1,10 +1,10 @@
-import { CODE_ENGINES, type CodeEnginesRes, type CodeHandoffRes } from '@boathouse/protocol'
+import { CODE_ENGINES, type CodeEngineId, type CodeEnginesRes, type CodeHandoffRes } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { continueOn, engineOptions, fork } from './handoff.js'
+import { continueOn, engineOptions, fork, modelProblem } from './handoff.js'
 import { pub, sessions } from './store.js'
 
 const Req = z.object({ engine: z.enum(CODE_ENGINES), model: z.string().max(200).optional(), prompt: z.string().max(8000).optional() })
@@ -20,11 +20,7 @@ export function handoffRoutes(app: Hono, ctx: Ctx): void {
     return p.data
   }
   const by = { source: 'user', origin: 'user', parent: { agentId: 'owner' } } as const
-  const modelOk = async (engine: string, model?: string): Promise<void> => {
-    if (!model) return
-    const e = (await engineOptions(ctx)).find((x) => x.id === engine)
-    if (e?.models.length && !e.models.some((m) => m.id === model)) throw new HttpError(400, `${model} is not a model ${e.label} can run here.`)
-  }
+  const modelOk = async (engine: CodeEngineId, model?: string): Promise<void> => { const why = await modelProblem(ctx, engine, model); if (why) throw new HttpError(400, why) }
   app.get(`${B}/engines`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     return c.json({ engines: await engineOptions(ctx) } satisfies CodeEnginesRes)

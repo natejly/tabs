@@ -106,3 +106,4 @@
 .ct-ask .approval:focus-visible { outline: none; border-color: var(--info); }
 
 .ct-askroot:focus { outline: none; border-color: var(--info); } /* the card the keys answer: its focus is the border */
+.ct-continued { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-2) auto var(--s-3); text-align: center; }

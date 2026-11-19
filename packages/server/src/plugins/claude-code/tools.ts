@@ -14,7 +14,7 @@ import { matchProfile } from './profiles.js'
 import { offerImport } from './importcard.js'
 import { assertAttended } from './attended.js'
 import { pickSession, readIntent, switchPhrase } from './intent.js'
-import { continueOn, fork, type By } from './handoff.js'
+import { continueOn, fork, modelProblem, type By } from './handoff.js'
 import { contractFor } from './ship.js'
 import { git } from './git.js'
 import { forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
@@ -175,6 +175,8 @@ async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> 
   const mark = engineFor({ engine })?.enforcesAsk === false
   if (mark && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[engine])} Starting it needs the owner's approval card. Ask again to raise it.`
   if (!isFork && ownerActive(liveRec(c.ctx, src.id) ?? src) && c.authorizedBy !== 'approval') return `Not moved: the owner has typed in "${src.title}" in the last 10 minutes, and switching it needs their approval card. Ask again to raise it.`
+  const bad = await modelProblem(c.ctx, engine, opt(i.model) ?? it.model, true)
+  if (bad) return `Not ${isFork ? 'forked' : 'moved'}: ${bad}`
   const by: By = { source: c.source, origin: 'agent', botId: c.t.agent.id, ...(c.turn.tainted ? { tainted: true, taintSources: [...c.turn.sources] } : {}), parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } }
   const seed = { engine, ...(opt(i.model) ?? it.model ? { model: opt(i.model) ?? it.model } : {}), ...(opt(i.prompt) ? { prompt: opt(i.prompt) } : {}) }
   try {

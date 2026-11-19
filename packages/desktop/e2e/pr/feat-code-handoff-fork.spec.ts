@@ -88,6 +88,8 @@ test('Fork from here and Fork from this turn post to the fork route; an already-
   const tab = await boot(page, env, { continuedOn: true })
   await expect(tab.locator('.ct-scroll')).toContainText('Second turn', { timeout: 15_000 })
   await expect(tab.getByTestId('ct-links')).toContainText('Continued on Codex →')
+  await expect(tab.getByTestId('ct-continued')).toBeVisible() // no composer on a continued session: it cannot be resumed next to the new one
+  await expect(tab.getByTestId('ct-composer')).toHaveCount(0)
   await page.screenshot({ path: `${SHOTS}/links-${info.project.name}.png` })
   await tab.getByRole('button', { name: 'Handoff' }).click()
   await expect(page.getByRole('menuitem', { name: /Continue on…/ })).toBeDisabled()

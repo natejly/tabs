@@ -2553,6 +2553,8 @@ export interface CodeMergeJob {
 /** `data` of the `claude-code.session` widget. */
 export interface CodeCardData {
   sessionId: string
+  /** Continued on another engine: this session is over for good (no Resume); the new one has the worktree. */
+  continued?: true
   title: string
   repo: string
   branch?: string

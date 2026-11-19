@@ -140,9 +140,9 @@ export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel
     case 'no_changes':
       return { ...base, ...(summaryExcerpt(d.message) ? { summary: summaryExcerpt(d.message) } : {}) }
     case 'failed':
-      return { ...base, ...(d.error ? { error: d.error } : {}), actions: [{ id: 'resume', label: 'Resume', primary: true }], menu: [LOG] }
+      return { ...base, ...(d.error ? { error: d.error } : {}), ...(d.continued ? {} : { actions: [{ id: 'resume', label: 'Resume', primary: true }] }), menu: [LOG] }
     case 'stopped':
-      return { ...base, actions: [{ id: 'resume', label: 'Resume', primary: true }], menu: [LOG] }
+      return { ...base, ...(d.continued ? {} : { actions: [{ id: 'resume', label: 'Resume', primary: true }] }), menu: [LOG] }
     case 'done': {
       const pr = d.pr
       const line = pr?.state === 'merged' ? `PR #${pr.number} merged` : pr?.state === 'closed' ? `PR #${pr.number} closed` : d.mergedLocally ? 'Merged locally' : d.discarded ? 'Discarded' : 'Finished'

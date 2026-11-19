@@ -99,7 +99,7 @@ export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => con
 export const env = { now: () => Date.now() }
 
 export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
-  sessionId: s.id, title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
+  sessionId: s.id, ...(s.continuedOn ? { continued: true as const } : {}), title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
   ...(s.step ? { step: s.step } : {}), ...(s.profile ? { profile: s.profile.name } : {}),
   files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
   ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), // answerable from the chat card whoever holds it, until the Stage tab can answer it
