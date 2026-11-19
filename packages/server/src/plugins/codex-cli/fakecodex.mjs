@@ -46,9 +46,16 @@ async function runTurn(text) {
     msg('m1', 'Here is the plan.'); usage(); return done('completed')
   }
   const au = /\bASKUSER:[ \t]*(.+)/.exec(text)
-  if (au) { // a question to the user, answered through the gate
-    const secret = /SECRET/.test(au[1])
-    const r = await ask('item/tool/requestUserInput', { ...base, itemId: `q-${t.id}`, questions: [{ id: 'db', header: 'Database', question: au[1].trim(), isOther: true, isSecret: secret, options: /FREE/.test(au[1]) ? null : [{ label: 'Postgres', description: 'big' }, { label: 'SQLite', description: 'small' }] }] })
+  if (au) { // a question to the user, answered through the gate. Flags in the line: SECRET, FREE (no options), MCP (an MCP tool approval question), NONBLOCK, DUP (two questions with one text), RESOLVE (Codex stops waiting)
+    const w = au[1]
+    const opt = (l) => ({ label: l, description: '' })
+    const mcp = /\bMCP\b/.test(w)
+    if (mcp) note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'mcpToolCall', id: `mcp-${t.id}`, server: 'demo', tool: 'echo', status: 'inProgress', arguments: { text: 'hi' } } })
+    const q = mcp ? [{ id: `mcp_tool_call_approval_${t.id}`, header: 'Approve app tool call?', question: 'Allow the demo MCP server to run tool "echo"?', isOther: false, isSecret: false, options: [opt('Allow'), opt('Allow for this session'), opt("Allow and don't ask me again")] }]
+      : [{ id: 'db', header: 'Database', question: w.trim(), isOther: true, isSecret: /SECRET/.test(w), options: /FREE/.test(w) ? null : [opt('Postgres'), opt('SQLite')] }, ...(/DUP/.test(w) ? [{ id: 'db2', header: 'Database', question: w.trim(), isOther: true, isSecret: false, options: [opt('Postgres'), opt('SQLite')] }] : [])]
+    const rid = nextId // the id ask() is about to use
+    if (/RESOLVE/.test(w)) setTimeout(() => note('serverRequest/resolved', { threadId: thread, requestId: rid }), 300)
+    const r = await ask('item/tool/requestUserInput', { ...base, itemId: mcp ? `mcp-${t.id}` : `q-${t.id}`, isBlocking: !/NONBLOCK/.test(w), autoResolutionMs: null, questions: q })
     log({ answers: r.answers })
     msg('m1', `Got ${JSON.stringify(r.answers)}`); usage(); return done('completed')
   }

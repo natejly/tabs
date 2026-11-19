@@ -21,7 +21,7 @@ export type CodeGiveRes = { control: CodeControl }
 export interface CodeOwnerSendReq { text: string; steer?: boolean }
 export type CodeOwnerSendRes = { ok: true; queued: boolean }
 /** POST /api/claude-code/sessions/:id/plan: the owner answers a proposed plan. `approvalId` names the ask the card showed (a late click never answers the next one); missing for an engine that does not wait on its plan (the answer is then a message to the session). `plan` is the owner's edited text with accept. */
-export interface CodePlanAnswerReq { decision: 'accept' | 'reject'; approvalId?: string; plan?: string; reason?: string }
+export interface CodePlanAnswerReq { decision: 'accept' | 'reject'; approvalId?: string; /** sha256 (hex) of the exact plan text the owner saw. A plain Accept of a waiting plan needs it to match the plan; a plan too long to show whole is accepted only through Edit. */ textHash?: string; plan?: string; reason?: string }
 /** `how`: 'gate' settled the waiting approval; 'message' sent the answer to a session that was not waiting on it (409 unless the owner holds control). */
 export type CodePlanAnswerRes = { ok: true; how: 'gate' | 'message'; queued?: boolean }
 /** One pending question of a session (a Claude AskUserQuestion, a Codex question, or a post-restart resume card), as the tab draws it. */
