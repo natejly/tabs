@@ -179,3 +179,32 @@ test('soft hold: owner input keeps the Bot\'s browser from the idle sweep and th
   B.browsersOf(ctx).sweep(900_000, () => false)
   assert.equal(B.browsersOf(ctx).sessions.has(bot), false, 'control: without owner input it is swept')
 })
+
+test('soft hold: with no current tab, a call naming no tab is judged on the tab it falls back to (the first), not on nothing', async () => {
+  const { ctx, calls } = setup()
+  controlFor(ctx).now = () => 1_000
+  const run = runner(ctx)
+  assert.equal(await run({ action: 'tab_close' }), 'Closed the tab.') // the current tab is gone, so s.current is unset
+  assert.equal(B.browsersOf(ctx).sessions.get(bot)!.current, undefined)
+  ownerInput(ctx, bot, 'tA') // the owner types in the first remaining tab
+  const before = calls.length
+  for (const a of [{ action: 'key', keys: 'Enter' }, { action: 'scroll', direction: 'down' }, { action: 'navigate', url: 'https://allowed.example/', _url: 'https://allowed.example/' }]) {
+    assert.match(String(await run(a)), /^The owner is using this tab right now/, a.action)
+    B.browsersOf(ctx).sessions.get(bot)!.current = undefined
+  }
+  assert.equal(calls.slice(before).some((x) => /^(Input|Page\.navigate)/.test(x.method)), false, 'nothing reached the page')
+  assert.doesNotMatch(String(await run({ action: 'read_page' })), /owner is using/)
+})
+
+test('Take over: with no current tab, acts and reads naming no tab are refused on the tab they fall back to', async () => {
+  const { ctx, calls } = setup()
+  const run = runner(ctx)
+  await run({ action: 'tab_close' })
+  take(ctx, bot, 'tA')
+  const before = calls.length
+  for (const a of [{ action: 'key', keys: 'Enter' }, { action: 'scroll', direction: 'down' }, { action: 'read_page' }, { action: 'get_text' }]) {
+    B.browsersOf(ctx).sessions.get(bot)!.current = undefined
+    assert.match(String(await run(a)), /^The owner is using the browser right now/, a.action)
+  }
+  assert.equal(calls.slice(before).some((x) => /^(Input|Page\.navigate|Accessibility)/.test(x.method)), false, 'nothing reached the page')
+})
