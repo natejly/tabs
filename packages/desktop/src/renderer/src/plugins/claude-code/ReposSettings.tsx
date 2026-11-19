@@ -117,6 +117,9 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
       <Field label="Git hooks on Commit and Push buttons">
         {(id) => <><select id={id} value={r.gitHooks ? 'on' : 'off'} onChange={(e) => patch({ gitHooks: e.target.value === 'on' })}><option value="off">Skip hooks (default)</option><option value="on">Run the repo's git hooks</option></select><span className="hint">Applies to the Commit and Push buttons in a coding session's tab. A hook a worker wrote runs as you, so leave it off unless you rely on one.</span></>}
       </Field>
+      <Field label="Trust this project">
+        {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">Not trusted (default)</option><option value="on">Trusted: new sessions start at Act on its own</option></select><span className="hint">Sessions you start here run without asking, except sending as you, payments, force pushes and saved secrets. You can still pick another mode per session.</span></>}
+      </Field>
       <div className="row"><span className="spacer" /><Button type="button" onClick={remove} variant="danger" size="sm">Remove</Button></div>
     </div>
   )

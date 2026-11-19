@@ -16,7 +16,7 @@ import { brief, classify, judgeTool, localCheck, outbound, policyEnv, taintedAll
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
 import { isBrowserCall } from './browsermcp.js'
-import { modeLevel, ownerWords, skipBlocked } from './startmode.js'
+import { modeLevel, ownerWords, skipBlocked, skipOn } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
@@ -154,15 +154,15 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
-  if (rec.source !== 'user' || skipBlocked(rec) || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input) || outsideSandbox(input)) return false
+  if (rec.source !== 'user' || !skipOn(ctx, rec) || dangerous(toolName, input) || outsideSandbox(input)) return false
   if (rec.tainted && (!taintedAllows(policyInput(ctx, rec, toolName, input)) || webLeak(policyInput(ctx, rec, toolName, input), getSites(ctx)))) return false // a tainted session has read untrusted content: Skip waives only what the rules rate allow
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
-export function approveSkipped(ctx: Ctx, agentId: string): void {
+export function approveSkipped(ctx: Ctx, agentId: string, sessionId?: string): void {
   if (ctx.settings.get().halted) return // F1: Stop all approves nothing
   for (const [id, e] of pending) {
-    if (e.rec.agentId !== agentId || !skipAllows(ctx, e.rec, e.toolName, e.input)) continue
+    if (e.rec.agentId !== agentId || (sessionId && e.rec.id !== sessionId) || !skipAllows(ctx, e.rec, e.toolName, e.input)) continue
     e.skip = true
     audit(ctx, e.rec, e.toolName, 'allow', 'rule', 'skip permissions')
     note(ctx, e.rec, `Skip permissions: approved ${e.toolName}`)
@@ -217,7 +217,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return allow('owner', 'approved on the resume card')
   }
   if (!plan && skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
-  const taintFloor = !!rec.tainted && rec.source === 'user' && !!ctx.agents.get(rec.agentId)?.skipPermissions && (!taintedAllows(pi) || webLeak(pi, getSites(ctx))) // Skip is on and taint is what keeps this card
+  const taintFloor = !!rec.tainted && rec.source === 'user' && (!!ctx.agents.get(rec.agentId)?.skipPermissions || rec.startMode === 'skip') && (!taintedAllows(pi) || webLeak(pi, getSites(ctx))) // Skip is on and taint is what keeps this card
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
   const level = levelOf(ctx, rec)
@@ -271,7 +271,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
     ...(taintFloor ? { taint: true } : {}), // the gate's Skip floor: a tainted call the rules do not rate allow still gets its card
-    ...(plan || skipBlocked(rec) ? { skip: false } : {}), // the Bot's Skip never accepts a plan
+    ...(plan || (skipBlocked(rec) && rec.startMode !== 'skip') ? { skip: false } : rec.startMode === 'skip' ? { skip: true } : {}), // the Bot's Skip never accepts a plan; a picked mode beats the Bot's Skip, and the session's own Skip permissions waives everything but the gate's floors
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source,
     onAsk: (approvalId) => {

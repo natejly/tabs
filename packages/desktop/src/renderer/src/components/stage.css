@@ -162,105 +162,38 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 /* A page's icon dragged over a Bot in the rail. */
 .rail [data-hand-over] { outline: 2px solid var(--text-2); outline-offset: 2px; }
 
-/* Full view: the Stage fills the window. The chat is a pill at the bottom-centre (FullPill) that opens the real chat as a floating window, centred over the Stage. cs-chat is static so the window positions against .cs-body (the Stage's width). */
-.cs-chat.strip { flex: none; width: 0; overflow: visible; position: static; }
-.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; left: 50%; bottom: var(--s-4); width: min(720px, max(60%, 480px), calc(100% - 2 * var(--s-3))); height: min(65%, calc(100% - 2 * var(--s-4))); overflow: hidden; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 50% 100%; transform: translate(-50%, 0); visibility: hidden; transition: visibility 0s linear 160ms; } /* it stays up while the close morph runs (Stage.tsx morph()), then hides */
+/* Full view: the Stage fills the window. The chat is a dock of Bots on the Stage's right edge (FullDock) that opens the real chat as a floating window beside it, resizable (ChatResize). cs-chat is static so the window positions against .cs-body (the Stage's width). */
+.cs-chat.strip { --fd-w: 56px; --fd-offset: 68px; flex: none; width: 0; overflow: visible; position: static; }
+.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; right: var(--fd-offset); bottom: var(--s-4); width: 420px; height: min(560px, calc(100% - 2 * var(--s-4))); max-width: calc(100% - var(--fd-offset) - var(--s-3)); overflow: hidden; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 100% 50%; visibility: hidden; transition: visibility 0s linear 160ms; } /* it stays up while the close morph runs (Stage.tsx morph()), then hides */
 .cs-chat.strip.drawer .cs-chat-in { visibility: visible; transition: none; }
 .cs-chat-in { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .fp-pin { position: absolute; z-index: 7; top: var(--s-2); right: var(--s-2); width: 28px; height: 28px; transform: none; }
 .fp-pin[aria-pressed="true"] { color: var(--accent); background: var(--surface-hover); }
-.fp-grip { position: absolute; z-index: 6; top: 0; left: 0; right: 40px; height: 20px; cursor: grab; touch-action: none; }
-.fp-grip:active { cursor: grabbing; }
+.cr-h { position: absolute; z-index: 8; touch-action: none; }
+.cr-l { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.cr-t { top: 0; left: 12px; right: 44px; height: 6px; cursor: ns-resize; }
+.cr-b { bottom: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+.cr-tl { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.cr-bl { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
 .chat-stage[data-full] .stage { flex: 1; border-left: 0; }
 
-/* The collapsed pill: a solid surface, no glass or glow. Same slot the window opens from. */
-.fp { position: absolute; z-index: 16; left: 50%; bottom: var(--s-4); transform: translateX(-50%); max-width: min(360px, calc(100% - 2 * var(--s-3))); display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-4) 6px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text); box-shadow: var(--shadow-2); font: inherit; text-align: left; cursor: pointer; touch-action: none; -webkit-app-region: no-drag; transform-origin: 50% 100%; transition: opacity 120ms var(--ease) 70ms, scale 120ms var(--ease), background-color 120ms var(--ease); }
-.fp:hover { background: var(--surface-hover); }
-.fp:active { scale: .97; }
-.fp.open { opacity: 0; scale: .96; pointer-events: none; transition-delay: 0s; transition-duration: 90ms; }
-.fp-face { position: relative; flex: none; display: inline-flex; }
-.fp-count { position: absolute; right: -4px; top: -4px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; border: 2px solid var(--surface); background: var(--bot, var(--accent)); color: var(--bot-contrast, #fff); font-size: 11px; font-weight: 600; line-height: 14px; text-align: center; }
-.fp-text { min-width: 0; display: flex; flex-direction: column; line-height: 16px; }
-.fp-name { font-size: var(--fs-1); font-weight: 600; }
-.fp-line { font-size: 12px; color: var(--text-2); }
-.fp-line.shimmer { color: var(--text-2); }
-@media (prefers-reduced-motion: reduce) { .cs-chat.strip .cs-chat-in, .cs-chat.strip.drawer .cs-chat-in, .fp { transition: none; } }
+/* The dock: a solid tab flush with the Stage's right edge, vertically centred, rounded on its inner side with concave joins to the edge (masked squares above and below). Surface colour, no glow. */
+.fd { position: absolute; z-index: 16; right: 0; top: 50%; translate: 0 -50%; width: var(--fd-w, 56px); max-height: calc(100% - 96px); display: flex; -webkit-app-region: no-drag; }
+.fd-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-3) 0; overflow-y: auto; scrollbar-width: none; background: var(--surface); border-radius: 18px 0 0 18px; }
+.fd::before, .fd::after { content: ''; position: absolute; right: 0; width: 18px; height: 18px; background: var(--surface); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M18 0A18 18 0 0 1 0 18H18Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M18 0A18 18 0 0 1 0 18H18Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.fd::before { top: -18px; }
+.fd::after { bottom: -18px; transform: scaleY(-1); }
+.ui-btn.fd-tile { position: relative; flex: none; width: 44px; height: 44px; min-width: 0; padding: 0; border-radius: var(--radius-lg); background: transparent; }
+.ui-btn.fd-tile:hover, .ui-btn.fd-tile.on { background: var(--surface-hover); }
+.fd-tile .ui-btn-label { display: contents; }
+.fd-face { position: relative; flex: none; display: inline-flex; }
+.fd-count { position: absolute; right: -6px; top: -6px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; border: 2px solid var(--surface); background: var(--bot, var(--accent)); color: var(--bot-contrast, #fff); font-size: 11px; font-weight: 600; line-height: 14px; text-align: center; }
+.ui-btn.fd-new { flex: none; width: 32px; height: 32px; color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) { .cs-chat.strip .cs-chat-in, .cs-chat.strip.drawer .cs-chat-in { transition: none; } }
 
-/* Needs you: a compact toast at the Stage's bottom-left. */
-.stage-toast { position: absolute; z-index: 15; left: var(--s-3); bottom: calc(var(--s-3) + var(--stage-toast-lift, 0px)); max-width: calc(100% - 24px); display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border: 1px solid var(--border-strong); border-left: 3px solid #f4c64e; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-2); font-size: var(--fs-1); }
-.stage-toast-face { position: relative; flex: none; display: inline-flex; }
-.stage-toast-dot { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: var(--radius-full); background: #f4c64e; border: 2px solid var(--surface); box-sizing: content-box; }
-.stage-toast-text { min-width: 0; }
-.stage-toast-open { flex: none; height: 28px; font-weight: 600; }
-
-/* The New tab page (NewTabPage.tsx). The column fills a split panel and stops at 760px when the panel is wide; the Library grid is one column below 560px. */
-.ntp { container-type: inline-size; height: 100%; overflow-y: auto; background: var(--bg); padding: 72px var(--s-4) var(--s-6); }
-.ntp-col { max-width: 600px; margin: 0 auto; }
-.ntp-sec { margin-top: var(--s-6); }
-.ntp-head { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: var(--s-1); padding: 0 10px; }
-.ntp-head h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-3); }
-.ntp-more { border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
-.ntp-more:hover { color: var(--text); }
-.ntp-tiles { display: flex; padding-top: 6px; }
-.ntp-tile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 4px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
-.ntp-tile > .truncate { max-width: 100%; padding: 0 4px; }
-.ntp-tile.sel { background: var(--surface); }
-.ntp-tile-ico { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-md); overflow: hidden; }
-.ntp-tile-ico .favicon { border-radius: var(--radius-md); }
-.ntp-row { display: flex; align-items: center; gap: var(--s-3); height: 30px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 15px; color: var(--text); cursor: pointer; }
-.ntp-row.sel { background: var(--surface); }
-.ntp-ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
-.ntp-text { flex: 1; min-width: 0; display: flex; font-size: 15px; color: var(--text); }
-.ntp-text.inline { align-items: baseline; gap: var(--s-2); }
-.ntp-text.inline > .truncate:first-child { flex: none; max-width: 70%; }
-.ntp-sub { font-size: 13px; color: var(--text-3); min-width: 0; }
-.ntp-sel-hint { flex: none; }
-.ntp-age { flex: none; margin-left: auto; font-size: 13px; color: var(--text-3); white-space: nowrap; display: inline-flex; align-items: center; }
-.ntp-live { width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--ok); }
-.ntp-ent { flex: none; font: inherit; font-size: 13px; color: var(--text-3); background: none; border: 0; padding: 0; }
-.ntp-none { text-align: center; color: var(--text-3); font-size: var(--t-13); }
-
-.chat-stage[data-full] .stage-toast { left: auto; right: var(--s-3); }
-.chat-stage[data-full][data-side='left'] .stage-toast { right: auto; left: var(--s-3); }
-
-.cs-status { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
-.chat-stage[data-full] .ntp { padding-bottom: 96px; } /* the pill sits over the bottom of a full-width New tab */
-@media (prefers-reduced-motion: reduce) { .stage-divider::after, .stage-item-x { transition: none; } }
-
-/* Coding session tab (CodeTab.tsx): a one-line header over the terminal. */
-.code-tab { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.code-tab-head { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); }
-.code-tab-title { font-size: var(--t-13); color: var(--text); }
-.code-tab-term { flex: 1; min-height: 0; display: flex; padding: var(--s-2) var(--s-3); }
-.code-tab[data-taken] .code-tab-term .code-term { outline: 1px solid var(--border-strong); }
-.code-tab-note { flex: none; margin: 0; padding: 0 var(--s-3) var(--s-2); }
-.web-esc-hint { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 6px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border-strong); font-size: 13px; pointer-events: none; }
-
-/* Split panes: a title-only header for items with no toolbar of their own (files, docs); web pages have none. The focused pane is the tinted header, or a 2px top rule when headerless; no glow, no focus rectangle. */
-.stage-item.split { --head: 28px; }
-.stage-item.split[data-slot="1"] { border-left: 1px solid var(--border); }
-.stage-body[data-stacked] .stage-item.split[data-slot="1"] { border-left: 0; border-top: 1px solid var(--border); }
-.stage-body[data-stacked] .stage-item.split { left: 0; width: 100%; }
-.stage-item.split > :not(.stage-item-head) { flex: 1 1 0; min-height: 0; height: auto; }
-.stage-item-head { flex: none; height: var(--head); box-sizing: border-box; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3); border-bottom: 1px solid var(--border); color: var(--text-3); font-size: var(--t-12); font-weight: 500; }
-.stage-item-head[data-focused] { background: var(--glass-fill-hover); color: var(--text); }
-.sih-title { flex: 1; min-width: 0; }
-.stage-item.split.focused:not(:has(> .stage-item-head))::before { content: ''; position: absolute; z-index: 4; top: 0; left: 0; right: 0; height: 2px; background: var(--border-strong); pointer-events: none; }
-.stage-body[data-stacked] .stage-divider.stage-half { left: 0; right: 0; width: auto; height: var(--s-2); margin: -4px 0 0; cursor: row-resize; }
-.stage-body[data-stacked] .stage-divider.stage-half::after { left: 0; right: 0; top: 3px; bottom: auto; width: auto; height: 2px; }
-/* Dragging a tab chip over the Stage: two drop zones. */
-.split-drop { position: fixed; z-index: 30; display: flex; background: color-mix(in srgb, var(--bg) 30%, transparent); }
-.split-drop[data-stacked] { flex-direction: column; }
-.split-zone { flex: 1; display: grid; place-items: center; border: 2px dashed transparent; margin: var(--s-2); border-radius: var(--radius-md); transition: background var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease); }
-.split-zone[data-over] { background: color-mix(in srgb, var(--info) 18%, transparent); border-color: var(--info); }
 .split-zone-label { font-size: var(--t-13); font-weight: 600; color: var(--text); opacity: 0; }
 .split-zone[data-over] .split-zone-label { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .split-zone { transition: none; } }
-/* The pill is a ui Button: keep its own box and let its children lay out directly in it. */
-.ui-btn.fp { height: auto; min-width: 0; justify-content: flex-start; padding: 6px var(--s-4) 6px 6px; font-weight: inherit; font-size: inherit; background: var(--surface); }
-.ui-btn.fp:hover { background: var(--surface-hover); }
-.fp .ui-btn-label { display: contents; }
-
 /* Point at: the layer over a Browser page that catches the pointer (PickOverlay) */
 .pick-layer { position: absolute; inset: 0; z-index: 3; cursor: crosshair; overflow: hidden; outline: none; }
 .pick-hit { position: absolute; box-sizing: border-box; pointer-events: none; outline: 2px solid var(--info); outline-offset: -1px; background: color-mix(in srgb, var(--info) 14%, transparent); box-shadow: inset 0 0 0 1px #fff; }

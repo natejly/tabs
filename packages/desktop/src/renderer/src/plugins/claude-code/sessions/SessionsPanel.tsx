@@ -65,11 +65,15 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     )
   }
 
+  const quiet = list !== null && !list.length && !q.trim() // nothing to list: the page is just the composer
   if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s, agent.id) }} />
   return (
-    <div className="ss" data-testid="sessions-panel">
-      <CodingComposer onStarted={(item) => { openItem(itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} />
-      <div className="ss-top">
+    <div className="ss" data-testid="sessions-panel" data-empty={quiet ? '' : undefined}>
+      <div className="ss-hero">
+        <CodingComposer agent={agent} onStarted={(item) => { openItem(itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} />
+      </div>
+      {!quiet && <h3 className="ss-recent">Recent</h3>}
+      <div className="ss-top" hidden={quiet}>
         <input className="input" type="search" placeholder="Search sessions" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
         <Button variant="secondary" size="sm" icon="arrowIn" data-testid="sessions-import" onClick={() => setImporting(true)}>Import from Claude Code / Codex</Button>
       </div>
@@ -93,7 +97,8 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           </ul>
         </section>
       )}
-      {!hits && list !== null && !g.groups.length && !g.settled.length && (q.trim() ? <EmptyState title="No sessions match" /> : <EmptyState title="No coding sessions yet." desc="Start one above, or ask your Bot in chat. Import the ones you already ran in a terminal." />)}
+      {!hits && list !== null && !g.groups.length && !g.settled.length && q.trim() && <EmptyState title="No sessions match" />}
+      {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import-quiet" onClick={() => setImporting(true)}>Import from Claude Code / Codex</Button>}
       {!hits && g.groups.map((x) => (
         <section key={x.repoId} className="pane-section ss-group" aria-label={x.label} data-testid="sessions-group">
           <h3 className="pane-title ss-title"><Icon name="folder" size={13} /><span className="truncate">{x.label}</span><span className="hint">{x.rows.length}</span></h3>

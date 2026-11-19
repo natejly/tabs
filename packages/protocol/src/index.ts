@@ -1925,8 +1925,8 @@ export interface DesktopApi {
   openWidgetUrl(url: string): Promise<void>
   /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
   saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
-  /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. */
-  exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string): Promise<boolean>
+  /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. `assets` (md only): images written beside the .md at their relative paths. */
+  exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string, assets?: { path: string; data: ArrayBuffer }[]): Promise<boolean>
   /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
   canvasPage(js: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
@@ -2385,7 +2385,9 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   /** For a self-hosted git host the remote's name cannot identify. Absent = pick by the remote's host (unknown hosts act as GitHub). */
   forge?: CodeForge
   /** Run the repo's git hooks on the owner's Commit and Push buttons in the coding tab. Default off: a hook a worker wrote would run with the owner's session. */
-  gitHooks?: boolean }
+  gitHooks?: boolean
+  /** The owner trusts this project: a session they start in it defaults to Act on its own (the gate's floors still ask: sending as you, payments, force pushes, saved secrets). Default off. */
+  trusted?: boolean }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2472,6 +2474,7 @@ export interface CodeResult {
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
 import type { CodeAttachmentRef, CodeGoal, CodeLink } from './codeSession.js'
+import type { CodeMode } from './codeMode.js'
 import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
 /** A browser page a live coding session opened (owner view only): the tab's id, whether it is a Preview or a web page, its title and its address without query or fragment. Page-controlled text. */
@@ -2489,7 +2492,7 @@ export interface CodeSession {
   /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
   origin?: 'user' | 'agent'
   /** The permission step the owner picked when they started it from the New tab; it decides for this session in place of the Bot's and the global level (Skip on the home Bot does not override it). Missing = follows the Bot as before. */
-  startMode?: PermissionStep
+  startMode?: CodeMode
   /** The engine that runs it. Missing = 'claude-code' (every record from before OpenCode). */
   engine?: CodeEngineId
   /** Participant Bots (codeSession.ts codeBotsOf): missing = just the starting Bot; `[]` = an owner-started session no Bot has joined. */
@@ -2686,6 +2689,8 @@ export * from './settings-registry.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
 export * from './codeStart.js'
+export * from './codeMode.js'
+export * from './codeCommands.js'
 export * from './codeScratch.js'
 export * from './codeNote.js'
 export * from './cursor.js'
