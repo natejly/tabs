@@ -11,6 +11,9 @@ export interface PickedElement {
   box: PickBox
   url: string; title: string
 }
+/** The name as the untainted fence line and the chip show it; the attachment keeps the full bounded name. */
+export const PICK_FENCE_NAME = 40
+export const fenceName = (s: string): string => (s.length > PICK_FENCE_NAME ? `${s.slice(0, PICK_FENCE_NAME - 1)}…` : s)
 export const PICK_MAX = { name: 100, role: 32, selector: 200, text: 300, html: 600, title: 200, url: 500 } as const
 
 /** One line, no control characters, at most `n` characters. Non-strings are empty. */
@@ -56,7 +59,7 @@ export function boundPick(raw: unknown, page: { url: string; title: string }): P
 }
 
 /** The chip's second line: `button · "Sign in"`. */
-export const pickedLine = (e: Pick<PickedElement, 'tag' | 'role' | 'name'>): string => `${e.tag}${e.role && e.role !== e.tag ? ` (${e.role})` : ''}${e.name ? ` · "${e.name}"` : ''}`
+export const pickedLine = (e: Pick<PickedElement, 'tag' | 'role' | 'name'>): string => `${e.tag}${e.role && e.role !== e.tag ? ` (${e.role})` : ''}${e.name ? ` · "${fenceName(e.name)}"` : ''}`
 
 /** What goes into the attachment file (read with attachment_read, which taints the turn like any page text). */
 export function pickedText(e: PickedElement): string {
@@ -75,7 +78,8 @@ export const pickJs = (x: number, y: number, full: boolean): string => `(() => {
   if (!${full}) return { tag, box };
   const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
   const ws = (s) => s.replace(/\\s+/g, ' ').trim();
-  const text = (e, n) => ws(clip(e.innerText || e.textContent, n * 4)).slice(0, n);
+  // Visible text only: innerText (never textContent, which also holds script, style, noscript, hidden nodes and a textarea's default text). A node that is not rendered says nothing. Non-HTML (SVG) has no innerText.
+  const text = (e, n) => ws(clip(e instanceof HTMLElement ? (e.getClientRects().length ? e.innerText : '') : e.textContent, n * 4)).slice(0, n);
   const ALLOW = ['id', 'class', 'name', 'type', 'role', 'aria-label', 'placeholder', 'alt', 'title', 'href', 'src', 'action', 'for', 'disabled', 'data-testid', 'data-test', 'data-cy', 'data-qa'];
   const bare = (v) => { v = clip(v, 400); const i = v.search(/[?#]/); return i < 0 ? v : v.slice(0, i); };
   const esc = (v) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
