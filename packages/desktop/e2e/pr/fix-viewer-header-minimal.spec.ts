@@ -175,7 +175,9 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
     const l = (await layout())!
     if (!seen.has(l)) { seen.add(l); await check(l) }
     if (l === 'hidden') await expect(rail.locator('.tr-layout svg path')).toHaveAttribute('d', PANEL_PATH)
-    await rail.locator('.tr-layout').click() // cycles split, full, chat only (the same as ⌘⇧B, which a focused page field would swallow)
+    // cycles split, full, chat only. A popped-out Full has no layout button (#1038): ⌘⇧B does the same, from the app's own focus (a focused page would swallow it)
+    if (await rail.locator('.tr-layout').count()) await rail.locator('.tr-layout').click()
+    else { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+Shift+B') }
     await page.waitForTimeout(300)
   }
   for (const l of size.width > 1000 ? ['full', 'hidden', 'split'] : ['full', 'hidden']) expect([...seen], l).toContain(l) // 900px may have no split: the Stage has the window
