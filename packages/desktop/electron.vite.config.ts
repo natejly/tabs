@@ -1,6 +1,9 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = (p: string) => resolve(fileURLToPath(new URL('.', import.meta.url)), p)
 
 // The package is ESM, but sandboxed preloads must be CommonJS (and main uses __dirname), so emit .cjs.
 const cjs = { format: 'cjs' as const, entryFileNames: '[name].cjs' }
@@ -8,7 +11,7 @@ const deps = () => externalizeDepsPlugin({ exclude: ['@boathouse/protocol', 'ele
 
 export default defineConfig({
   main: { plugins: [deps()], build: { rollupOptions: { output: cjs } } },
-  preload: { plugins: [deps()], build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), googleSignin: resolve('src/preload/googleSignin.ts') }, output: cjs } } },
+  preload: { plugins: [deps()], build: { rollupOptions: { input: { index: here('src/preload/index.ts'), googleSignin: here('src/preload/googleSignin.ts') }, output: cjs } } },
   renderer: {
     plugins: [
       react(),
