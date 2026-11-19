@@ -9,10 +9,14 @@ import { config, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
 import { pickModel, type Listed } from './models.js'
-import { asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
+import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. `workspace-write`: an approved command stays in the sandbox (the session folder, plus /tmp and $TMPDIR, no network) UNLESS Codex asked to leave it: see perm.ts `outsideSandbox`, which makes that its own card. Never `never`, never full access. */
+/** Codex's MCP tool approval arrives as a question with this id prefix. */
+const MCP_APPROVAL = 'mcp_tool_call_approval'
+/** What a free-text question's two card options say; picking one as it is means no answer. */
+const STOCK = ['No preference', 'Decide for me']
 export const APPROVAL_POLICY = 'untrusted'
 export const SANDBOX = 'workspace-write'
 /**
@@ -49,6 +53,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const asks = new Set<AbortController>()
   const items = new Map<string, Record<string, any>>()
   const raw = new Map<string, RawTurn>() // turn id -> what the model's own tool calls showed (only a thread started by us streams them)
+  const byRequest = new Map<string, AbortController>() // request id -> its open gate ask
   const approved = new Map<string, string>() // approval id -> the gate calls the owner allowed, so a request that is asked twice shows one card
   let server: Server | undefined
   let tmp = ''
@@ -72,38 +77,57 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const fail = (e: unknown): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its server must not outlive it
 
   /** One gate decision; a throw or an abort is a denial. */
-  async function gate(g: GateCall, id: string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
+  async function gate(g: GateCall, id: string, reqId?: number | string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
     const ctl = new AbortController()
     asks.add(ctl)
-    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Boathouse could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl) }
+    if (reqId !== undefined) byRequest.set(String(reqId), ctl) // `serverRequest/resolved` closes the card of a question Codex no longer waits for
+    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Boathouse could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl); if (reqId !== undefined) byRequest.delete(String(reqId)) }
   }
   /** All calls must be allowed; the first denial wins and nothing after it is asked. */
-  async function allowAll(calls: GateCall[], id: string): Promise<boolean> {
+  async function allowAll(calls: GateCall[], id: string, reqId?: number | string): Promise<boolean> {
     const key = JSON.stringify(calls)
     if (approved.get(id) === key) return true
-    for (const g of calls) if ((await gate(g, id)).behavior !== 'allow') return false
+    for (const g of calls) if ((await gate(g, id, reqId)).behavior !== 'allow') return false
     if (closed) return false
     approved.set(id, key)
     return true
   }
 
   /**
-   * A question Codex puts to its user, asked through the same gate path as Claude's AskUserQuestion (a question card in chat and in the tab, the Bot's own
-   * answer only where its autonomy allows). Codex wants `{ answers: { [questionId]: { answers: string[] } } }`. A secret question is never drawn: it gets no answer.
-   * A question with fewer than two options (free text) gets two stock ones, because the card needs 2-4; the card's "Other" box takes the real answer.
+   * Codex's `item/tool/requestUserInput`. Three kinds:
+   *  - An MCP tool approval (question id `mcp_tool_call_approval…`, options Allow / Allow for this session / Allow and don't ask me again) is the MCP gate
+   *    (`mcp__server__tool`, never auto-allowed). Only "Allow" is ever answered, and only on an allow; the session and always options are never sent, because they
+   *    make Codex remember the approval.
+   *  - A secret question is never drawn, and a question that does not block (`isBlocking: false`) is not held up: both get no answer.
+   *  - Anything else is asked as Claude's AskUserQuestion (a question card in chat and in the tab; only the owner answers). Answers go back keyed by question id.
+   *    A question with fewer than two options (free text) gets two stock ones, because the card needs 2-4; the card's "Other" box takes the real answer, and a
+   *    stock option picked as it is means no answer.
    */
-  async function askUser(p: Record<string, any>, id: string): Promise<unknown> {
+  async function askUser(r: ServerRequest): Promise<unknown> {
+    const p = r.params
     const qs = (Array.isArray(p.questions) ? p.questions : []).slice(0, 4) as { id?: string; header?: string; question?: string; isSecret?: boolean; options?: { label?: string }[] | null }[]
-    if (!qs.length || qs.some((q) => q.isSecret)) return { answers: {} }
-    const questions = qs.map((q) => {
+    if (!qs.length) return { answers: {} }
+    const mcp = qs.find((q) => String(q.id ?? '').startsWith(MCP_APPROVAL))
+    if (mcp) {
+      const allow = (mcp.options ?? []).find((o) => o.label === 'Allow')
+      const ok = !!allow && (await allowAll([mcpApprovalCall(p, mcp, typeof p.itemId === 'string' ? items.get(p.itemId) : undefined)], `mcpq:${r.id}`, r.id))
+      return { answers: ok ? { [String(mcp.id)]: { answers: ['Allow'] } } : {} }
+    }
+    if (qs.some((q) => q.isSecret)) return { answers: {} }
+    if (p.isBlocking === false) { options.stderr?.('Codex asked a question that does not wait for an answer; it was not shown\n'); return { answers: {} } }
+    const seen = new Set<string>()
+    const questions = qs.map((q, i) => {
       const options = (q.options ?? []).map((o) => ({ label: String(o.label ?? '').slice(0, 80) })).filter((o) => o.label).slice(0, 4)
-      while (options.length < 2) options.push({ label: options.length ? 'Decide for me' : 'No preference' })
-      return { header: String(q.header ?? '').slice(0, 24), question: String(q.question ?? '').slice(0, 300), options }
+      while (options.length < 2) options.push({ label: options.length ? STOCK[1]! : STOCK[0]! })
+      let text = String(q.question ?? '').slice(0, 290) || `Question ${i + 1}`
+      for (let n = 2; seen.has(text); n++) text = `${String(q.question ?? '').slice(0, 280)} (${n})` // the SDK shape keys answers by text: two questions never share one
+      seen.add(text)
+      return { header: String(q.header ?? '').slice(0, 24), question: text, options }
     })
-    const g = await gate({ toolName: 'AskUserQuestion', input: { questions } }, `ask:${id}`)
+    const g = await gate({ toolName: 'AskUserQuestion', input: { questions } }, `ask:${r.id}`, r.id)
     if (g.behavior !== 'allow') return { answers: {} }
     const given = ((g as { updatedInput?: { answers?: Record<string, string> } }).updatedInput?.answers ?? {})
-    return { answers: Object.fromEntries(qs.map((q, i) => [String(q.id ?? i), { answers: [String(given[questions[i]!.question] ?? '')].filter(Boolean) }])) }
+    return { answers: Object.fromEntries(qs.map((q, i) => { const a = String(given[questions[i]!.question] ?? ''); return [String(q.id ?? i), { answers: a && !STOCK.includes(a) ? [a] : [] }] })) }
   }
 
   async function onRequest(r: ServerRequest): Promise<unknown> {
@@ -115,7 +139,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item), String(p.itemId))) ? 'accept' : 'decline' }
       case 'mcpServer/elicitation/request': return { action: (await allowAll([mcpCall(p)], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
-      case 'item/tool/requestUserInput': return askUser(p, String(p.itemId ?? r.id))
+      case 'item/tool/requestUserInput': return askUser(r)
       // The legacy (v1) approval requests fail closed.
       case 'execCommandApproval': case 'applyPatchApproval': return { decision: 'denied' }
       default: throw new RpcError(-32601, `Boathouse does not handle ${r.method}`)
@@ -139,6 +163,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         for (const t of toolUse(cwd, it)) assistant({ type: 'tool_use', ...t })
         break
       }
+      case 'serverRequest/resolved': byRequest.get(String(d.requestId))?.abort(); break // Codex stopped waiting (answered elsewhere, timed out, interrupted): the open card closes
       case 'turn/plan/updated': { // the checklist: the same TodoWrite row the other engines draw
         const plan = (Array.isArray(d.plan) ? d.plan : []) as { step?: string; status?: string }[]
         if (!plan.length) break

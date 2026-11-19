@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { Button, Spinner } from '../../../ui'
 import { capped, visible } from './clean'
-import { buildRows, editedFiles, summarize, type Row, type ToolRow } from './model'
+import { buildRows, drawable, editedFiles, summarize, type Row, type ToolRow } from './model'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
 
@@ -54,7 +54,7 @@ function blocks(rows: Row[]): Block[] {
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, hairline turn dividers. `hideTools` folds tool rows into one count. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ events, hideTools, botName, session, onPlanDone }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string; session: CodeSession; onPlanDone(): void }) {
+export function Transcript({ events, hideTools, botName, session, waitingPlan, onPlanDone }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void }) {
   const rows = useMemo(() => buildRows(events, { engine: session.engine }), [events, session.engine])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
@@ -62,7 +62,7 @@ export function Transcript({ events, hideTools, botName, session, onPlanDone }: 
   const stick = useRef(true)
   useEffect(() => { if (stick.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [rows.length, hideTools])
   // A plan the session is waiting on is the ask at the foot of the tab, not a row here.
-  const all: Row[] = rows.filter((r) => !(r.kind === 'plan' && r.status === 'pending') && !(hideTools && r.kind === 'tool'))
+  const all: Row[] = drawable(rows, waitingPlan).filter((r) => !(hideTools && r.kind === 'tool'))
   const shown = all.slice(-limit)
   const list = useMemo(() => blocks(shown), [shown])
   const tools = rows.length - rows.filter((r) => r.kind !== 'tool').length

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
 import { cardModel } from '../renderer/src/plugins/claude-code/cardModel'
-import { buildRows, lastPlanText, planAskId, todoSummary, todosFrom, todosOf, type PlanRow } from '../renderer/src/plugins/claude-code/tab/model'
+import { buildRows, drawable, lastPlanText, planTextFor, planAskId, todoSummary, todosFrom, todosOf, type PlanRow } from '../renderer/src/plugins/claude-code/tab/model'
 import { visible } from '../renderer/src/plugins/claude-code/tab/clean'
 
 const ev = (...e: object[]): CodeEvent[] => e.map((x, i) => ({ seq: i + 1, at: 1, ...x })) as CodeEvent[]
@@ -58,4 +58,24 @@ test('chat card: a plan ask is a compact Accept / Reject card; a long plan is re
   const long = card({ kind: 'approval', approvalId: 'a', title: 'Claude Code: approve plan', toolName: 'ExitPlanMode', command: 'x'.repeat(400) })
   assert.deepEqual(long.actions.map((a) => a.label), ['Read plan', 'Reject'])
   assert.match(long.wait!.note!, /plan is long/)
+})
+
+test('P6: a plan nobody waits on (stopped, restarted) stays in the transcript; only the plan being waited on is the ask at the foot', () => {
+  const e = ev({ kind: 'tool_use', id: 'p1', name: 'ExitPlanMode', input: { plan: 'one' } }, { kind: 'tool_use', id: 'p2', name: 'ExitPlanMode', input: { plan: 'two' } })
+  const rows = buildRows(e)
+  const ids = (w: string | undefined) => drawable(rows, w).filter((r) => r.kind === 'plan').map((r) => (r as PlanRow).id)
+  assert.deepEqual(ids(undefined), ['p1', 'p2']) // nothing waits: both shown (as not answered)
+  assert.deepEqual(ids('p2'), ['p1']) // waiting on p2: only p2 is the ask
+  assert.deepEqual(ids('*'), ['p1']) // id unknown: the latest
+})
+test('M4: the plan shown for an ask is the event of the call it waits on, never the newest', () => {
+  const e = ev({ kind: 'tool_use', id: 'p1', name: 'ExitPlanMode', input: { plan: 'the asked plan' } }, { kind: 'tool_use', id: 'p2', name: 'ExitPlanMode', input: { plan: 'a newer, different plan' } })
+  assert.equal(planTextFor(e, 'p1'), 'the asked plan')
+  assert.equal(planTextFor(e, undefined), undefined)
+  assert.equal(planTextFor(e, 'gone'), undefined)
+})
+test('a Codex plan is answered only by the owner: a Bot\'s message after it does not count', () => {
+  const plan = [{ kind: 'tool_use', id: 'p', name: 'ExitPlanMode', input: { plan: 'x' } }, { kind: 'tool_result', toolUseId: 'p', tail: 'Plan proposed. Waiting for the owner.', isError: false }]
+  assert.equal(plans(ev(...plan, { kind: 'note', text: 'Bot: go ahead', from: 'bot', botId: 'b1' }))[0]!.status, 'proposed')
+  assert.equal(plans(ev(...plan, { kind: 'note', text: 'Owner: go', from: 'owner' }))[0]!.status, 'answered')
 })

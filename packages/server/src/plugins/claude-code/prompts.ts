@@ -15,8 +15,9 @@ import { getSites } from '../web/gate.js'
 import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
-import { subWords, takeEdit, takeReason } from './plan.js'
+import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
+import { wholeCommandShown } from '@boathouse/protocol'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
@@ -176,7 +177,7 @@ export function denyPendingHalted(ctx: Ctx): number {
  * list and config rules (never for dangerous calls); the Bot's autonomy (quick check, main model); then the owner's approval card.
  * Every decision is audited as `claude_code_decision`.
  */
-export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string; /** Set when a subagent raised this ask (its name when known). */ sub?: { name?: string } } = {}): Promise<Verdict> {
+export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string; /** The SDK call that raised this ask. */ toolUseId?: string; /** Set when a subagent raised this ask (its name when known). */ sub?: { name?: string } } = {}): Promise<Verdict> {
   const t = targetFor(ctx, rec)
   if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
   if (ctx.settings.get().halted) { // F1: Stop all denies everything, questions included, and creates no card
@@ -203,7 +204,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (!risky && !rec.tainted && (rule.r === 'allow' || !!rule.out) && (typeof input.command !== 'string' || redactSecrets(input.command) === input.command) && shipAllowed(rec, toolName, input, (part) => classify(policyInput(ctx, rec, toolName, { command: part })).r)) return (note(ctx, rec, redactSecrets(`Approved at start: ${intentOf()} (${brief(rec.cwd, toolName, { ...input, command: redactSecrets(String(input.command ?? '')) })})`)), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
   const { _outsideSandbox: _m, ...unmarked } = input
   const ck = callKey(toolName, unmarked) // the sandbox marker is not part of the key: a resumed thread re-asks the same command with a different one
-  if (!outside && rec.once?.includes(ck)) { // a marked call never rides an earlier approval: it is asked every time // the owner approved this exact call on the post-restart resume card
+  if (!plan && !outside && rec.once?.includes(ck)) { // a marked call never rides an earlier approval: it is asked every time // the owner approved this exact call on the post-restart resume card
     rec.once = rec.once.filter((k) => k !== ck)
     save(ctx, rec)
     return allow('owner', 'approved on the resume card')
@@ -262,11 +263,13 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
     ...(plan ? { skip: false } : {}), // the Bot's Skip never accepts a plan
+    ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source,
     onAsk: (approvalId) => {
       asked = true
       pending.set(pid = approvalId, { rec, toolName, input })
-      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), command: scrub(rawCommand).slice(0, 1000), ...(rawCommand.length > 1000 ? { detailCut: true as const } : {}), ...(keys.length ? { canAlways: true } : {}) }
+      if (plan && typeof input.plan === 'string') holdPlan(approvalId, input.plan)
+      mine = { kind: 'approval', approvalId, title: heading, toolName, ...(plan && o.toolUseId ? { toolUseId: o.toolUseId } : {}), key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), command: scrub(rawCommand).slice(0, 1000), ...(rawCommand.length > 1000 ? { detailCut: true as const } : {}), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}${o.sub ? ` (${subWords(o.sub)})` : ''}`)
       push(ctx, rec, plan ? `${who} plan needs approval` : `${who} needs approval`, plan ? `${heading} needs your approval` : `${who}: ${given() ?? label} needs your approval`, `boathouse://chat/${rec.agentId}`, `approval:${approvalId}`)
@@ -275,6 +278,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (mine) unwait(ctx, rec, mine, signal.aborted)
   const viaSkip = pending.get(pid)?.skip
   pending.delete(pid)
+  const editedPlan = plan ? takeEdit(pid) : undefined, rejectedWhy = plan ? takeReason(pid) : undefined // read once, whatever way the ask ended
+  if (plan) dropPlan(pid)
   if (ctx.settings.get().halted) { // F1: Stop all hit while the card waited (denied by it, or an owner click raced it): never allow, say why
     note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
@@ -286,15 +291,14 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   }
   if (g.ok && viaSkip) return { behavior: 'allow', updatedInput: g.input ?? input }
   if (g.ok) {
-    const edited = plan ? takeEdit(pid) : undefined // the owner's edited plan: the call runs with it, and the agent is told through it
+    const edited = editedPlan // the owner's edited plan: the call runs with it, and the agent is told through it
     const changed = edited !== undefined && edited !== (typeof input.plan === 'string' ? input.plan.replace(/\r\n/g, '\n').trim() : '')
     if (g.always && g.ownerAlways) (rec.allow = [...new Set([...(rec.allow ?? []), ...keys])], save(ctx, rec))
     if (asked && rec.live) note(ctx, rec, plan ? (changed ? 'Plan edited and accepted' : 'Plan accepted') : `Approved: ${toolName}${g.always && g.ownerAlways ? ' (always for this session)' : ''}`)
     audit(ctx, rec, toolName, 'allow', 'owner', g.always && g.ownerAlways ? 'always for this session' : 'approved', { ...(m ? model(m) : {}), ...(changed ? { editedPlan: true } : {}) })
     return { behavior: 'allow', updatedInput: changed ? { ...input, plan: edited } : g.input ?? input }
   }
-  takeEdit(pid)
-  const why = takeReason(pid)
+  const why = rejectedWhy
   if (plan && !g.steered) { // a plan nobody accepted leaves the agent in plan mode: it revises or asks, it never starts
     const expired = g.reason === EXPIRED_REASON
     note(ctx, rec, expired ? 'Plan not answered in time, so it was not accepted' : `Plan rejected${why ? `: ${why}` : ''}`.slice(0, 300))
@@ -343,6 +347,11 @@ export const questionsWidget: WidgetType = {
           if (d.decided && ended(rec)) throw new HttpError(409, 'That session has ended, so this answer can no longer be changed')
           if (d.decided) await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner overrode your auto-answer: ${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('; ')}. Adjust what you did.`, 'overrode the auto-answer')
           else if (d.resume) {
+            if (d.resume.toolName === 'ExitPlanMode') { // never an approval: deny, or ask for the plan again
+              const again = rows[0]?.ids.includes('again') === true
+              await relay(ctx, rec, w.entryId, 'ExitPlanMode', 'deny', again ? 'Boathouse restarted while your plan waited for the owner. Propose the plan again with ExitPlanMode.' : `The owner denied the plan "${d.resume.title}". Stay in plan mode: revise it or ask what to change.`)
+              return { state: 'done', note: again ? 'Asked to propose it again' : 'Denied' }
+            }
             const ok = rows[0]?.ids.includes('approve') === true
             if (ok && d.resume.key) rec.once = [...new Set([...(rec.once ?? []), d.resume.key])].slice(-20), save(ctx, rec) // the retried identical call is allowed without a new prompt
             await relay(ctx, rec, w.entryId, d.resume.toolName, ok ? 'allow' : 'deny', ok ? `The owner approved "${d.resume.title}" while Boathouse was restarting. Run it now and continue where you stopped.` : `The owner denied "${d.resume.title}". Continue without it, or ask again if it still matters.`)
@@ -384,10 +393,11 @@ export function restoreWaiting(ctx: Ctx, rec: Rec): void {
   delete rec.waiting
   if (!a || (!w.approvalId && !w.title)) return
   try {
+    const plan = w.toolName === 'ExitPlanMode' // a plan is never approved from a resume card: it cannot show it whole, and it carries no once-key
     const data: QData = {
       title: `Before Boathouse restarted, ${w.title.replace(/^Claude Code: /, '')} was waiting for you`.slice(0, 200), sessionId: rec.id,
-      questions: [{ id: 'decision', question: resumeQuestion(w), options: [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
-      resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, ''), ...(w.key ? { key: w.key } : {}) },
+      questions: [{ id: 'decision', question: plan ? 'A plan was waiting for you. It cannot be accepted from here. Deny it, or have the agent propose it again to read in full.' : resumeQuestion(w), options: plan ? [{ id: 'deny', label: 'Deny' }, { id: 'again', label: 'Ask it to propose the plan again' }] : [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
+      resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, ''), ...(w.key && !plan ? { key: w.key } : {}) },
     }
     const e = ctx.tx.add(a.id, a.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}. Approve to continue, or deny.`.slice(0, 600), state: 'active' })
     rec.waiting = { kind: 'resume', entryId: e.entryId, title: w.title, toolName: w.toolName }

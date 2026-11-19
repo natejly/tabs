@@ -58,7 +58,7 @@ export function editedFile(name: string, input: unknown): string | undefined {
 
 export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string }
 /** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
-export type PlanStatus = 'pending' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
+export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
 export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
 export type Row =
   | { kind: 'text'; seq: number; text: string }
@@ -125,8 +125,8 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
       case 'status': break
     }
   }
-  // A plan an engine did not wait on is answered once the owner or a Bot has written after it.
-  rows.forEach((r, i) => { if (r.kind === 'plan' && r.status === 'proposed' && rows.slice(i + 1).some((x) => x.kind === 'owner' || x.kind === 'bot')) r.status = 'answered' })
+  // A plan an engine did not wait on is answered once the owner has written after it.
+  rows.forEach((r, i) => { if (r.kind === 'plan' && r.status === 'proposed' && rows.slice(i + 1).some((x) => x.kind === 'owner')) r.status = 'answered' }) // a Bot's message is not the owner's answer
   return rows
 }
 
@@ -156,6 +156,19 @@ export function todoSummary(todos: Todo[]): { done: number; total: number; curre
 export function lastPlanText(events: CodeEvent[]): string | undefined {
   for (let i = events.length - 1; i >= 0; i--) { const e = events[i]!; if (e.kind === 'tool_use' && e.name === 'ExitPlanMode') return str(obj(e.input).plan) }
   return undefined
+}
+
+/** The rows the transcript draws: a pending plan row is hidden only while the session waits on that very plan (the ask at the foot of the tab shows it); one nobody waits on stays, as not answered. `waitingPlan` = the waiting call's id, or '*' when the id is unknown (the latest plan). */
+export function drawable(rows: Row[], waitingPlan: string | undefined): Row[] {
+  const last = rows.findLast((r): r is PlanRow => r.kind === 'plan')?.id
+  return rows.filter((r) => !(r.kind === 'plan' && r.status === 'pending' && waitingPlan !== undefined && (waitingPlan === '*' ? r.id === last : r.id === waitingPlan)))
+}
+
+/** The plan of the ExitPlanMode call `toolUseId` (the one the session waits on), not the newest: a later call must not stand in for it. */
+export function planTextFor(events: CodeEvent[], toolUseId: string | undefined): string | undefined {
+  if (!toolUseId) return undefined
+  const e = events.find((x) => x.kind === 'tool_use' && x.name === 'ExitPlanMode' && x.id === toolUseId)
+  return e && e.kind === 'tool_use' ? str(obj(e.input).plan) : undefined
 }
 
 /** The plan the session waits on (a Claude ExitPlanMode ask): its approval id, so an answer names the ask it saw. */
