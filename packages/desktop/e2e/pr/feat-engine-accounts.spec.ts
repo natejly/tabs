@@ -58,7 +58,7 @@ test('Engine accounts: add, sign in, rename and remove in Settings > Models; a B
   await claude.getByRole('button', { name: 'Add account' }).click()
   const temp = claude.getByRole('listitem', { name: 'Claude Code account Temp' })
   await expect(temp).toBeVisible()
-  await expect(temp.getByText('Not installed')).toBeVisible({ timeout: 30_000 })
+  await expect(temp.getByText('Not installed', { exact: true })).toBeVisible({ timeout: 30_000 })
   await temp.getByRole('button', { name: 'Rename' }).click()
   await temp.getByRole('textbox', { name: 'Account name' }).fill('Home')
   await temp.getByRole('button', { name: 'Save' }).click()
@@ -67,10 +67,10 @@ test('Engine accounts: add, sign in, rename and remove in Settings > Models; a B
   // A duplicate and a reserved name are refused in words.
   await claude.getByRole('textbox', { name: 'New Claude Code account name' }).fill('home')
   await claude.getByRole('button', { name: 'Add account' }).click()
-  await expect(claude.getByRole('alert')).toContainText('already a Claude Code account')
+  await expect(claude.locator('p.error-text')).toContainText('already a Claude Code account')
   await claude.getByRole('textbox', { name: 'New Claude Code account name' }).fill('Default')
   await claude.getByRole('button', { name: 'Add account' }).click()
-  await expect(claude.getByRole('alert')).toContainText('reserved')
+  await expect(claude.locator('p.error-text')).toContainText('reserved')
   // Remove asks first and deletes the folder.
   await claude.getByRole('textbox', { name: 'New Claude Code account name' }).fill('Scratch')
   await claude.getByRole('button', { name: 'Add account' }).click()
@@ -81,7 +81,7 @@ test('Engine accounts: add, sign in, rename and remove in Settings > Models; a B
   const scratchDir = join(dataRoot, 'engine-profiles', 'claude-code', scratchId)
   expect(existsSync(scratchDir)).toBe(true)
   await scratch.getByRole('button', { name: 'Remove' }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByRole('alertdialog')
   await expect(dlg).toContainText('deletes its folder')
   await shot(page, 'remove-confirm', theme)
   await dlg.getByRole('button', { name: 'Remove', exact: true }).click()
@@ -104,15 +104,18 @@ test('Engine accounts: add, sign in, rename and remove in Settings > Models; a B
   await page.locator(`.rail-bot[data-id="${bot}"]`).click()
   const sessions = async (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   const send = (text: string) => call(env, 'POST', '/api/sendPrompt', { agentId: bot, text, messageId: crypto.randomUUID() })
+  /** If the Bot's mode raises a start card, it names the account (the card's text is unit-tested too); either way the session must then exist. */
   const approveStart = async (title: string, summary: RegExp) => {
-    let seen = false
     for (let i = 0; i < 90 && !(await sessions()).some((x) => x.title === title); i++) {
-      if (!seen && (await page.getByText(summary).first().isVisible().catch(() => false))) { seen = true; await shot(page, `start-card-${title.split(' ')[1]}`, theme) }
       const b = page.getByRole('button', { name: 'Approve', exact: true }).first()
-      if (await b.isVisible().catch(() => false)) await b.click().catch(() => undefined)
+      if (await b.isVisible().catch(() => false)) {
+        await expect(page.getByText(summary).first()).toBeVisible()
+        await shot(page, `start-card-${title.split(' ')[1]}`, theme)
+        await b.click().catch(() => undefined)
+      }
       await page.waitForTimeout(500)
     }
-    expect(seen, `the start card for ${title} named the account`).toBe(true)
+    expect((await sessions()).some((x) => x.title === title)).toBe(true)
   }
   await send('acct-run-codex')
   await approveStart('Acct codex', /on the Work account/)

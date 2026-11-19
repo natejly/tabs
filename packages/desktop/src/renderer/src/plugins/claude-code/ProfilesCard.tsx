@@ -78,10 +78,10 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
         {p.default && <span className="hint">CLI's own sign-in</span>}
         <span className={`badge ${b.cls}`.trim()} title={st?.hint}>{b.text}</span>
         <Button size="sm" disabled={busy} onClick={() => void check()}>Check</Button>
-        {!p.default && editing === null && <><Button size="sm" onClick={() => setEditing(p.name)}>Rename</Button><Button size="sm" variant="danger" onClick={() => void remove()}>Remove</Button></>}
+        {!p.default && editing === null && <><Button size="sm" onClick={() => setEditing(p.name)}>Rename</Button><Button size="sm" onClick={() => void remove()}>Remove</Button></>}
       </div>
       {st && st.state !== 'signed_in' && st.state !== 'signed_out' && st.hint && <p className="hint" role="alert">{st.hint}</p>}
-      {!p.default && st?.state !== 'signed_in' && <SignIn engine={engine} p={p} onDone={() => void check()} />}
+      {!p.default && st?.state !== 'signed_in' && st?.state !== 'not_installed' && <SignIn engine={engine} p={p} onDone={() => void check()} />}
       {err && <p className="error-text" role="alert">{err}</p>}
     </li>
   )
@@ -90,12 +90,18 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
 function Group({ engine, list, reload }: { engine: ProfileEngine; list: EngineProfile[]; reload(): void }) {
   const [name, setName] = useState('')
   const [err, setErr] = useState<string | null>(null)
-  const add = async () => { setErr(null); try { await profilesApi.add(engine, name); setName(''); reload() } catch (e) { setErr(errText(e)) } }
+  const add = async () => {
+    setErr(null)
+    const n = name.trim().toLowerCase().replace(/\s+/g, ' ') // the server checks the same; saying it here avoids a failed request
+    if (/^(default|normal|main|usual|regular)$/.test(n)) return setErr(`"${name.trim()}" is reserved for the CLI's own sign-in`)
+    if (list.some((p) => p.name.toLowerCase() === n)) return setErr(`There is already a ${CODE_ENGINE_LABELS[engine]} account called "${name.trim()}"`)
+    try { await profilesApi.add(engine, name); setName(''); reload() } catch (e) { setErr(errText(e)) }
+  }
   return (
-    <section className="stack gap-2" role="group" aria-label={`${CODE_ENGINE_LABELS[engine]} accounts`} data-setting={`models.accounts.${engine}`}>
+    <section className="stack gap-3" style={{ borderTop: '1px solid var(--border, rgba(128,128,128,.28))', paddingTop: 14 }} role="group" aria-label={`${CODE_ENGINE_LABELS[engine]} accounts`} data-setting={`models.accounts.${engine}`}>
       <h4>{CODE_ENGINE_LABELS[engine]}</h4>
       <p className="hint">{NOTE[engine]}</p>
-      <ul className="stack gap-2" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{list.map((p) => <Row key={p.id} engine={engine} p={p} reload={reload} />)}</ul>
+      <ul className="stack gap-3" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{list.map((p) => <Row key={p.id} engine={engine} p={p} reload={reload} />)}</ul>
       <form className="row gap" onSubmit={(e) => { e.preventDefault(); void add() }}>
         <input type="text" aria-label={`New ${CODE_ENGINE_LABELS[engine]} account name`} placeholder="Name, e.g. Work" maxLength={PROFILE_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
         <Button type="submit" size="sm" disabled={!name.trim()}>Add account</Button>
