@@ -9,7 +9,7 @@ import { registerEngine } from './engines.js'
 import { done, init, installFake, newRec, say, setup } from './fakesdk.js'
 import { setFlag } from './flags.js'
 import { adopt, listFor } from './import.js'
-import { importTool, importWidget, type ImportData } from './importcard.js'
+import { importWidget, offerImport, type ImportData } from './importcard.js'
 import { searchSessions, matchOf, ensureSearch } from './search.js'
 import { resume, stop } from './runner.js'
 import { addEvent, events, sessions } from './store.js'
@@ -110,12 +110,12 @@ test('imported text stays data: hostile titles are cleaned, history carries a st
   } finally { cleanup() }
 })
 
-test('the Bot tool posts a card with counts only; the card adopts only what it lists, and a dismissed card adopts nothing', async () => {
+test('the Bot\'s code import action posts a card with counts only; the card adopts only what it lists, and a dismissed card adopts nothing', async () => {
   const { ctx, cleanup, agentId } = mk()
   try {
     claude(ID1, repo, turn(repo, 'SECRET-TITLE-ONE', 'x')); claude(ID2, repo, turn(repo, 'second', 'y'))
     const posted: { type: string; data: ImportData; fallback: string }[] = []
-    const out = await importTool.run!({}, { ctx, t: { agent: ctx.agents.get(agentId)! }, widget: (type: string, data: unknown, fallback: string) => (posted.push({ type, data: data as ImportData, fallback }), 'e1') } as never)
+    const out = await offerImport({}, { ctx, t: { agent: ctx.agents.get(agentId)! }, widget: (type: string, data: unknown, fallback: string) => (posted.push({ type, data: data as ImportData, fallback }), 'e1') } as never)
     assert.equal(posted.length, 1); assert.equal(posted[0]!.type, 'claude-code.import'); assert.equal(posted[0]!.data.items.length, 2)
     assert.ok(!String(out).includes('SECRET-TITLE-ONE') && !posted[0]!.fallback.includes('SECRET-TITLE-ONE')) // the model sees neither the tool result nor the card's text fallback
     const data = importWidget.parse(posted[0]!.data) as ImportData
@@ -129,7 +129,7 @@ test('the Bot tool posts a card with counts only; the card adopts only what it l
     assert.equal(sessions(ctx).list()[0]!.agentId, agentId)
     // Already adopted: the tool offers only what is left.
     const again: ImportData[] = []
-    await importTool.run!({}, { ctx, t: { agent: ctx.agents.get(agentId)! }, widget: (_t: string, d: unknown) => (again.push(d as ImportData), 'e2') } as never)
+    await offerImport({}, { ctx, t: { agent: ctx.agents.get(agentId)! }, widget: (_t: string, d: unknown) => (again.push(d as ImportData), 'e2') } as never)
     assert.deepEqual(again[0]!.items.map((x) => x.id), [ID2])
     // A card forged with a non-card shape is refused by parse.
     assert.throws(() => importWidget.parse({ repo: 1 }))
