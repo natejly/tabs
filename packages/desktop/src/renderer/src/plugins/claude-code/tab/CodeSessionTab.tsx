@@ -7,7 +7,8 @@ import { emit, on } from '../../../lib/bus'
 import { showInline } from '../../../lib/inlineAsks'
 import { openItem, shownIds, stageDispatch, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
-import { Banner, Button, EmptyState, Skeleton, Tip } from '../../../ui'
+import { formatElapsed } from '../../../lib/talk/pill'
+import { Banner, Button, EmptyState, Skeleton, Spinner, Tip, useNow } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
@@ -29,6 +30,12 @@ function InlineApproval({ s }: { s: CodeSession }) {
   const { data } = usePoll(() => tabApi.approval(s.id), 2000, w.approvalId)
   if (!data || data.approvalId !== w.approvalId) return <p className="hint">Loading the request…</p>
   return <ApprovalCard key={w.approvalId} approval={approvalView(data)} agentId={s.agentId} fullPreview />
+}
+
+/** The one muted line above the composer while a turn runs (T3's thread status line): what it is doing and for how long. */
+function Working({ since, step }: { since: number; step?: string }) {
+  const ms = Math.max(0, useNow(1000) - since)
+  return <p className="ct-status" role="status"><Spinner label="Working" /><span className="truncate">{step && step !== 'Starting' ? step : 'Working'} · <span className="tnum">{formatElapsed(ms)}</span></span></p>
 }
 
 /** Opens a secondary view (Diff, Terminal, Files) beside the transcript through the Stage split. */
@@ -139,21 +146,22 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="ct-cost tnum" title="Cost so far">{usd(s.costUsd)}</span>
         </div>
         <div className="ct-row ct-meta">
-          <span className="ct-chip">{engineLabel(s)}</span>
-          {s.model && <span className="ct-chip truncate">{s.model}</span>}
-          {s.branch && <span className="ct-chip ct-branch truncate" title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
+          <span>{engineLabel(s)}</span>
+          {s.model && <span>{s.model}</span>}
+          {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
         </div>
-        <div className="ct-row ct-ctl" data-testid="ct-control">
-          <span className={`ct-driver${ctl.mine ? ' me' : ''}`}>{ctl.label}</span>
-          <Button size="sm" variant={ctl.mine ? 'secondary' : 'primary'} disabled={busy} onClick={toggle}>{ctl.actionLabel}</Button>
-        </div>
-        <div className="ct-row ct-actions">
-          {secondaryViews.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
-          {header.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
-          {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
-          {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
-          <span className="grow" />
-          <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>
+        <div className="ct-row ct-ctl">
+          <span className="ct-row ct-control" data-testid="ct-control">
+            <span className={`ct-driver${ctl.mine ? ' me' : ''}`}>{ctl.label}</span>
+            <Button size="sm" variant={ctl.mine ? 'secondary' : 'primary'} disabled={busy} onClick={toggle}>{ctl.actionLabel}</Button>
+          </span>
+          <span className="ct-actions">
+            {secondaryViews.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
+            {header.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
+            {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
+            {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
+            <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>
+          </span>
         </div>
       </header>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
@@ -172,6 +180,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>Answer in chat</Button>}
         </div>
       )}
+      {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
       <CodeComposer s={s} ctl={ctl} queued={queued} busy={busy} readOnly={noControl} onSend={send} />
     </div>
   )
