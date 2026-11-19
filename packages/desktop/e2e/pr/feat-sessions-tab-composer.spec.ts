@@ -118,7 +118,7 @@ test('window shortcuts work with the caret in the composer, and typing still wor
   await expect(page.getByRole('radiogroup', { name: 'Panel side' })).toBeVisible() // ⌘, from inside the box
 })
 
-test('a focus request nobody took does not steal focus from a later ordinary open; no row when coding is off is covered by the unit test', async ({ page, env }) => {
+test('an ordinary open of the Sessions panel leaves the cursor alone (the expiring request is in composerRequest.test.ts)', async ({ page, env }) => {
   await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('echo-app') })
   await boot(page)
   await pin(page).click()
