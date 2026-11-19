@@ -260,7 +260,9 @@ public enum CodeCard {
     }
 
     /// At most 240 characters and 4 lines, not cut by the server, printable ASCII plus tab and newline: the rule the Mac card and the server's approve action use too.
-    static func wholeCommandShown(detail: String?, cut: Bool) -> Bool {
+    static func wholeCommandShown(detail: String?, cut: Bool, toolName: String? = nil) -> Bool {
+        // A session-start ask (mcp__<engine>__start_session) is Boathouse's own wording, not a command.
+        if let t = toolName, t.range(of: #"^mcp__[\w-]+__start_session$"#, options: .regularExpression) != nil { return true }
         let d = detail ?? ""
         return !cut && d.count <= 240 && d.split(separator: "\n", omittingEmptySubsequences: false).count <= 4
             && d.unicodeScalars.allSatisfy { $0.value == 9 || $0.value == 10 || (0x20...0x7E).contains($0.value) }
@@ -287,7 +289,7 @@ public enum CodeCard {
             m.lines.append(lines(s(w?["title"]), 1) ?? "It is waiting for you")
             let isApproval = s(w?["kind"]) == "approval" && s(w?["approvalId"]) != nil
             // Approve is offered only when the whole command is on the card (same rule as the Mac and the server).
-            let whole = !isApproval || wholeCommandShown(detail: s(w?["detail"]), cut: w?["detailCut"]?.boolValue == true)
+            let whole = !isApproval || wholeCommandShown(detail: s(w?["detail"]), cut: w?["detailCut"]?.boolValue == true, toolName: s(w?["toolName"]))
             if let det = lines(s(w?["detail"]), whole ? 4 : 2) { m.lines.append(det) }
             if isApproval {
                 if whole { m.actions = [.init(label: "Approve", action: "approve", primary: true), .init(label: "Deny", action: "deny")] }
