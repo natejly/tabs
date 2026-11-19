@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, openBotChat, test } from '../fixtures'
+import { expect, test } from '../fixtures'
 import { showChat } from '../stage'
 
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
@@ -33,9 +33,13 @@ test('the coding tab shows one dev-server chip and a pages chip that fronts the 
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${info.project.name}-${n}.png` })
   const repo = mkRepo('ctp-repo')
   await call(env, 'POST', '/api/claude-code/repos', { path: repo })
-  await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autonomy: 'careful', skipPermissions: false, autoMode: false })
+  // Its own Bot: the chat keeps the session's 127.0.0.1 links for the rest of the worker, and a later spec on the shared Throwaway must not draw them (their favicon request fails it).
+  const botName = 'Pv' + Math.random().toString(36).replace(/[^a-z]/g, '').slice(0, 6)
+  const bot = await call(env, 'POST', '/api/agents', { name: botName })
+  await call(env, 'PATCH', `/api/agents/${bot.id}`, { autonomy: 'careful', skipPermissions: false, autoMode: false })
   writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-ctp', tool: 'code', input: { action: 'start', repo: 'ctp-repo', prompt: 'Look at the page', title: 'Preview check', worktree: 'none' } } }))
-  await openBotChat(page, 'Throwaway')
+  await page.reload()
+  await page.locator('.rail').getByRole('button', { name: botName, exact: true }).click()
   await showChat(page)
   const box = page.locator('.composer textarea')
   await box.fill('zz-ctp'); await box.press('Enter')
@@ -75,7 +79,34 @@ test('the coding tab shows one dev-server chip and a pages chip that fronts the 
   await tab.locator('.preview-card').getByRole('button', { name: 'Open preview' }).click()
   await expect(page.getByRole('tab', { name: `127.0.0.1:${port}`, exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 })
   // Only the owner's answer carries the list.
-  expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).pages.length).toBe(1)
+  expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}?pages=1`)).pages.length).toBe(1)
+  expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).pages).toBeUndefined() // only a read that asks gets the browser lookup
   expect((await sessions()).some((x) => x.pages)).toBe(false)
+  // Two pages with one title (a page picks its own title): two rows, no duplicate-key error (the fixture fails the test on a console error), each row fronts its tab.
+  await page.route(`**/api/claude-code/sessions/${s.id}?pages=1`, async (route) => {
+    const j = await (await route.fetch()).json()
+    if (j.pages?.length === 1) j.pages = [...j.pages, { ...j.pages[0] }]
+    await route.fulfill({ json: j })
+  })
+  await page.getByRole('tab', { name: 'Preview check', exact: true }).click()
+  await expect(tab.getByTestId('ct-pages')).toHaveText('2 pages', { timeout: 30_000 })
+  await tab.getByTestId('ct-pages').click()
+  const rows = page.getByRole('menuitem').filter({ hasText: 'Session page' })
+  await expect(rows).toHaveCount(2)
+  await rows.nth(1).click()
+  await expect(page.getByRole('tab', { name: /Session page/ })).toHaveAttribute('aria-selected', 'true')
+  await page.unroute(`**/api/claude-code/sessions/${s.id}?pages=1`)
+  // Leave nothing behind for the next spec in this worker: the session stopped, the Bot's page and the owner's Preview closed.
   await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`, {})
+  await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).live, { timeout: 20_000 }).toBe(false)
+  for (const name of [`Close tab 127.0.0.1:${port}`, 'Close tab <b>Bold</b> Session page']) {
+    const x = page.getByRole('button', { name, exact: true })
+    if (await x.count()) {
+      await x.click()
+      const stop = page.getByRole('button', { name: 'Stop and close' }) // the Bot still shows as working in this page: closing asks first
+      if (await stop.isVisible({ timeout: 1000 }).catch(() => false)) await stop.click()
+    }
+  }
+  await expect(page.getByRole('tab', { name: /127\.0\.0\.1|Session page/ })).toHaveCount(0, { timeout: 15_000 })
+  await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview' && w.getURL().includes('127.0.0.1')).length), { timeout: 15_000 }).toBe(0)
 })

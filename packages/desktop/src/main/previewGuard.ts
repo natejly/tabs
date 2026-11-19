@@ -7,7 +7,7 @@ export const previewPartition = (requested?: string): string => (requested && /^
 /** The Bot whose agent partition this is, else undefined (an owner Preview partition, or anything else). */
 export const agentOfPartition = (partition?: string): string | undefined => /^agentpreview:([A-Za-z0-9_-]{1,64})$/.exec(partition ?? '')?.[1]
 /** Whether a request from a preview session is cancelled: the Boathouse server always, and for an agent partition anything outside the approved localhost ports. An owner Preview (`agent` undefined) is never filtered further. */
-export const requestCancelled = (agent: string | undefined, url: string, appUrls: string[]): boolean => isAppRequest(url, appUrls) || (!!agent && !agentPreviews.allows(agent, url))
+export const requestCancelled = (agent: string | undefined, url: string, appUrls: string[]): boolean => isAppRequest(url, appUrls) || isAppLoopbackPort(url, appUrls) || (!!agent && !agentPreviews.allows(agent, url))
 /** What a preview webContents does with a navigation: an agent's page only goes to approved ports and is never handed to the default browser; an owner's page leaves for the default browser when it is not loopback. */
 export const navVerdict = (agent: string | undefined, url: string): 'allow' | 'cancel' | 'external' => (agent ? (agentPreviews.allows(agent, url) ? 'allow' : 'cancel') : isPreviewNav(url) ? 'allow' : 'external')
 
@@ -27,6 +27,16 @@ export function guardAttach(prefs: Record<string, unknown>, params: { src?: stri
 /** The Boathouse server's own origin: a preview page must not reach it (auth is a bearer token, but unauthenticated routes such as pairing exist). */
 export const isAppRequest = (url: string, appUrls: string[]): boolean => {
   try { const o = new URL(url).origin; return appUrls.some((a) => new URL(a).origin === o) } catch { return false }
+}
+
+/** Any loopback spelling (localhost, 127.x, 0.0.0.0, [::1]; the URL parser already turns a decimal or hex address into 127.x) with the Boathouse server's own port, for owner Previews too: a Bot's text can name `http://[::1]:<port>/` and one click would load the server's unauthenticated routes in the owner's tab. Other hosts on that port are left alone. */
+export const isAppLoopbackPort = (url: string, appUrls: string[]): boolean => {
+  try {
+    const u = new URL(url)
+    if (!(u.hostname === 'localhost' || u.hostname.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname === '0.0.0.0' || u.hostname === '[::1]')) return false
+    const port = (x: URL) => x.port || (x.protocol === 'https:' ? '443' : '80')
+    return appUrls.some((a) => port(new URL(a)) === port(u))
+  } catch { return false }
 }
 
 /** The app's own origins: the server (the relay is on its port) and, in dev, the renderer's dev server. */
