@@ -24,6 +24,7 @@ import { noteChange } from './codenotify.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
+import { capEventInput, trackSub } from './plan.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
@@ -238,10 +239,6 @@ const addFile = (s: Rec, p: string): void => {
   const r = relTo(s.cwd, p)
   if (!s.files.includes(r) && s.files.length < 200) s.files.push(r)
 }
-const capInput = (i: unknown): unknown => {
-  const j = JSON.stringify(i) ?? ''
-  return j.length <= 2048 ? i : `${j.slice(0, 2048)}...`
-}
 const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 
 // ---- message loop ----
@@ -267,7 +264,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
-        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capInput(input) })
+        const sub = trackSub(s, (m as { parent_tool_use_id?: string | null }).parent_tool_use_id, b)
+        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}) })
         l.base = s.step = stepOf(s.cwd, b.name, input)
         const p = EDIT.has(b.name) ? pathOf(input) : undefined
         if (p) addFile(s, p)
