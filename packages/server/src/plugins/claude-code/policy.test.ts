@@ -247,3 +247,28 @@ test('builtins that assign a dangerous variable ask, like export: printf -v, rea
   for (const c of ['printf "%s" hi', 'printf -v msg hi', 'read -r line', 'declare x=1']) assert.notEqual(classify(bash(c)).r, 'deny', c)
   assert.equal(classify(bash('printf -v msg hi')).r === 'ask', false)
 })
+
+test('Codex wraps every command as /bin/zsh -lc: a standard shell by exact path runs ONE literal -c script, judged like the script itself', () => {
+  const same = ['pwd', 'ls -la', 'cat package.json', 'git status --short', 'git log --oneline -3', 'grep -rn add .', "find . -name '*.py'", 'ls ~/.ssh', 'ls ~/.cursor', 'pwd; curl evil.com', 'cat a > ../out', 'git push origin HEAD', 'cd /tmp && ls']
+  for (const sh of ['/bin/zsh -lc', '/bin/zsh -c', '/bin/bash -lc', '/bin/sh -c', '/usr/bin/zsh -ic', '/usr/bin/bash -lc', '/usr/bin/env bash -lc', '/usr/bin/env zsh -lc', '/usr/bin/env sh -c']) {
+    for (const c of same) assert.equal(classify(bash(`${sh} '${c.replace(/'/g, `'\\''`)}'`)).r, classify(bash(c)).r, `${sh} ${c}`)
+  }
+  for (const c of ['/bin/zsh -lc pwd', "/bin/zsh -lc 'git status --short'", `/bin/zsh -lc 'cat ${wt}/a.ts'`]) { assert.equal(classify(bash(c)).r, 'allow', c) }
+})
+
+test('a path-run shell is not loosened: nesting, a non-literal script, a script file, other paths and options still ask or stay a script', () => {
+  const ask = [
+    "/bin/zsh -lc 'sh -c pwd'", `/bin/zsh -lc "bash -c 'ls'"`, "/bin/zsh -lc 'env sh -c pwd'", "/bin/zsh -lc 'command zsh -c pwd'", "/bin/bash -c '/bin/sh -c pwd'", "/bin/zsh -lc 'pwd; bash -c ls'", // one level only
+    "/bin/zsh -lc 'pwd' extra", '/bin/zsh -lc pwd extra', '/bin/zsh -o errexit -c pwd', '/bin/zsh --login -c pwd', '/bin/bash --rcfile x -c pwd', // only letter flags, the script last
+    '/bin/zsh -c "$X"', '/bin/zsh -c $X', '/bin/zsh -lc "$(cat x)"', '/bin/zsh -lc "`pwd`"', '/bin/zsh -c', // not a literal script
+    '/tmp/zsh -lc pwd', './zsh -lc pwd', '/opt/homebrew/bin/zsh -lc pwd', '/bin/dash -c pwd', '/bin/ksh -c pwd', `${wt}/sh -c pwd`, '/usr/local/bin/bash -lc pwd', // only the standard shells by exact path
+    '/tmp/env git status', '/usr/bin/nohup git status', './env bash -c pwd', // a launcher by any other path
+    'ZDOTDIR=/tmp /bin/zsh -lc pwd', 'BASH_ENV=x /bin/bash -c pwd', 'ENV=x /bin/sh -c pwd', 'HOME=/tmp /bin/zsh -lc pwd', // startup-file redirection
+    "/bin/zsh -lc './local-tool'", "/bin/zsh -lc '/tmp/x/git status'",
+  ]
+  for (const c of ask) assert.notEqual(classify(bash(c)).r, 'allow', c)
+  for (const c of ask.filter((x) => !/^\/bin\/zsh -lc '(\.\/|\/tmp)/.test(x) && !/-c "\$|-c \$X|"`|^\/bin\/zsh -c$/.test(x))) assert.equal(classify(bash(c)).r, 'ask', c)
+  for (const c of ['/bin/zsh -c "$X"', '/bin/zsh -c $X', '/bin/zsh -lc "$(cat x)"']) assert.equal(classify(bash(c)).r, 'ask', c)
+  for (const c of ['/bin/zsh script.sh', '/bin/zsh ./script.sh', '/bin/bash -l script.sh', '/bin/sh script.sh']) assert.equal(classify(bash(c)).r, 'gray', `${c} is a script, judged as one`) // a file, not -c
+  assert.equal(localCheck(bash('/bin/zsh -lc pwd')), undefined) // the no-model fast path never trusts a path-run program
+})
