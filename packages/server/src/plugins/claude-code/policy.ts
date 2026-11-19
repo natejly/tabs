@@ -29,7 +29,7 @@ const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RA
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
 
-const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
+export const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
 /** Folders under the home folder that hold credentials, keys or tokens: the folder, anything under it, and the owner's server data folder. */
 const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone',
   // the coding agents' own sign-in and config folders: tokens, auth.json, .credentials.json, session transcripts
