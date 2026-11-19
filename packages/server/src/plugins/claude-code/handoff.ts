@@ -117,7 +117,7 @@ export async function diffStat(cwd: string, base: string | undefined): Promise<s
   try {
     const mb = await mergeBase(cwd, base)
     let files = 0, add = 0, del = 0
-    for (const l of (await git(cwd, ['diff', '--numstat', '--no-renames', mb])).split('\n')) { const m = /^(\d+|-)\t(\d+|-)\t/.exec(l); if (m) { files++; add += Number(m[1]) || 0; del += Number(m[2]) || 0 } }
+    for (const l of (await git(cwd, ['diff', '--numstat', '--no-renames', mb, '--'])).split('\n')) { const m = /^(\d+|-)\t(\d+|-)\t/.exec(l); if (m) { files++; add += Number(m[1]) || 0; del += Number(m[2]) || 0 } }
     const untracked = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean).length
     return `${files} file${files === 1 ? '' : 's'} changed, +${add} -${del}${untracked ? `, and ${untracked} new file${untracked === 1 ? '' : 's'} not yet tracked` : ''}`
   } catch { return undefined }

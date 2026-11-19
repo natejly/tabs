@@ -34,7 +34,7 @@ const SPEC: Pat = (a) => { const [l, r, extra] = a.split(':'); return extra === 
 const SHAPES: Pat[][] = [
   ['status', '--porcelain', '-z', '-uall'], ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--short', 'HEAD'], ['rev-parse', '-q', '--verify', REF],
   ['remote', 'get-url', 'origin'], ['remote', 'get-url', '--push', 'origin'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'],
-  ['rev-list', '--left-right', '--count', REF], ['rev-list', '--count', REF], ['merge-base', '--is-ancestor', REF, REF],
+  ['rev-list', '--left-right', '--count', REF, '--'], ['rev-list', '--count', REF, '--'], ['merge-base', '--is-ancestor', REF, REF, '--'], // `--`: a worker file named like the range must not make the ref ambiguous
   ['fetch', 'origin', REF], ['log', '-n', '1', '--format=%s'], ['diff', 'HEAD', '--stat'], ['diff', 'HEAD'], // the branch's committed diff, `<base>..HEAD` (a Bot finish scans it before pushing): fixed prefixes, no color, binaries as text and no attribute or config can change how it reads
   ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', REF, '--'], ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', REF, '--'],
   
@@ -144,13 +144,13 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   const upstream = await og(s.cwd, ['rev-parse', '-q', '--verify', remote]).then(() => true, () => false)
   let ahead = 0, behind = 0
   if (upstream) {
-    const [b, a] = (await og(s.cwd, ['rev-list', '--left-right', '--count', `${remote}...HEAD`]).catch(() => '0\t0')).trim().split(/\s+/).map(Number)
+    const [b, a] = (await og(s.cwd, ['rev-list', '--left-right', '--count', `${remote}...HEAD`, '--']).catch(() => '0\t0')).trim().split(/\s+/).map(Number)
     behind = b || 0; ahead = a || 0
   } else {
     const from = s.result?.baseSha ?? s.ship?.baseSha ?? s.ship?.base ?? repo?.base
-    ahead = from ? Number((await og(s.cwd, ['rev-list', '--count', `${from}..HEAD`]).catch(() => '0')).trim()) || 0 : 0
+    ahead = from ? Number((await og(s.cwd, ['rev-list', '--count', `${from}..HEAD`, '--']).catch(() => '0')).trim()) || 0 : 0
   }
-  const pushed = upstream && (await og(s.cwd, ['merge-base', '--is-ancestor', 'HEAD', remote]).then(() => true, () => false))
+  const pushed = upstream && (await og(s.cwd, ['merge-base', '--is-ancestor', 'HEAD', remote, '--']).then(() => true, () => false))
   const pr = s.result?.pr
   const dirty = all.length > 0
   const commitsAhead = s.result?.commitsAhead
