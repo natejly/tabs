@@ -13,6 +13,22 @@ One tool, `boathouse_browser` (no new tool, no new parameter, two new `action` v
 | `give_tab` | On an owner tab: the Bot stops driving it (no card). On the Bot's own tab: the page opens fresh as an owner tab and the Bot's tab closes (one card). |
 | any page action with no browser or tab open | Opens a tab and answers "the tab is blank, navigate first" instead of failing; no card, nothing acts. |
 
+More page actions (same tool, new `action` values; `toRef` and `accept` are the only new parameters, the rest reuse `ref`, `text`, `url`, `query` and `amount`):
+
+| Action | What it does | On a handed owner tab |
+|---|---|---|
+| `hover` (ref) | Moves the pointer onto the element (`Input.dispatchMouseEvent` mouseMoved). Judged like `scroll`. | allowed |
+| `select` (ref, text = option value or label) | Sets a native `<select>` and fires input and change (`DOM.resolveNode` + `Runtime.callFunctionOn`, no mouse input). Judged like `click`. | allowed |
+| `drag` (ref onto toRef) | Mouse press, five moves, release. Mouse events only: pointer-driven sliders, sort lists and canvases, not native HTML5 drag-and-drop of draggable items. Judged like `click`. | allowed |
+| `wait_for` (text, query for an element, url fragment; amount = seconds, max 15) | Server-side poll of the page text, the accessibility tree and the address. Read-only; stops at once when a Take over starts. | allowed |
+| `status` | url, title, loading, open JS dialog, size, who holds the tab. Read-only; answers while an `alert()` blocks the page (desktop main keeps the dialog state). | allowed (no dialog line) |
+| `upload` (ref of a file input, text = one of the Bot's library files) | Always one card naming the file and the site (`_sensitive: 'takeover'`, the Skip floor class): never waived, never folded into another card, no Always. The bytes come from the file store or blob store (same lookup and scope as `file_read`), are copied to a private temp file, and go in through `DOM.setFileInputFiles`. No absolute path is accepted. | refused |
+| `dialog` (accept, text = prompt answer) | `Page.handleJavaScriptDialog` for the dialog `status` reports. Accept is judged like `click`, dismiss like `scroll`. A leave-page (`beforeunload`) prompt is never accepted by a Bot (dismiss only). Permission prompts are not JS dialogs and stay with the owner's card. | refused |
+| `console` | Console messages and failed or 4xx/5xx loads since the last call (200 entries of 400 characters, queries stripped, redacted, tainted like page text), buffered in desktop main per Bot tab and drained by `Boathouse.console`. Read-only. | refused |
+| `resize` (text = fill, phone, tablet, desktop or WxH), `appearance` (text = light, dark, system) | `Emulation.setDeviceMetricsOverride` / `clearDeviceMetricsOverride`, `Emulation.setEmulatedMedia`. Judged like `scroll`. | refused |
+
+The five refusals are enforced in desktop main (`OWNER_TAB_METHODS` leaves the CDP methods out; `Boathouse.console` is refused on an owner tab) and again on the server. All acts are refused under the owner's soft hold and Take over, and re-checked right before dispatch; reads follow the read rules. Not covered: the browser's file-chooser dialog (a Bot sets a file input directly) and native drag-and-drop.
+
 Tab context (plugin `context` hook, not `prompt.ts`): one block per turn, only when there is something to say: `Your tabs (* = active): t2* "Title" host; ...` and `Owner's open tabs: o4 "Title" host; ...`. Titles are capped at 40 characters and sanitized, hosts only (no path, no query), sorted by id, no times, at most 6 and 8 entries then "+N more". It never starts a browser and never reads page text.
 
 ## Physical take-over: the invariant
