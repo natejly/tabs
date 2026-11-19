@@ -161,7 +161,7 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
     } catch { /* ctx closed */ }
   }, SYNC_MS).unref())
 }
-export const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx, s.id, { kind: 'note', text })
+export const note = (ctx: Ctx, s: Rec, text: string, by?: { from: 'owner' | 'bot' | 'system'; botId?: string }): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}) } : {}) })
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
@@ -867,7 +867,10 @@ const need = (ctx: Ctx, id: string): Rec => {
   return s
 }
 
-export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string): Promise<void> {
+/** The word before a logged message: who sent it (the structured `from` on the event is what the UI trusts). */
+const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay' } as const
+
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: { from: 'owner' | 'bot' | 'system'; botId?: string } = { from: 'owner' }): Promise<void> {
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
@@ -883,14 +886,14 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')
-    return note(ctx, s, `Owner: ${text.slice(0, 500)}`)
+    return note(ctx, s, `${SENDER[by.from]}: ${text.slice(0, 500)}`, by)
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const wake = s.state === 'idle'
   if (priority === 'now' && !wake) l.steered = true // the CLI aborts what is in flight and answers with a result: not an end of turn
   l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority))
   if (!wake) (s.lastBrief = text, save(ctx, s))
-  note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`)
+  note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`, by)
   if (wake) {
     delete l.idleAt
     l.activeAt = clock.now()

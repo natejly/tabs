@@ -74,3 +74,5 @@
 .ct-queue { font-size: var(--t-12); color: var(--text-3); padding: 0 var(--s-2); }
 .ct-send { border-radius: var(--radius-full); }
 .ct-err { font-size: var(--t-12); }
+.ct-botsent { margin: 0; padding: 0 var(--s-1); font-size: var(--t-13); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.ct-botsent strong { font-weight: 500; color: var(--text); }
