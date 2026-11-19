@@ -98,3 +98,49 @@ test('chatprefs: deleting the Bot deletes its picks', async () => {
     assert.equal(rows().n, 0)
   } finally { cleanup() }
 })
+
+test('chatprefs: another Bot run on this chat (ask_bot, workers) does not inherit the pick', async () => {
+  const { ctx, app, cleanup } = setup()
+  try {
+    const a = ctx.agents.ensureMain()
+    const b = ctx.agents.create({ name: 'Other' })
+    await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model: 'acme:deep-2', effort: 'high' }) })
+    const { agentForTurn } = await import('./turnhooks.js')
+    const own = agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId)
+    assert.deepEqual([own.model, own.effort], ['acme:deep-2', 'high'])
+    const other = agentForTurn(ctx, ctx.agents.get(b.id)!, a.currentSessionId) // B running on A's target
+    assert.equal(other.model, b.model); assert.equal(other.effort, undefined)
+  } finally { cleanup() }
+})
+
+test('chatprefs: a pick whose provider is gone is dropped with one notice; GET says so; effort and reset still work', async () => {
+  const { ctx, fake, app, cleanup } = setup()
+  try {
+    ctx.settings.put({ customProviders: [CUSTOM, { id: 'beta', name: 'Beta', baseUrl: 'http://127.0.0.1:1', keyRef: 'custom:beta', models: ['b-1'] }] } as never, 'owner')
+    const a = ctx.agents.ensureMain()
+    const url = `/api/agents/${a.id}/chatprefs`
+    const put = (body: unknown) => app.request(url, { method: 'PUT', headers: H, body: JSON.stringify(body) })
+    assert.equal((await put({ model: 'acme:deep-2' })).status, 200)
+    ctx.settings.put({ customProviders: [{ id: 'beta', name: 'Beta', baseUrl: 'http://127.0.0.1:1', keyRef: 'custom:beta', models: ['b-1'] }] } as never, 'owner') // acme disconnected
+    const v = (await (await app.request(url, { headers: H })).json()) as ChatPrefsView
+    assert.equal(v.usable, false)
+    assert.equal((await put({ effort: 'low' })).status, 200, 'an effort change must not be blocked by the dead model')
+    await turn(ctx, a.id, 1)
+    assert.notEqual(fake.calls[0]!.model, 'acme:deep-2')
+    assert.equal(fake.calls[0]!.effort, 'low')
+    await turn(ctx, a.id, 2)
+    const notices = ctx.tx.page(a.id, undefined, 100, a.currentSessionId).filter((e) => e.body.kind === 'notice' && /no longer connected/.test(e.body.text))
+    assert.equal(notices.length, 1, 'told once')
+    assert.equal((await put({ model: null, effort: null })).status, 200)
+  } finally { cleanup() }
+})
+
+test('chatprefs: effort is a turn-only field: a Bot patch cannot store it', async () => {
+  const { ctx, app, cleanup } = setup()
+  try {
+    const a = ctx.agents.ensureMain()
+    await app.request(`/api/agents/${a.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ effort: 'high', name: 'Renamed' }) })
+    const got = ctx.agents.get(a.id)!
+    assert.equal(got.name, 'Renamed'); assert.equal(got.effort, undefined)
+  } finally { cleanup() }
+})
