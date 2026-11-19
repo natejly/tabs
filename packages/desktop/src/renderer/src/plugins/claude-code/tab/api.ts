@@ -1,4 +1,4 @@
-import type { EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, PermissionStep } from '@boathouse/protocol'
+import type { EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 
 const B = '/api/claude-code/sessions'
@@ -21,7 +21,7 @@ export const tabApi = {
   question: (id: string) => req<CodeQuestionCard | null>('GET', `${B}/${encodeURIComponent(id)}/question`),
   answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
   /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
-  setMode: (id: string, mode: PermissionStep) => req<{ startMode: PermissionStep }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
+  setMode: (id: string, mode: CodeMode) => req<{ startMode: CodeMode }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
   send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}) }),
   /** The file's own bytes, typed by what they are on the server. */
   upload: async (id: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments?name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))).json(),

@@ -137,3 +137,4 @@
 .ct-head > .ct-row:first-child { flex-wrap: nowrap; } /* the title yields (it truncates); state, pages and cost chips keep their size, so the row never wraps at the small width */
 .ct-head > .ct-row:first-child > .hint { flex: 0 1 auto; min-width: 0; }
 .ct-head > .ct-row:first-child > .wg-chip, .ct-head > .ct-row:first-child > .ct-cost { flex: none; }
+.ct-perm.skip, .ct-perm.skip:hover { color: var(--bad); }
