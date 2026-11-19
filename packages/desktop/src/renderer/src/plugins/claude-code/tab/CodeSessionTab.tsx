@@ -17,6 +17,7 @@ import { phaseChip } from '../cardModel'
 import { usd } from '../text'
 import { tabApi } from './api'
 import { CodeComposer } from './Composer'
+import './GitActions'
 import { headerActions, secondaryViews } from './index'
 import { approvalView, controlView, needsYou, phaseOf, queueAfter, routeMissing } from './model'
 import { Transcript } from './Transcript'
@@ -160,7 +161,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           </span>
           <span className="ct-actions">
             {secondaryViews.filter((v) => v.id !== 'terminal' || dev).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
-            {header.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
+            {header.map((a) => a.Component ? <a.Component key={a.id} {...ctx} /> : <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
             {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
             {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
             <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>
