@@ -385,6 +385,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
+        if (b.kind === 'approval' || (b.kind === 'widget' && b.pluginId === 'claude-code')) emit('code:update', { agentId: e.agentId }) // a coding card or approval changed: the open coding tab re-reads
         moments.current.entry(e)
         const { view: v, selectedId: sel } = viewRef.current
         const flag = watcher.current.flags(e, v === 'chat' ? sel : null)
@@ -405,6 +406,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
+      else if (m.channel === 'codecontrol') emit('code:update', { sessionId: m.data.sessionId }) // the coding tab refreshes on it; its polling is only the fallback
       else if (m.channel === 'settings') { if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
   }, [ready, devMode])

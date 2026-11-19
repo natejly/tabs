@@ -152,6 +152,15 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const r = await ownerSend(ctx, s.id, b.text, b.steer === true)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
   })
+  // The pending approval of a waiting session, as its card shows it (the gate's own entry: detail up to 4,096 chars with a truncation marker, secrets redacted). The wait record's copy is shorter and unmarked.
+  app.get('/api/claude-code/sessions/:id/approval', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const w = get(c.req.param('id')).waiting
+    if (w?.kind !== 'approval' || !w.approvalId) throw new HttpError(404, 'Nothing is waiting for approval')
+    const b = ctx.gate.pendingCard(w.approvalId)
+    if (!b) throw new HttpError(404, 'That approval is no longer pending')
+    return c.json(b)
+  })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
     const no = denyNonOwner(c); if (no) return no

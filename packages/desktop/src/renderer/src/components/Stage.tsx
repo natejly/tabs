@@ -8,6 +8,7 @@ import { botStyleOf } from '../lib/botColor'
 import { emit, on } from '../lib/bus'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
+import { useInlineAsks } from '../lib/inlineAsks'
 import { clampHalf, clampRatio, cycleLayout, itemOf, shownIds, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
@@ -378,7 +379,8 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
     const t = setInterval(load, 4000)
     return () => { live = false; clearInterval(t) }
   }, [key])
-  const hit = pending.find((p) => !gone.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
+  const inline = useInlineAsks() // asks a tab in front already shows itself; any other ask still gets the toast
+  const hit = pending.find((p) => !gone.has(p.approvalId) && !inline.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
   const bot = hit && agents.find((a) => a.id === hit.botId)
   if (!hit || !bot) return null
   const line = (hit.intent || hit.title || hit.summary || 'an approval').split('\n')[0]!.slice(0, 90)
