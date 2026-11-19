@@ -117,9 +117,11 @@ export const queueAfter = (queued: number, ev: { turnsEnded: number; live: boole
 
 /** The gate's own approval entry, as the tab's card shows it: the command or change is the card's inline preview (above the Details that hold the worker-written intent), bidi marks are visible. Nothing here comes from the shorter wait record. */
 export function approvalView(a: Approval): Approval {
-  const detail = visible(a.detail ?? '').trim()
+  // The raw command is the card's preview. The server's derived lines (where it runs, `Steps:`) are shown apart from it, under Details.
+  const command = visible(a.command ?? a.detail ?? '').trim()
+  const derived = a.command !== undefined ? visible(a.detail ?? '').trim() : ''
   const summary = visible(a.summary)
-  const presentation = a.presentation ?? { title: visible(a.title), summary, ...(detail ? { fields: [{ label: /(^|\.)Bash$/.test(a.toolName ?? '') ? 'Command' : 'Change', value: detail }] } : {}) }
+  const presentation = a.presentation ?? { title: visible(a.title), summary, ...(command || derived ? { fields: [...(command ? [{ label: /(^|\.)Bash$/.test(a.toolName ?? '') ? 'Command' : 'Change', value: command }] : []), ...(derived ? [{ label: 'Details', value: derived }] : [])] } : {}) }
   return { ...a, title: visible(a.title), summary, ...(a.intent ? { intent: visible(a.intent) } : {}), detail: a.presentation ? a.detail : '', presentation } as Approval
 }
 

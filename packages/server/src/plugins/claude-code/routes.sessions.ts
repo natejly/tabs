@@ -157,9 +157,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions/:id/approval', (c) => {
     const no = denyNonOwner(c); if (no) return no
     const w = get(c.req.param('id')).waiting
-    if (w?.kind !== 'approval' || !w.approvalId) throw new HttpError(404, 'Nothing is waiting for approval')
+    if (w?.kind !== 'approval' || !w.approvalId) return c.json(null) // nothing waiting (it was just answered): null, not an error the page would log
     const b = ctx.gate.pendingCard(w.approvalId)
-    if (!b) throw new HttpError(404, 'That approval is no longer pending')
+    if (!b) return c.json(null)
     return c.json(b)
   })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
