@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { CodeEngineId, CodeEvent, CodeForge, EngineProfile } from '@boathouse/protocol'
 import { z } from 'zod'
 import { CODE_ENGINE_LABELS, SCRATCH_REPO, SCRATCH_WHY, decidesSentence, type CodeStatusWait } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -12,10 +13,11 @@ import { commandRefusal } from './goal.js'
 import { markSent, resolve } from './attach.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
-import { matchProfile } from './profiles.js'
+import { getProfile, matchProfile } from './profiles.js'
 import { offerImport } from './importcard.js'
 import { assertAttended } from './attended.js'
-import { pickSession, readIntent, wantsScratch } from './intent.js'
+import { pickSession, readIntent, switchPhrase, wantsScratch } from './intent.js'
+import { continueOn, fork, modelProblem, type By } from './handoff.js'
 import { contractFor } from './ship.js'
 import { git } from './git.js'
 import { forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
@@ -33,6 +35,8 @@ const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boole
 }
 /** A start on a worktree or SDK session that already has a live worker is refused: a second worker would collide with it. */
 const noClash = (c: Pick<ToolCtx, 'ctx' | 't'>, cwd: string | undefined, resume: string | undefined): void => { const why = clashOf(c.ctx, c.t.agent.id, cwd, resume); if (why) throw new Error(`Not started: ${why}.`) }
+/** A session that was continued on another engine takes no more work: the answer names the one that does. */
+const continuedText = (s: Rec): string => `Not sent: "${s.title}" was continued on ${CODE_ENGINE_LABELS[s.continuedOn!.engine ?? 'claude-code']} (session ${s.continuedOn!.sessionId}); use that session.`
 /** The owner's words ask for a scratch folder (intent.ts) and no approved repo goes by that name. Decided the same way by prepare and run, never from a flag the model passes. */
 const scratchAsked = (ctx: ToolCtx['ctx'], i: Record<string, unknown>): boolean => wantsScratch({ repo: opt(i.repo), text: `${opt(i.title) ?? ''} ${opt(i.prompt) ?? ''}`, resume: opt(i.resume), worktree: opt(i.worktree) }) && !matchRepo(ctx, opt(i.repo))
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. */
@@ -93,6 +97,7 @@ const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.b
 
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
 async function deliver(c: ToolCtx, s: Rec, text: string, queue = false, attachmentIds: string[] = []): Promise<string> {
+  if (s.continuedOn) return continuedText(s)
   await assertAttended(c.ctx, c.source, s)
   // A Bot sends words. A leading `/command` (`/goal`, `/compact`) is the owner's to give from the tab: it would act on the engine itself, not read as a request.
   const cmd = commandRefusal(text)
@@ -151,6 +156,64 @@ async function waitFor(i: Record<string, unknown>, c: ToolCtx, w: CodeStatusWait
   return [why, ...rows.map((s) => `${s.phase ?? s.state}: ${row(s)}`)].join('\n')
 }
 
+/** `code start from=...`: the engine and model of the new session, read through intent.ts like a plain start. Natural words ("continue this on codex") in the prompt fill an engine the Bot left out. */
+const fromIntent = (c: Pick<ToolCtx, 'ctx' | 't'>, i: Record<string, unknown>) => {
+  let dflt: CodeEngineId = 'claude-code'
+  try { dflt = pickEngine(c.ctx, c.t.agent.id) } catch { /* the engine is checked below, by name */ }
+  const said = !opt(i.engine) ? switchPhrase(String(i.prompt ?? '')) : undefined
+  const it = readIntent({ engine: opt(i.engine) ?? said?.engine, model: opt(i.model) ?? said?.model, effort: opt(i.effort) }, dflt)
+  return { it, engine: it.engine ?? dflt }
+}
+/** The account for a `from` start: the one named in the Bot's `profile` words (or "my work claude" said as the engine), matched the way a plain start matches it; else the source's own when the engine is unchanged. Undefined = the engine's Default. */
+function fromProfile(c: Pick<ToolCtx, 'ctx'>, i: Record<string, unknown>, src: Rec, engine: CodeEngineId): { id: string; name: string } | undefined {
+  let m = matchProfile(c.ctx, engine, opt(i.profile))
+  if (m === undefined && opt(i.engine)) { const e = matchProfile(c.ctx, engine, opt(i.engine)); if (e && 'id' in e && !e.default) m = e }
+  if (m && !('id' in m)) throw new Error(`Not started: ${'ambiguous' in m ? `"${opt(i.profile)}" fits more than one ${CODE_ENGINE_LABELS[engine]} account (${m.ambiguous.join(', ')})` : m.known.length ? `no ${CODE_ENGINE_LABELS[engine]} account is called "${opt(i.profile)}" (there are: ${m.known.join(', ')})` : `${CODE_ENGINE_LABELS[engine]} has no separate accounts`}. Ask the owner which one to use.`)
+  if (m) return m.default ? undefined : { id: m.id, name: m.name }
+  const own = src.profile && (src.engine ?? 'claude-code') === engine ? getProfile(c.ctx, engine, src.profile.id) : undefined
+  return own && !own.default ? { id: own.id, name: own.name } : undefined
+}
+const forkOf = (i: Record<string, unknown>): boolean => {
+  const w = opt(i.worktree)
+  if (w && w !== 'new' && w !== 'same') throw new Error("Not started: with from, worktree is 'new' (a fork in a new worktree) or left out (the same worktree).")
+  return w === 'new'
+}
+/** The card for a Bot moving a session onto another engine: raised when the owner is active in it (input in the last 10 minutes; same class as stopping it), or when the new engine's agent decides what it asks. Refused here, before a card, when it cannot work. */
+async function prepareFrom(i: Record<string, unknown>, c: Pick<ToolCtx, 'ctx' | 't'>, clean: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const src = which(c, i.from)
+  const isFork = forkOf(i)
+  const { it, engine } = fromIntent(c, i)
+  const e = engineFor({ engine })
+  if (engine !== 'claude-code') { try { if (!e) throw new HttpError(409, `${CODE_ENGINE_LABELS[engine]} is not available`); e.admit(c.ctx) } catch (x) { throw new Error(`Not started: ${errMsg(x)}`) } }
+  const prof = fromProfile(c, i, src, engine)
+  const { engine: _e, model: _m, effort: _f, profile: _p, ...rest } = clean
+  const recent = !isFork && ownerActive(liveRec(c.ctx, src.id) ?? src)
+  return { ...rest, from: src.id, engine, ...(prof ? { profile: prof.id, profileName: prof.name } : {}), ...(it.model ? { model: it.model } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}), about: `"${src.title}" in ${src.repoId}`, ...(recent ? OWNER_ACTIVE : {}), ...(e?.enforcesAsk === false ? AGENT_DECIDES : {}) }
+}
+function fromSummary(i: Record<string, unknown>, x?: { ctx: Ctx }): string {
+  const label = CODE_ENGINE_LABELS[(i.engine as CodeEngineId) ?? 'claude-code'] ?? 'another engine'
+  const fork = i.worktree === 'new'
+  const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined
+  return `${fork ? 'Fork' : 'Continue'} coding session ${String(i.about ?? i.from)} on ${named ? `${named.name} (runs: ${named.runs})` : label}${typeof i.profileName === 'string' && i.profileName ? ` on the ${i.profileName} account` : ''}${fork ? ' in a new worktree; the original keeps running' : ': it ends and the new one takes over the same worktree and branch'}.${i._ownerActive === true ? ' The owner has typed in it in the last 10 minutes.' : ''}${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? label)}` : ''}`
+}
+async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> {
+  const src = which(c, i.from)
+  const isFork = forkOf(i)
+  const { it, engine } = fromIntent(c, i)
+  const mark = engineFor({ engine })?.enforcesAsk === false
+  if (mark && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[engine])} Starting it needs the owner's approval card. Ask again to raise it.`
+  if (!isFork && ownerActive(liveRec(c.ctx, src.id) ?? src) && c.authorizedBy !== 'approval') return `Not moved: the owner has typed in "${src.title}" in the last 10 minutes, and switching it needs their approval card. Ask again to raise it.`
+  const bad = await modelProblem(c.ctx, engine, opt(i.model) ?? it.model, true)
+  if (bad) return `Not ${isFork ? 'forked' : 'moved'}: ${bad}`
+  const by: By = { source: c.source, origin: 'agent', botId: c.t.agent.id, ...(c.turn.tainted ? { tainted: true, taintSources: [...c.turn.sources] } : {}), parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } }
+  const prof = fromProfile(c, i, src, engine)
+  const seed = { engine, ...(prof ? { profile: prof.id } : {}), ...(opt(i.model) ?? it.model ? { model: opt(i.model) ?? it.model } : {}), ...(opt(i.prompt) ? { prompt: opt(i.prompt) } : {}) }
+  try {
+    const s = isFork ? await fork(c.ctx, src.id, seed, by) : await continueOn(c.ctx, src.id, seed, by)
+    return `${isFork ? 'Forked' : 'Continued'} "${src.title}" as session ${s.id} on ${CODE_ENGINE_LABELS[engine]} in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${isFork ? 'The original keeps running. ' : 'The old session ended; its worktree and branch were kept. '}${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll.`
+  } catch (e) { return `Not ${isFork ? 'forked' : 'moved'}: ${errMsg(e)}` }
+}
+
 export const codeTools: ToolDef[] = [
   {
     name: 'code',
@@ -171,6 +234,7 @@ export const codeTools: ToolDef[] = [
       profile: S("start: which of the owner's signed-in accounts for that engine, in their words, e.g. work, personal ('use my work claude' = engine claude, profile work). Omit for the default account. An unknown name is refused, never swapped."),
       worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
+      from: S("start: move or copy an existing session onto the engine/model above ('continue this on codex'): the new session is seeded with that session's goal, transcript summary, files, diff stat, todos and last plan. Default: same worktree, the old one ends. With worktree 'new': a fork into a new worktree, the old one keeps running. prompt is then optional."),
       attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along (at most 6): ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
       queue: { type: 'boolean', description: 'message: true to hold it until the current turn ends instead of interrupting the turn (the owner may be typing too)' },
       session: S('message, finish, stop, join: the session id, or words from its title, repo or engine (omit for the one running session)'),
@@ -183,6 +247,7 @@ export const codeTools: ToolDef[] = [
       const { _sensitive: _never, _ownerActive: _no, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, scratch: _sc, ...clean } = i // the model never supplies a card class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
+        if (s.continuedOn) throw new Error(continuedText(s)) // before any card: it cannot be sent to
         if (act === 'message') str(i.prompt, 'prompt')
         return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}`, ...(act === 'finish' && ownerActive(liveRec(c.ctx, s.id) ?? s) ? OWNER_ACTIVE : {}) } // finishing over an owner who is typing needs the same card as stopping
       }
@@ -193,6 +258,7 @@ export const codeTools: ToolDef[] = [
         return { ...clean, session: r.s.id, about: `"${r.s.title}" in ${r.s.repoId}`, _who: c.t.agent.name, _home: c.ctx.agents.get(r.s.agentId)?.name ?? 'its home Bot', ...JOIN }
       }
       if (act === 'stop') { const s = pickSession(c.ctx, c.t.agent.id, opt(i.session), { live: true }); return 's' in s && ownerActive(liveRec(c.ctx, s.s.id) ?? s.s) ? { ...clean, session: s.s.id, about: `"${s.s.title}" in ${s.s.repoId}`, ...OWNER_ACTIVE } : clean }
+      if (opt(i.from)) return prepareFrom(i, c, clean)
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
       const scratch = scratchAsked(c.ctx, q)
@@ -226,6 +292,7 @@ export const codeTools: ToolDef[] = [
     },
     summary: (i, x) => {
       const act = actionOf(i)
+      if (act === 'start' && opt(i.from)) return fromSummary(i, x)
       if (act === 'import') return `Offer earlier coding sessions${i.repo ? ` in ${String(i.repo)}` : ''}`
       if (act === 'join') return `Let ${String(i._who ?? 'this Bot')} take part in coding session ${String(i.about ?? i.session)}: message, steer, finish and stop it alongside you. It keeps running under ${String(i._home ?? 'its home Bot')}'s approval modes, not ${String(i._who ?? 'this Bot')}'s`
       if (act === 'finish' && i._ownerActive === true) return `Finish coding session ${String(i.about ?? i.session)} while the owner is typing in it (input in the last 10 minutes): commit, push its task branch and open the pull request when allowed`
@@ -265,6 +332,7 @@ export const codeTools: ToolDef[] = [
         const out = await deliver(c, s, shipText(s))
         return `${out} ${s.ship?.mode === 'pr' ? 'It will push its task branch and open the pull request; the owner approves any push the start did not already cover.' : `Nothing will be pushed: ${s.ship?.why ?? 'pushing is not possible here'}.`} Do not claim a push or pull request until code_status says so.`
       }
+      if (opt(i.from)) return runFrom(i, c)
       const resume = opt(i.resume)
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const prompt = str(i.prompt, 'prompt')

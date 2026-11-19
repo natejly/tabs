@@ -3,7 +3,7 @@ import type { AcpAgentView, AcpAgentsRes, CodeEngineId } from '@boathouse/protoc
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
-import { registerEngine, setEngineStatus } from '../claude-code/engines.js'
+import { registerEngine } from '../claude-code/engines.js'
 import { killGroup } from '../opencode/cli.js'
 import type { PluginManifest } from '../types.js'
 import { bindCtx, findBinary, isRecordedProcess, findBinaryAsync, newId, pickAgent, PRESETS, readAgents, writeAgents, type ResolvedAgent } from './agents.js'
@@ -23,17 +23,13 @@ registerEngine({
   },
   describe: (ctx, model) => { const a = pickAgent(readAgents(ctx), model); return 'error' in a ? undefined : { name: a.label, runs: a.line ?? [a.command, ...a.args].join(' ') } },
   attendedOnly: true, // an agent's own sign-in may be a subscription: owner-started turns only, including later messages to a running or resumed session
+  status: async (ctx) => { const on = readAgents(ctx).filter((a) => a.enabled && findBinary(a.command)); return { ready: !ctx.plugins.isOff('acp-engine') && on.length > 0, ...(on.length ? {} : { hint: 'Set up an agent in Settings → Models → Other agents.' }), models: on.map((a) => ({ id: a.id, label: a.label })) } }, // the model word of an other-agent session is the agent's id
   query: acpQuery,
   kill: killGroup,
   // Pid-reuse guard: the process line must start with the exact executable recorded when this pid was spawned (agents and custom commands alike). No record = leave it alone.
   isProcess: (pid) => { try { return isRecordedProcess(pid, execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' })) } catch { return false } },
 })
 
-// An Other agent's "model" is the agent itself (it picks its own model): the list is the enabled, installed agents.
-setEngineStatus('acp' as CodeEngineId, async (ctx) => {
-  const on = (await Promise.all(readAgents(ctx).filter((a) => a.enabled).map(async (a) => ((await findBinaryAsync(a.command)) ? a : undefined)))).filter((a): a is ResolvedAgent => !!a)
-  return on.length ? { ready: true, models: on.map((a, i) => ({ id: a.id, label: a.name || a.label, ...(i === 0 ? { isDefault: true } : {}) })) } : { ready: false, hint: 'Set up an agent in Settings → Models → Other agents.', models: [] }
-})
 
 const view = async (a: ResolvedAgent, fresh: boolean): Promise<AcpAgentView> => {
   const bin = await findBinaryAsync(a.command, fresh)

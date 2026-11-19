@@ -31,7 +31,7 @@ const stubEngines = (page: Page, engines: unknown[]) => page.addInitScript((list
   ;(window as any).__starts = []
   window.fetch = async (input: any, init?: any) => {
     const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
-    if (u.pathname === '/api/claude-code/engines') return new Response(JSON.stringify({ engines: list }), { status: 200, headers: { 'content-type': 'application/json' } })
+    if (u.pathname === '/api/claude-code/start-engines') return new Response(JSON.stringify({ engines: list }), { status: 200, headers: { 'content-type': 'application/json' } })
     if (u.pathname === '/api/claude-code/sessions' && init?.method === 'POST') (window as any).__starts.push(JSON.parse(String(init.body)))
     return orig(input, init)
   }

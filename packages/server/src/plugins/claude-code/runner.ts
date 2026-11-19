@@ -31,7 +31,7 @@ import { capEventInput, trackSub } from './plan.js'
 import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { clashOf, ownerActive, ownerTyping, reserve } from './control.js'
+import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
@@ -53,7 +53,7 @@ export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: strin
 
 /** E19: Stop all also covers Claude Code. Start, resume and steer refuse while halted; stop, status and logs stay open. */
 export const HALTED = 'Boathouse is stopped. Resume in Settings.'
-const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
+export const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
 
 export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
@@ -629,7 +629,7 @@ export function repoShipsRules(dir: string): boolean {
   })
 }
 /** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
-function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
+export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
   const cap = config(ctx).maxSessions ?? MAX_SESSIONS
   if (livesOf(ctx).size >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions (Settings > Coding). Stop or wait for one to finish.`)
@@ -917,10 +917,10 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
 }
 
 /** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
-export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
+export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.prompt, by?: By): Promise<void> => { // `first`: what the first turn is told when it is not the brief itself (a handoff digest)
   rec.phase ??= 'running'
   sessions(ctx).put(rec)
-  try { spawn(ctx, rec, rec.prompt) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+  try { spawn(ctx, rec, first, undefined, by) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
 }
 
 /** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
@@ -1130,6 +1130,8 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   const ask = admit(ctx, confirm)
   if (ask) return ask
+  const why = resumeProblem(ctx, s) // after admit (plugin off, cap, memory) so those answers stay as they were
+  if (why) throw new HttpError(409, `Not resumed: ${why}.`)
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
 }
 

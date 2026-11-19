@@ -6,7 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { addBot } from './control.js'
-import { engineStatusOf, registeredEngine, type EngineStatus } from './engines.js'
+import { registeredEngine, type EngineStatus } from './engines.js'
 import { SCRATCH_REPO } from '@boathouse/protocol'
 import { create, liveRec, save } from './runner.js'
 import { redactSecrets } from '../../redact.js'
@@ -28,6 +28,9 @@ async function claudeStatus(ctx: Ctx): Promise<EngineStatus> {
   return ok ? { ready: true, models: CLAUDE_MODELS } : { ready: false, hint: SIGN_IN, models: [] }
 }
 
+/** An engine whose own check hangs is not ready (never guessed ready). */
+const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<EngineStatus> => Promise.race([p, new Promise<EngineStatus>((r) => setTimeout(() => r({ ready: false, hint: 'The check took too long. Try again.', models: [] }), ms).unref())])
+
 export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView> {
   {
     const e = registeredEngine(id)
@@ -37,7 +40,7 @@ export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView
         if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
         e.admit(ctx) // plugin off, CLI missing or no agent set up: its own sentence
       }
-      const s = await (id === 'claude-code' ? claudeStatus(ctx) : engineStatusOf(id)?.(ctx) ?? Promise.resolve<EngineStatus>({ ready: true, models: [] }))
+      const s = await (id === 'claude-code' ? claudeStatus(ctx) : within(e!.status?.(ctx) ?? Promise.resolve<EngineStatus>({ ready: true, models: [] }), 8000))
       return { ...base, ready: s.ready, ...(s.hint ? { hint: redactSecrets(s.hint) } : {}), models: s.ready ? s.models : [] }
     } catch (e) {
       return { ...base, ready: false, hint: redactSecrets(e instanceof Error ? e.message : 'Not available'), models: [] }
@@ -58,7 +61,7 @@ const Start = z.object({
  * The record is hosted by the main Bot (approval cards land in its chat, usage counts there) but is `origin: 'user'` with parent `owner`; no Bot is a participant unless the owner picked "With" (`bots: []` at create, then addBot).
  */
 export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
-  app.get('/api/claude-code/engines', async (c) => {
+  app.get('/api/claude-code/start-engines', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     return c.json({ engines: await engineViews(ctx) })
   })

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
-import { registerEngine, setEngineStatus } from '../claude-code/engines.js'
+import { registerEngine } from '../claude-code/engines.js'
 import type { PluginManifest } from '../types.js'
 import { killGroup, NOT_INSTALLED, resolveSdk, WORKER_CMD } from './cli.js'
 import { cancelLogin, loginState, logout, startLogin } from './login.js'
@@ -23,12 +23,12 @@ registerEngine({
     if (ctx.plugins.isOff('cursor-engine')) throw new HttpError(409, 'Cursor is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
     if (!resolveSdk()) throw new HttpError(409, NOT_INSTALLED)
   },
+  status: async (ctx) => { const s = await cursorStatus(ctx); return { ready: s.state === 'ready' && s.enabled, ...(s.hint ? { hint: s.hint } : {}), models: s.models.map((m) => ({ id: m.id, label: m.label })) } },
   query: cursorQuery,
   kill: killGroup, // a worker that ignores SIGTERM must not outlive the restart that orphaned it
   isProcess: (pid) => { try { return WORKER_CMD.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }).trim()) } catch { return false } },
 })
 
-setEngineStatus('cursor', async (ctx) => { const s = await cursorStatus(ctx); return { ready: s.state === 'ready', ...(s.hint ? { hint: s.hint } : {}), models: s.models } })
 
 const cursor: PluginManifest = {
   id: 'cursor-engine',

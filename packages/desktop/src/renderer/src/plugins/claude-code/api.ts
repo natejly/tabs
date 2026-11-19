@@ -28,7 +28,7 @@ export const codeApi = {
   /** The repo's origin branches (`origin/main`), for the Base select. */
   branches: async (repoId: string) => (await req<{ branches: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/branches`)).branches,
   /** The engines the New tab's coding composer offers, each with its readiness and models. */
-  engines: async () => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/engines`)).engines,
+  engines: async () => (await req<{ engines: CodeEngineView[] }>('GET', `${B}/start-engines`)).engines,
   /** Owner only: start a session from the New tab (no start card; the owner's Enter is the approval). */
   start: (b: CodeStartReq) => req<CodeStartRes>('POST', `${B}/sessions`, b),
   session: (id: string) => req<CodeSession>('GET', `${B}/sessions/${id}`),
