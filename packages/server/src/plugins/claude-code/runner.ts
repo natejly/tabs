@@ -746,7 +746,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     s.step = stepOf(s.cwd, h.tool_name, input)
     l.toolSince = clock.now()
     const p = EDIT.has(h.tool_name) ? pathOf(input) : undefined
-    if (typeof h.tool_use_id === 'string') { (l.open ??= new Set()).add(h.tool_use_id); addEvent(ctx, s.id, { kind: 'tool_use', id: h.tool_use_id, name: h.tool_name, input: EDIT.has(h.tool_name) ? { ...(p ? { file_path: p } : {}) } : capInput(input) }) } // an edit's contents are the diff's, not the transcript's
+    if (typeof h.tool_use_id === 'string') { (l.open ??= new Set()).add(h.tool_use_id); addEvent(ctx, s.id, { kind: 'tool_use', id: h.tool_use_id, name: h.tool_name, input: EDIT.has(h.tool_name) ? { ...(p ? { file_path: p } : {}) } : capEventInput(h.tool_name, input) }) } // an edit's contents are the diff's, not the transcript's
     if (p) addFile(s, p)
     running()
     save(ctx, s, true)
