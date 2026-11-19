@@ -2362,7 +2362,9 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   /** Where this repo's task worktrees go when `CodeConfig.worktreeLocation` is 'perRepo': an absolute folder. */
   worktreeDir?: string
   /** For a self-hosted git host the remote's name cannot identify. Absent = pick by the remote's host (unknown hosts act as GitHub). */
-  forge?: CodeForge }
+  forge?: CodeForge
+  /** Run the repo's git hooks on the owner's Commit and Push buttons in the coding tab. Default off: a hook a worker wrote would run with the owner's session. */
+  gitHooks?: boolean }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2404,7 +2406,7 @@ export interface CodeConfig {
   autoCleanup?: boolean
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
-export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The raw command or change as the worker gave it, without the derived `In <dir>` and `Steps:` lines that `detail` adds. The approve rule runs on this. */ command?: string; /** The server cut `command` (or `detail` when there is no `command`): its cap, as opposed to worker text that merely looks cut. */ detailCut?: true; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
+export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The raw command or change as the worker gave it, without the derived `In <dir>` and `Steps:` lines that `detail` adds. The approve rule runs on this. */ command?: string; /** The server cut `command` (or `detail` when there is no `command`): its cap, as opposed to worker text that merely looks cut. */ detailCut?: true; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean; /** The SDK call that raised this ask (ExitPlanMode): the tab shows that event's text, not the newest. */ toolUseId?: string }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 /** The task's stored phase (plugins/claude-code/phase.ts derives it; `state` stays the process state). */
@@ -2496,7 +2498,7 @@ interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
   (
     | { kind: 'text'; text: string }
-    | { kind: 'tool_use'; id: string; name: string; input: unknown }
+    | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string }
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }

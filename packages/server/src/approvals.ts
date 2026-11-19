@@ -220,6 +220,8 @@ interface Waiter {
   edit?: Review['edit']
   /** Re-checks an owner-edited input the way model input is checked (schema + the tool's `prepare`); returns the input to run. */
   recheck?: (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** A paired device may not approve this card while it returns a message (shown as the 403). Deny is never guarded. */
+  deviceGuard?: () => string | undefined
   /** Audit view of an input for this tool (redacted fields become `<key>Chars`). */
   audited: (input: Record<string, unknown>) => Record<string, unknown>
   /** Restored after a restart: no promise waits on it; settling it writes the tool's result (or hands the call to the replay) instead. */
@@ -347,6 +349,8 @@ export class Approvals {
     /** Builds the editable preview, only when the owner is actually asked. A failure just means no preview. */
     review?: () => Promise<Review | undefined>
     recheck?: (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>>
+    /** What a paired device may not approve (for example a plan too long for a phone to show whole): a message refuses the approval, undefined allows it. The owner's own device is not limited. */
+    deviceGuard?: () => string | undefined
     /** Called with the approval id once the request is pending. */
     onAsk?: (approvalId: string) => void
     /** Label of a remember button on the card: 'always' then approves this call and returns `always: true` instead of flipping the surface mode. */
@@ -509,7 +513,7 @@ export class Approvals {
         resolve({ r, why, edited, always: w?.always, alwaysByOwner: w?.alwaysByOwner })
       }
       const onAbort = () => this.finish(approvalId, 'stopped', 'interrupted', 'mode') // Stop is not the owner saying no
-      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: cardTitle, summary: base.summary, intent: base.intent, tabKey: p.tabKey, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: cardTitle, summary: base.summary, intent: base.intent, tabKey: p.tabKey, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, deviceGuard: p.deviceGuard, audited: (i) => auditView(p.auditRedact, i), settle })
       if (p.signal.aborted) onAbort()
       else if (this.steersFor(t.tAgentId, t.mSessionId).length) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId, t.mSessionId), 'user') // the owner already replied to THIS turn
       else p.signal.addEventListener('abort', onAbort, { once: true })
@@ -546,6 +550,7 @@ export class Approvals {
     if (w.expiresAt && Date.now() >= w.expiresAt) { this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'); throw new HttpError(410, 'This request expired; the action did not run.') }
     if (expect !== undefined && expect !== w.hash) throw new HttpError(409, CARD_STALE)
     if (w.hashOf(w.input) !== w.hash) { this.finish(approvalId, 'denied', CHANGED_REASON, 'mode'); throw new HttpError(409, CHANGED_REASON) } // mutated while waiting: no grant, rule or approval
+    if (by === 'device' && resolution !== 'deny') { const m = w.deviceGuard?.(); if (m) throw new HttpError(403, m) }
     // Owner edits: validated by the plugin before anything settles, so a bad edit leaves the card waiting to be fixed.
     let edited: Record<string, unknown> | undefined
     if (edits && Object.keys(edits).length && resolution !== 'deny') {
