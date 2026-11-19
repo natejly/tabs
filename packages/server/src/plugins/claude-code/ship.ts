@@ -19,7 +19,7 @@ const baseName = (b?: string): string => (b ?? '').replace(/^origin\//, '')
 export function contractFor(ship: Pick<CodeShip, 'mode' | 'why' | 'base' | 'forge'>, branch: string, engine?: string): string {
   const base = baseName(ship.base)
   if (engine === 'codex') return [ // .git is read-only for Codex and its network is off: the owner's Git tab commits, pushes and opens the PR
-    `Work only on branch ${branch} in this worktree. Do not commit or push: Boathouse does that from its Git tab.`,
+    `Work only on branch ${branch} in this worktree. Do not commit or push: Boathouse commits, pushes and opens the pull request itself when the session is finished (or from its Git tab).`,
     'End your final message with a short summary of what changed, then what you verified and what you did not verify. Do not claim anything you did not do.',
   ].join('\n')
   return [
