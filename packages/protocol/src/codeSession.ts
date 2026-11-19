@@ -13,6 +13,16 @@ export type CodeStatusWait = 'any' | 'all'
 /** POST /api/claude-code/sessions/:id/send: owner-typed message (the owner's Mac or a paired phone); `steer` interrupts the running turn, else it queues behind it. */
 export interface CodeOwnerSendReq { text: string; steer?: boolean }
 export type CodeOwnerSendRes = { ok: true; queued: boolean }
+/** POST /api/claude-code/sessions/:id/plan: the owner answers a proposed plan. `approvalId` names the ask the card showed (a late click never answers the next one); missing for an engine that does not wait on its plan (the answer is then a message to the session). `plan` is the owner's edited text with accept. */
+export interface CodePlanAnswerReq { decision: 'accept' | 'reject'; approvalId?: string; /** sha256 (hex) of the exact plan text the owner saw. A plain Accept of a waiting plan needs it to match the plan; a plan too long to show whole is accepted only through Edit. */ textHash?: string; plan?: string; reason?: string }
+/** `how`: 'gate' settled the waiting approval; 'message' sent the answer to a session that was not waiting on it . */
+export type CodePlanAnswerRes = { ok: true; how: 'gate' | 'message'; queued?: boolean }
+/** One pending question of a session (a Claude AskUserQuestion, a Codex question, or a post-restart resume card), as the tab draws it. */
+export interface CodeQuestionCard { entryId: string; title: string; questions: { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }[]; /** The Bot answered for the owner; the owner may override or keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
+/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string }>); `dismiss` closes it without answering. */
+export interface CodeQuestionAnswerReq { entryId: string; answers?: string; dismiss?: boolean }
+/** Plan and todo limits shared by the server's event cap and the tab. */
+export const CODE_PLAN_MAX = 20_000
 
 /** A session-start ask (`mcp__<engine>__start_session`, e.g. the Cursor "cannot prove every path is gated" card) carries no command, so the whole-command rule does not apply to it. Unknown tools stay under the rule. */
 export const isSessionStartAsk = (toolName?: string): boolean => /^mcp__[\w-]+__start_session$/.test(toolName ?? '')

@@ -3,7 +3,7 @@ import type { CodeSession } from '@boathouse/protocol'
 
 /** Extension points of the coding tab. Later PRs register here instead of editing the tab shell. */
 export interface TabCtx { session: CodeSession }
-export interface TabAction { id: string; label: string; /** Lower sorts first. */ order?: number; show?(c: TabCtx): boolean; run(c: TabCtx): void | Promise<void> }
+export interface TabAction { id: string; label: string; /** Lower sorts first. */ order?: number; show?(c: TabCtx): boolean; run(c: TabCtx): void | Promise<void>; /** A header action that draws itself (the git split button) instead of a plain button; `run` is then unused. */ Component?: ComponentType<TabCtx> }
 export interface TabView { id: 'diff' | 'terminal' | 'files'; label: string; Component: ComponentType<TabCtx> }
 
 export const headerActions: TabAction[] = []
