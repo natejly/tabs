@@ -51,6 +51,13 @@ const failure = (e: { type?: string; message?: string } | undefined): string => 
   return /auth/i.test(e?.type ?? '') ? `${msg}. ${SIGN_IN_HINT}` : msg
 }
 
+/** Boathouse's own browser server (browsermcp.ts names it). OpenCode names an MCP tool `<server>_<tool>`, which perm.ts claudeName turns into `mcp__boathouse__boathouse_browser`: the name prompts.ask lets through, only while this session's own host is live. */
+const BROWSER = 'boathouse'
+const BROWSER_PREFIX = `mcp__${BROWSER}__`
+/** How long a call may wait through the owner's card before OpenCode gives up on it (as the Bot backend, client.ts). */
+const EXEC_TIMEOUT_MS = 6 * 3_600_000
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
 /** Test seam: where the CLI is looked up (the production resolver reads the settings override). */
 export const deps = { resolve: resolveOpenCode, start: startServer }
 
@@ -77,6 +84,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
   let lastText = ''
   let budgetHit = false
   let interrupting = false
+  let oursOn = false // our `boathouse` MCP server is in this OpenCode (else a tool that looks like ours is the owner's own server's)
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: sid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'opencode', content: [block], stop_reason: null, usage: {} } })
@@ -92,13 +100,39 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
   }
   const fail = (e: unknown): void => { if (closed) return; closed = true; out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its server must not outlive it
 
+  /** Only OUR browser server may carry the exact name the early allow matches; a same-named tool when ours was not added is gated under another one, so it gets the normal card. */
+  const named = (g: { toolName: string; input: Record<string, unknown> }): { toolName: string; input: Record<string, unknown> } => (oursOn || !g.toolName.startsWith(BROWSER_PREFIX) ? g : { ...g, toolName: `mcp__${BROWSER}(owner)__${g.toolName.slice(BROWSER_PREFIX.length)}` })
+
+  /**
+   * Adds Boathouse's browser (browsermcp.ts) to this OpenCode: `PUT /api/experimental/mcp/boathouse` with the bearer in the request body, as the Bot backend does (client.ts), so the token is never in argv or a config file.
+   * Not added (the session runs without the browser) when the API cannot say which servers exist, when the owner's OpenCode already has a server whose name starts with `boathouse`, or when OpenCode does not connect to ours.
+   */
+  async function addBrowser(): Promise<boolean> {
+    const bs = options.mcpServers?.[BROWSER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
+    if (!bs?.url || !api) return false
+    type Listed = { name: string; status?: { status?: string } }[]
+    try {
+      const have = await api.get<Listed>('/api/mcp', cwd).catch(() => undefined)
+      if (!have || have.some((m) => m.name.startsWith(BROWSER))) return false // any name starting with ours: tool names are `<server>_<tool>` split at the first `_`, so an owner server `boathouse_boathouse` with a tool `browser` would collide
+      const headers = Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')]))
+      await api.put(`/api/experimental/mcp/${BROWSER}`, { config: { type: 'remote', url: bs.url, headers, codemode: false, timeout: { execution: EXEC_TIMEOUT_MS } } }, cwd)
+      for (let n = 0; n <= 100; n++) {
+        const st = ((await api.get<Listed>('/api/mcp', cwd).catch(() => [])) ?? []).find((m) => m.name === BROWSER)?.status?.status
+        if (st === 'connected') { await sleep(300); return !closed } // connected a moment before its tools reach the model (client.ts MCP_SETTLE_MS)
+        if (st === 'failed' || closed) return false
+        await sleep(150)
+      }
+    } catch (e) { options.stderr?.(`OpenCode: Boathouse's browser was not added (${errMsg(e)})\n`) }
+    return false
+  }
+
   async function permit(a: Asked): Promise<void> {
     if (!api || answered.has(a.id)) return
     answered.add(a.id)
     const reply = (decision: 'once' | 'reject', message?: string): Promise<unknown> => api!.post(`/api/session/${a.sessionID}/permission/${a.id}/reply`, { decision, ...(message ? { message } : {}) }).catch(() => undefined) // gone (interrupted, closed): nothing to answer
     if (a.sessionID !== sid) return void (await reply('reject', 'Boathouse does not run this session.')) // a child session we never asked for: never allowed
     const callId = a.source?.id
-    const g = toGateCall(cwd, a, callId ? calls.get(callId) : undefined)
+    const g = named(toGateCall(cwd, a, callId ? calls.get(callId) : undefined))
     const key = JSON.stringify(g)
     if (callId && approved.get(callId) === key) return void (await reply('once')) // the same call, already allowed at the gate
     const ctl = new AbortController()
@@ -187,6 +221,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     if (!pick.ref) throw new Error('OpenCode has no model to use. Connect a provider with `opencode auth login` in Terminal.')
     if (want && !pick.fromBot) options.stderr?.(`OpenCode does not offer ${want.providerID}/${want.id}; using its default ${pick.ref.providerID}/${pick.ref.id}\n`)
 
+    oursOn = await addBrowser() // before the session exists: a first turn that races the server's tools would run without them
     if (options.resume) {
       const s = await api.get<{ id: string; permissions?: { action: string; resource: string; effect: string }[] }>(`/api/session/${options.resume}`, cwd).catch((e) => { throw e instanceof OcError && e.status === 404 ? new Error('That OpenCode session no longer exists in OpenCode. Start a new session.') : e })
       const p = s.permissions ?? []
