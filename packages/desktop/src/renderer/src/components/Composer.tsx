@@ -362,7 +362,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const t = text.trim()
     if (uploading) return setToast('Still uploading. Press Enter when it finishes') // before the empty guard, which would drop a file-only Enter silently
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || failed) return
-    if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
+    if (t && images.length === 0 && ready.length === 0 && !pageCtx && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     const hooked = images.length === 0 && ready.length === 0 && !pageCtx ? interceptSend(agentId, t) : null // a plugin took the text over ("@ this page")
     if (hooked) { setText(''); setChips([]); void hooked.catch((e) => setError(errText(e))); return }
