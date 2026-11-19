@@ -117,7 +117,7 @@ export function prepareHome(o: { dir: string; realHome: string; node: string; ho
   const hook = { command, timeout: 3600, failClosed: true }
   const hj = path.join(home, '.cursor', 'hooks.json')
   try { fs.chmodSync(hj, 0o600) } catch { /* new */ }
-  fs.writeFileSync(hj, JSON.stringify({ version: 1, hooks: { preToolUse: [hook], beforeShellExecution: [hook], beforeMCPExecution: [hook] } }), { mode: 0o600 })
+  fs.writeFileSync(hj, JSON.stringify({ version: 1, hooks: { preToolUse: [hook], beforeShellExecution: [hook] } }), { mode: 0o600 })
   fs.chmodSync(hj, 0o444)
   return { home, fingerprint: homeFingerprint(home) }
 }
