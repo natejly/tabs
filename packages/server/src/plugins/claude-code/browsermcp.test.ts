@@ -592,9 +592,9 @@ test('strict card (coding sessions are stricter than Bots): the origin predicate
   const base = { leak: false, tainted: true, skipOn: true, action: 'click', url: 'https://example.com/' }
   assert.equal(strictCard(base), true)
   assert.equal(strictCard({ ...base, url: 'http://127.0.0.1:3000/' }), true, 'a loopback page that was not granted is not exempt')
-  assert.equal(strictCard({ ...base, url: 'http://127.0.0.1:3000/', preview: true }), false, 'a granted preview origin is exempt')
-  assert.equal(strictCard({ ...base, url: 'https://example.com/', preview: true }), true, 'granted or not, a page off this Mac is never exempt')
-  assert.equal(strictCard({ ...base, action: 'evaluate', url: 'http://127.0.0.1:3000/', preview: true }), true, 'a tainted session with Skip on cards evaluate even on a granted preview')
+  for (const a of ['click', 'type', 'key', 'select', 'drag', 'dialog', 'evaluate', 'hover', 'scroll']) assert.equal(strictCard({ ...base, action: a, url: 'http://127.0.0.1:3000/', preview: true }), true, `${a} on a granted preview cards: the dev server may forward it to a real service`)
+  assert.equal(strictCard({ ...base, action: 'type', url: undefined, preview: true }), true, 'a preview act cards even with no address')
+  assert.equal(strictCard({ ...base, action: 'read_page', url: 'http://127.0.0.1:3000/', preview: true }), false, 'a read of a granted preview keeps its treatment')
   assert.equal(strictCard({ ...base, action: 'evaluate', tainted: false }), false); assert.equal(strictCard({ ...base, action: 'evaluate', skipOn: false }), false)
   assert.equal(strictCard({ ...base, tainted: false }), false); assert.equal(strictCard({ ...base, skipOn: false }), false)
   for (const a of ['read_page', 'find', 'get_text', 'screenshot', 'tabs_list', 'console', 'status', 'wait_for']) assert.equal(strictCard({ ...base, action: a }), false, `${a} keeps its treatment`)
@@ -857,7 +857,7 @@ test('B3: evaluate in a session: only on its preview tab (refused on a web tab),
   } finally { await x.done() }
 })
 
-test('B3: tainted + Skip: acts on a GRANTED preview run without a card (the page cannot send anything off this Mac); the same session\'s next preview_open and a public navigate still card', async () => {
+test('B3: tainted + Skip: reads of a GRANTED preview run without a card but every act on it cards (a dev server can forward a POST to a real service); preview_open asks again too', async () => {
   const x = await previewRig()
   try {
     x.ctx.agents.update(x.bot.id, { skipPermissions: true })
@@ -869,10 +869,16 @@ test('B3: tainted + Skip: acts on a GRANTED preview run without a card (the page
     assert.equal(liveRec(x.ctx, x.ids[0]!)!.tainted, true)
     const snap = /snapshotId: (\S+)/.exec((await x.call(c, { action: 'read_page' })).text)![1]!
     const asked = gatedCount(x)
-    const click = await x.call(c, { action: 'click', ref: 'e1', snapshotId: snap })
-    assert.equal(click.isError, false, click.text)
+    assert.equal((await x.call(c, { action: 'console' })).isError, false)
     assert.equal(x.pending().length, 0)
-    assert.equal(x.gated.length, asked, 'exempt from the tainted-Skip rule, so Skip waives it: the gate was not even asked')
+    assert.equal(x.gated.length, asked, 'a read is exempt from the tainted-Skip rule, so Skip waives it: the gate was not even asked')
+    const click = x.call(c, { action: 'click', ref: 'e1', snapshotId: snap })
+    await waitFor(() => x.pending().length === 1)
+    assert.equal(x.gated.at(-1)!.taint, true, 'an act on a preview cards and Skip does not waive it')
+    allow(x); assert.equal((await click).isError, false)
+    const ev = x.call(c, { action: 'evaluate', expression: '1' })
+    await waitFor(() => x.pending().length === 1)
+    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await ev, /declined/)
     // a tainted session asks for the port again, though it was granted this turn
     const again = x.call(c, { action: 'preview_open', port: 3000 })
     await waitFor(() => x.pending().length === 1)

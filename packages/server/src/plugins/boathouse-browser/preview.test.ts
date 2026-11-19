@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { ownerInput } from './control.js'
+import { ownerInput, take } from './control.js'
+import { startMcpHost } from '../claude-plan/mcphost.js'
 import { guardOpts } from './net.js'
 import { grantHost } from './policy.js'
 import { relayOf } from './relay.js'
@@ -112,11 +113,11 @@ test('preview_open runs: opens the tab through the relay, returns its id and pag
   const { run, relayCalls, s, tabs } = setup({ tabs: [web()] })
   const out = await run({ action: 'preview_open', port: 3000 }, { _sensitive: undefined })
   assert.match(out, /^tabId t100\n/)
-  assert.deepEqual(relayCalls.find((x) => x.method === 'Boathouse.openPreview')!.params, { url: 'http://localhost:3000/' })
+  assert.deepEqual(relayCalls.find((x) => x.method === 'Boathouse.openPreview')!.params, { url: 'http://localhost:3000/', internal: [4777] }, 'the call tells main which ports are Boathouse\'s own')
   assert.equal(s.current, 't100')
   relayCalls.length = 0
   await run({ action: 'preview_open', url: 'http://localhost:3001/' })
-  assert.deepEqual(relayCalls.find((x) => x.method === 'Boathouse.openPreview')!.params, { url: 'http://localhost:3001/', targetId: 't100' }, 'the same tab, re-pointed')
+  assert.deepEqual(relayCalls.find((x) => x.method === 'Boathouse.openPreview')!.params, { url: 'http://localhost:3001/', internal: [4777], targetId: 't100' }, 'the same tab, re-pointed')
   assert.equal([...tabs.values()].filter((t) => t.preview).length, 1)
 })
 
@@ -213,4 +214,30 @@ test('landing does not blank a preview after a click (its site list is for the w
   const out = await run({ action: 'click', ...ref })
   assert.match(out, /^Done: Click/)
   assert.equal(calls.some((x) => x.method === 'Page.navigate'), false, 'never navigated to about:blank')
+})
+
+test('preview_open: the card says the page reaches whatever the dev server reaches', async () => {
+  const { prep, ctx } = setup()
+  const card = await browserTool.present!(ctx, await prep({ action: 'preview_open', port: 3000 }), {} as never)
+  assert.match(String(card.warning), /The page can reach whatever this dev server reaches \(its proxies and APIs\)\./)
+})
+
+test('preview_open on a preview tab the owner holds with Take over is refused as HELD: before any card, and again in run; the tab is not re-pointed', async () => {
+  const { prep, c, relayCalls, ctx, s } = setup({ tabs: [dev()] })
+  s.current = 'tP'
+  const before = await prep({ action: 'preview_open', port: 3001 }) // judged before the owner took the tab
+  take(ctx, bot, 'tP')
+  await assert.rejects(prep({ action: 'preview_open', port: 3001 }), /^Error: The owner is using the browser right now\. Stop and wait/, 'prepare refuses, so no card is raised')
+  assert.match(String(await browserTool.run(before, c)), /^The owner is using the browser right now\. Stop and wait/, 'run refuses too')
+  assert.equal(relayCalls.some((x) => x.method === 'Boathouse.openPreview'), false, 'nothing reached the desktop')
+})
+
+test('preview_open refuses Boathouse\'s own port and the port of a live browser MCP host (a coding session\'s), in prepare', async () => {
+  const { prep } = setup()
+  const host = await startMcpHost({ list: () => [], call: async () => ({ content: [] }) })
+  try {
+    for (const u of [`http://127.0.0.1:${host.port}/`, `http://localhost:${host.port}/mcp`, `http://[::1]:${host.port}/`]) await assert.rejects(prep({ action: 'preview_open', url: u }), /Boathouse itself/, u)
+    await assert.rejects(prep({ action: 'preview_open', port: host.port }), /Boathouse itself/)
+  } finally { host.close() }
+  assert.equal((await prep({ action: 'preview_open', port: host.port }))._site, `localhost:${host.port}`, 'once the host is closed the port is an ordinary one again')
 })

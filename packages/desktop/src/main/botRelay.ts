@@ -5,7 +5,7 @@ import WebSocket from 'ws'
 import { botPartition, previewKey, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
-import { agentPreviews, isAppPort, PREVIEW_BLOCKED } from './previewGuard'
+import { agentPreviews, appOrigins, isAppPort, PREVIEW_BLOCKED } from './previewGuard'
 import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie, type PageLog } from './botRelayShim'
 import type { IpcHandle } from './ipc'
 import { join } from 'node:path'
@@ -90,7 +90,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     revoked: (agentId, targetId, reason) => sendEv?.({ ev: 'revoked', agentId, targetId, reason }),
     sessionOf: ses,
     previewSessionOf: previewSes,
-    isAppUrl: (url) => isAppPort(url, [serverUrl()]),
+    isAppUrl: (url) => isAppPort(url, appOrigins(serverUrl())), // the relay is on the server's port, so that one covers it; in dev the renderer's dev server too
     openTab: (agentId, url) => open(agentId, url, false),
     openPreview: (agentId, url) => open(agentId, url, true),
     closeTab(_agentId, wc) { const key = keyOf.get(wc.id); if (key) { win().webContents.send('botweb:close', { key }); keyOf.delete(wc.id); wcOf.delete(key) } },
@@ -114,11 +114,11 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     // A preview is loopback-only from its very first request: the request filter must already be on while the webview loads (not only once it reports back), so a page cannot reach out in that window.
     const hold = -(++pending), home = preview ? previewKey(url) : null
     if (home) agentPreviews.addTab(agentId, hold, home)
-    const wc = await new Promise<BotWc>((res, rej) => {
+    const wc = await (home ? agentPreviews.ready(agentId) : Promise.resolve()).then(() => new Promise<BotWc>((res, rej) => { // the dead proxy is on before the webview exists
       const t = setTimeout(() => { wanting.delete(key); w.webContents.send('botweb:close', { key }); rej(new Error('The tab did not open')) }, OPEN_MS)
       wanting.set(key, { agentId, preview, res: (x) => { clearTimeout(t); res(x) }, rej })
       w.webContents.send('botweb:open', { key, agentId, url, ...(preview ? { preview: true } : {}) })
-    }).then((x) => { if (home) agentPreviews.addTab(agentId, x.id, home); return x }).finally(() => { if (home) agentPreviews.dropTab(agentId, hold) })
+    })).then((x) => { if (home) agentPreviews.addTab(agentId, x.id, home); return x }).finally(() => { if (home) agentPreviews.dropTab(agentId, hold) })
     keyOf.set(wc.id, key); wcOf.set(key, wc)
     const rm = () => { keyOf.delete(wc.id); wcOf.delete(key); shim.forget(wc) }
     ;(wc as unknown as Electron.WebContents).once('destroyed', rm)

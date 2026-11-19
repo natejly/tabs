@@ -31,6 +31,7 @@ import { createTray } from './tray'
 import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { installPreviewGuard } from './preview'
+import { appOrigins } from './previewGuard'
 import { installWebGuard } from './web'
 import { startBotRelay } from './botRelay'
 
@@ -199,7 +200,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   installCrashReporting()
   void app.whenReady().then(() => {
     lockDownSession()
-    installPreviewGuard(() => [serverUrl()])
+    installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
