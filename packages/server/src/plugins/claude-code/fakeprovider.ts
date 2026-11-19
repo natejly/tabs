@@ -12,7 +12,7 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
   const done = () => ({ ...base, type: 'result', subtype: 'success', is_error: false, duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: '', total_cost_usd: 0, usage: {}, modelUsage: {}, permission_denials: [] }) as unknown as SDKMessage // a turn ends
   const queue: SDKMessage[] = [
     { ...base, type: 'system', subtype: 'init', model: 'claude-sonnet-4-5', cwd: '/', tools: [], mcp_servers: [], apiKeySource: 'none', claude_code_version: '0', permissionMode: 'default', slash_commands: [], output_style: 'default', skills: [], plugins: [] } as unknown as SDKMessage,
-    say('Fake session: nothing ran.'),
+    say(`Fake session: nothing ran.${options?.env?.CLAUDE_CONFIG_DIR ? ` Config dir: ${options.env.CLAUDE_CONFIG_DIR}` : ''}`), // e2e reads the account folder the session was given
   ]
   let wake = (): void => {}
   const push = (m: SDKMessage) => { queue.push(m); wake() }

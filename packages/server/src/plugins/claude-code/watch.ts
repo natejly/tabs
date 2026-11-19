@@ -8,24 +8,31 @@ import { config, type Rec } from './store.js'
 import { env as runnerEnv } from './runner.js'
 
 /** `claude agents --json` states by session id and agent id; undefined = could not ask (unknown, never "dead"). */
-export const agentStates = (ctx: Ctx): Promise<Map<string, string> | undefined> => new Promise((resolve) => {
-  if (offline() || process.env.NODE_TEST_CONTEXT !== undefined) return resolve(undefined) // a sealed or test server never asks the real CLI
+export const agentStates = (ctx: Ctx, dirs: (string | undefined)[] = [undefined]): Promise<Map<string, string> | undefined> => {
+  if (offline() || process.env.NODE_TEST_CONTEXT !== undefined) return Promise.resolve(undefined) // a sealed or test server never asks the real CLI
   let bin = 'claude'
   try { bin = runnerEnv.resolveCli(config(ctx).cliPath) ?? 'claude' } catch { /* fall back to PATH */ }
-  execFile(bin, ['agents', '--json'], { timeout: 5000, maxBuffer: 4 << 20 }, (err, out) => {
-    if (err) return resolve(undefined)
-    try {
-      const m = new Map<string, string>()
-      for (const a of JSON.parse(out) as { sessionId?: string; id?: string; state?: string }[]) for (const k of [a.sessionId, a.id]) if (typeof k === 'string') m.set(k, a.state ?? '')
-      resolve(m)
-    } catch { resolve(undefined) }
+  return askAgents(bin, dirs)
+}
+export const askAgents = (bin: string, dirs: (string | undefined)[]): Promise<Map<string, string> | undefined> => new Promise((resolve) => {
+  // One ask per config folder (the default and each engine account in use): an account's sessions are invisible to `claude agents` under another folder. Any failure = unknown.
+  const ask = (dir: string | undefined): Promise<Map<string, string> | undefined> => new Promise((res) => {
+    execFile(bin, ['agents', '--json'], { timeout: 5000, maxBuffer: 4 << 20, env: dir ? { ...process.env, CLAUDE_CONFIG_DIR: dir } : process.env }, (err, out) => {
+      if (err) return res(undefined)
+      try {
+        const m = new Map<string, string>()
+        for (const a of JSON.parse(out) as { sessionId?: string; id?: string; state?: string }[]) for (const k of [a.sessionId, a.id]) if (typeof k === 'string') m.set(k, a.state ?? '')
+        res(m)
+      } catch { res(undefined) }
+    })
   })
+  void Promise.all([...new Set(dirs)].map(ask)).then((all) => resolve(all.some((m) => !m) ? undefined : new Map(all.flatMap((m) => [...m!]))))
 })
 
 export interface Tail { at: number; endTurn: boolean; text?: string }
 /** The end of `~/.claude/projects/*\/<sessionId>.jsonl` (any project folder: the slug rule is Claude's): did the last message end a turn? */
-export function transcriptTail(sessionId: string): Tail | undefined {
-  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')
+export function transcriptTail(sessionId: string, configRoot?: string): Tail | undefined {
+  const root = path.join(configRoot ?? (process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')), 'projects')
   let file: string | undefined
   try { for (const d of fs.readdirSync(root)) if (fs.existsSync(path.join(root, d, `${sessionId}.jsonl`))) { file = path.join(root, d, `${sessionId}.jsonl`); break } } catch { return undefined }
   if (!file) return undefined
