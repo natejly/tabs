@@ -1,0 +1,919 @@
+import { redactSecrets } from '../../redact.js'
+import { postInstead, wakeFailed, wakeRuns } from '../../errors.js'
+import { log } from '../../log.js';
+import fs from 'node:fs'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { commitsSince, commitsSinceAsync, killPid, pidAlive } from '../../jobs.js'
+import { ntfyNotifier } from '../notify/push.js'
+import os from 'node:os'
+import path from 'node:path'
+import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { scrubSecrets, stepPhrase, type CodeConfig, type CodeNeedsConfirm, type Initiator } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { resolveKey } from '../../providers/keys.js'
+import { HttpError, errMsg, tailOf, uid } from '../../util.js'
+import { resolveClaudeCli } from './cli.js'
+import { fakeQuery } from './fakeprovider.js'
+import { addWorktree, worktrees } from './git.js'
+import { mem } from './memory.js'
+import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
+import { canUseToolFor } from './perms.js'
+import type { CodeWaiting } from '@boathouse/protocol'
+import { denyPendingHalted, restoreWaiting } from './prompts.js'
+import { dropHookSecret, newHookSecret } from './policy.js'
+import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
+import { judge, env as watchEnv } from './watch.js'
+import { CARD_HINT, claudeArgs } from './interactive.js'
+import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
+import { CtxWeakMap } from '../../rawctx.js'
+
+/** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
+// Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
+/** The last message kept per session, for claude_code_status (the UI gets 2 KB of it). */
+const LAST = 16_384
+const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
+/** `report` reads the git facts off the event path, then posts. */
+export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => { if (/^is waiting/.test(what)) return report(ctx, s, what); void evidenceOfAsync(s).then((ev) => report(ctx, s, what, ev)) }, resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
+  /** Is this pid a `claude` process (guards pid reuse after a restart)? */
+  isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
+  kill: (pid: number): void => killPid(pid) }
+
+/** E19: Stop all also covers Claude Code. Start, resume and steer refuse while halted; stop, status and logs stay open. */
+export const HALTED = 'Boathouse is stopped. Resume in Settings.'
+const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
+
+export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
+/** The SDK\'s "native binary not found" error becomes an actionable repair message. */
+export const cliError = (e: unknown): string => (/Native CLI binary .* not found/s.test(errMsg(e)) ? CLI_MISSING : errMsg(e))
+
+/** Async iterable that blocks until a message is pushed and ends on close: keeps the SDK process open for steering. */
+export class PushQueue<T> implements AsyncIterable<T> {
+  private q: T[] = []
+  private waiting: ((r: IteratorResult<T>) => void)[] = []
+  private closed = false
+  push(v: T): boolean {
+    if (this.closed) return false
+    const w = this.waiting.shift()
+    if (w) w({ value: v, done: false })
+    else this.q.push(v)
+    return true
+  }
+  close(): void {
+    this.closed = true
+    for (const w of this.waiting.splice(0)) w({ value: undefined, done: true })
+  }
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    return {
+      next: () => (this.q.length ? Promise.resolve({ value: this.q.shift()!, done: false }) : this.closed ? Promise.resolve({ value: undefined, done: true }) : new Promise((r) => this.waiting.push(r))),
+      return: async () => (this.close(), { value: undefined, done: true }),
+    }
+  }
+}
+
+interface Live {
+  query: Query
+  input: PushQueue<SDKUserMessage>
+  abort: AbortController
+  /** The one shared record: every mutation goes through it, then `save`. */
+  rec: Rec
+  resumed: boolean
+  done: boolean
+  idleAt?: number
+  /** Last hook or SDK message (watchdog). */
+  activeAt?: number
+  /** Interactive: a tool call is in flight since then (Claude Code's own timeout ends hung tools). */
+  toolSince?: number
+  /** The watchdog found Claude Code blocked on a terminal prompt and told the owner. */
+  blocked?: boolean
+  interrupted?: boolean
+  /** Step text without the " · 12s" progress suffix. */
+  base?: string
+  /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
+  cols?: number
+  rows?: number
+  /** Interactive mode: the real `claude` TUI in a pty. `query` is a stub, so there are no events, no canUseTool gating and no turn-end signal (see spawnInteractive). */
+  pty?: PtyProc
+  /** Interactive mode: clears the hooks tail and the startup timer. */
+  unwatch?: () => void
+}
+const livesByCtx = new CtxWeakMap<Map<string, Live>>()
+/** The live session's shared record, if it is running. */
+export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
+/** Last owner-reported viewport for a live session. */
+export const termSize = (ctx: Ctx, id: string): { cols?: number; rows?: number } | undefined => {
+  const l = livesByCtx.get(ctx)?.get(id)
+  return l ? { cols: l.cols, rows: l.rows } : undefined
+}
+const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
+/** Cumulative modelUsage already recorded, per session. */
+const seen = new Map<string, Record<string, ModelUsage>>()
+const lastSync = new Map<string, number>()
+const syncTimers = new Map<string, NodeJS.Timeout>()
+const SYNC_MS = 500
+
+/** A new turn begins: fresh turn id, remember the brief, and fold in notes queued while idle. */
+function beginTurn(s: Rec, text: string): string {
+  s.turnId = uid().slice(0, 6)
+  s.turnAt = clock.now()
+  s.lastBrief = text
+  const n = s.pendingNotes
+  delete s.pendingNotes
+  return n?.length ? `[Notes queued while you were idle]\n${n.map((x) => `- ${x}`).join('\n')}\n\n${text}` : text
+}
+const stale = (s: Rec, expected?: string): void => {
+  if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check claude_code_status and retry`)
+}
+
+const userMsg = (text: string, priority?: 'now' | 'next'): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
+
+/** Persist, and sync the chat card: at most one update per 500 ms per session unless `force` (a trailing flush follows a skipped one). */
+export function save(ctx: Ctx, s: Rec, force = false): void {
+  sessions(ctx).put(s)
+  const now = clock.now()
+  if (force || now - (lastSync.get(s.id) ?? -Infinity) >= SYNC_MS) {
+    lastSync.set(s.id, now)
+    clearTimeout(syncTimers.get(s.id))
+    syncTimers.delete(s.id)
+    syncCard(ctx, s)
+    return
+  }
+  if (syncTimers.has(s.id)) return
+  syncTimers.set(s.id, setTimeout(() => {
+    syncTimers.delete(s.id)
+    try {
+      const f = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
+      if (f) (lastSync.set(s.id, clock.now()), syncCard(ctx, f))
+    } catch { /* ctx closed */ }
+  }, SYNC_MS).unref())
+}
+export const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx, s.id, { kind: 'note', text })
+/** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
+export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
+/** Change state (status event on a real change) and flush the card. */
+/** Hook-driven sessions never pump SDK messages, so the job's log only grows when we say so. waiting/idle = alive, not stalled. */
+function beat(ctx: Ctx, s: Rec): void {
+  const idle = s.state === 'waiting' || s.state === 'idle'
+  const waiting = s.state === 'waiting'
+  const line = s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
+  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, line, { idle, waiting }) } catch { /* not registered */ }
+}
+export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
+  if (state === 'running' && pendingAsks.get(s)?.length) state = 'waiting'
+  if (s.state !== state) {
+    s.state = state
+    addEvent(ctx, s.id, { kind: 'status', state })
+    beat(ctx, s)
+    if (state === 'stopped' || state === 'failed') for (const id of s.decidedCards?.splice(0) ?? []) ctx.tx.update(id, { state: 'done', note: 'Session ended' })
+  }
+  save(ctx, s, true)
+}
+
+// ---- options ----
+/** Anti-goals, enforced in code: the runner never auto-approves anything. */
+export function assertSafe(o: Options): void {
+  if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
+  if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
+  if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
+}
+/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named, then set the key only under auth 'apiKey'. */
+/** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
+export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
+  const utf8 = (v?: string) => (v && /utf-?8/i.test(v) ? v : undefined)
+  const lang = utf8(e.LC_ALL) ?? utf8(e.LANG) ?? 'en_US.UTF-8'
+  return { ...e, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: lang, LC_ALL: lang, LC_CTYPE: lang }
+}
+
+export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
+  const e = childEnv() // the session's shell must not inherit Boathouse's credentials
+  if (auth === 'apiKey') {
+    const k = resolveKey(ctx, 'anthropic')
+    if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')
+    e.ANTHROPIC_API_KEY = k.key
+  }
+  return e
+}
+
+// ---- labels ----
+const EDIT = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+const pathOf = (i: Record<string, unknown>): string | undefined => (typeof i.file_path === 'string' ? i.file_path : typeof i.notebook_path === 'string' ? i.notebook_path : undefined)
+const relTo = (cwd: string, p: string): string => {
+  const r = path.isAbsolute(p) ? path.relative(cwd, p) : p
+  return r.startsWith('..') ? p : r || p
+}
+export function stepOf(cwd: string, name: string, i: Record<string, unknown>): string {
+  const p = pathOf(i)
+  if (name === 'Bash') return `Running ${scrubSecrets(String(i.command ?? '')).slice(0, 60)}`
+  if (EDIT.has(name)) return p ? `Editing ${relTo(cwd, p)}` : 'Editing'
+  if (name === 'Read') return p ? `Reading ${relTo(cwd, p)}` : 'Reading'
+  if (name === 'Grep' || name === 'Glob') return 'Searching'
+  if (name === 'Agent' || name === 'Task') return 'Delegating'
+  return stepPhrase(name)?.doing ?? 'Working' // a raw tool id never reaches the owner's status line
+}
+const addFile = (s: Rec, p: string): void => {
+  const r = relTo(s.cwd, p)
+  if (!s.files.includes(r) && s.files.length < 200) s.files.push(r)
+}
+const capInput = (i: unknown): unknown => {
+  const j = JSON.stringify(i) ?? ''
+  return j.length <= 2048 ? i : `${j.slice(0, 2048)}...`
+}
+const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
+
+// ---- message loop ----
+type Block = { type: string; text?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean }
+
+function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
+  const s = l.rec
+  l.activeAt = clock.now()
+  if (m.type === 'system' && m.subtype === 'init') {
+    s.sdkSessionId = m.session_id
+    s.model = m.model
+    s.startedAt ??= clock.now()
+    if (s.state !== 'waiting') setState(ctx, s, 'running')
+    else save(ctx, s, true)
+  } else if (m.type === 'assistant') {
+    delete s.error // the turn is progressing again
+    if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
+    for (const b of m.message.content as unknown as Block[]) {
+      if (b.type === 'text' && b.text?.trim()) {
+        s.lastText = redactSecrets(b.text.slice(0, LAST))
+        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
+      } else if (b.type === 'tool_use' && b.id && b.name) {
+        const input = b.input ?? {}
+        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capInput(input) })
+        l.base = s.step = stepOf(s.cwd, b.name, input)
+        const p = EDIT.has(b.name) ? pathOf(input) : undefined
+        if (p) addFile(s, p)
+      }
+    }
+    save(ctx, s)
+  } else if (m.type === 'user') {
+    const content = m.message.content
+    for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
+      if (b.type === 'tool_result' && b.tool_use_id) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, tail: tailOf(textOf(b.content), 2048), isError: !!b.is_error })
+    }
+    const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
+    if (typeof fp === 'string') addFile(s, fp)
+    save(ctx, s)
+  } else if (m.type === 'tool_progress') {
+    s.step = `${l.base ?? stepPhrase(m.tool_name)?.doing ?? 'Working'} · ${Math.round(m.elapsed_time_seconds)}s`
+    save(ctx, s)
+  } else if (m.type === 'result') result(ctx, l, m)
+  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, l.base ?? s.step ?? 'working') } catch { /* not registered */ }
+}
+
+/** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id). Tokens only: no ctx.usage.record, because the billing source (login vs API key) is unknown here and a guessed price would feed the budget. */
+function transcriptTokens(file: unknown): Rec['tokens'] | undefined {
+  const root = path.resolve(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'))
+  if (typeof file !== 'string' || !path.isAbsolute(file) || !file.endsWith('.jsonl') || !path.resolve(file).startsWith(root + path.sep)) return undefined // hook payload is not trusted to name any file
+  const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const ids = new Set<string>()
+  let raw: string
+  try { if (fs.statSync(file).size > 50e6) return undefined; raw = fs.readFileSync(file, 'utf8') } catch { return undefined } // ponytail: whole-file read per turn, 50 MB cap; tail by offset if transcripts get huge
+  for (const ln of raw.split('\n')) {
+    let m: { type?: string; message?: { id?: string; usage?: Record<string, number> } }
+    try { m = JSON.parse(ln) } catch { continue }
+    const u = m.message?.usage
+    if (m.type !== 'assistant' || !u || (m.message!.id && ids.has(m.message!.id))) continue
+    if (m.message!.id) ids.add(m.message!.id)
+    tot.input += u.input_tokens ?? 0
+    tot.output += u.output_tokens ?? 0
+    tot.cacheRead += u.cache_read_input_tokens ?? 0
+    tot.cacheWrite += u.cache_creation_input_tokens ?? 0
+  }
+  return tot
+}
+
+/** Record per-model usage deltas and token totals from a result's cumulative modelUsage. */
+function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
+  const s = l.rec
+  const prev = seen.get(s.id) ?? (l.resumed ? undefined : {}) // a resumed session's first totals include earlier spend: baseline only
+  const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  for (const [model, u] of Object.entries(mu)) {
+    tot.input += u.inputTokens
+    tot.output += u.outputTokens
+    tot.cacheRead += u.cacheReadInputTokens
+    tot.cacheWrite += u.cacheCreationInputTokens
+    if (!prev) continue
+    const p = prev[model]
+    const d = (a: number, b?: number) => Math.max(0, a - (b ?? 0))
+    const tokens = { input: d(u.inputTokens, p?.inputTokens), output: d(u.outputTokens, p?.outputTokens), cacheRead: d(u.cacheReadInputTokens, p?.cacheReadInputTokens), cacheWrite: d(u.cacheCreationInputTokens, p?.cacheCreationInputTokens), serverTools: d(u.webSearchRequests, p?.webSearchRequests) }
+    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens })
+  }
+  seen.set(s.id, mu)
+  if (Object.keys(mu).length) s.tokens = tot
+}
+
+const GIT_TAIL = 'A check not shown in its output was not run.'
+const gitDown = (e: unknown): string => {
+  const x = e as { code?: string; stderr?: unknown }
+  return /not a git repository/i.test(String(x.stderr)) ? `Git: not in a git repo, so there is no commit count; judge the work from the files themselves. ${GIT_TAIL}` : `Git: couldn't be read (${x.code === 'ETIMEDOUT' ? 'it timed out' : 'an error'}), so there is no claim either way. ${GIT_TAIL}`
+}
+const gitLine = (dirty: boolean, c: string[]): string => redactSecrets(`Git: ${c.length ? `${c.length} commit${c.length > 1 ? 's' : ''} since it started (${c.slice(0, 3).join('; ')}); ` : 'no commits since it started; '}${dirty ? 'uncommitted changes remain' : 'working tree clean'}.${c.length ? '' : ' Work on files outside this repo does not show here.'} ${GIT_TAIL}`)
+const gone = (): string => `Git: couldn't be read (the folder is gone), so there is no claim either way. ${GIT_TAIL}`
+
+/** Git facts for an ended session: commits since it started and whether files are uncommitted. Read-only; says so when the folder is not a repo. Blocks the event loop while git runs: the event path uses `evidenceOfAsync`. */
+export function evidenceOf(s: Rec): string {
+  if (!fs.existsSync(s.cwd)) return gone()
+  let dirty: boolean
+  try { dirty = !!execFileSync('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
+  return gitLine(dirty, commitsSince(s.cwd, s.startedAt ?? s.createdAt))
+}
+
+/** `evidenceOf` without freezing the server: each git call is bounded by `timing.gitMs`, and nothing else waits on it. */
+export async function evidenceOfAsync(s: Rec): Promise<string> {
+  if (!fs.existsSync(s.cwd)) return gone()
+  let dirty: boolean
+  try { dirty = !!(await promisify(execFile)('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
+  return gitLine(dirty, await commitsSinceAsync(s.cwd, s.startedAt ?? s.createdAt))
+}
+
+/** Phone push for a session the Bot will not be woken about (a plan Bot, or a restart). Not for an owner-opened session: it would ping every turn and eat the push budget approvals use. No worker text, no tool names. */
+function pushEnded(ctx: Ctx, s: Rec, what: string): void {
+  if (originOf(s) !== 'agent') return
+  void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: 'Claude Code', message: `"${s.title}" ${what.split(/[:;]/)[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {})
+}
+
+const cutNote = (id: string): string => `(cut; claude_code_status ${id} has the whole text)`
+
+/** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
+export function report(ctx: Ctx, s: Rec, what: string, evidence?: string): void {
+  try {
+    const ended = !/^is waiting/.test(what)
+    const ev = ended ? (evidence ?? evidenceOf(s)) : ''
+    if (!wakeRuns(ctx, s.agentId)) { // this Bot's model refuses unattended turns: show the report, make no model call
+      // The owner gets the whole stored text under a one-sentence header (the UI splits on the first newline); the Bot's note is short.
+      const head = `Claude Code session "${s.title}" ${what.replace(/; claude_code_resume.*$/, '')}.`
+      const body = s.lastText ?? ''
+      const note = redactSecrets(head + (body ? `\n${body}` : '')) + (body.length >= LAST ? '\n\nThis report was cut at 16,384 characters; the rest is in the Coding tab.' : '') + (ev ? `\n\n${ev}` : '') // blank lines: the UI renders the body as markdown, and a bare next line would fold into a final list item or code fence
+      // A tainted session's text stays out of the Bot's notes: a notice carries no taint.
+      if (ended) pushEnded(ctx, s, what) // the notice and unread dot are silent on the phone
+      postInstead(ctx, s.agentId, note, s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : redactSecrets(`Claude Code session "${s.title}" ${what}.${body ? ` ${body.slice(0, 600)}` : ''}`) + (body.length > 600 ? ` ${cutNote(s.id)}` : '') + (ev ? ` ${ev}` : ''))
+      return
+    }
+    const last = s.lastText ?? '(none)'
+    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets(last.slice(0, 600))}${last.length > 600 ? ` ${cutNote(s.id)}` : ''}. ${ev ? `${ev} ` : ''}Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
+    void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', why: `Claude Code session "${s.title}" (${s.id}) ${what}`, hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
+  } catch { /* no loop (tests) */ }
+}
+
+function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
+  const s = l.rec
+  const mu = r.modelUsage ?? {}
+  const empty = r.total_cost_usd === 0 && r.num_turns === 0 // a zeroed result (e.g. after interrupt) must not reset totals or the usage baseline
+  if (!empty) {
+    s.turns += r.num_turns
+    s.costUsd = Math.max(s.costUsd, r.total_cost_usd)
+    accrue(ctx, l, mu)
+  }
+  addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype })
+  let err: string | undefined
+  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
+  else if (r.is_error) err = r.result
+  if (l.interrupted && r.subtype === 'error_during_execution') err = undefined // the result of our own interrupt
+  const byOwner = l.interrupted
+  l.interrupted = false
+  if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
+  else delete s.error
+  delete s.waiting
+  delete l.base
+  if (!err && !byOwner) return turnEnded(ctx, l)
+  delete s.step
+  l.idleAt = clock.now()
+  setState(ctx, s, 'idle')
+  if (!byOwner) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn')
+}
+
+/** First non-empty line of the last message, the worker row's one-line result. */
+const oneLine = (t?: string): string => t?.split('\n').map((x) => x.trim()).find(Boolean)?.slice(0, 200) ?? 'Turn finished'
+
+/** A turn ended cleanly (SDK result, Stop hook, or the watchdog saw it finish). An agent-run session is closed (Resume continues it); an owner-opened one stays live. */
+function turnEnded(ctx: Ctx, l: Live, text?: string): void {
+  const s = l.rec
+  if (text?.trim()) s.lastText = redactSecrets(text.slice(0, LAST))
+  delete s.step
+  delete l.toolSince
+  l.idleAt = clock.now()
+  if (originOf(s) === 'agent' && !s.error) {
+    finish(ctx, l, 'idle', undefined, oneLine(s.lastText))
+    shut(l)
+    return env.report(ctx, s, 'finished and was closed; claude_code_resume continues it')
+  }
+  setState(ctx, s, 'idle')
+  env.report(ctx, s, 'finished its turn')
+}
+
+async function pump(ctx: Ctx, l: Live): Promise<void> {
+  try {
+    for await (const m of l.query) {
+      try { handle(ctx, l, m) } catch (e) { log.error('claude-code', '[claude-code] message failed:', { extra: errMsg(e) }) }
+    }
+    finish(ctx, l, 'failed', 'The Claude Code process ended unexpectedly')
+  } catch (e) {
+    const err = `${cliError(e)}${l.rec.stderrTail ? `\n${l.rec.stderrTail.trim()}` : ''}`
+    finish(ctx, l, 'failed', redactSecrets(ctx.vault?.scrubAll?.(err) ?? err))
+  }
+}
+
+/** Deny the pending approval (so no card or inbox item stays pending), then clear it. */
+function denyWaiting(ctx: Ctx, s: Rec): void {
+  if (s.waiting?.approvalId) ctx.gate.settle(s.waiting.approvalId, 'deny')
+  delete s.waiting
+}
+
+/** The one place a live session ends. Idempotent: stop, idle close and the generator ending may all arrive. */
+function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string, summary?: string): void {
+  if (l.done) return
+  l.done = true
+  const s = l.rec
+  if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
+  s.live = false
+  delete s.pid
+  s.endedAt = clock.now()
+  l.unwatch?.()
+  denyWaiting(ctx, s)
+  delete s.step
+  if (state === 'failed' && error) {
+    s.error = error
+    note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
+  }
+  setState(ctx, s, state)
+  try { ctx.tasks.finishHandle(`claude-code:${s.id}`, state === 'failed' ? 'failed' : state === 'stopped' ? 'cancelled' : 'done', error ?? summary, false) } catch { /* not registered */ }
+  if (state === 'failed') env.report(ctx, s, `failed: ${error ?? 'unknown error'}`)
+  try { tick(ctx) } catch { /* ctx closed */ }
+}
+function shut(l: Live): void {
+  l.input.close()
+  l.abort.abort()
+  try { l.query.close?.() } catch { /* already closed */ }
+}
+
+// ---- admission ----
+/** Below this free-memory percentage a start needs the owner's explicit confirmation. */
+export const LOW_MEMORY_PCT = 20
+const OFF = 'Claude Code is off. Turn it on from the Apps page'
+/** E21: default global cap on live Claude Code sessions (Settings > Coding `maxSessions`). */
+export { MAX_SESSIONS } // declared in store.ts (the settings schema default needs it)
+/** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
+export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
+export const REPO_RULES_WARNING = 'This repo ships its own Claude Code allow rules/hooks'
+/** True when `.claude/settings(.local).json` in dir carries permissions.allow or hooks (settingSources loads them). */
+export function repoShipsRules(dir: string): boolean {
+  return ['settings.json', 'settings.local.json'].some((f) => {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(dir, '.claude', f), 'utf8')) as { permissions?: { allow?: unknown[] }; hooks?: unknown }
+      return !!j.permissions?.allow?.length || !!j.hooks
+    } catch { return false }
+  })
+}
+/** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
+function admit(ctx: Ctx, confirm?: boolean, agentId?: string): CodeNeedsConfirm | undefined {
+  if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
+  const cap = config(ctx).maxSessions ?? MAX_SESSIONS
+  if (livesOf(ctx).size >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions (Settings > Coding). Stop or wait for one to finish.`)
+  const level = mem.level()
+  const floor = hasCodingSkill(agentId ? ctx.agents.get(agentId) : undefined) ? CODING_FREE_PCT : LOW_MEMORY_PCT
+  if (level < floor && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
+}
+
+function failNow(ctx: Ctx, s: Rec, msg: string): void {
+  s.live = false
+  s.error = msg
+  s.endedAt = clock.now()
+  note(ctx, s, `Failed: ${msg}`)
+  setState(ctx, s, 'failed')
+}
+
+/** The budget hard stop, before any SDK query: throws 429 naming the limit; audited like withGuards' refusals. */
+function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
+  const over = ctx.usage.check(s.agentId, { source: 'claude-code', model })
+  if (!over) return
+  ctx.audit.log('budget_refusal', s.agentId, { source: 'claude-code', message: over.message, scope: over.scope, key: over.key })
+  throw new HttpError(429, over.message)
+}
+
+/** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
+  const c = config(ctx)
+  budgetGate(ctx, s, s.model ?? c.model)
+  if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
+  let sdkEnv: Record<string, string | undefined>
+  // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: a turn's end means the session is finished, so background agents/commands would be lost
+  try { sdkEnv = { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  let cli: string | undefined
+  try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  const text = beginTurn(s, first)
+  s.stderrTail = ''
+  if (repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
+  const model = s.model ?? c.model
+  const interactive = c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
+  let l = interactive
+  if (!l) {
+    const abort = new AbortController()
+    const input = new PushQueue<SDKUserMessage>()
+    input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
+    const options: Options = {
+      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
+      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
+      abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
+      settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+    }
+    assertSafe(options)
+    let q: Query
+    try { q = env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
+  }
+  const live = l
+  live.activeAt = clock.now()
+  livesOf(ctx).set(s.id, live)
+  termRegister(ctx, {
+    id: s.id, agentId: s.agentId, cli: 'Claude Code', title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
+    seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
+    ...(live.pty ? { write: (d: string) => live.pty!.write(d), resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
+  })
+  s.live = true
+  s.startedAt ??= clock.now()
+  s.step = 'Starting'
+  for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
+  setState(ctx, s, 'running')
+  try {
+    ctx.tasks.start(s.agentId, 'cli', s.title, undefined, {
+      handle: `claude-code:${s.id}`, sessionId: ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
+      logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false,
+    })
+  } catch (e) { log.error('claude-code', '[claude-code] job register failed:', { extra: errMsg(e) }) }
+  if (!live.pty) void pump(ctx, live)
+}
+
+/** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
+export const STARTUP_MS = 45_000
+export const timing = { startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000 }
+const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
+// eslint-disable-next-line no-control-regex
+/** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
+const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;]*[GC]/g, ' ').replace(/\x1b[_P][^\x1b]*(?:\x1b\\|$)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b[()][A-Z0-9]/g, '').replace(/\r/g, '').replace(/[ \t]+/g, ' ')
+
+/** One Claude Code hook payload (a JSON line from the hooks file) -> session state. */
+function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
+  const s = l.rec
+  const ev = h.hook_event_name
+  if (l.done) return
+  l.activeAt = clock.now()
+  if (ev !== 'Notification') delete l.blocked // any real progress means the terminal prompt was answered
+  const running = () => { if (s.state === 'waiting' || s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running')) }
+  if (ev === 'SessionStart') {
+    if (typeof h.session_id === 'string') s.sdkSessionId = h.session_id
+    if (typeof h.model === 'string') s.model = h.model
+    s.step = 'Thinking'
+    delete s.error
+    if (s.state === 'waiting') setState(ctx, s, 'running') // the trust prompt was answered
+    else save(ctx, s, true)
+  } else if (ev === 'UserPromptSubmit') {
+    if (s.state === 'idle') s.turnAt = clock.now()
+    delete s.error
+    s.step = 'Thinking'
+    running()
+    save(ctx, s, true)
+  } else if (ev === 'PreToolUse' && typeof h.tool_name === 'string') {
+    const input = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
+    s.step = stepOf(s.cwd, h.tool_name, input)
+    l.toolSince = clock.now()
+    const p = EDIT.has(h.tool_name) ? pathOf(input) : undefined
+    if (p) addFile(s, p)
+    running()
+    save(ctx, s, true)
+  } else if (ev === 'PostToolUse') {
+    delete l.toolSince
+    if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
+  } else if (ev === 'Notification') {
+    if (h.notification_type !== 'permission_prompt') return
+    if (s.waiting) { s.step = 'Waiting for your approval'; return save(ctx, s, true) } // a Boathouse card already asked (PermissionRequest hook)
+    s.step = 'Needs your approval in the terminal'
+    setState(ctx, s, 'waiting')
+    env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
+  } else if (ev === 'Stop') {
+    s.turns++ // no SDK result on this path: a Stop is one turn
+    s.tokens = transcriptTokens(h.transcript_path) ?? s.tokens // transcript totals include earlier turns of a resumed session
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
+      s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
+      addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
+    }
+    turnEnded(ctx, l)
+  } else if (ev === 'StopFailure') {
+    const err = typeof h.error === 'string' ? h.error : 'unknown error'
+    const detail = (typeof h.error_details === 'string' && h.error_details) || err
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
+    s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
+    note(ctx, s, s.error)
+    delete s.step
+    delete l.toolSince
+    l.idleAt = clock.now()
+    setState(ctx, s, 'idle')
+    env.report(ctx, s, `failed: ${s.error}`)
+  }
+}
+
+/**
+ * Default (auth 'cli', unless interactive is false): the real `claude` TUI under tmux, so the owner can watch and type into it. Null (tmux missing, launch failed) -> the SDK path runs instead.
+ * Tradeoffs, all deliberate: the CLI prompts in its terminal unless the PermissionRequest hook answers (prompts.ask -> approval or question card). Claude Code hooks (--settings) append each
+ * event to a jsonl file we tail: SessionStart = ready, Stop = turn end (idle), Notification = waiting in the terminal. Steering types into the pty.
+ * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
+ */
+function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined, addDirs?: string[]): Live | undefined {
+  const jobs = path.join(ctx.cfg.dataRoot, 'jobs')
+  const settings = path.join(jobs, `claude-${s.id}.settings.json`)
+  const hooksFile = path.join(jobs, `claude-${s.id}.hooks.jsonl`)
+  const q = (x: string): string => `'${x.replace(/'/g, `'\\''`)}'`
+  const cmd = `/usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
+  // PreToolUse and PermissionRequest (fires only when the TUI would prompt) ask the server and prints Claude's hook JSON, waiting for the owner up to a day.
+  // No answer (curl fails, 204, server gone) = exit 0 with no output = the TUI's own prompt.
+  const secret = newHookSecret(s.id)
+  const permCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
+  try {
+    fs.mkdirSync(jobs, { recursive: true })
+    fs.writeFileSync(hooksFile, '', { mode: 0o600 })
+    fs.writeFileSync(settings, JSON.stringify({ permissions: { deny: DENY_RULES }, hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
+    fs.chmodSync(settings, 0o600)
+    fs.chmodSync(hooksFile, 0o600) // mode only applies on create
+  } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs })
+  const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
+  const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
+  if (!proc) return undefined
+  s.pid = proc.pid
+  termSource(ctx, s.id, 'pty')
+  let ready = false
+  let trust = false
+  let seen = ''
+  const signedOut = (): boolean => /choose the text style|syntax theme|login method|not logged in|please run \/login|\/login|invalid api key|sign in/i.test(seen)
+  const SIGN_IN = "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, finish setup and sign-in, then Resume this session."
+  /** Last ~300 chars of the output, minus blank lines and box-drawing art. */
+  const tail = (): string => seen.split('\n').map((x) => x.trim()).filter((x) => x && !/^[\s─-╿]+$/.test(x)).join('\n').slice(-300)
+  proc.stdout.on('data', (b: Buffer) => {
+    const d = b.toString()
+    termAppend(ctx, s.id, d)
+    seen = (seen + stripAnsi(d)).slice(-2000)
+    if (ready || trust || !/trust\s*this\s*folder/i.test(seen)) return
+    trust = true
+    s.error = `Claude Code is asking whether to trust ${s.cwd}. Open this session's terminal in the Coding tab and choose \u201cYes, I trust this folder\u201d, then it starts.`
+    s.step = 'Needs you: trust this folder in the terminal'
+    note(ctx, s, s.error)
+    setState(ctx, s, 'waiting')
+    env.report(ctx, s, 'is waiting for the owner to trust the folder in its terminal')
+  })
+  const l: Live = { query: { interrupt: async () => proc.write('\x1b'), close: () => void proc.kill() } as unknown as Query, input: new PushQueue<SDKUserMessage>(), abort: new AbortController(), rec: s, resumed: false, done: false, pty: proc }
+  let off = 0
+  let buf = ''
+  const poll = setInterval(() => {
+    try {
+      const fd = fs.openSync(hooksFile, 'r')
+      try {
+        const n = fs.fstatSync(fd).size
+        if (n <= off) return
+        const chunk = Buffer.alloc(n - off)
+        fs.readSync(fd, chunk, 0, chunk.length, off)
+        off = n
+        buf += chunk.toString()
+      } finally { fs.closeSync(fd) }
+    } catch { return } // not created yet
+    const lines = buf.split('\n')
+    buf = lines.pop()!
+    for (const ln of lines) {
+      let h: Record<string, unknown>
+      try { h = JSON.parse(ln) } catch { continue }
+      if (h.hook_event_name === 'SessionStart') (ready = true, startup && clearTimeout(startup))
+      try { onHook(ctx, l, h); beat(ctx, l.rec) } catch (err) { log.error('claude-code', '[claude-code] hook failed:', { extra: errMsg(err) }) }
+    }
+  }, timing.pollMs)
+  poll.unref()
+  const startup: NodeJS.Timeout | undefined = setTimeout(() => {
+    if (ready || trust || l.done) return
+    const last = tail()
+    s.error = signedOut() ? SIGN_IN : `Claude Code didn't start within ${Math.round(timing.startupMs / 1000)}s. ${last ? `Last terminal output: ${last}` : 'No terminal output. Check that `claude` is signed in by running it once in Terminal.'}`
+    s.step = 'Not responding'
+    note(ctx, s, s.error)
+    save(ctx, s, true)
+    env.report(ctx, s, `failed to start: ${s.error}`)
+  }, timing.startupMs)
+  startup.unref()
+  l.unwatch = () => (clearInterval(poll), clearTimeout(startup), dropHookSecret(s.id))
+  proc.on('close', (code) => {
+    if (l.done) return
+    if (code !== 0) { // null = killed by a signal (node-pty reports no code then); that is a failure, not a clean end
+      const out = tail()
+      finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `${code === null ? 'claude was killed' : `claude exited with status ${code}`}${out ? `: ${out}` : ''}`)
+    }
+    else { finish(ctx, l, 'idle'); env.report(ctx, s, 'ended its terminal session') }
+  })
+  return l
+}
+
+/** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
+export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
+  sessions(ctx).put(rec)
+  try { spawn(ctx, rec, rec.prompt) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+}
+
+const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
+
+/** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent'] }): Promise<Rec | CodeNeedsConfirm> {
+  assertRunning(ctx)
+  const ask = admit(ctx, o.confirm, o.agentId)
+  if (ask) return ask
+  const repo = repoOf(ctx, o.repoId)
+  if (!repo) throw new HttpError(404, `No such repo "${o.repoId}"`)
+  if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
+  if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
+  const title = (o.title?.trim() || o.prompt.trim().split('\n')[0]!.slice(0, 60) || 'Resumed session').slice(0, 200)
+  const wt = o.worktree || (o.resume ? 'none' : 'new')
+  let cwd = repo.path
+  let branch: string | undefined
+  try {
+    if (wt === 'new') {
+      const made = await addWorktree(repo.path, o.branch?.trim() || `${slug(title)}-${uid().slice(0, 4)}`, repo.base)
+      cwd = made.path
+      branch = made.branch
+    } else {
+      const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
+      const hit = (await worktrees(repo.path)).find((w) => real(w.path) === real(wt === 'none' ? repo.path : wt))
+      if (!hit) throw new HttpError(400, 'That folder is not a worktree of this repo')
+      cwd = hit.path
+      branch = hit.branch
+    }
+  } catch (e) {
+    throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
+  }
+  const rec: Rec = {
+    id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent',
+    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true } : {}),
+  }
+  await startSession(ctx, rec)
+  return sessions(ctx).get(rec.id) ?? rec
+}
+
+const need = (ctx: Ctx, id: string): Rec => {
+  const s = livesOf(ctx).get(id)?.rec ?? sessions(ctx).get(id)
+  if (!s) throw new HttpError(404, 'No such session')
+  return s
+}
+
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string): Promise<void> {
+  assertRunning(ctx)
+  const s = need(ctx, id)
+  stale(s, expectedTurnId)
+  const l = livesOf(ctx).get(id)
+  if (!l) throw new HttpError(409, 'The session is not running; resume it first')
+  if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
+  if (!text.trim()) {
+    if (size) return
+    throw new HttpError(400, 'Nothing to send')
+  }
+  if (l.pty) {
+    l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
+    await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
+    l.pty.write('\r')
+    return note(ctx, s, `Owner: ${text.slice(0, 500)}`)
+  }
+  // Same PushQueue the turn is already reading. Nothing is killed or restarted.
+  const wake = s.state === 'idle'
+  l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority))
+  if (!wake) (s.lastBrief = text, save(ctx, s))
+  note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`)
+  if (wake) {
+    delete l.idleAt
+    l.activeAt = clock.now()
+    s.step = 'Thinking'
+    setState(ctx, s, 'running')
+  }
+}
+
+export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): Promise<void> {
+  const s = need(ctx, id)
+  stale(s, expectedTurnId)
+  const l = livesOf(ctx).get(id)
+  if (!l) throw new HttpError(409, 'The session is not running')
+  if (l.pty) return void l.pty.write('\x1b') // Esc: the TUI's own interrupt
+  if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
+  await l.query.interrupt().catch(() => {}) // the process may already be gone
+  delete s.step
+  denyWaiting(ctx, s)
+  l.idleAt = clock.now()
+  setState(ctx, s, 'idle')
+}
+
+/** Queue FYI context for the session's next turn. Never wakes it or touches the live input. */
+export function queueNote(ctx: Ctx, id: string, text: string): void {
+  const s = need(ctx, id)
+  if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+  s.pendingNotes = [...(s.pendingNotes ?? []), text.trim().slice(0, 2000)].slice(-50)
+  note(ctx, s, `Queued note: ${text.trim().slice(0, 500)}`)
+  save(ctx, s)
+}
+
+export async function stop(ctx: Ctx, id: string): Promise<void> {
+  const s = need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (!l) {
+    if (s.state !== 'queued') return
+    s.endedAt = clock.now()
+    return setState(ctx, s, 'stopped')
+  }
+  finish(ctx, l, 'stopped')
+  shut(l)
+}
+
+/**
+ * F1: Stop all. Deny the cards waiting on the owner, then interrupt (Esc / query.interrupt) every session mid-turn. Nothing is killed: stop, status and logs stay open.
+ * Returns how many sessions were interrupted.
+ */
+export function haltSessions(ctx: Ctx): number {
+  denyPendingHalted(ctx)
+  let n = 0
+  for (const [id, l] of livesOf(ctx)) {
+    if (l.rec.state !== 'running' && l.rec.state !== 'waiting') continue
+    n++
+    void interrupt(ctx, id).catch(() => {}) // one session failing to interrupt must not stop the rest
+  }
+  return n
+}
+
+/** The attached pty's pid, for crash recovery's liveness check. */
+export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
+
+/** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
+export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
+  assertRunning(ctx)
+  const s = need(ctx, id)
+  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with claude_code_steer')
+  const ask = admit(ctx, confirm, s.agentId)
+  if (ask) return ask
+  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)
+}
+
+/** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
+export function tick(ctx: Ctx): void {
+  const c = config(ctx)
+  const now = clock.now()
+  const off = ctx.plugins.isOff('claude-code')
+  for (const l of [...livesOf(ctx).values()]) {
+    if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
+    if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000) continue
+    note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
+    finish(ctx, l, 'idle')
+    shut(l)
+  }
+}
+
+/** Boot: live sessions become idle and not live. */
+export function recoverSessions(ctx: Ctx): void {
+  for (const s of sessions(ctx).list()) {
+    if (!s.live) continue
+    s.live = false
+    if (s.pid && pidAlive(s.pid) && env.isClaude(s.pid)) { env.kill(s.pid); note(ctx, s, 'Stopped the Claude Code process left over from before the restart') }
+    delete s.pid
+    const cut = s.state === 'running' || s.state === 'waiting'
+    if (cut || s.state === 'idle') s.state = 'idle'
+    restoreWaiting(ctx, s)
+    delete s.step
+    note(ctx, s, 'Server restarted; Resume continues it')
+    save(ctx, s, true)
+    if (cut) try { // a notice, never a wake: boot must not start a model turn
+      const text = `Claude Code session "${s.title}" (${s.id}) was interrupted by a server restart. Its work is kept; ask the Bot to continue it (claude_code_resume ${s.id}) or press Resume in the Coding tab.`
+      postInstead(ctx, s.agentId, text, s.tainted ? `Claude Code session ${s.id} was interrupted by a server restart; the owner was told in this chat.` : text)
+      pushEnded(ctx, s, 'was interrupted by a server restart')
+    } catch { /* agents or transcript not ready: the session note stays */ }
+  }
+}
+
+/** Every 15 s: judge each mid-turn session by its hooks, `claude agents` and its transcript; close finished ones, surface terminal prompts, fail silent or over-long ones. Never answers a prompt. */
+export async function watch(ctx: Ctx): Promise<void> {
+  const ls = [...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting')
+  if (!ls.length) return
+  const c = config(ctx)
+  const agents = ls.some((l) => l.rec.sdkSessionId) ? await watchEnv.agents(ctx) : undefined
+  for (const l of ls) {
+    try {
+      const s = l.rec
+      if (l.done || (s.state !== 'running' && s.state !== 'waiting')) continue
+      const now = clock.now()
+      const sid = s.sdkSessionId
+      const agent = sid ? agents?.get(sid) : undefined
+      const asking = !!s.waiting || !!pendingAsks.get(s)?.length
+      if (l.blocked && agents && agent !== 'blocked' && !asking) { delete l.blocked; delete s.step; setState(ctx, s, 'running') }
+      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid) : undefined }, now, { idleMs: (c.stallMin ?? 5) * 60_000, capMs: (c.turnCapMin ?? 120) * 60_000 })
+      if (v.kind === 'done') turnEnded(ctx, l, v.text)
+      else if (v.kind === 'waiting') {
+        if (l.blocked) continue
+        l.blocked = true
+        s.step = 'Needs you: answer in the terminal'
+        setState(ctx, s, 'waiting')
+        env.report(ctx, s, 'is waiting for the owner to answer in its terminal')
+      } else if (v.kind === 'stalled' || v.kind === 'failed') {
+        finish(ctx, l, 'failed', v.kind === 'stalled' ? `Stalled: ${v.reason}` : v.reason)
+        shut(l)
+      }
+    } catch (e) { log.error('claude-code', '[claude-code] watch failed:', { extra: errMsg(e) }) }
+  }
+}
