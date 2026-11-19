@@ -5,6 +5,8 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
+import { parseGoal } from '@boathouse/protocol'
+import { toCodexInput } from '../claude-code/attachmap.js'
 import { config, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
@@ -24,7 +26,6 @@ export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended ch
 
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 const promptText = (m: SDKUserMessage): string => text(m.message.content)
-const input = (t: string) => [{ type: 'text', text: t, text_elements: [] }]
 
 /** A turn failure in plain words; an auth failure also says how to sign in. */
 export function failure(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
@@ -200,11 +201,22 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
       if (closed) return
-      const body = input(promptText(m))
+      const g = parseGoal(promptText(m))
+      if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
+      const body = toCodexInput(m.message.content)
       // A message while a turn runs steers it; otherwise it starts the next turn.
       if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', { threadId: tid, input: body }))
       else turnId = (await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: body })).turn.id
     }
+  }
+
+  /** Codex's own thread goal (app-server `thread/goal/*`, codex 0.164). Setting it also starts the work when Codex has not; the runner is waiting for a turn to end, so a clear (which runs none) ends one itself. */
+  async function goal(text: string | null): Promise<void> {
+    if (!rpc || !tid) return
+    if (text === null) { await rpc.request('thread/goal/clear', { threadId: tid, origin: 'user' }).catch(() => undefined); return result({ subtype: 'success', empty: true }) }
+    try { await rpc.request('thread/goal/set', { threadId: tid, objective: text, status: 'active', origin: 'user' }) } catch (e) { result({ subtype: 'success', empty: true }); throw e }
+    if (turnId) return
+    try { turnId = (await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: toCodexInput(`Work toward this goal: ${text}`) })).turn.id } catch { if (!turnId) result({ subtype: 'success', empty: true }) }
   }
 
   async function interrupt(): Promise<void> {

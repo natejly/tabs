@@ -76,3 +76,30 @@
 .ct-err { font-size: var(--t-12); }
 .ct-botsent { margin: 0; padding: 0 var(--s-1); font-size: var(--t-13); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .ct-botsent strong { font-weight: 500; color: var(--text); }
+
+/* Attachments, the @file and / lists, the pinned goal (feat/tab-attach-goal) */
+.ct-composer { position: relative; }
+.ct-att { list-style: none; margin: 0; padding: var(--s-2) var(--s-3) 0; display: flex; flex-wrap: wrap; gap: var(--s-2); min-width: 0; }
+.ct-att-chip { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 220px; min-width: 0; padding: 3px var(--s-2) 3px 3px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--t-12); color: var(--text-2); }
+.ct-att-img { width: 32px; height: 32px; object-fit: cover; border-radius: var(--radius-sm); flex: none; background: var(--surface); }
+.ct-att-ico { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; color: var(--text-3); }
+.ct-att-name { min-width: 0; }
+.ct-att-x { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); cursor: pointer; flex: none; }
+.ct-att-x:hover { background: var(--surface); color: var(--text); }
+.ct-att-x:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+.ct-att-notice { margin: var(--s-2) var(--s-3) 0; font-size: var(--t-12); }
+.ct-pick { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: var(--s-1); max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop, 0 4px 16px rgba(0, 0, 0, 0.18)); }
+.ct-pick-row { display: flex; align-items: baseline; gap: var(--s-3); padding: 5px var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); color: var(--text); cursor: pointer; min-width: 0; }
+.ct-pick-row[aria-selected='true'], .ct-pick-row:hover { background: var(--surface-2); }
+.ct-pick-label { min-width: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--t-12); }
+.ct-pick-desc { margin-left: auto; min-width: 0; font-size: var(--t-12); color: var(--text-3); }
+.ct-pick-none { padding: 5px var(--s-2); font-size: var(--t-12); color: var(--text-3); }
+.ct-goal { flex-wrap: nowrap; min-width: 0; font-size: var(--t-12); color: var(--text-2); }
+.ct-goal-k { flex: none; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--t-11); }
+.ct-goal-text { min-width: 0; flex: 0 1 auto; color: var(--text); }
+.ct-goal-note { flex: 1 1 0; min-width: 0; color: var(--text-3); }
+.ct-sent { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); max-width: 80%; }
+.ct-sent-img { width: 120px; height: 120px; object-fit: cover; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-2); }
+.ct-botsent .ct-sent { justify-content: flex-start; max-width: 100%; margin-top: var(--s-1); }
+@media (prefers-reduced-motion: no-preference) { .ct-pick { animation: ct-pick-in 90ms ease-out; } }
+@keyframes ct-pick-in { from { opacity: 0; transform: translateY(2px); } }

@@ -107,11 +107,13 @@ async function handle(m) {
       return note('thread/started', { thread: { id: thread } })
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
+      if ((p.input ?? []).some((x) => x.type !== 'text')) log({ input: (p.input ?? []).map((x) => ({ type: x.type, url: typeof x.url === 'string' ? x.url.slice(0, 40) : undefined })) })
       turn = { id: `turn-${Date.now().toString(36)}`, interrupted: false }
       log({ turn: text })
       reply({ turn: { id: turn.id, status: 'inProgress', items: [], error: null } })
       return void runTurn(text)
     }
+    case 'thread/goal/set': case 'thread/goal/clear': log({ [m.method]: p }); return reply({})
     case 'turn/interrupt': {
       reply({})
       if (!turn) return

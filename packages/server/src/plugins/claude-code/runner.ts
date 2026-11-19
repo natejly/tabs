@@ -9,11 +9,13 @@ import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { engineLabel, scrubSecrets, stepPhrase, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator } from '@boathouse/protocol'
+import { engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
+import { contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
+import { pinnedGoal, syncGoal } from './goal.js'
 import { engineFor, pickEngine } from './engines.js'
 import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
@@ -103,6 +105,8 @@ interface Live {
   steerEnd?: NodeJS.Timeout
   /** Owner messages sent at priority `next` while a turn ran, held here and sent as a user message of their own once that turn ends (see `flushQueued`). */
   queuedNext?: string[]
+  /** Pictures and PDFs that came with those queued messages (attachmap.ts), sent with them. */
+  queuedBlocks?: MsgBlock[]
   /** Step text without the " · 12s" progress suffix. */
   base?: string
   /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
@@ -137,13 +141,14 @@ function beginTurn(s: Rec, text: string): string {
   s.turnAt = clock.now()
   s.lastBrief = text
   const undone = takeUndoNote(s.id) // the owner undid the last turn: the worker is told once
-  return undone ? `${undone}\n\n${text}` : text
+  const body = pinnedGoal(s, text) // a goal the engine does not hold itself rides every turn
+  return undone ? `${undone}\n\n${body}` : body
 }
 const stale = (s: Rec, expected?: string): void => {
   if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check code_status and retry`)
 }
 
-const userMsg = (text: string, priority?: 'now' | 'next'): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
+const userMsg = (text: string, priority?: 'now' | 'next', blocks?: readonly MsgBlock[]): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: contentOf(text, blocks) as SDKUserMessage['message']['content'] }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
 
 /** Persist, and sync the chat card: at most one update per 500 ms per session unless `force` (a trailing flush follows a skipped one). */
 export function save(ctx: Ctx, s: Rec, force = false): void {
@@ -167,7 +172,7 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
     } catch { /* ctx closed */ }
   }, SYNC_MS).unref())
 }
-export const note = (ctx: Ctx, s: Rec, text: string, by?: { from: 'owner' | 'bot' | 'system'; botId?: string }): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}) } : {}) })
+export const note = (ctx: Ctx, s: Rec, text: string, by?: { from: 'owner' | 'bot' | 'system'; botId?: string }, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}) } : {}), ...(attachments?.length ? { attachments } : {}) })
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
@@ -284,6 +289,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     s.step = `${l.base ?? stepPhrase(m.tool_name)?.doing ?? 'Working'} · ${Math.round(m.elapsed_time_seconds)}s`
     save(ctx, s)
   } else if (m.type === 'result') result(ctx, l, m)
+  else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
   try { ctx.tasks.touchHandle(`claude-code:${s.id}`, l.base ?? s.step ?? 'working') } catch { /* not registered */ }
 }
 
@@ -480,7 +486,7 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
   const s = l.rec
   if (!q?.length || l.done || s.state !== 'idle') return false
   l.seq = (l.seq ?? 0) + 1
-  l.input.push(userMsg(beginTurn(s, q.join('\n\n'))))
+  l.input.push(userMsg(beginTurn(s, q.join('\n\n')), undefined, l.queuedBlocks?.splice(0)))
   s.lastBrief = q.join('\n\n')
   delete l.idleAt
   l.activeAt = clock.now()
@@ -922,7 +928,7 @@ const need = (ctx: Ctx, id: string): Rec => {
 /** The word before a logged message: who sent it (the structured `from` on the event is what the UI trusts). */
 const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay' } as const
 
-export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: { from: 'owner' | 'bot' | 'system'; botId?: string } = { from: 'owner' }): Promise<void> {
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: { from: 'owner' | 'bot' | 'system'; botId?: string } = { from: 'owner' }, extra?: Extra): Promise<void> {
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
@@ -934,6 +940,9 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     if (size) return
     throw new HttpError(400, 'Nothing to send')
   }
+  if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
+  const shown = text
+  if (extra?.tail) text += extra.tail // text files and @file contents ride the words; `shown` is what the log and the transcript say
   if (l.pty) {
     l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
@@ -944,13 +953,14 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const wake = s.state === 'idle'
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
     (l.queuedNext ??= []).push(text)
-    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by)
+    if (extra?.blocks.length) (l.queuedBlocks ??= []).push(...extra.blocks)
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by, extra?.refs)
   }
   l.seq = (l.seq ?? 0) + 1
   if (priority === 'now' && !wake) l.steered = true // the CLI aborts what is in flight and answers with a result: not an end of turn
-  l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority))
+  l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority, extra?.blocks))
   if (!wake) (s.lastBrief = text, save(ctx, s))
-  note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`, by)
+  note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${shown.slice(0, 500)}`, by, extra?.refs)
   if (wake) {
     delete l.idleAt
     l.activeAt = clock.now()
@@ -960,17 +970,18 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
 }
 
 /** The owner types into a session they hold (POST /sessions/:id/send). `steer` interrupts the running turn; otherwise it queues behind it. A session whose process closed is resumed with the text. 409 unless the owner holds it. */
-export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean): Promise<{ queued: boolean }> {
+export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean, extra?: Extra): Promise<{ queued: boolean }> {
   const s = need(ctx, id)
   if (!ownerHolds(s)) throw new HttpError(409, `The owner does not hold "${s.title}". Take control first.`)
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
   if (!livesOf(ctx).has(id)) {
+    if (extra) throw new HttpError(409, 'This session has closed. Send a message without attachments to wake it, then attach.')
     const r = await resume(ctx, id, text)
     if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Send again once memory is free.`)
     return { queued: false }
   }
   const busy = s.state === 'running' || s.state === 'waiting'
-  await steer(ctx, id, text, steerNow ? 'now' : 'next')
+  await steer(ctx, id, text, steerNow ? 'now' : 'next', undefined, undefined, undefined, extra)
   return { queued: busy && !steerNow }
 }
 

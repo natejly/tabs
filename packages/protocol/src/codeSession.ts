@@ -1,4 +1,4 @@
-import type { CodeSession, CodeSessionState } from './index.js'
+import { CODE_ENGINE_LABELS, type CodeEngineId, type CodeSession, type CodeSessionState } from './index.js'
 
 /** Who may drive a coding session. The other side reads only. Missing on a record = the Bot that started it (see controlOf). */
 export interface CodeControl { holder: 'bot' | 'owner'; botId?: string; since: number }
@@ -41,3 +41,51 @@ export const wholeCommandShown = (w: { command?: string; detail?: string; detail
 }
 /** What the server answers when the rule above fails. */
 export const OPEN_SESSION_TO_APPROVE = 'Open the session to approve this command'
+
+// ---- attachments, @file and /goal (docs/t3-parity.md rows 30 and 35) ----
+
+/** What a composer may attach to a coding session, by sniffed type (never the file's name or the client's content type). */
+export type CodeAttachKind = 'image' | 'pdf' | 'text'
+/** A stored attachment as the tab and the transcript see it. */
+export interface CodeAttachmentRef { id: string; name: string; kind: CodeAttachKind; mime: string; size: number }
+/** Caps per file, per message and per session. The server enforces them; the composer shows them. */
+export const CODE_ATTACH_LIMITS = { fileBytes: 10 * 1024 * 1024, textBytes: 1024 * 1024, perMessage: 6, messageBytes: 20 * 1024 * 1024, perSession: 60, sessionBytes: 256 * 1024 * 1024, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
+/** POST /api/claude-code/sessions/:id/send also takes these (all optional): ids from the upload route, and worktree paths for @file. */
+export interface CodeSendExtras { attachments?: string[]; files?: string[] }
+
+/** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Boathouse re-sends it as context each message. */
+export interface CodeGoal { text: string; native: boolean; setAt: number; /** Engine-reported progress, native goals only. */ status?: string; iterations?: number; reason?: string }
+export interface CodeGoalReq { text: string | null }
+
+/** What each engine takes in a message and how it handles /goal. ACP images depend on the agent, so they are tried and the agent's own refusal is shown. */
+export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent'; pdf: boolean; goal: 'native' | 'pinned'; compact: boolean }> = {
+  'claude-code': { images: true, pdf: true, goal: 'native', compact: true },
+  codex: { images: true, pdf: false, goal: 'native', compact: false },
+  opencode: { images: false, pdf: false, goal: 'pinned', compact: false },
+  cursor: { images: false, pdf: false, goal: 'pinned', compact: false },
+  acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },
+}
+/** Why this engine cannot take these kinds, in plain words; undefined when it can. */
+export function attachRefusal(engine: CodeEngineId | undefined, kinds: readonly CodeAttachKind[]): string | undefined {
+  const id = engine ?? 'claude-code', c = CODE_ENGINE_ATTACH[id]
+  const name = CODE_ENGINE_LABELS[id]
+  if (kinds.includes('image') && c.images === false) return `${name} can't take images. Remove the picture or switch agent.`
+  if (kinds.includes('pdf') && !c.pdf) return `${name} can't take PDFs. Remove the file, or paste its text.`
+  return undefined
+}
+
+export interface SlashCommand { name: string; desc: string; arg?: string }
+/** The "/" menu for an engine: only commands that mean something there. */
+export function slashFor(engine: CodeEngineId | undefined): SlashCommand[] {
+  const c = CODE_ENGINE_ATTACH[engine ?? 'claude-code']
+  return [
+    { name: 'goal', arg: '<what done looks like>', desc: c.goal === 'native' ? 'Keep working until this is true (the agent checks it)' : 'Pin a goal; sent with every message' },
+    ...(c.compact ? [{ name: 'compact', desc: 'Summarise the conversation to free up context' }] : []),
+  ]
+}
+/** `/goal <text>` or `/goal clear` as a whole message; undefined for anything else (a bare `/goal` too). */
+export function parseGoal(text: string): { text: string | null } | undefined {
+  const m = /^\/goal\s+([\s\S]*\S)\s*$/.exec(text.trim())
+  if (!m) return undefined
+  return { text: /^(clear|off|none)$/i.test(m[1]!) ? null : m[1]! }
+}
