@@ -20,7 +20,7 @@ import type { Rec } from './store.js'
 
 const CUT = '\n\n[plan cut]'
 /** The text of the session's latest recorded plan event (a plan that does not wait is only in the event log). */
-function lastPlanEvent(ctx: Ctx, sessionId: string): string | undefined {
+export function lastPlanEvent(ctx: Ctx, sessionId: string): string | undefined {
   const rows = ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? ORDER BY seq DESC LIMIT 300').all(sessionId) as { data: string }[]
   for (const r of rows) {
     try { const e = JSON.parse(r.data) as { kind?: string; name?: string; input?: { plan?: unknown } }; if (e.kind === 'tool_use' && e.name === 'ExitPlanMode' && typeof e.input?.plan === 'string') return e.input.plan } catch { /* skip */ }
