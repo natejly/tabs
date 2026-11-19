@@ -1,5 +1,5 @@
-import type { EntryBody, CodeEvent, CodeBotsRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeOwnerSendRes, PermissionStep } from '@boathouse/protocol'
-import { req } from '../../../api'
+import type { EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEvent, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, PermissionStep } from '@boathouse/protocol'
+import { rawFetch, rawOk, req } from '../../../api'
 
 const B = '/api/claude-code/sessions'
 
@@ -16,5 +16,13 @@ export const tabApi = {
   answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
   /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
   setMode: (id: string, mode: PermissionStep) => req<{ startMode: PermissionStep }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
-  send: (id: string, text: string, steer: boolean) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}) }),
+  send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}) }),
+  /** The file's own bytes, typed by what they are on the server. */
+  upload: async (id: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments?name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))).json(),
+  unattach: (id: string, aid: string) => req<{ ok: true }>('DELETE', `${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`),
+  /** Blob for a thumbnail. */
+  attachment: async (id: string, aid: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`))).blob(),
+  files: (id: string, q: string) => req<{ files: string[] }>('GET', `${B}/${encodeURIComponent(id)}/mentions?q=${encodeURIComponent(q)}`),
+  goal: (id: string, text: string | null) => req<{ goal: CodeGoal | null }>('PUT', `${B}/${encodeURIComponent(id)}/goal`, { text }),
+
 }
