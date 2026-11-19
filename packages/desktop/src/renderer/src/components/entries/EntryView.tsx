@@ -16,7 +16,7 @@ import { artifactHistory } from '../../lib/artifactCards'
 import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
 import { docCard } from '../../lib/thumb'
 import { PageChip } from '../PageChip'
-import { openWebBeside } from '../../lib/webTab'
+import { openWebTab } from '../../lib/webTab'
 import { AttachmentThumb, FileThumb } from '../FileThumb'
 import { DocCard } from '../../plugins/docs/DocCard'
 import { ChangesMenu } from '../../plugins/docs/DiffLines'
@@ -257,7 +257,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
             {b.attachments?.some((a) => a.web) && (
               <div className="page-refs">
                 {b.attachments.filter((a) => a.web).map((a) => (
-                  <PageChip key={a.id} url={a.web!.url} title={`${a.web!.title} \u2014 ${a.web!.url}`} onClick={() => openWebBeside(entry.agentId, a.web!.url)} />
+                  <PageChip key={a.id} url={a.web!.url} title={`${a.web!.title} \u2014 ${a.web!.url}`} onClick={() => openWebTab(entry.agentId, a.web!.url)} />
                 ))}
               </div>
             )}
