@@ -16,6 +16,8 @@ export const state = {
   live: false,
   /** Bot whose chat the renderer is showing, or null (other view / hidden). */
   visibleChat: null as string | null,
+  /** Coding sessions whose tab is on screen (the renderer reports it). */
+  viewingCode: [] as string[],
 }
 
 const listeners = new Set<() => void>()

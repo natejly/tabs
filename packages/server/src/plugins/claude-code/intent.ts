@@ -79,8 +79,8 @@ export function readIntent(i: { engine?: string; model?: string; effort?: string
 }
 
 /** A follow-up names its session in words: an id, or any part of its title, repo, branch or engine. With no words it is the one live session, else (none live) the latest one. */
-export function pickSession(ctx: Ctx, agentId: string, words: string | undefined, o: { live?: boolean } = {}): { s: Rec } | { ask: string } {
-  const all = visibleTo(ctx, agentId).filter((s) => !s.discardedAt).sort((a, b) => b.createdAt - a.createdAt)
+export function pickSession(ctx: Ctx, agentId: string, words: string | undefined, o: { live?: boolean; pool?: Rec[] } = {}): { s: Rec } | { ask: string } {
+  const all = (o.pool ?? visibleTo(ctx, agentId)).filter((s) => !s.discardedAt).sort((a, b) => b.createdAt - a.createdAt)
   const w = words?.trim()
   const one = (xs: Rec[]): { s: Rec } | undefined => (xs.length === 1 ? { s: xs[0]! } : undefined)
   const list = (xs: Rec[]): string => xs.slice(0, 6).map((s) => `${s.id} "${s.title}" (${s.repoId}, ${engineLabel(s)}, ${s.state})`).join('; ')

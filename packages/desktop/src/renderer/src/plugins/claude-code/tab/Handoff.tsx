@@ -44,11 +44,11 @@ function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose: () =>
 }
 
 /** The tab header's "Handoff" menu: Continue on… and Fork from here. */
-export function HandoffMenu({ s, busy, run }: { s: CodeSession; busy: boolean; run: (fn: () => Promise<{ sessionId: string } | undefined>, fail: string) => Promise<void> }) {
+export function HandoffMenu({ s, busy, run }: { s: CodeSession; busy: boolean; run: (fn: () => Promise<{ sessionId: string } | undefined>) => Promise<void> }) {
   const [dialog, setDialog] = useState(false)
   const items: MenuEntry[] = [
     { label: 'Continue on…', desc: s.continuedOn ? 'Already continued; open the newer session' : 'Same worktree, another engine', disabled: !!s.continuedOn || busy, onSelect: () => setDialog(true) },
-    { label: 'Fork from here', desc: 'A new worktree from the current commit', disabled: busy, onSelect: () => void run(() => tabApi.fork(s.id), 'Fork is not available.') },
+    { label: 'Fork from here', desc: 'A new worktree from the current commit', disabled: busy, onSelect: () => void run(() => tabApi.fork(s.id)) },
   ]
   return (
     <>

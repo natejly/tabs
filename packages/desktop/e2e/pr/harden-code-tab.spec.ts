@@ -1,9 +1,15 @@
 import { expect, test } from '../fixtures'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // Hardening: the code tab keeps working when its pty socket never opens, and a slow scrollback poll never lands the same page twice; closing the tab stops polling and disposes xterm.
 test('code tab: a hung pty socket falls back to polling once per page, and closing the tab stops it', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only; the page reads it at load
+  await page.reload()
+  await page.locator('.rail').waitFor()
   await page.evaluate(({ agentId, sessionId }) => {
     window.WebSocket = class { onerror?: () => void; onopen?: () => void; constructor() { /* never opens, never errors */ } close() {} } as never
     const w = window as unknown as { __polls: number }
@@ -21,6 +27,8 @@ test('code tab: a hung pty socket falls back to polling once per page, and closi
       if (u.pathname === '/api/coding/terminals') return json([{ id: 's-live', agentId, cli: 'Claude Code', title: 'refactor', startedAt: 1, live: true, interactive: true }])
       if (u.pathname.endsWith('/s-live/term')) return term(u)
       if (u.pathname.endsWith('/events')) return json([]) // the session tab's transcript
+      if (u.pathname.endsWith('/s-live/shells')) return json([]) // the Terminal view lists the owner's own shells and scripts (a stubbed session is unknown to the real routes)
+      if (u.pathname.endsWith('/s-live/scripts')) return json({ pm: 'npm', scripts: [] })
       if (u.pathname.endsWith('/resize')) return json({ ok: true }) // the Terminal view sizes the pty as it mounts
       if (u.pathname === '/api/claude-code/sessions') return json([session])
       if (u.pathname === '/api/claude-code/sessions/s-live') return json(session)
