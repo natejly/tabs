@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, errText } from '../../../api'
 import { Banner, Button, Dialog, EmptyState, MenuTrigger, Tabs, Tip } from '../../../ui'
 import { usePoll } from '../../coding/hooks'
@@ -62,7 +62,13 @@ export default function TerminalView({ session }: TabCtx) {
   const scripts = usePoll(() => viewApi.scripts(id), null, id)
   const denied = shells.err !== null && /only the home device/i.test(shells.err)
   const list = shells.data ?? []
-  useEffect(() => { if (active !== SESSION && shells.data && !shells.data.some((s) => s.id === active)) setActive(SESSION) }, [active, shells.data])
+  // Back to Session when the shown terminal is gone. Only one that a list has shown: a just-started terminal can be missing from a poll that was already in flight.
+  const seen = useRef(new Set<string>())
+  useEffect(() => {
+    if (!shells.data) return
+    for (const x of shells.data) seen.current.add(x.id)
+    if (active !== SESSION && seen.current.has(active) && !shells.data.some((x) => x.id === active)) setActive(SESSION)
+  }, [active, shells.data])
   const [confirm, setConfirm] = useState<string | null>(null)
   const ask = async (name: string) => { await scripts.reload(); setConfirm(name) } // read fresh: what the sheet shows is what package.json says now
   const start = async (script?: ScriptInfo) => {
