@@ -5,7 +5,7 @@ import { SCRATCH_WHY } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
 import { errMsg } from '../../util.js'
 import type { CodeGitView } from './routes.git.js'
-import { doCommit, doPr, doPush, exclusive, gitView, og, suggestMessage } from './routes.git.js'
+import { doCommit, doPr, doPush, exclusive, gitView, isSecretPath, og, suggestMessage } from './routes.git.js'
 import { liveRec, note } from './runner.js'
 import { ownWorktree } from './ship.js'
 import { repoOf, sessions, type Rec } from './store.js'
@@ -16,6 +16,31 @@ const busyNow = (s: Rec): boolean => !!s.live && (s.state === 'running' || s.sta
 /** Boathouse's own commit and push never run repo hooks, whatever the repo opted into for the owner's buttons: a hook the worker wrote would run with the server's keys. */
 const noHooks = (v: CodeGitView): CodeGitView => ({ ...v, hooks: false })
 const scrub = (ctx: Ctx, t: string): string => redactSecrets(ctx.vault?.scrubAll?.(t) ?? t)
+
+/** File text for the scan. UTF-16 with a byte-order mark is decoded first: its NUL-spread letters would hide every pattern from a utf8 read. */
+function text(b: Buffer): string {
+  if (b[0] === 0xff && b[1] === 0xfe) return b.subarray(2).toString('utf16le')
+  if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(2, 2 + ((b.length - 2) & ~1))).swap16().toString('utf16le') // swap16 needs whole code units
+  return b.toString('utf8')
+}
+
+/** The committed diff of the branch (`git diff <base>..HEAD`, shapes pinned in routes.git.ts): files whose names look secret or whose ADDED lines (of every section, parsed or not) look like secrets. Fails closed: anything it cannot account for is a stop. */
+function unsafeCommitted(ctx: Ctx, patch: string, names: string[]): string | undefined {
+  const sections = patch.split(/^(?=diff --git )/m)
+  if (sections[0] !== undefined && !sections[0].startsWith('diff --git ') && sections[0].trim()) return 'the diff had text that is not part of any file, so it could not be checked'
+  const parts = sections.filter((x) => x.startsWith('diff --git '))
+  if (parts.length !== names.length) return `the diff shows ${parts.length} files but git lists ${names.length}, so it could not be checked`
+  const bad = new Set(names.filter((n) => isSecretPath(n)))
+  parts.forEach((part, i) => {
+    const lines = part.split('\n')
+    const h = lines.findIndex((l) => l.startsWith('@@'))
+    const added = h < 0 ? '' : lines.slice(h).filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n') // after the first hunk header every `+` line is content, even `+++ x`
+    if (scrub(ctx, added) !== added) bad.add(names[i]!)
+  })
+  const list = [...bad]
+  return list.length ? `${list.length} file${list.length === 1 ? ' in' : 's in'} the branch's commits look${list.length === 1 ? 's' : ''} like secrets or contain a key, token or password: ${list.slice(0, 20).join(', ')}` : undefined
+}
+const BASE = /^(?:[0-9a-f]{40}|origin\/[\w][\w./-]{0,150})$/
 
 /** Why these changes cannot be committed automatically, or undefined: a secret-looking name or content, a nested repo, a link, or a file over the cap. Reads the working files, never follows a link. */
 function unsafe(ctx: Ctx, cwd: string, files: CodeGitView['changed']): string | undefined {
@@ -29,7 +54,7 @@ function unsafe(ctx: Ctx, cwd: string, files: CodeGitView['changed']): string | 
     if (st.isDirectory()) { nested.push(f.path); continue } // a nested repo (a gitlink): its files are not ours to commit
     if (st.isSymbolicLink()) { const t = scrub(ctx, fs.readlinkSync(abs)); if (t !== fs.readlinkSync(abs)) content.push(f.path); continue }
     if (st.size > MAX_FILE) { big.push(f.path); continue }
-    const t = fs.readFileSync(abs, 'utf8')
+    const t = text(fs.readFileSync(abs))
     if (scrub(ctx, t) !== t) content.push(f.path)
   }
   const list = (a: string[]): string => a.slice(0, 20).join(', ')
@@ -84,6 +109,16 @@ async function steps(ctx: Ctx, id: string, o: { approved: boolean; botId: string
   if (!view.pushed) {
     if (view.can.push) return `${done.join(' ')} ${view.can.push.startsWith('Nothing to push') ? 'Nothing to commit or push.' : `Nothing was pushed: ${view.can.push}`}`.trim()
     if (busyNow(cur(ctx, id)!)) return stop('the session started working again. Nothing more was done')
+    const from = cur(ctx, id)!.ship?.baseSha ?? cur(ctx, id)!.result?.baseSha ?? cur(ctx, id)!.ship?.base
+    if (!from || !BASE.test(from)) return stop(`the branch's base ${from ? 'is not a plain commit or origin branch' : 'is not recorded'}, so its commits could not be checked for secrets. Nothing was pushed. The owner can review and push from the Git tab`)
+    const range = `${from}..HEAD`
+    const [patch, nameZ] = await Promise.all([
+      og(s.cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', range, '--'], { maxBuffer: 32 * 1024 * 1024 }).catch(() => undefined),
+      og(s.cwd, ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', range, '--']).catch(() => undefined),
+    ])
+    if (patch === undefined || nameZ === undefined) return stop('the branch\'s commits could not be read to check them for secrets. Nothing was pushed')
+    const bad = unsafeCommitted(ctx, patch, nameZ.split('\0').filter(Boolean))
+    if (bad) return stop(`${bad}. Nothing was pushed. The owner can review the commits and push from the Git tab.`)
     done.push(await doPush(ctx, cur(ctx, id)!, view, ship, 'Boathouse'))
     audit('push', view.branch)
     ;({ view, ship } = await gitView(ctx, cur(ctx, id)!)); view = noHooks(view)

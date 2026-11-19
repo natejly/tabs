@@ -60,7 +60,8 @@ function CommitDialog({ id, v, onClose, onDone }: { id: string; v: GitView; onCl
   return (
     <Dialog title="Commit changes" size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!msg.trim() || !paths.length || changed || (v.working && !okWorking)} onClick={() => void go()}>Commit {paths.length} file{paths.length === 1 ? '' : 's'}</Button></>}>
       <div className="gx-body">
-        <p className="gx-lead">Commit the ticked files on <strong>{v.branch}</strong>. Nothing else is staged.{v.hooks ? ' Repo hooks will run, including any the agent wrote (a repo setting).' : ''}</p>
+        <p className="gx-lead">Commit the ticked files on <strong>{v.branch}</strong>. Nothing else is staged.</p>
+        {v.hooks && <p className="gx-warn" role="alert">Repo hooks will run, including any the agent wrote (a repo setting).</p>}
         {secrets.length > 0 && <p className="gx-warn" role="alert">{secrets.length} file{secrets.length === 1 ? ' looks' : 's look'} like secrets or credentials ({secrets.slice(0, 3).map((f) => f.path.split('/').pop()).join(', ')}{secrets.length > 3 ? ', …' : ''}). {secrets.length === 1 ? 'It is' : 'They are'} unticked: tick only if you mean to commit {secrets.length === 1 ? 'it' : 'them'}.</p>}
         {v.working && <div className="gx-warn" role="alert"><p>The session is still working, so a file may be half-written.</p><Checkbox checked={okWorking} onChange={setOkWorking} label="Commit anyway" /></div>}
         {changed && <p className="gx-warn" role="alert">The files changed since this opened. Close it and open it again.</p>}
