@@ -30,9 +30,9 @@ test('git refuses everything outside the allowed shapes before spawning', opts, 
     assert.equal(spawned, 0)
     const OK: string[][] = [
       ['status', '--porcelain'], ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', 'HEAD'],
-      ['merge-base', 'origin/main', 'HEAD'], ['worktree', 'list', '--porcelain'], ['worktree', 'add', '-b', 'feat', '/a b/c', 'origin/main'],
+      ['merge-base', 'origin/main', 'HEAD', '--'], ['worktree', 'list', '--porcelain'], ['worktree', 'add', '-b', 'feat', '/a b/c', 'origin/main'],
       ['branch', '--list', '-r', 'origin/*'], ['fetch', 'origin'], 
-      ['diff', '--name-status', '--no-renames', '-z', 'abc123'], ['diff', 'abc123', '--', 'a b.txt'], ['diff', '--no-index', '--', '/dev/null', 'a b.txt'],
+      ['diff', '--name-status', '--no-renames', '-z', 'abc123', '--'], ['diff', 'abc123', '--', 'a b.txt'], ['diff', '--no-index', '--', '/dev/null', 'a b.txt'],
       ['ls-files', '--others', '--exclude-standard', '-z'], ['worktree', 'remove', '/a b/c'], ['branch', '-d', 'feat'],
     ]
     for (const a of OK) await git('/tmp', a)
