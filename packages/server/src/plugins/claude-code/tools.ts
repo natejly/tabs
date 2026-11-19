@@ -254,7 +254,7 @@ export const codeTools: ToolDef[] = [
         const { path: p, label } = r.unapproved
         const home = os.homedir()
         const shown = p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
-        const question = `Let ${c.t.agent.name} work in ${label}?`
+        const question = `Let ${c.t.agent.name} work in ${label}${pm && !pm.default ? ` (${CODE_ENGINE_LABELS[eff]}, ${pm.name} account)` : ''}?`
         const posted = c.widget('claude-code.allow_repo', { brief, path: p, shown, label, question }, `${question} ${shown}`)
         if (!posted) return `Not started: ${label} is not an approved repo and no card could be shown. Ask the owner to add it in the Claude Code app.`
         return `Waiting for the owner: an Allow card for ${label} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.`
