@@ -53,8 +53,8 @@ export async function gather(i: FactsIn): Promise<CodeResult> {
   if (from) {
     const n = await ok(async () => Number((await git(cwd, ['rev-list', '--count', `${from}..HEAD`, '--'], { timeout: T })).trim()))
     if (n !== undefined && Number.isFinite(n)) r.commitsAhead = n
-    const ns = await ok(() => git(cwd, ['diff', '--numstat', '-z', '-M', `${from}...HEAD`], { timeout: T }))
-    const st = ns === undefined ? undefined : await ok(() => git(cwd, ['diff', '--name-status', '-z', '-M', `${from}...HEAD`], { timeout: T }))
+    const ns = await ok(() => git(cwd, ['diff', '--numstat', '-z', '-M', `${from}...HEAD`, '--'], { timeout: T }))
+    const st = ns === undefined ? undefined : await ok(() => git(cwd, ['diff', '--name-status', '-z', '-M', `${from}...HEAD`, '--'], { timeout: T }))
     if (ns !== undefined) {
       const kind = nameStatus(st ?? '')
       const files = numstat(ns).map((f) => ({ ...f, status: kind.get(f.path) ?? 'M' }))

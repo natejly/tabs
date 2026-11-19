@@ -430,17 +430,26 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   const r = argvRuleInner(i, argv)
   return !r.ts && taintSends(argv) ? { ...r, ts: true } : r
 }
-/** Commands that send data out but are fine in a clean session: forge create commands, package publishes, socket one-liners. ponytail: best effort, a script FILE that opens sockets is not seen. */
-const SOCKET_JS = /\b(https?|net|tls|dgram|fetch|XMLHttpRequest|WebSocket)\b/, SOCKET_PY = /\b(socket|urllib|requests|http\.client|httpx|aiohttp|smtplib|ftplib|paramiko|telnetlib)\b/
+/** Calls the rules may rate `allow` that still reach the network or run inline code: gray when the session is tainted (see taintedAllows). */
+const REMOTE_ARG = /:\/\/|^git\+|^[\w.-]+@[\w.-]+:|^[\w-]+(\.[\w-]+)+:/
+const INLINE = /^(-e|-c|-p|-r|-E|-ne|-pe|-pi?e|--eval(=.*)?|--print(=.*)?|--require(=.*)?|--import(=.*)?)$/
+const TAINT_INTERP = /^(node|nodejs|python[\d.]*|ruby|perl|php|deno|bun|tsx|ts-node|lua|sqlite3|osascript|swift|Rscript|awk|gawk|mawk|nawk)$/
 function taintSends(argv: string[]): boolean {
   const { a } = unwrap(argv), name = path.basename(a[0] ?? ''), args = a.slice(1)
-  if (name === 'gh') return /^(pr|issue|repo|release|gist)$/.test(args[0] ?? '') && args.includes('create')
-  if (name === 'glab' || name === 'tea' || name === 'az') return args.includes('create')
-  if (['pnpm', 'npm', 'yarn', 'bun', 'cargo', 'uv', 'poetry'].includes(name)) return args.includes('publish')
-  if (name.startsWith('python')) return (args[0] === '-m' && args[1] === 'twine') || args.some((x, n) => /^-[a-zA-Z]*c$/.test(x) && SOCKET_PY.test(args[n + 1] ?? ''))
-  if (name === 'node' || name === 'deno') return args.some((x, n) => /^(-e|--eval|-p|--print)$/.test(x) && SOCKET_JS.test(args[n + 1] ?? ''))
+  if (name === 'git') return args.some((x) => REMOTE_ARG.test(x) || /^(-c|--config-env|--exec-path)(=|$)/.test(x) || /^-c./.test(x))
+  if (name === 'gh') return args.includes('create') || (args[0] === 'api' && args.some((x) => REMOTE_ARG.test(x) || /^--hostname/.test(x)))
+  if (['glab', 'tea', 'az'].includes(name)) return args.includes('create')
+  if (['pnpm', 'npm', 'yarn', 'bun', 'cargo', 'uv', 'poetry', 'pip', 'pip3', 'npx', 'bunx', 'pnpx'].includes(name) || name.startsWith('python')) {
+    if (args.some((x) => REMOTE_ARG.test(x) || /^--(registry|index-url|extra-index-url|git|proxy|https-proxy)(=|$)/.test(x) || x === 'publish')) return true
+    if (args[0] === 'config' && args[1] === 'set') return true
+  }
+  if (name === 'go') return args[0] === 'get' || args[0] === 'install' || args[0] === 'mod'
+  if (name === 'deno' && args[0] === 'eval') return true
+  if (TAINT_INTERP.test(name)) return args.some((x) => INLINE.test(x) || /^\.(shell|system)\b/.test(x) || /system\(/.test(x))
   return false
 }
+/** Raw-text tells that survive any wrapper or quoting: raw sockets, proxy/config redirection through env or dotfiles. A scan, not a parser: it only ever adds cards. */
+export const RAW_NET = /\/dev\/(tcp|udp)\/|(^|[\s/"'=])\.?(_?curlrc|wgetrc|netrc|npmrc|yarnrc|pnpmrc|gitconfig)\b|\bGIT_[A-Z_]+=|\b(CURL_HOME|WGETRC|NODE_OPTIONS|PYTHONSTARTUP|BASH_ENV|ENV|NODE_EXTRA_CA_CERTS)=|\b(https?|all|ftp|no)_proxy=/i
 function argvRuleInner(i: PolicyInput, argv: string[]): R {
   const r = argvRuleByName(i, argv), { a, wraps } = unwrap(argv), prog = a[0]
   if (r.r === 'gray' && prog && STD_SHELL.test(prog) && a.some((x, n) => n > 0 && /^-[a-zA-Z]*c$/.test(x)) && shellScript(a) === undefined) return Q('a shell -c whose script is not one literal word (a variable, a substitution, or more words after it)')
@@ -507,9 +516,6 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (NET_OUT.has(name)) return QO(`${name} can send data off this machine or touch the system`)
   if (DEPLOY_CMDS.has(name)) return QO(`${name} deploys or changes cloud resources`)
   if (name === 'curl' || name === 'wget') {
-    const urls = args.filter((x) => /^[a-z][a-z0-9+.-]*:\/\//i.test(x) || /^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]|$)/.test(x) || /^localhost\b/i.test(x))
-    const lo = urls.length > 0 && urls.every((x) => /^([a-z]+:\/\/)?(localhost|127(\.\d+){3}|\[::1\])(:\d+)?([/?#]|$)/i.test(x)) && !args.some((x) => /^(--(resolve|connect-to|proxy|preproxy|socks.*|unix-socket|interface)|-x)(=|$)/.test(x)) // loopback only: still a card in a clean session, but not a send
-    const QO = (why: string): R => (lo ? Q(why) : { r: 'ask', why, out: true })
     const bad = args.some((x, n) => /^(-d|-F|-T|--data.*|--form.*|--upload-file|--post-.*|--json|--method=(?!get|head).*)$/i.test(x) || /^-[a-zA-Z]*[dFT]$/.test(x) || (/^(-X|--request)$/.test(x) && !/^(get|head)$/i.test(args[n + 1] ?? '')))
     if (bad) return QO(`${name} sends data`)
     if (args.some((x) => /^(--config|-[a-zA-Z]*K)(=|$)/.test(x))) return Q(`${name} -K reads a config file that can write files`)
@@ -667,8 +673,12 @@ export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
 
 /** Does this call send data off the machine (curl, ssh, deploys, git push, outward gh, remote rsync)? Wrappers (sudo, env, sh -c) are seen through like in `classify`. */
 export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!classify(i).out
-/** Can this Bash call send data off the machine when the session is tainted? `outbound` plus the commands only a tainted session minds. Skip never waives it there. */
-export const taintedSend = (i: PolicyInput): boolean => { if (i.toolName !== 'Bash') return false; const c = classify(i); return !!c.out || !!c.ts }
+/**
+ * Under Skip in a TAINTED session (it has read untrusted content) only a call the rules rate `allow` is waived; gray and ask get a card. `ts` marks calls rated allow that can still reach the network or run
+ * inline code (git with a URL, -c or GIT_* env; interpreters with an inline-code flag; /dev/tcp redirects; gh api with a URL).
+ * KNOWN LIMIT: a script the worker wrote and an allowed command runs (`npm test`, `make`, `node file.js`) can still send data out. That is the residual risk of Skip on a tainted session.
+ */
+export const taintedAllows = (i: PolicyInput): boolean => { const c = classify(i); return c.r === 'allow' && !c.ts && !(i.toolName === 'Bash' && RAW_NET.test(s(i.toolInput.command))) }
 
 /**
  * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token, known secret or PII (email, phone, card, SSN) always leaks, even to a trusted host; otherwise
