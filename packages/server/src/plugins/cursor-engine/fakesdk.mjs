@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 export const version = '0.0.0-fake'
+if (process.env.FAKE_CURSOR_WARN) { process.emitWarning('SQLite is an experimental feature and might change at any time', 'ExperimentalWarning'); await new Promise((r) => setTimeout(r, 50)) } // what the real SDK's node:sqlite import prints on stderr
 const home = process.env.HOME ?? '/nonexistent'
 const state = process.env.FAKE_CURSOR_STATE ?? home // sign-in marker and agent store (the session's own HOME is private, so a test points this elsewhere)
 const marker = path.join(state, 'fake-cursor-auth')

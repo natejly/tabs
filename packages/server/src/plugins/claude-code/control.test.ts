@@ -263,8 +263,8 @@ t('routes: take, give and send under /sessions/:id; shapes match the contract; s
   assert.deepEqual(await r.json(), { ok: true, queued: true })
   r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'now', steer: true })
   assert.deepEqual(await r.json(), { ok: true, queued: false })
-  await waitFor(() => x.fakes[0]!.pushed.length === 3)
-  assert.deepEqual(x.fakes[0]!.pushed.slice(1).map((m) => [(m.message as { content: string }).content, m.priority]), [['queue this', 'next'], ['now', 'now']])
+  await waitFor(() => x.fakes[0]!.pushed.length === 2)
+  assert.deepEqual(x.fakes[0]!.pushed.slice(1).map((m) => [(m.message as { content: string }).content, m.priority]), [['now', 'now']]) // 'queue this' is held until the turn ends, not pushed into it
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: '  ' })).status, 400)
   assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: 'nobody' })).status, 404)
   r = await x.http(`/sessions/${s.id}/give`, 'POST', {})
