@@ -61,7 +61,7 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   const dlg = page.getByRole('dialog')
   await dlg.getByText('More', { exact: true }).click()
   const sel = dlg.getByRole('combobox', { name: 'Coding engine' })
-  await expect(sel.locator('option')).toHaveText(['Use default', 'Claude Code', 'OpenCode', 'Codex'])
+  await expect(sel.locator('option')).toHaveText(['Use default', 'Claude Code', 'OpenCode', 'Codex', 'Cursor', 'Other agent'])
   await sel.scrollIntoViewIfNeeded()
   await sel.selectOption('codex')
   await shot(page, 'bot-editor', theme)

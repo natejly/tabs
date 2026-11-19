@@ -70,7 +70,7 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
     const toggles = rail.locator('.tr-right').getByRole('button', { name: /full screen/i })
     await expect(toggles).toHaveCount(1)
     await expect(toggles).toHaveAttribute('aria-label', 'Exit full screen')
-    await expect(rail.locator('.tr-layout svg path')).toHaveAttribute('d', 'M2.5 3h11v10h-11zM10 3v10') // the layout button's Full icon was the second expand arrow; it is the panel icon now
+    await expect(rail.locator('.tr-layout')).toHaveCount(0) // a popped-out Full has no layout toggle (#1038)
     console.log(`top-bar right buttons in full screen after: ${await rail.locator('.tr-right').getByRole('button').count()}`)
   }
   await expect(head.getByRole('button', { name: /^(Expand|Restore|Close)$/ })).toHaveCount(0)
