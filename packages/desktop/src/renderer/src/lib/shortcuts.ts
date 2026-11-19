@@ -1,18 +1,9 @@
-/** ⌘ shortcut registry: the single source for badge labels. Elements opt in with data-shortcut="<id>"; ⌘1-9 are `agent:1`..`agent:9`. */
-export const SHORTCUTS: Record<string, { key: string; shift?: boolean }> = {
-  new: { key: 'N' },
-  settings: { key: ',' },
-  stop: { key: '.' },
-  details: { key: 'I' },
-  dev: { key: 'T', shift: true },
-  files: { key: 'E', shift: true },
-  newnote: { key: 'N', shift: true },
-  composer: { key: 'L' },
-  sidebar: { key: 'B' },
-  hidesidebar: { key: '\\' },
-  find: { key: 'F' },
-  thread: { key: 'T' },
-}
+import { APP_CHORDS } from '../../../shared/appChords'
+
+/** ⌘ shortcut badge labels, derived from the one chord list (shared/appChords.ts). Elements opt in with data-shortcut="<id>"; ⌘1-9 are `agent:1`..`agent:9`. */
+export const SHORTCUTS: Record<string, { key: string; shift?: boolean }> = Object.fromEntries(
+  Object.entries(APP_CHORDS).filter(([, c]) => c.startsWith('Mod+') && !c.includes('Alt+')).map(([id, c]) => [id, { key: c.split('+').pop()!.toUpperCase(), ...(c.includes('Shift+') ? { shift: true } : {}) }]),
+)
 
 /** Badge text for a registry id ("I", "⇧T", "3"), or null when unknown. */
 export function shortcutLabel(id: string): string | null {
