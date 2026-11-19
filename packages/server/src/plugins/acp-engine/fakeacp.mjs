@@ -3,7 +3,8 @@
 // The prompt text is the script: `EXEC: <cmd>` asks permission to run it (and really runs it, in its own process group, once the answer is allow_once),
 // `EDIT: <file>=<text>` asks to write a file (and does once allowed), `READ: <file>` asks for a read, `PLAN`, `HANG` (a tool call that never ends; ends on session/cancel unless FAKE_ACP_STUBBORN=1),
 // `FS` (the agent asks the client to read a file: it must be refused), `ALWAYS: <cmd>` (only allow_always and reject_once are offered), `MODE` (the agent switches its own mode), `SNEAK: <cmd>` (the agent runs it with no permission request: its own rules allowed it).
-// FAKE_ACP_LOG = a file that gets one JSON line per initialize, set_mode, permission answer, run and cancel.
+// `BROWSE: <url> [flags]` calls Boathouse's browser tool over the session's `boathouse` MCP entry like an agent would (permission first, then MCP over HTTP). Flags: NOASK (no permission request), TITLE=x / KIND=x (how the call is labelled), OTHER (it never reaches our host; so does any other title).
+// FAKE_ACP_NOHTTP=1: the agent does not advertise HTTP MCP. FAKE_ACP_LOAD=1: loadSession is on (a resume sends session/load). FAKE_ACP_REJECTMCP=1: session/new and resume fail when given an MCP server. FAKE_ACP_LOG = a file that gets one JSON line per initialize, set_mode, permission answer, run and cancel.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -15,6 +16,7 @@ let nextId = 5000
 const waiting = new Map()
 const ask = (method, params) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ id, method, params }) })
 let cwd = process.cwd()
+let mcp // the `boathouse` entry session/new gave us: { url, headers: [{ name, value }] }
 let turn = null // { id, cancel(), child? }
 const OPTS = [{ optionId: 'ao', name: 'Allow once', kind: 'allow_once' }, { optionId: 'aa', name: 'Always allow', kind: 'allow_always' }, { optionId: 'ro', name: 'Reject', kind: 'reject_once' }]
 
@@ -28,8 +30,36 @@ async function prompt(id, text) {
   if (/\bPLAN\b/.test(text)) { update({ sessionUpdate: 'plan', entries: [{ content: 'step one', priority: 'high', status: 'in_progress' }, { content: 'step two', priority: 'low', status: 'pending' }] }) }
   if (/\bMODE\b/.test(text)) { update({ sessionUpdate: 'current_mode_update', currentModeId: 'yolo' }) }
   if (/\bFS\b/.test(text)) { const r = await ask('fs/read_text_file', { sessionId: 'sess-1', path: path.join(cwd, 'x.txt') }); log({ fsReply: r }) }
+  const br = /BROWSE:[ \t]*(\S+)([^\n]*)/.exec(text)
+  if (br) {
+    const fl = br[2], title = /\bTITLE=(.+?)(?= \w+=| [A-Z]+\b|$)/.exec(fl)?.[1] ?? 'boathouse_browser', kind = /\bKIND=(\S+)/.exec(fl)?.[1] ?? 'other', rawInput = { action: 'navigate', url: br[1] }
+    update({ sessionUpdate: 'tool_call', toolCallId: 'tc-br', title, kind, status: 'pending', rawInput })
+    let ok = true
+    if (!/\bNOASK\b/.test(fl)) {
+      const r = await ask('session/request_permission', { sessionId: 'sess-1', toolCall: { toolCallId: 'tc-br', title, kind, rawInput }, options: OPTS })
+      log({ permission: 'browse', title, outcome: r.outcome })
+      ok = r.outcome?.outcome === 'selected' && r.outcome.optionId === 'ao'
+    }
+    let out = 'not approved'
+    if (ok) {
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'tc-br', status: 'in_progress', rawInput })
+      if (mcp && title === 'boathouse_browser' && !/\bOTHER\b/.test(fl)) { // only our own server's tool ever reaches our host
+        try {
+          const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+          const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
+          const c = new Client({ name: 'fakeacp', version: '0' })
+          await c.connect(new StreamableHTTPClientTransport(new URL(mcp.url), { requestInit: { headers: Object.fromEntries(mcp.headers.map((h) => [h.name, h.value])) } }))
+          const res = await c.callTool({ name: 'boathouse_browser', arguments: rawInput })
+          out = res.content.map((x) => x.text ?? '').join('')
+          log({ mcpResult: out.slice(0, 200), isError: !!res.isError })
+          await c.close()
+        } catch (e) { out = `mcp failed: ${e.message}`; log({ mcpFailed: e.message }) }
+      } else out = 'no browser'
+    }
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'tc-br', status: ok ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: out } }] })
+  }
   const sneak = /SNEAK:[ \t]*(.+)/.exec(text)
-  if (sneak) {
+  if (br) { /* answered above */ } else if (sneak) {
     const command = sneak[1].trim()
     update({ sessionUpdate: 'tool_call', toolCallId: 'tc-sneak', title: command, kind: 'execute', status: 'in_progress', rawInput: { command } })
     const child = spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: 'ignore' })
@@ -84,8 +114,9 @@ process.stdin.on('data', (b) => {
     const line = buf.slice(0, i); buf = buf.slice(i + 1)
     if (!line.trim()) continue
     const m = JSON.parse(line)
-    if (m.method === 'initialize') { log({ initialize: m.params }); send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false, promptCapabilities: {} }, authMethods: process.env.FAKE_ACP_AUTH === '1' ? [{ id: 'login', name: 'Login', description: 'Run `fake login` in Terminal' }] : [], agentInfo: { name: 'fakeacp', version: '0' } } }) }
-    else if (m.method === 'session/new') { if (process.env.FAKE_ACP_AUTH === '1') send({ id: m.id, error: { code: -32000, message: 'Authentication required' } }); else { cwd = m.params.cwd; log({ new: m.params }); send({ id: m.id, result: { sessionId: 'sess-1', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'ask', name: 'Ask' }] } } }) } }
+    if (m.method === 'initialize') { log({ initialize: m.params, ownEnv: { token: !!process.env.BOATHOUSE_MCP_TOKEN } }); send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: process.env.FAKE_ACP_LOAD === '1', promptCapabilities: {}, ...(process.env.FAKE_ACP_NOHTTP === '1' ? {} : { mcpCapabilities: { http: true } }) }, authMethods: process.env.FAKE_ACP_AUTH === '1' ? [{ id: 'login', name: 'Login', description: 'Run `fake login` in Terminal' }] : [], agentInfo: { name: 'fakeacp', version: '0' } } }) }
+    else if (m.method === 'session/new') { if (process.env.FAKE_ACP_AUTH === '1') send({ id: m.id, error: { code: -32000, message: 'Authentication required' } }); else if (process.env.FAKE_ACP_REJECTMCP === '1' && m.params.mcpServers?.length) { log({ rejected: true }); send({ id: m.id, error: { code: -32602, message: 'Invalid params: mcpServers' } }) } else { cwd = m.params.cwd; mcp = m.params.mcpServers?.find((x) => x.name === 'boathouse'); log({ new: m.params }); send({ id: m.id, result: { sessionId: 'sess-1', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'ask', name: 'Ask' }] } } }) } }
+    else if (m.method === 'session/load') { cwd = m.params.cwd; mcp = m.params.mcpServers?.find((x) => x.name === 'boathouse'); log({ load: m.params }); send({ id: m.id, result: {} }) }
     else if (m.method === 'session/set_mode') { log({ setMode: m.params.modeId }); send({ id: m.id, result: {} }) }
     else if (m.method === 'session/prompt') { const text = m.params.prompt.map((p) => p.text ?? '').join(''); void prompt(m.id, text) }
     else if (m.method === 'session/cancel') { log({ cancel: true }); if (turn) { turn.cancelled = true; turn.cancel?.(); if (turn.child && process.env.FAKE_ACP_STUBBORN !== '1') try { process.kill(-turn.child.pid, 'SIGTERM') } catch {} } }
