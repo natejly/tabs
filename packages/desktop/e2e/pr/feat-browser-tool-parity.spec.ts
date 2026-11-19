@@ -186,7 +186,7 @@ test('each new action works on a Bot tab; the Bot\'s hover, select, drag and key
     await shot('resized')
     await b.idle()
     await expect.poll(dims, { message: 'the end of the turn gives the owner their own size back', timeout: 10_000 }).toEqual(natural)
-    expect(await dark(), 'and their own colours').toBe(darkNatural)
+    await expect.poll(dark, { message: 'and their own colours (main clears the size first, then the scheme)', timeout: 10_000 }).toBe(darkNatural)
     await b.start('tp fill')
     await b.until((await b.outputs()).filter(Boolean).length + 4)
     expect(await dims(), 'fill restores the tab\'s own size inside the turn').toEqual(natural)
