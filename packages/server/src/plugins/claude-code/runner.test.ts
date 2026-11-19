@@ -358,7 +358,7 @@ t('co-input: steers from both sides interleave in order and each interrupts; onl
   await steer(x.ctx, id, 'owner up')
   await steer(x.ctx, id, 'bot down', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
   assert.deepEqual(p.slice(n0).map((m) => [m.priority, String(m.message.content).replace(/^[\s\S]*\n\n/, '')]), [['now', 'owner left'], ['now', 'bot right'], ['now', 'owner up'], ['now', 'bot down']])
-  const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot): /.test(e.text)) as { text: string; from?: string }[]
+  const notes = (events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot): /.test(e.text)) as { text: string; from?: string }[]).slice(-4) // the first brief is logged too
   assert.deepEqual(notes.map((n) => [n.text, n.from]), [['Owner: owner left', 'owner'], ['Bot: bot right', 'bot'], ['Owner: owner up', 'owner'], ['Bot: bot down', 'bot']])
 })
 
@@ -1725,6 +1725,10 @@ ti('interactive: only an exact match of what Boathouse typed keeps its sender; a
   const p = pty()
   p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
   p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'first brief' }) // Boathouse's own argv prompt
+  liveRec(x.ctx, id)!.ownerInputAt = x.h.now // the owner is around, so the agent session stays open between turns
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'x' }) // idle: a Bot's text is typed straight in (while a turn runs it is held, see the co-input pty tests)
+  await idle(x, id)
+  x.h.now += 60_000 // and has stopped typing
   await steer(x.ctx, id, 'from the tab and more words', 'now', undefined, undefined, { from: 'bot', botId: 'b1' })
   p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'from the tab' }) // a prefix of it: typed in the TUI, not that send
   p.hook({ hook_event_name: 'UserPromptSubmit', prompt: '   ' }) // empty matches nothing
