@@ -6,7 +6,7 @@ import { guard } from './guard.js'
 import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
 import { label as chromeLabel, nameOf, presentBrowser } from './present.js'
 import { push } from '../notify/push.js'
-import { blocks, botActed, claim, epochOf, handoffPending, noteHandoffTab, release, tabKey, controlFor } from './control.js'
+import { blocks, botActed, claim, epochOf, handoffPending, noteHandoffTab, release, softHeld, tabKey, controlFor } from './control.js'
 import { stepsFor } from './steps.js'
 import { viewing } from './view.js'
 import { stepText } from './browsing.js'
@@ -126,6 +126,14 @@ const targetOf = (ctx: Ctx, id: string, act: string, input: Record<string, unkno
   act === 'tab_new' || act === 'tabs_list' || act === 'take_owner_tab' ? undefined : typeof input.tabId === 'string' ? input.tabId : B.browsersOf(ctx).sessions.get(id)?.current
 
 const HELD = 'The owner is using the browser right now. Stop and wait; call read_page before you act again.'
+const SOFT = 'The owner is using this tab right now, so nothing was done. Wait a few seconds, then call read_page again before you act. Reading it is fine meanwhile.'
+/** Why this call must not run now, else undefined. Take over and handoff hold the tab outright (reads too); the owner just using it pauses acts only. Giving a tab back and switching tabs touch no page. */
+const paused = (ctx: Ctx, id: string, act: string, input: Record<string, unknown>): string | undefined => {
+  const on = targetOf(ctx, id, act, input)
+  if (act !== 'handoff' && blocks(ctx, id, on)) return HELD
+  if (!READ_ONLY.has(act) && act !== 'handoff' && act !== 'give_tab' && act !== 'tab_switch' && softHeld(ctx, id, on)) return SOFT
+  return undefined
+}
 async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
   const ctl = controlFor(ctx)
   if (handoffPending(ctx, id, s.current)) return 'The owner has already been asked. Wait for them.'
@@ -201,7 +209,8 @@ export const browserTool: ToolDef = {
   async run(input, c) {
     const id = c.t.agent.id
     const act = input.action as string
-    if (act !== 'handoff' && blocks(c.ctx, id, targetOf(c.ctx, id, act, input))) return HELD // a held call is no step
+    const why = paused(c.ctx, id, act, input)
+    if (why) return why // a held call is no step
     const refName = typeof input.ref === 'string' ? B.browsersOf(c.ctx).sessions.get(id)?.snap?.refs.get(input.ref)?.name : undefined
     const end = stepsFor(c.ctx).begin(id, stepText(act, { url: input._url, _site: input._site, _target: refName }))
     try { const r = await withRelayRecovery(c.ctx, id, () => runAction(input, c), READ_ONLY.has(act)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
@@ -235,7 +244,8 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
     const { ctx } = c, id = c.t.agent.id
     const ctl = controlFor(ctx)
     const site = typeof _site === 'string' ? _site : ''
-    if (act !== 'handoff' && blocks(ctx, id, targetOf(ctx, id, act, input))) return HELD
+    const why = paused(ctx, id, act, input)
+    if (why) return why
     const b = B.browsersOf(ctx)
     const s = await b.get(ctx, id)
     s.busy++
@@ -248,6 +258,9 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
       B.touch(s, on)
       const epoch = epochOf(ctx, id, on)
       const meta = { ...input }
+      /** The owner may have started using the tab since the first check (relay round trips in between): ask again right before anything is dispatched. */
+      let held = on // the tab the call really acts on: tabOf can fall back to the first tab when none was named and s.current is gone
+      const again = (): string | undefined => (softHeld(ctx, id, held) ? SOFT : undefined)
       switch (act) {
         case 'handoff': return await handoff(ctx, s, id, args, c.signal)
         case 'tabs_list': {
@@ -284,14 +297,14 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const all = (await B.pages(s)).filter((p) => !p.owner)
           let closed = ''
           if (all.length >= B.MAX_TABS) {
-            const victim = all.filter((p) => p.targetId !== s.current && !blocks(ctx, id, p.targetId)).sort((a, b) => (s.touched?.get(a.targetId) ?? 0) - (s.touched?.get(b.targetId) ?? 0))[0]
+            const victim = all.filter((p) => p.targetId !== s.current && !blocks(ctx, id, p.targetId) && !softHeld(ctx, id, p.targetId)).sort((a, b) => (s.touched?.get(a.targetId) ?? 0) - (s.touched?.get(b.targetId) ?? 0))[0]
             if (!victim) return `You already have ${B.MAX_TABS} tabs open and none can be closed right now. Close one with tab_close.`
             await s.cdp.send('Target.closeTarget', { targetId: victim.targetId })
             release(ctx, victim.targetId); s.sids.delete(victim.targetId); if (s.snap?.targetId === victim.targetId) s.snap = undefined
             closed = `(Closed tab ${victim.targetId}, the one you used least, to stay within ${B.MAX_TABS} tabs.)\n`
           }
           const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
-          s.current = r.targetId; s.snap = undefined
+          if (!B.keeping()) s.current = r.targetId; s.snap = undefined
           if (typeof _url === 'string') {
             const err = await B.go(s, r.targetId, _url)
             if (err) return `${closed}The page could not be loaded (${err}). Private, local and cloud-metadata addresses are refused.`
@@ -317,9 +330,13 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         }
       }
       const t = await B.tabOf(s, tabId)
+      held = t.targetId
+      if (act !== 'handoff' && blocks(ctx, id, held)) return HELD
+      if (!READ_ONLY.has(act) && softHeld(ctx, id, held)) return SOFT
       if (NEEDS_PAGE.has(act) && isBlank(t.url)) return BLANK // opened by tabOf when the Bot had no tab: say so instead of failing
       switch (act) {
         case 'navigate': {
+          { const w = again(); if (w) return w }
           const err = await B.go(s, t.targetId, String(_url))
           s.snap = undefined
           if (err) return `The page could not be loaded (${err}). Private, local and cloud-metadata addresses are refused.`
@@ -337,18 +354,20 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           c.attach?.([{ mediaType: 'image/jpeg', dataBase64: data }])
           return 'Screenshot attached.'
         }
-        case 'scroll': await B.scroll(s, t.targetId, String(args.direction ?? 'down'), typeof args.amount === 'number' ? args.amount : 1); return 'Scrolled.'
+        case 'scroll': { const w = again(); if (w) return w } await B.scroll(s, t.targetId, String(args.direction ?? 'down'), typeof args.amount === 'number' ? args.amount : 1); return 'Scrolled.'
         case 'click': case 'type': {
           const r = B.refOf(s, epoch, args.snapshotId, typeof args.ref === 'string' ? args.ref : undefined, t.targetId)
           if (act === 'type') {
             const text = str(args.text, 'text')
+            { const w = again(); if (w) return w }
             await B.typeInto(s, r.targetId, r.backend, text, args.append === true)
             return `Typed ${text.length} characters into [${String(args.ref)}] (${r.role} ${JSON.stringify(r.name)}).` // count only: the text is never repeated
           }
+          { const w = again(); if (w) return w }
           await B.click(s, r.targetId, r.backend)
           break
         }
-        case 'key': await B.pressKey(s, t.targetId, str(args.keys, 'keys')); break
+        case 'key': { const w = again(); if (w) return w; await B.pressKey(s, t.targetId, str(args.keys, 'keys')); break }
       }
       // click and key can navigate: the old refs are void until the next read_page.
       s.snap = undefined

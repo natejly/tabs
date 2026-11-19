@@ -10,25 +10,19 @@ export interface BotWebEntry { key: string; agentId: string; url: string; /** Th
 export interface BotWebPage { url: string; title: string; canBack: boolean; canForward: boolean }
 /** The Bot just clicked or typed here: the element's box in page pixels, drawn as a ring for a moment. `n` makes a repeat on the same box a new act. */
 export interface BotWebAct { kind: 'click' | 'type'; /** Generic label from main ("Clicking", "Typing"). */ caption: string; rect: { x: number; y: number; w: number; h: number }; at: number; n: number }
-/** Where on the page (in page-box pixels) a click landed while the Bot drives: the Take over prompt anchors there. */
-export interface BotWebPrompt { x: number; y: number }
-interface Slice { /** The relay socket is down: no cursor, edge or Driving mark until the next act. */ down: boolean; entries: BotWebEntry[]; held: Record<string, boolean>; pages: Record<string, BotWebPage>; acts: Record<string, BotWebAct>; hover: Record<string, boolean>; prompt: Record<string, BotWebPrompt> }
-let state: Slice = { down: false, entries: [], held: {}, pages: {}, acts: {}, hover: {}, prompt: {} }
+interface Slice { /** The relay socket is down: no cursor, edge or Driving mark until the next act. */ down: boolean; entries: BotWebEntry[]; held: Record<string, boolean>; pages: Record<string, BotWebPage>; acts: Record<string, BotWebAct> }
+let state: Slice = { down: false, entries: [], held: {}, pages: {}, acts: {} }
 const subs = new Set<() => void>()
 const set = (s: Slice) => { state = s; subs.forEach((f) => f()) }
 const slots = new Map<string, HTMLElement>()
 
 export const addBotWeb = (e: BotWebEntry): void => { if (!state.entries.some((x) => x.key === e.key)) set({ ...state, entries: [...state.entries, e] }) }
 const without = <T,>(m: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([k]) => k !== key))
-export const removeBotWeb = (key: string): void => { slots.delete(key); claims.delete(key); heldBy.delete(key); ctls.delete(key); set({ ...state, entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key), hover: without(state.hover, key), prompt: without(state.prompt, key) }) }
+export const removeBotWeb = (key: string): void => { slots.delete(key); claims.delete(key); heldBy.delete(key); ctls.delete(key); set({ ...state, entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key) }) }
 export function setBotWebPage(key: string, p: BotWebPage): void { const o = state.pages[key]; if (!o || o.url !== p.url || o.title !== p.title || o.canBack !== p.canBack || o.canForward !== p.canForward) set({ ...state, pages: { ...state.pages, [key]: p } }) }
 export function setBotWebAct(key: string, a: Pick<BotWebAct, 'kind' | 'caption' | 'rect'>): void { set({ ...state, down: false, acts: { ...state.acts, [key]: { ...a, at: Date.now(), n: (state.acts[key]?.n ?? 0) + 1 } } }) }
-/** A click or key on a page the Bot drives opens the Take over prompt at `p`; `null` closes it. */
-export function setBotWebPrompt(key: string, p: BotWebPrompt | null): void { if (p || state.prompt[key]) set({ ...state, prompt: p ? { ...state.prompt, [key]: p } : without(state.prompt, key) }) }
 /** The relay closed: drop every act (cursor, ring, caption) and mark presence down. */
-export const clearBotWebPresence = (): void => set({ ...state, down: true, acts: {}, prompt: {} })
-/** The pointer is over the page's (view-only) stage: the "You're watching" hint shows. */
-export function setBotWebHover(key: string, on: boolean): void { if (!!state.hover[key] !== on) set({ ...state, hover: { ...state.hover, [key]: on } }) }
+export const clearBotWebPresence = (): void => set({ ...state, down: true, acts: {} })
 /** The webview's own back, forward and reload, for the owner while holding the page (the address stays read only). */
 export interface BotWebCtl { back(): void; forward(): void; reload(): void; /** A still of the page (data URL), taken from this webview, so always the Bot's own session. Rejects while the webview is not attached. */ capture(): Promise<string> }
 const ctls = new Map<string, BotWebCtl>()
@@ -87,4 +81,4 @@ const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
 export const useBotWeb = (): Slice => useSyncExternalStore(subscribe, () => state)
 /** Test hook. */
 export const botWebSnapshot = (): Slice => state
-export const resetBotWeb = (): void => { slots.clear(); ctls.clear(); set({ down: false, entries: [], held: {}, pages: {}, acts: {}, hover: {}, prompt: {} }) }
+export const resetBotWeb = (): void => { slots.clear(); ctls.clear(); set({ down: false, entries: [], held: {}, pages: {}, acts: {} }) }

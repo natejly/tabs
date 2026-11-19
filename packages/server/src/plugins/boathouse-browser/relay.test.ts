@@ -7,6 +7,7 @@ import type { RelayReply, RelayRequest } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import boathouseBrowser from './index.js'
+import { softHeld } from './control.js'
 import { RelayLost, isRelayLost, relayOf, relayOpts, relayUpgrades } from './relay.js'
 import * as B from './session.js'
 import { withRelayRecovery } from './tool.js'
@@ -165,4 +166,21 @@ test('lost tab: a state-changing action is not replayed after its desktop result
     throw new RelayLost()
   }, false), /could.*confirm/)
   assert.equal(calls, 1)
+})
+
+test('owner-input: only the owner-authenticated desktop socket can report it; bad ids are dropped; the report takes the soft hold', async () => {
+  const t = await mk()
+  boathouseBrowser.start!(t.ctx)
+  assert.equal(await t.dial({ token: '' }), 401, 'a page, a Bot tool or a phone token cannot dial in as the desktop')
+  const d = await t.dial() as { ws: WebSocket }
+  await settle()
+  const send = (m: object) => d.ws.send(JSON.stringify(m))
+  send({ ev: 'owner-input', agentId: '../x', targetId: 't7' }); send({ ev: 'owner-input', agentId: t.bot.id, targetId: 'o7' }); send({ ev: 'owner-input', agentId: t.bot.id, targetId: 7 })
+  await settle()
+  assert.equal(softHeld(t.ctx, t.bot.id, 't7'), false)
+  send({ ev: 'owner-input', agentId: t.bot.id, targetId: 't7' })
+  await settle()
+  assert.equal(softHeld(t.ctx, t.bot.id, 't7'), true)
+  assert.equal(softHeld(t.ctx, t.bot.id, 't8'), false)
+  d.ws.close()
 })

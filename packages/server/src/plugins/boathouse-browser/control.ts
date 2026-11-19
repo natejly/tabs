@@ -1,5 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { OWNER_HOLD_MS } from '@boathouse/protocol'
 import { Control } from '../computer/control.js'
 
 /**
@@ -27,8 +28,28 @@ export const heldTabs = (ctx: Ctx, id: string): string[] => tabsOf(ctx, id).filt
 /** Any tab of this Bot held or waiting on a handoff: the idle sweep must not close its browser. */
 export const busyHeld = (ctx: Ctx, id: string): boolean => { const c = controlFor(ctx); return c.active(id) || c.handoffPending(id) || tabsOf(ctx, id).some((t) => c.active(tabKey(id, t)) || c.handoffPending(tabKey(id, t))) }
 export const handoffPending = (ctx: Ctx, id: string, tab?: string): boolean => { const c = controlFor(ctx); return c.handoffPending(tabKey(id, tab)) }
-/** Snapshot refs go stale when the owner takes or hands back the tab (or the whole Bot). */
-export const epochOf = (ctx: Ctx, id: string, tab?: string): number => { const c = controlFor(ctx); return c.epoch(id) + (tab ? c.epoch(tabKey(id, tab)) : 0) }
+/**
+ * Soft hold: the owner clicked, typed or scrolled in this tab (desktop main reports real input only, relay `owner-input`). While it is on the Bot may read the tab but not act on it;
+ * it drops OWNER_HOLD_MS after the last input, and only that: nothing a Bot calls reaches it. Taking and dropping it bump the tab's epoch so refs from before die.
+ * Lazy expiry: every question about it settles it first. Not persisted (a restart forgets it).
+ */
+const soft = new CtxWeakMap<{ at: Map<string, number>; epoch: Map<string, number> }>()
+const softOf = (ctx: Ctx) => soft.get(ctx) ?? soft.set(ctx, { at: new Map(), epoch: new Map() }).get(ctx)!
+export function softHeld(ctx: Ctx, id: string, tab?: string): boolean {
+  if (!tab) return false
+  const s = softOf(ctx), k = tabKey(id, tab), at = s.at.get(k)
+  if (at === undefined) return false
+  if (controlFor(ctx).now() - at < OWNER_HOLD_MS) return true
+  s.at.delete(k); s.epoch.set(k, (s.epoch.get(k) ?? 0) + 1)
+  return false
+}
+export function ownerInput(ctx: Ctx, id: string, tab: string): void {
+  const s = softOf(ctx), k = tabKey(id, tab)
+  if (!softHeld(ctx, id, tab)) s.epoch.set(k, (s.epoch.get(k) ?? 0) + 1)
+  s.at.set(k, controlFor(ctx).now())
+}
+/** Snapshot refs go stale when the owner takes or hands back the tab (or the whole Bot), or starts or stops using it. */
+export const epochOf = (ctx: Ctx, id: string, tab?: string): number => { const c = controlFor(ctx); softHeld(ctx, id, tab); return c.epoch(id) + (tab ? c.epoch(tabKey(id, tab)) + (softOf(ctx).epoch.get(tabKey(id, tab)) ?? 0) : 0) }
 export const botActed = (ctx: Ctx, id: string, tab?: string): void => controlFor(ctx).botActed(tabKey(id, tab))
 
 export function take(ctx: Ctx, id: string, tab?: string): void { note(ctx, id, tab); controlFor(ctx).start(tabKey(id, tab)) }
