@@ -2463,7 +2463,7 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
-import type { CodeAttachmentRef, CodeGoal } from './codeSession.js'
+import type { CodeAttachmentRef, CodeGoal, CodeLink } from './codeSession.js'
 import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
 export interface CodeSession {
@@ -2517,6 +2517,12 @@ export interface CodeSession {
   discardedAt?: number
   /** The repo's 'edits' mode was on when the task started in its own worktree. */
   editsAuto?: true
+  /** This session ended because it was continued on another engine in the same worktree: the new session. */
+  continuedOn?: CodeLink
+  /** The session this one continues (same worktree, another engine). */
+  continuedFrom?: CodeLink
+  /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
+  forkedFrom?: CodeLink & { turn?: number }
   /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */
   scratch?: true
   /** Sessions list: pinned above the rest, or settled (put away; not running). Set by the owner. */
@@ -2555,6 +2561,8 @@ export interface CodeMergeJob {
 /** `data` of the `claude-code.session` widget. */
 export interface CodeCardData {
   sessionId: string
+  /** Continued on another engine: this session is over for good (no Resume); the new one has the worktree. */
+  continued?: true
   title: string
   repo: string
   branch?: string

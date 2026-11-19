@@ -9,7 +9,7 @@ import { Hono } from 'hono'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { storeKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
-import { registerEngine, setEngineStatus } from './engines.js'
+import { registerEngine, type EngineStatus } from './engines.js'
 import { FakeQuery, Gate, init, installFake } from './fakesdk.js'
 import { mem } from './memory.js'
 import { engineViews, ownerStartRoutes, setClaudeCliState } from './ownerstart.js'
@@ -18,6 +18,13 @@ import { ask } from './prompts.js'
 import { newRec } from './fakesdk.js'
 import { stop } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
+
+/** A registered engine with a scripted status: no test spawns the owner's own CLIs. */
+const stubEngine = (id: 'codex' | 'cursor' | 'opencode' | 'acp', enforcesAsk: boolean, status: () => Promise<EngineStatus>) => registerEngine({
+  id, enforcesAsk, hint: 'h', admit: () => {}, isProcess: () => false, status,
+  query: (_c, _r, o) => (seen.push(o.options.model), new FakeQuery(o.prompt, o.options, [init('sdk-x'), { wait: new Gate().promise }]).asQuery()) as never,
+})
+const seen: (string | undefined)[] = []
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
@@ -31,7 +38,7 @@ async function world(fn: (w: { ctx: Ctx; repo: string; fakes: ReturnType<typeof 
   g(repo, 'init', '-q', '-b', 'main'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
   const fake = installFake([[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]])
   // The real engine plugins register status probes that would run the owner's own CLIs: replace every one so no test spawns one.
-  for (const id of ['codex', 'cursor', 'opencode', 'acp'] as const) setEngineStatus(id, async () => ({ ready: false, hint: `${id} is not set up here`, models: [] }))
+  for (const id of ['codex', 'cursor', 'opencode', 'acp'] as const) stubEngine(id, true, async () => ({ ready: false, hint: `${id} is not set up here`, models: [] }))
   setClaudeCliState(async () => false)
   const orig = mem.level
   mem.level = () => 50
@@ -56,7 +63,7 @@ const body = (over: Record<string, unknown> = {}) => ({ repoId: 'r1', engine: 'c
 
 test('owner only: a paired device, a guest and an unauthenticated call are refused and nothing starts', opts, () => world(async (w) => {
   for (const kind of ['device', 'guest', 'webhook', undefined]) assert.equal((await w.post(w.as(kind), body())).status, 403)
-  assert.equal((await w.as('device').request('/api/claude-code/engines')).status, 403)
+  assert.equal((await w.as('device').request('/api/claude-code/start-engines')).status, 403)
   assert.equal(sessions(w.ctx).list().length, 0)
 }))
 
@@ -111,14 +118,9 @@ test('current checkout runs in the repo itself, and a second worker on it is ref
 }))
 
 test('engine readiness: a not-ready engine is not offered; an engine that decides takes no mode', opts, () => world(async (w) => {
-  const seen: (string | undefined)[] = []
-  const fakeEngine = (id: 'opencode' | 'cursor', enforcesAsk: boolean) => registerEngine({
-    id, enforcesAsk, hint: 'h', admit: () => {}, isProcess: () => false,
-    query: (_c, _r, o) => (seen.push(o.options.model), new FakeQuery(o.prompt, o.options, [init('sdk-x'), { wait: new Gate().promise }]).asQuery()) as never,
-  })
-  fakeEngine('opencode', true); fakeEngine('cursor', false)
-  setEngineStatus('opencode', async () => ({ ready: true, models: [{ id: 'opencode:a/b', label: 'A B', isDefault: true }] }))
-  setEngineStatus('cursor', async () => ({ ready: false, hint: 'Sign in to Cursor in Settings.', models: [{ id: 'm', label: 'M' }] }))
+  seen.length = 0
+  stubEngine('opencode', true, async () => ({ ready: true, models: [{ id: 'a/b', label: 'A B', isDefault: true }] }))
+  stubEngine('cursor', false, async () => ({ ready: false, hint: 'Sign in to Cursor in Settings.', models: [{ id: 'm', label: 'M' }] }))
   const v = await engineViews(w.ctx)
   const by = Object.fromEntries(v.map((e) => [e.id, e]))
   assert.equal(by['claude-code']!.ready, true)
@@ -127,15 +129,15 @@ test('engine readiness: a not-ready engine is not offered; an engine that decide
   assert.equal(by['cursor']!.ready, false); assert.deepEqual(by['cursor']!.models, []); assert.equal(by['cursor']!.preview, true); assert.equal(by['cursor']!.decides, true)
   assert.equal(by['codex']!.ready, false) // never registered here
   assert.equal((await w.post(w.as('owner'), body({ engine: 'cursor' }))).status, 409)
-  const ok = await w.post(w.as('owner'), body({ engine: 'opencode', model: 'opencode:a/b', mode: 'act' }))
+  const ok = await w.post(w.as('owner'), body({ engine: 'opencode', model: 'a/b', mode: 'act' }))
   assert.equal(ok.status, 200)
   const s = sessions(w.ctx).get(((await ok.json()) as { id: string }).id)!
-  assert.equal(s.engine, 'opencode'); assert.deepEqual(seen, ['opencode:a/b']); assert.equal(modeLevel(s), 'high')
-  setEngineStatus('cursor', async () => ({ ready: true, models: [] }))
+  assert.equal(s.engine, 'opencode'); assert.deepEqual(seen, ['a/b']); assert.equal(modeLevel(s), 'high')
+  stubEngine('cursor', false, async () => ({ ready: true, models: [] }))
   const dec = await w.post(w.as('owner'), body({ engine: 'cursor', mode: 'act', workspace: 'new' }))
   assert.equal(dec.status, 200)
   assert.equal(modeLevel(sessions(w.ctx).get(((await dec.json()) as { id: string }).id)!), undefined) // the agent decides: a mode would promise what Boathouse cannot enforce
-  assert.equal((await w.post(w.as('owner'), body({ engine: 'opencode', model: 'opencode:z/z' }))).status, 400)
+  assert.equal((await w.post(w.as('owner'), body({ engine: 'opencode', model: 'z/z' }))).status, 400)
 }))
 
 test('With: <Bot> adds that Bot at start with no card; an unknown Bot is refused', opts, () => world(async (w) => {
@@ -195,7 +197,7 @@ test('the Bot picked must exist and not be the host; low memory needs "start any
   assert.equal(low.status, 409); assert.match(((await low.json()) as { error: string }).error, /memory is free.*start anyway/)
   assert.equal(sessions(w.ctx).list().length, 0)
   assert.equal((await w.post(w.as('owner'), body({ workspace: 'current', confirm: true }))).status, 200)
-  setEngineStatus('codex', async () => ({ ready: false, hint: 'Sign in failed for sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789', models: [] }))
+  stubEngine('codex', true, async () => ({ ready: false, hint: 'Sign in failed for sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789', models: [] }))
   assert.doesNotMatch((await engineViews(w.ctx)).find((e) => e.id === 'codex')!.hint ?? '', /abcdefghijklmnop/)
 }))
 
