@@ -110,6 +110,8 @@ interface Live {
   rows?: number
   /** Interactive mode: the real `claude` TUI in a pty. `query` is a stub, so there are no events, no canUseTool gating and no turn-end signal (see spawnInteractive). */
   pty?: PtyProc
+  /** Interactive: texts Boathouse itself typed into the pty (steer, first prompt) and has already logged; the UserPromptSubmit hook for each is skipped, any other prompt was typed by the owner in the terminal. */
+  typed?: string[]
   /** Interactive mode: clears the hooks tail and the startup timer. */
   unwatch?: () => void
 }
@@ -253,6 +255,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     s.sdkSessionId = m.session_id
     s.model = m.model
     s.startedAt ??= clock.now()
+    s.step = 'Thinking' // else the chip says Starting for the whole turn when it writes text only
     if (s.state !== 'waiting') setState(ctx, s, 'running')
     else save(ctx, s, true)
   } else if (m.type === 'assistant') {
@@ -643,7 +646,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
-  const interactive = !eng && c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
+  const interactive = !eng && c.interactive === true && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
     const abort = new AbortController()
@@ -660,6 +663,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
   }
+  if (!eng && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${originOf(s) === 'user' || ownerHolds(s) ? SENDER.owner : SENDER.bot}: ${first.slice(0, 500)}`, originOf(s) === 'user' || ownerHolds(s) ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) // the brief is the first row of the tab, as the one who sent it
+  if (l.pty) (l.typed ??= []).push(text)
   const live = l
   live.activeAt = clock.now()
   livesOf(ctx).set(s.id, live)
@@ -706,7 +711,15 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     delete s.error
     if (s.state === 'waiting') setState(ctx, s, 'running') // the trust prompt was answered
     else save(ctx, s, true)
+  } else if (ev === 'StatusLine') { // Claude Code's own running cost for the session; no result event exists on this path
+    const cost = (h.status as { cost?: { total_cost_usd?: unknown } } | undefined)?.cost?.total_cost_usd
+    if (typeof cost === 'number' && Number.isFinite(cost) && cost > s.costUsd) (s.costUsd = cost, save(ctx, s))
   } else if (ev === 'UserPromptSubmit') {
+    const prompt = typeof h.prompt === 'string' ? h.prompt.trim() : ''
+    const flat = (x: string): string => x.replace(/\s+/g, ' ').trim()
+    const mine = l.typed?.findIndex((x) => flat(x).startsWith(flat(prompt).slice(0, 200)) || flat(prompt).startsWith(flat(x).slice(0, 200)))
+    if (mine !== undefined && mine >= 0) l.typed!.splice(mine, 1)
+    else if (prompt) note(ctx, s, `${SENDER.owner}: ${prompt.slice(0, 500)}`, { from: 'owner' }) // typed into the terminal
     if (s.state === 'idle') s.turnAt = clock.now()
     delete s.error
     s.step = 'Thinking'
@@ -716,12 +729,17 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     const input = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
     s.step = stepOf(s.cwd, h.tool_name, input)
     l.toolSince = clock.now()
+    if (typeof h.tool_use_id === 'string') addEvent(ctx, s.id, { kind: 'tool_use', id: h.tool_use_id, name: h.tool_name, input: capInput(input) })
     const p = EDIT.has(h.tool_name) ? pathOf(input) : undefined
     if (p) addFile(s, p)
     running()
     save(ctx, s, true)
   } else if (ev === 'PostToolUse') {
     delete l.toolSince
+    if (typeof h.tool_use_id === 'string') {
+      const r = h.tool_response
+      addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: h.tool_use_id, tail: tailOf(typeof r === 'string' ? r : textOf((r as { content?: unknown } | undefined)?.content) || JSON.stringify(r ?? ''), 2048), isError: !!(r as { is_error?: unknown } | undefined)?.is_error })
+    }
     if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
   } else if (ev === 'Notification') {
     if (h.notification_type !== 'permission_prompt') return
@@ -765,12 +783,13 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   const cmd = `/usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
   // PreToolUse and PermissionRequest (fires only when the TUI would prompt) ask the server and prints Claude's hook JSON, waiting for the owner up to a day.
   // No answer (curl fails, 204, server gone) = exit 0 with no output = the TUI's own prompt.
+  const statusCmd = `p=$(cat); printf '{"hook_event_name":"StatusLine","status":%s}\\n' "$(printf '%s' "$p" | /usr/bin/tr '\\n' ' ')" >> ${q(hooksFile)}` // prints nothing: the status line stays empty
   const secret = newHookSecret(s.id)
   const permCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
   try {
     fs.mkdirSync(jobs, { recursive: true })
     fs.writeFileSync(hooksFile, '', { mode: 0o600 })
-    fs.writeFileSync(settings, JSON.stringify({ permissions: { deny: DENY_RULES }, hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
+    fs.writeFileSync(settings, JSON.stringify({ permissions: { deny: DENY_RULES }, statusLine: { type: 'command', command: statusCmd }, hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
@@ -935,6 +954,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     throw new HttpError(400, 'Nothing to send')
   }
   if (l.pty) {
+    ;(l.typed ??= []).push(text)
     l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')

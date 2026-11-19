@@ -218,7 +218,7 @@ t('start posts a card, follows the script, collects files and cost', (root) => [
   assert.deepEqual(s.tokens, { input: 1000, output: 200, cacheRead: 50, cacheWrite: 10 })
   assert.equal(s.lastText, 'Hello there')
   assert.equal(s.step, undefined)
-  assert.deepEqual(x.kinds(id), ['status', 'text', 'tool_use', 'tool_result', 'tool_use', 'tool_use', 'result', 'status'])
+  assert.deepEqual(x.kinds(id), ['note', 'status', 'text', 'tool_use', 'tool_result', 'tool_use', 'tool_use', 'result', 'status'])
   assert.deepEqual(s.files, ['src/a.ts', 'src/b.ts', 'src/c.ts']) // Read does not count
   assert.equal((x.ctx.tx.get(card!)!.body as unknown as { data: { costUsd: number } }).data.costUsd, 0.5)
   const rows = x.ctx.db.prepare("SELECT agent_id, model, input, output, cache_read, cache_write FROM usage WHERE source='claude-code'").all()
@@ -373,7 +373,7 @@ t('the logged message says who sent it: the owner by default, a Bot or the syste
   await steer(x.ctx, id, 'from a bot', 'now', undefined, undefined, { from: 'bot', botId: 'b1' })
   await steer(x.ctx, id, 'from the relay', 'now', undefined, undefined, { from: 'system' })
   const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot|Relay)/.test(e.text)) as Extract<ReturnType<typeof events>[number], { kind: 'note' }>[]
-  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Owner: from the owner', 'owner', undefined], ['Bot: from a bot', 'bot', 'b1'], ['Relay: from the relay', 'system', undefined]])
+  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Bot: do it', 'bot', x.agentId], ['Owner: from the owner', 'owner', undefined], ['Bot: from a bot', 'bot', 'b1'], ['Relay: from the relay', 'system', undefined]])
 })
 
 t('steer pushes a user message with priority; steering an idle session runs it again', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
@@ -1579,4 +1579,59 @@ t('steer now then a real error_during_execution and nothing after: the failure i
     assert.equal(x.get(id).state, 'idle')
     assert.match(x.get(id).error ?? '', /the model call failed/)
   } finally { timing.steerGraceMs = old }
+})
+
+// ---- tab sync: structured by default, interactive sessions keep the rendered record in step ----
+test('the default mode is structured (no pty); Live CLI is an explicit choice, and a pre-change saved value is not one', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    assert.equal(config(ctx).interactive, false)
+    ctx.store<Record<string, unknown>>('claude_code_config').put({ id: 'main', repos: [], interactive: true }) // saved while Live was the default
+    assert.equal(config(ctx).interactive, false)
+    saveConfig(ctx, { ...config(ctx), interactive: true })
+    assert.equal(config(ctx).interactive, true)
+  } finally { cleanup() }
+})
+
+t('structured: the first prompt is the owner row, init moves Starting to Thinking, cost comes from the result', [[init(), say('Hi.'), done({ cost: 0.12 })]], async (x) => {
+  const id = await x.start({ prompt: 'say hi' })
+  await idle(x, id)
+  const ev = events(x.ctx, id, 0, 100)
+  const first = ev.find((e) => e.kind === 'note')!
+  assert.deepEqual([first.kind === 'note' && first.text, first.kind === 'note' && first.from], ['Owner: say hi', 'owner'])
+  assert.equal(x.get(id).costUsd, 0.12)
+  assert.ok(ev.some((e) => e.kind === 'text' && e.text === 'Hi.'))
+})
+
+ti('interactive: a prompt typed in the terminal becomes an owner row; a steer is logged once', async (x, pty) => {
+  const id = await x.start({ prompt: 'first brief' })
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  pty().hook({ hook_event_name: 'UserPromptSubmit', prompt: 'first brief' }) // Boathouse's own argv prompt: already logged
+  await steer(x.ctx, id, 'from the tab')
+  pty().hook({ hook_event_name: 'UserPromptSubmit', prompt: 'from the tab' })
+  pty().hook({ hook_event_name: 'UserPromptSubmit', prompt: 'hello' }) // typed into the TUI
+  await waitFor(() => x.get(id).step === 'Thinking')
+  await new Promise((r) => setTimeout(r, 60))
+  const owner = events(x.ctx, id, 0, 100).flatMap((e) => (e.kind === 'note' && e.from === 'owner' ? [e.text] : []))
+  assert.deepEqual(owner, ['Owner: first brief', 'Owner: from the tab', 'Owner: hello'])
+})
+
+ti('interactive: the status line feeds the cost; Stop texts are separate events; tools get rows', async (x, pty) => {
+  const id = await x.start()
+  const p = pty()
+  const cfg = JSON.parse(fs.readFileSync(p.argv[p.argv.indexOf('--settings') + 1]!, 'utf8')) as { statusLine?: { type: string; command: string } }
+  assert.equal(cfg.statusLine?.type, 'command')
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  p.hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 0.37 } } })
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'tu1', tool_input: { command: 'ls' } })
+  p.hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'tu1', tool_response: { stdout: 'a', is_error: false } })
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'One.' })
+  await idle(x, id)
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'again' })
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'Two.' })
+  await waitFor(() => events(x.ctx, id, 0, 100).filter((e) => e.kind === 'text').length === 2)
+  assert.equal(x.get(id).costUsd, 0.37)
+  const ev = events(x.ctx, id, 0, 100)
+  assert.deepEqual(ev.flatMap((e) => (e.kind === 'text' ? [e.text] : [])), ['One.', 'Two.'])
+  assert.ok(ev.some((e) => e.kind === 'tool_use' && e.id === 'tu1') && ev.some((e) => e.kind === 'tool_result' && e.toolUseId === 'tu1'))
 })
