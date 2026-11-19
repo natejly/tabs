@@ -1,10 +1,11 @@
-import type { CodeEvent } from '@boathouse/protocol'
+import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { Button, Spinner } from '../../../ui'
 import { capped, visible } from './clean'
-import { buildRows, editedFiles, summarize, type Row, type ToolRow } from './model'
+import { buildRows, drawable, editedFiles, summarize, type Row, type ToolRow } from './model'
 import { PlainMarkdown } from './PlainMarkdown'
+import { PlanCard } from './PlanCard'
 
 const WINDOW = 300
 const GROUP_MIN = 4
@@ -14,6 +15,7 @@ function Tool({ r }: { r: ToolRow }) {
   const head = (
     <>
       <span className={`ct-ico ${r.status}`}><Icon name={r.status === 'error' ? 'x' : r.file ? 'edit' : r.command ? 'terminal' : 'tool'} size={14} /></span>
+      {r.agent && <span className="ct-agent" title="Made by a subagent">{visible(r.agent)}</span>}
       <span className="ct-tool-sum truncate">{r.command ? <><span className="ct-prompt">$</span> {visible(r.summary)}</> : visible(r.summary)}</span>
       {r.status === 'running' && <Spinner label="Running" />}
       {r.status === 'error' && <span className="ct-tool-st">failed</span>}
@@ -52,14 +54,15 @@ function blocks(rows: Row[]): Block[] {
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, hairline turn dividers. `hideTools` folds tool rows into one count. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ events, hideTools, botName }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string }) {
-  const rows = useMemo(() => buildRows(events), [events])
+export function Transcript({ events, hideTools, botName, session, waitingPlan, onPlanDone }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void }) {
+  const rows = useMemo(() => buildRows(events, { engine: session.engine }), [events, session.engine])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   useEffect(() => { if (stick.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [rows.length, hideTools])
-  const all: Row[] = hideTools ? rows.filter((r) => r.kind !== 'tool') : rows
+  // A plan the session is waiting on is the ask at the foot of the tab, not a row here.
+  const all: Row[] = drawable(rows, waitingPlan).filter((r) => !(hideTools && r.kind === 'tool'))
   const shown = all.slice(-limit)
   const list = useMemo(() => blocks(shown), [shown])
   const tools = rows.length - rows.filter((r) => r.kind !== 'tool').length
@@ -74,8 +77,11 @@ export function Transcript({ events, hideTools, botName }: { events: CodeEvent[]
         {list.map((b, i) => b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
           : b.kind === 'group' ? <Group key={b.seq} tools={b.tools} live={i === lastGroup && i === list.length - 1} />
           : b.kind === 'tool' ? <Tool key={b.seq} r={b} />
-          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : 'Steer'}</span></div>
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : b.first ? '' : 'Steer'}</span></div>
+          : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> {visible(capped(b.text, 4000))}</p>
+          : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <p key={b.seq} className="ct-botsent"><strong>{b.botId && botName ? botName(b.botId) : 'A Bot'} sent</strong> {visible(capped(b.text, 4000))}</p>
+          : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
           : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span></div>
           : <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>)}
         <div ref={end} />

@@ -85,6 +85,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await expect(project).toHaveValue('beta-api')
   await pick(page, 'Model', 'Sonnet')
   await pick(page, 'Mode', /Review/)
+  await expect(ncs.getByRole('combobox', { name: 'With', exact: true })).toContainText('nobody') // owner-only unless a Bot is picked
   await expect(ncs.getByRole('combobox', { name: 'Workspace', exact: true })).toContainText('New worktree')
   await shot('3-chosen')
 
@@ -102,6 +103,12 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   const session = page.getByTestId('code-session')
   await expect(session.locator('.ct-owner .ct-bubble')).toContainText('Add a /health route')
   await shot('4-started')
+  // co-input: the owner drives their own session at once: no Take over, and a message goes straight in
+  await expect(session.getByRole('button', { name: 'Take over' })).toHaveCount(0)
+  const reply = session.locator('.ct-composer textarea')
+  await expect(reply).toBeEnabled()
+  await reply.fill('also cover the 404 case'); await reply.press('Enter')
+  await expect(session.locator('.ct-owner .ct-bubble').filter({ hasText: 'also cover the 404 case' })).toBeVisible()
   const sent = await page.evaluate(() => (window as any).__starts)
   expect(sent).toEqual([{ repoId: ids['beta-api'], engine: 'claude-code', model: 'sonnet', mode: 'review', workspace: 'new', prompt: 'Add a /health route\nand a test for it' }])
   const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title.startsWith('Add a /health route'))
@@ -133,4 +140,35 @@ test('Coding session with no engine set up says where to set one up', async ({ p
   await page.screenshot({ path: `${SHOTS}/5-empty-${tag}.png` })
   await empty.getByRole('button', { name: 'Open Settings' }).click()
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('an owner-started session that finishes raises the Finished toast (#1082) while another tab is in front', async ({ page, env, theme, size }) => {
+  test.setTimeout(180_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
+  const repo = mkRepo('toast-app')
+  await call(env, 'POST', '/api/claude-code/repos', { path: repo })
+  await page.evaluate(() => localStorage.removeItem('boathouse.newtab.coding'))
+  await stubEngines(page, ENGINES)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  // Looking at the window, not at the session: pinned like feat-code-notify-keys so the run does not depend on real focus
+  await page.evaluate(() => { (Document.prototype as unknown as { hasFocus(): boolean }).hasFocus = () => true })
+  await env.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!; (w as unknown as { isFocused(): boolean }).isFocused = () => true })
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByTestId('newtab').getByRole('radio', { name: 'Coding session' }).click()
+  const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
+  await box.fill('Finish me quickly'); await box.press('Enter')
+  await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
+  const made = async () => (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title === 'Finish me quickly')
+  await expect.poll(async () => !!(await made()), { timeout: 20_000 }).toBe(true)
+  // another tab in front, so this one is in the background
+  await page.keyboard.press(`${MOD}+t`)
+  await expect(page.getByTestId('newtab')).toBeVisible()
+  const s = await made()
+  await call(env, 'POST', `/api/claude-code/sessions/${s.id}/steer`, { text: 'just finish', priority: 'now' }).catch(() => call(env, 'POST', `/api/claude-code/sessions/${s.id}/resume`, { prompt: 'just finish' }, ))
+  const done = page.locator('[data-sileo-toast]').filter({ hasText: 'Finished: Finish me quickly' })
+  await expect(done).toBeVisible({ timeout: 40_000 })
+  await page.screenshot({ path: `${SHOTS}/6-finished-toast-${tag}.png` })
+  for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })

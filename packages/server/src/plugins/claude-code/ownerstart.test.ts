@@ -5,7 +5,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { controlOf } from '@boathouse/protocol'
 import { Hono } from 'hono'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { storeKey } from '../../providers/keys.js'
@@ -88,12 +87,12 @@ test('a start: source user, no start card, a new worktree, the prompt is the own
   assert.equal(s.source, 'user'); assert.equal(s.origin, 'user'); assert.equal(s.parent?.agentId, 'owner')
   assert.equal(w.fakes[0]!.options.model, 'opus')
   assert.equal(modeLevel(s), 'careful')
-  assert.equal(controlOf(s).holder, 'owner') // the owner drives it from the start
+  assert.deepEqual(s.bots, []) // owner-only: no Bot participant
   assert.ok(s.madeWt && s.madeWt === s.cwd && s.cwd !== w.repo, 'its own worktree, made by Boathouse')
   assert.ok(s.branch)
   assert.equal(s.agentId, w.ctx.agents.ensureMain().id) // hosted by the main Bot, not a participant
   const ev = w.ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=?').all(id).map((x) => String((x as { data: string }).data))
-  assert.ok(ev.some((d) => d.includes('"from":"owner"') && d.includes('Owner: add a health route')), 'first prompt shows as the owner message')
+  assert.equal(ev.filter((d) => d.includes('"from":"owner"') && d.includes('Owner: add a health route')).length, 1, 'first prompt shows once, as the owner message (the runner logs it for a user-origin session)')
   const cards = w.ctx.tx.page(w.ctx.agents.ensureMain().id).filter((e) => e.body.kind === 'approval' || e.body.kind === 'widget')
   assert.equal(cards.filter((e) => e.body.kind === 'approval').length, 0, 'the owner starting it is the approval: no start card')
   assert.deepEqual(cards.map((e) => (e.body as { type?: string }).type), ['claude-code.session']) // only the session's own status card, as for any session
@@ -135,4 +134,15 @@ test('engine readiness: a not-ready engine is not offered; an engine that decide
   assert.equal(dec.status, 200)
   assert.equal(modeLevel(sessions(w.ctx).get(((await dec.json()) as { id: string }).id)!), undefined) // the agent decides: a mode would promise what Boathouse cannot enforce
   assert.equal((await w.post(w.as('owner'), body({ engine: 'opencode', model: 'opencode:z/z' }))).status, 400)
+}))
+
+test('With: <Bot> adds that Bot at start with no card; an unknown Bot is refused', opts, () => world(async (w) => {
+  const bot = w.ctx.agents.create({ name: 'Helper' } as never)
+  assert.equal((await w.post(w.as('owner'), body({ botId: 'nobody' }))).status, 400)
+  assert.equal(sessions(w.ctx).list().length, 0)
+  const r = await w.post(w.as('owner'), body({ botId: bot.id, workspace: 'current' }))
+  assert.equal(r.status, 200)
+  const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
+  assert.deepEqual(s.bots, [bot.id])
+  assert.equal(w.ctx.tx.page(bot.id).filter((e) => e.body.kind === 'approval').length, 0)
 }))

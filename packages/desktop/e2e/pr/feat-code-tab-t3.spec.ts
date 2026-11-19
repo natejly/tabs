@@ -1,6 +1,9 @@
 import { expect, test } from '../fixtures'
 import { showChat } from '../stage'
 
+// The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected, whenever it lands.
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 // Panels of the coding tab in a rich, STUBBED session (events, approval entry, diff, terminal), shot in both themes: PHASE=before|after names the files.
 const PHASE = process.env.SHOT_PHASE ?? 'after'
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/code-tab/t3'
@@ -10,7 +13,7 @@ const DIFF = [
   { path: 'README.md', status: 'D', patch: '@@ -1,3 +0,0 @@\n-# old\n-\n-notes\n' },
 ]
 
-async function boot(page: any, env: any, o: { empty?: boolean; waiting?: boolean; holder?: 'owner' | 'bot'; live?: boolean }) {
+async function boot(page: any, env: any, o: { dev?: boolean; empty?: boolean; waiting?: boolean; holder?: 'owner' | 'bot'; live?: boolean }) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
   await page.addInitScript(({ agentId, sessionId, o, DIFF }: any) => {
@@ -51,12 +54,15 @@ async function boot(page: any, env: any, o: { empty?: boolean; waiting?: boolean
       if (p === '/api/claude-code/sessions/s1') return json(session())
       if (p === '/api/claude-code/sessions/s1/events') return json(ev.filter((e) => e.seq > Number(u.searchParams.get('after') ?? 0)))
       if (p === '/api/claude-code/sessions/s1/approval') return json({ kind: 'approval', approvalId: 'a1', toolUseId: 'u', surface: 'host_shell', title: 'Claude Code: Bash', toolName: 'claude_code.Bash', summary: 'Run a command', intent: 'Install dependencies and build the project', detail: 'In /repo\npnpm install && pnpm build', status: 'pending', actionHash: 'a'.repeat(64), remember: 'Always allow for this session' })
+      // the header's git toolbar polls this; a 404 here logged a console error that raced the tests' own 404 allowance
+      if (p.startsWith('/api/claude-code/sessions/s1/git')) return json({ branch: 'cc/add-greeting-helper', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null })
       if (p === '/api/claude-code/sessions/s1/diff') return json({ base: 'origin/main', files: DIFF })
       if (p === '/api/claude-code/sessions/s1/term') return json({ text: '$ pnpm test --filter greeting\r\n\x1b[32m PASS \x1b[0m src/greeting.test.ts\r\nTests: 1 passed, 1 total\r\n', next: 99, reset: false, source: 'log' })
       if (/\/api\/coding\/terminals/.test(p)) return json(p === '/api/coding/terminals' ? [] : { ok: true })
       return orig(input, init)
     }
   }, { agentId: env.throwaway, sessionId, o, DIFF })
+  if (o.dev) await page.evaluate(() => (window as any).desktop.setDevMode(true)) // the Terminal view is Dev mode only
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
@@ -106,7 +112,7 @@ test('panels: empty', async ({ page, env }, info) => {
 test('panels: diff and terminal beside the tab, chat card', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
-  const { tab } = await boot(page, env, { holder: 'owner' })
+  const { tab } = await boot(page, env, { holder: 'owner', dev: true })
   await expect(tab.locator('.ct-scroll')).toContainText('Added', { timeout: 15_000 })
   await tab.getByRole('button', { name: 'Diff', exact: true }).click()
   await expect(page.getByTestId('code-view-diff')).toContainText('src/greeting.ts', { timeout: 10_000 })
