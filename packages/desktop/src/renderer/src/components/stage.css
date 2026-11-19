@@ -169,12 +169,14 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; left: 50%; bottom: var(--s-4); width: min(720px, max(60%, 480px), calc(100% - 2 * var(--s-3))); height: min(65%, calc(100% - 2 * var(--s-4))); overflow: hidden; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 50% 100%; transform: translate(-50%, 0); visibility: hidden; transition: visibility 0s linear 160ms; } /* it stays up while the close morph runs (Stage.tsx morph()), then hides */
 .cs-chat.strip.drawer .cs-chat-in { visibility: visible; transition: none; }
 .cs-chat-in { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
-.fp-collapse { position: absolute; z-index: 6; top: var(--s-2); right: var(--s-2); width: 28px; height: 28px; transform: none; }
-.fp-collapse svg { transform: rotate(90deg); }
+.fp-pin { position: absolute; z-index: 7; top: var(--s-2); right: var(--s-2); width: 28px; height: 28px; transform: none; }
+.fp-pin[aria-pressed="true"] { color: var(--accent); background: var(--surface-hover); }
+.fp-grip { position: absolute; z-index: 6; top: 0; left: 0; right: 40px; height: 20px; cursor: grab; touch-action: none; }
+.fp-grip:active { cursor: grabbing; }
 .chat-stage[data-full] .stage { flex: 1; border-left: 0; }
 
 /* The collapsed pill: a solid surface, no glass or glow. Same slot the window opens from. */
-.fp { position: absolute; z-index: 16; left: 50%; bottom: var(--s-4); transform: translateX(-50%); max-width: min(360px, calc(100% - 2 * var(--s-3))); display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-4) 6px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text); box-shadow: var(--shadow-2); font: inherit; text-align: left; cursor: pointer; -webkit-app-region: no-drag; transform-origin: 50% 100%; transition: opacity 120ms var(--ease) 70ms, scale 120ms var(--ease), background-color 120ms var(--ease); }
+.fp { position: absolute; z-index: 16; left: 50%; bottom: var(--s-4); transform: translateX(-50%); max-width: min(360px, calc(100% - 2 * var(--s-3))); display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-4) 6px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text); box-shadow: var(--shadow-2); font: inherit; text-align: left; cursor: pointer; touch-action: none; -webkit-app-region: no-drag; transform-origin: 50% 100%; transition: opacity 120ms var(--ease) 70ms, scale 120ms var(--ease), background-color 120ms var(--ease); }
 .fp:hover { background: var(--surface-hover); }
 .fp:active { scale: .97; }
 .fp.open { opacity: 0; scale: .96; pointer-events: none; transition-delay: 0s; transition-duration: 90ms; }
