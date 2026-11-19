@@ -76,7 +76,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
     const db = path.join(tmp, 'server.db')
     await ctx.db.backup(db)
     const bases = TARGETS.map((t) => baseOf(c, t)).filter((b): b is string => !!b)
-    const files = listFiles(ctx.cfg.dataRoot, [tmp, ...bases.map((b) => path.resolve(b))])
+    const files = listFiles(ctx.cfg.dataRoot, [tmp, path.join(ctx.cfg.dataRoot, 'engine-profiles') /* CLI sign-ins stay out of backups */, ...bases.map((b) => path.resolve(b))])
     for (const t of TARGETS) {
       const base = baseOf(c, t)
       if (!base) continue

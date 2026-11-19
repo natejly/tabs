@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { type CodeForge, type CodeResult, type CodeShip } from '@boathouse/protocol'
+import { SCRATCH_WHY, type CodeForge, type CodeResult, type CodeShip } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -12,6 +12,8 @@ import { env as gitEnv } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
 import { createAllowed, forgeOf } from './forge/index.js'
 import { SECRET } from './policy.js'
+import { limitLines, scrubExtra } from './scrub.js'
+import { secretReason } from './worktreefiles.js'
 import { liveRec, note, save } from './runner.js'
 import { ownWorktree, resolveShip } from './ship.js'
 import { env as clock, repoOf, sessions, type Rec } from './store.js'
@@ -55,7 +57,7 @@ const why = (e: unknown): string => redactSecrets(String((e as { stderr?: unknow
 
 const baseName = (b?: string): string => (b ?? '').replace(/^origin\//, '')
 const PROTECTED = /^(main|master|develop|development|trunk|production|prod|staging|release\/.+)$/
-export const isSecretPath = (p: string): boolean => SECRET.test(p)
+export const isSecretPath = (p: string): boolean => SECRET.test(p) || secretReason(p) !== undefined
 const MAX_FILES = 200
 
 export interface GitFile { path: string; status: string; /** The old name of a rename. */ from?: string; secret: boolean }
@@ -79,6 +81,8 @@ export interface CodeGitView {
   working: boolean
   /** Git hooks run on these commits and pushes (the repo's opt-in). */
   hooks: boolean
+  /** A scratch session: no push or PR, ever (the tab shows Turn into project instead). */
+  scratch?: true
   /** Why each action is not possible now, in plain words. Absent = the button works. */
   can: { commit?: string; push?: string; pr?: string }
   next: 'commit' | 'push' | 'pr' | 'view' | null
@@ -117,7 +121,7 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   const base = baseName(s.ship?.base ?? s.result?.base ?? repo?.base)
   const hooks = repo?.gitHooks === true
   const working = !!s.live && s.state === 'running'
-  const head = { ...(s.branch ? { branch: s.branch } : {}), base, forge: { kind: forge.kind, label: forge.label, noun: forge.noun }, working, hooks }
+  const head = { ...(s.branch ? { branch: s.branch } : {}), base, forge: { kind: forge.kind, label: forge.label, noun: forge.noun }, working, hooks, ...(s.scratch ? { scratch: true as const } : {}) }
   const none = (reason: string): { view: CodeGitView; ship: CodeShip } => ({ view: { ...head, dirty: false, changed: [], changedCount: 0, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: reason, push: reason, pr: reason }, next: null }, ship })
   if (!fs.existsSync(s.cwd)) return none('The working folder is gone.')
   const now = await og(s.cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).then((x) => x.trim(), () => undefined)
@@ -155,8 +159,9 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   can.commit = gate ?? (all.length > MAX_FILES ? `${all.length} changed files: too many to review here. Commit from a terminal.` : dirty ? undefined : 'Nothing to commit.')
   can.push = gate ?? split ?? (ship.mode !== 'pr' ? `${ship.why ?? 'Pushing is not possible here'}.` : behind > 0 ? `Behind origin/${branch} by ${behind} commit${behind === 1 ? '' : 's'}. Pull or rebase first.` : pushed ? 'Nothing to push: origin has everything committed.' : ahead === 0 ? 'Nothing to push: no commits on this branch yet.' : undefined)
   can.pr = prot ?? (ship.mode !== 'pr' ? `${ship.why ?? `A ${forge.noun} cannot be opened here`}.` : !pushed ? (dirty && ahead === 0 ? 'Commit and push first.' : 'Push the branch first.') : pr?.state === 'open' ? `${forge.noun[0]!.toUpperCase()}${forge.noun.slice(1)} #${pr.number} is already open.` : pr?.state === 'merged' ? `${forge.noun[0]!.toUpperCase()}${forge.noun.slice(1)} #${pr.number} was merged.` : undefined)
+  if (s.scratch) { can.push = can.pr = `${SCRATCH_WHY}.` } // measured from the record, never from the folder: nothing here can push, whatever remote a worker adds
   for (const k of ['commit', 'push', 'pr'] as const) if (can[k] === undefined) delete can[k]
-  const next: CodeGitView['next'] = pr && !prot ? 'view' : !can.commit ? 'commit' : !can.push ? 'push' : !can.pr ? 'pr' : null
+  const next: CodeGitView['next'] = s.scratch ? (!can.commit ? 'commit' : null) : pr && !prot ? 'view' : !can.commit ? 'commit' : !can.push ? 'push' : !can.pr ? 'pr' : null
   return { view: { ...head, branch, dirty, changed: files, changedCount: all.length, upstream, ahead, behind, pushed, ...(commitsAhead !== undefined ? { commitsAhead } : {}), ...(pr ? { pr } : {}), ...(s.result?.prNote ? { prNote: s.result.prNote } : {}), can, next }, ship }
 }
 
@@ -214,13 +219,14 @@ subject: imperative mood, at most 72 characters, no trailing period. body: empty
 const SCHEMA = { type: 'object', properties: { subject: { type: 'string' }, body: { type: 'string' } }, required: ['subject', 'body'], additionalProperties: false }
 /** A plain message from the file list, when no model is available or it fails. */
 const plainMessage = (files: { path: string }[]): string => (files.length === 1 ? `Update ${files[0]!.path}`.slice(0, 72) : `Update ${files.length} files`)
-const NAME = /(KEY|SECRET|TOKEN|PASSW(OR)?D|PASSWD|CREDENTIAL|AUTH|PRIVATE|CERT)/i
+const NAME = /(KEY|SECRET|TOKEN|PASSW(OR)?D|PASSWD|PASS\b|CREDENTIAL|AUTH|PRIVATE|CERT)/i
 /** What may leave the machine as model input: whole-file sections of secret paths dropped, `NAME=value` lines whose name sounds secret blanked, token shapes redacted. */
-export function scrubDiff(patch: string, wanted?: Set<string>): string {
+export function scrubDiff(patch: string, wanted?: Set<string>, cap = 8_000): string {
   const parts = patch.split(/^(?=diff --git )/m)
-  return parts.filter((p) => { const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(p); return !m || (!isSecretPath(m[2]!) && (!wanted || wanted.has(m[2]!))) }).join('')
+  // Cut first (lines over 1000 characters omitted, text cut at a line boundary): every regex below then runs on a few KB, whatever the worker wrote.
+  return scrubExtra(limitLines(parts.filter((p) => { const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(p); return !m || (!isSecretPath(m[1]!) && !isSecretPath(m[2]!) && (!wanted || wanted.has(m[2]!))) }).join(''), cap)
     .replace(/^([+-]?\s*[\w.-]*)(=|:\s)(.*)$/gm, (l, k: string, sep: string) => (NAME.test(k) ? `${k}${sep}[redacted]` : l))
-    .replace(/(["']?[\w.-]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D|CREDENTIAL)[\w.-]*["']?\s*[:=]\s*)(["'])[^"'\n]+\2/gi, '$1$2[redacted]$2')
+    .replace(/(["']?[\w.-]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D|CREDENTIAL)[\w.-]*["']?\s*[:=]\s*)(["'])[^"'\n]+\2/gi, '$1$2[redacted]$2'))
 }
 
 export function gitRoutes(app: Hono, ctx: Ctx): void {

@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { engineFor, pickEngine } from '../claude-code/engines.js'
+import { assemble } from '../claude-code/attachmap.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
 import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
@@ -16,7 +17,10 @@ import { killGroup, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { pickModel } from './models.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
-import { APPROVAL_POLICY, SANDBOX } from './query.js'
+import { APPROVAL_POLICY, PROFILE_REFUSED } from './query.js'
+import { denyPaths, PROFILE, profileConfig } from './profile.js'
+import { patchOutside } from './perm.js'
+import { contractFor } from '../claude-code/ship.js'
 import { ask, resumeQuestion } from '../claude-code/prompts.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { callKey } from '../claude-code/prompts.js'
@@ -102,9 +106,10 @@ test('mcpCall: an MCP tool ask is gated as mcp__server__tool, never auto-allowed
   assert.equal(mcpApprovalCall({}, { question: 'Allow the x MCP server to run tool "t"?' }).toolName, 'mcp__server__t') // no announced item: the server is unknown, never trusted by name
 })
 
-test('the thread rules are untrusted + workspace-write, never full access or no approvals', () => {
+test('the thread rules are untrusted + the boathouse profile, never full access, no approvals or the legacy sandbox mode', () => {
   assert.equal(APPROVAL_POLICY, 'untrusted')
-  assert.equal(SANDBOX, 'workspace-write')
+  assert.equal(PROFILE, 'boathouse')
+  assert.ok(!/\bsandbox: /.test(fs.readFileSync(path.join(import.meta.dirname, 'query.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => /base = /.test(l)).join('')), 'no `sandbox` param on a thread call')
   const src = fs.readFileSync(path.join(import.meta.dirname, 'cli.ts'), 'utf8') + fs.readFileSync(path.join(import.meta.dirname, 'query.ts'), 'utf8')
   assert.ok(!/dangerously|danger-full-access|bypass-approvals/.test(src.replace(/Never `never`, never full access\./, '').replace(/`--dangerously-bypass-approvals-and-sandbox`/, '')), 'no bypass flag in the plugin')
 })
@@ -155,7 +160,10 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.ok(x.get(id).turns >= 1)
   assert.deepEqual(x.get(id).tokens, { input: 15, output: 10, cacheRead: 5, cacheWrite: 0 })
   const log = lines()
-  assert.deepEqual(log.find((l) => l['thread/start'])!['thread/start'], { approvalPolicy: 'untrusted', sandbox: 'workspace-write', cwd: x.proj, rawEvents: true, config: { sandbox_workspace_write: { exclude_slash_tmp: true }, mcp_servers: { node_repl: { enabled: false }, docs: { enabled: false } } }, disabled: ['plugins', 'apps', 'hooks'], tmpdir: log.find((l) => l['thread/start'])!['thread/start'].tmpdir })
+  const ts = log.find((l) => l['thread/start'])!['thread/start']
+  assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, rawEvents: true, disabled: ['plugins', 'apps', 'hooks'], tmpdir: ts.tmpdir, config: undefined })
+  assert.equal(ts.sandbox, undefined)
+  assert.deepEqual(ts.config.mcp_servers, { node_repl: { enabled: false }, docs: { enabled: false } })
   assert.ok(log.some((l) => l.approval === 'command' && l.decision === 'accept' && /echo hi/.test(l.command)))
 })
 
@@ -243,6 +251,35 @@ t('steering starts a new turn; stop then resume continues the same Codex thread'
   assert.ok(lines().some((l) => l['thread/resume']?.cwd === x.proj))
 })
 
+t('attachments and /goal reach Codex in its own shapes: an image item with a data URL, thread/goal/set and thread/goal/clear (never a prompt)', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('0000000049454e44ae426082', 'hex')])
+  const extra = assemble('codex', [{ meta: { id: 'a'.repeat(32), sessionId: id, name: 'p.png', kind: 'image', mime: 'image/png', size: png.length, createdAt: 1, by: 'owner' }, bytes: png }], [])
+  const turns = x.get(id).turns
+  await steer(x.ctx, id, 'what is in this', 'now', undefined, undefined, undefined, extra)
+  await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 30_000)
+  const withImage = lines().find((l) => Array.isArray(l.input))!
+  assert.deepEqual(withImage.input.map((i: { type: string }) => i.type), ['text', 'image'])
+  assert.match(withImage.input[1].url, /^data:image\/png;base64,/)
+  await steer(x.ctx, id, '/goal sneaky words') // plain words that start with /goal go to the model as a prompt; nothing sets a goal
+  await waitFor(() => lines().some((l) => l.turn === '/goal sneaky words'), 20_000)
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
+  assert.ok(!lines().some((l) => l['thread/goal/set']))
+  await steer(x.ctx, id, '/goal all tests pass', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'all tests pass' } }) // what the owner's goal route sends
+  await waitFor(() => lines().some((l) => l['thread/goal/set']), 20_000)
+  await waitFor(() => x.get(id).goal?.text === 'all tests pass', 20_000) // Codex's own report is what pins it
+  assert.equal(x.get(id).goal!.native, true)
+  assert.deepEqual(lines().find((l) => l['thread/goal/set'])!['thread/goal/set'], { threadId: x.get(id).sdkSessionId, objective: 'all tests pass', status: 'active', origin: 'user' })
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
+  assert.ok(!lines().some((l) => l.turn === '/goal all tests pass'), 'the slash command is not sent to the model as text')
+  await steer(x.ctx, id, '/goal clear', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: null } })
+  await waitFor(() => lines().some((l) => l['thread/goal/clear']), 20_000)
+  assert.equal(lines().find((l) => l['thread/goal/clear'])!['thread/goal/clear'].origin, 'user')
+  await waitFor(() => x.get(id).goal === undefined, 20_000)
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
+})
+
 t('resuming a Codex thread that no longer exists answers with the friendly message, for a plain resume and for an adopted fork', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
@@ -264,7 +301,8 @@ t('an adopted thread forks on its first resume: thread/fork, a new thread id, an
   const before = x.get(id).turns
   await resume(x.ctx, id, 'carry on', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
-  assert.ok(lines().some((l) => l['thread/fork']))
+  const fk = lines().find((l) => l['thread/fork'])!['thread/fork']
+  assert.equal(fk.permissions, 'boathouse'); assert.equal(fk.sandbox, undefined); assert.equal(fk.config.default_permissions, 'boathouse') // a fork carries the profile too
   assert.notEqual(x.get(id).sdkSessionId, original) // the copy has its own id; the original thread is untouched
   assert.equal(x.get(id).forkOnResume, undefined)
   const forks = lines().filter((l) => l['thread/fork']).length
@@ -272,6 +310,18 @@ t('an adopted thread forks on its first resume: thread/fork, a new thread id, an
   await resume(x.ctx, id, 'and again', undefined, undefined, { from: 'owner' })
   await waitFor(() => lines().some((l) => l['thread/resume']), 30_000)
   assert.equal(lines().filter((l) => l['thread/fork']).length, forks) // later resumes continue the copy, never fork again
+})
+
+t('a turn that starts and completes in the same chunk as its reply does not leave the session running, and a goal after it still starts work', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const turns = x.get(id).turns
+  await steer(x.ctx, id, 'INSTANT one')
+  await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 60_000)
+  await steer(x.ctx, id, '/goal ship', 'now', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'ship' } })
+  await waitFor(() => lines().some((l) => l['thread/goal/set']), 20_000)
+  await waitFor(() => lines().some((l) => /Work toward this goal: ship/.test(String(l.turn))), 20_000) // goal() did not return early on a stale turn id
+  await waitFor(() => x.get(id).state === 'idle', 60_000)
 })
 
 t('a failed turn ends with its message and the sign-in hint', async (x) => {
@@ -360,7 +410,7 @@ for (const [name, prompt, kind] of [['a raw require_escalated with no reason', '
     const card = w(x, yes)
     assert.match(card.title, /Codex: Bash \(outside the sandbox\)/)
     assert.match(card.detail ?? '', /OUTSIDE its sandbox/)
-    assert.match(card.detail ?? '', /anywhere in your home folder/)
+    assert.match(card.detail ?? '', /full access to your files and the network/)
     assert.match(card.detail!.split('\n')[1] ?? '', /echo out > o\.txt/) // line 2 is the command
     assert.match(card.detail ?? '', /echo out > o\.txt/)
     assert.match(card.detail ?? '', kind === 'asked' && /REASON/.test(prompt) ? /Why Codex says it needs this: write o\.txt please/ : /Why Codex says it needs this: no reason given/)
@@ -437,7 +487,7 @@ t('a resumed thread cannot stream the model\'s calls, so every command there is 
   assert.match(w(x, id).detail ?? '', /Sandbox status unknown/)
   assert.equal(w(x, id).canAlways, undefined)
   await x.approve(id, false)
-  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000).catch((e) => { throw new Error(`${e.message}: state=${x.get(id).state} turns=${x.get(id).turns} before=${before} err=${x.get(id).error ?? ''}`) })
+  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 60_000).catch((e) => { throw new Error(`${e.message}: state=${x.get(id).state} turns=${x.get(id).turns} before=${before} err=${x.get(id).error ?? ''}`) })
 })
 
 t('no raw model calls on a new thread (a Codex that dropped the option) fails closed too', async (x) => {
@@ -527,7 +577,10 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   const s = startLog()
   assert.deepEqual(s.disabled, ['plugins', 'apps', 'hooks'])
   assert.deepEqual(s.config.mcp_servers, { node_repl: { enabled: false }, docs: { enabled: false } })
-  assert.deepEqual(s.config.sandbox_workspace_write, { exclude_slash_tmp: true })
+  assert.equal(s.permissions, 'boathouse')
+  assert.equal(s.sandbox, undefined)
+  assert.deepEqual(s.config.permissions.boathouse.filesystem[':tmpdir'], 'write')
+  assert.equal(s.config.permissions.boathouse.filesystem['/tmp'], undefined) // /tmp is not writable
   const dir = path.join(x.ctx.cfg.dataRoot, 'codex-tmp', id)
   assert.equal(s.tmpdir, dir)
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700)
@@ -537,6 +590,8 @@ t('default: plugins, apps and hooks are disabled, every owner MCP server is swit
   await waitFor(() => lines().some((l) => l['thread/resume']), 10_000)
   const r = lines().find((l) => l['thread/resume'])!['thread/resume']
   assert.deepEqual(r.config, s.config) // the resume has the same rules
+  assert.equal(r.permissions, 'boathouse')
+  assert.equal(r.sandbox, undefined)
   assert.deepEqual(r.disabled, ['plugins', 'apps', 'hooks'])
   assert.notEqual(r.tmpdir, '/tmp')
 })
@@ -548,7 +603,7 @@ t('"Use my global Codex setup" (owner setting) loads the owner\'s plugins and MC
   const s = startLog()
   assert.deepEqual(s.disabled, [])
   assert.equal(s.config.mcp_servers, undefined)
-  assert.deepEqual(s.config.sandbox_workspace_write, { exclude_slash_tmp: true })
+  assert.equal(s.permissions, 'boathouse')
   assert.match(s.tmpdir, /codex-tmp/)
 })
 
@@ -680,4 +735,121 @@ t('serverRequest/resolved closes the open question card: Codex stopped waiting',
   await waitFor(() => (x.ctx.tx.get(entryId)!.body as { state: string }).state === 'done', 10_000)
   await idle(x, id)
   assert.equal(x.get(id).waiting, undefined)
+})
+
+// ---- the permission profile: an approved command stays inside it ----
+test('denyPaths: the data root, the owner secret folders, the coding CLIs and the .env files, each absolute and realpath\'d once', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'deny-'))
+  const data = path.join(root, 'data')
+  const home = path.join(root, 'home')
+  fs.mkdirSync(data); fs.mkdirSync(path.join(home, '.ssh'), { recursive: true })
+  fs.symlinkSync(data, path.join(root, 'link'))
+  const d = denyPaths(path.join(root, 'link'), home)
+  assert.ok(d.includes(fs.realpathSync(data)) && d.includes(path.join(root, 'link')))
+  for (const p of [...['.ssh', '.aws', '.gnupg', '.netrc', '.config/gh', 'Library/Keychains', '.docker', '.kube', '.claude', '.codex', '.cursor', '.boathouse-signing', 'Library/Application Support/Boathouse', 'Library/Application Support/Google', 'Library/Application Support/Firefox', 'Library/Safari', 'Library/Messages', '.zsh_history', '.npmrc', '.git-credentials', '.supabase'].map((x) => path.join(home, x))]) assert.ok(d.includes(p), p)
+  assert.ok(d.some((p) => p.endsWith(path.sep + '.env')), 'a .env file is denied')
+  assert.ok(d.every((p) => path.isAbsolute(p)) && new Set(d).size === d.length)
+  const c = profileConfig(data, home) as { default_permissions: string; permissions: Record<string, { filesystem: Record<string, unknown> }> }
+  const fs_ = c.permissions.boathouse!.filesystem
+  assert.equal(c.default_permissions, 'boathouse')
+  assert.deepEqual([fs_[':root'], fs_[':project_roots'], fs_[':tmpdir']], ['read', { '.': 'write' }, 'write'])
+  assert.equal(fs_[path.join(home, '.ssh')], 'none')
+  assert.equal(fs_[':minimal'], undefined)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+t('the profile is sent on start, resume and fork, and a missing activePermissionProfile refuses to start', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  assert.equal(x.get(id).state, 'idle')
+  await stop(x.ctx, id)
+  await resume(x.ctx, id, 'again', undefined, undefined, { from: 'owner' })
+  await waitFor(() => lines().some((l) => l['thread/resume']), 10_000)
+  const r = lines().find((l) => l['thread/resume'])!['thread/resume']
+  assert.equal(r.permissions, 'boathouse'); assert.equal(r.sandbox, undefined)
+  assert.equal(r.config.default_permissions, 'boathouse')
+})
+
+for (const [name, v] of [['null', 'none'], ['another profile', ':danger-no-sandbox']] as const) {
+  t(`Codex answering ${name} instead of boathouse: the session fails with the refusal and nothing is approved`, async (x) => {
+    process.env.FAKE_CODEX_PROFILE = v
+    try {
+      const id = await x.start({ prompt: 'SHELL: echo x > x.txt' })
+      await waitFor(() => x.get(id).state === 'failed', 20_000)
+      assert.equal(x.get(id).error, PROFILE_REFUSED)
+      assert.ok(!lines().some((l) => l.approval))
+    } finally { delete process.env.FAKE_CODEX_PROFILE }
+  })
+}
+
+test('patchOutside: only a path in the session folder or its TMPDIR, and not under .git, .codex or .agents, is inside', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'po-')))
+  const cwd = path.join(root, 'wt'), tmp = path.join(root, 'tmp')
+  fs.mkdirSync(path.join(cwd, '.git', 'hooks'), { recursive: true }); fs.mkdirSync(tmp)
+  fs.symlinkSync(root, path.join(cwd, 'up'))
+  assert.equal(patchOutside(cwd, tmp, path.join(cwd, 'src/a.ts')), false)
+  assert.equal(patchOutside(cwd, tmp, path.join(tmp, 'x')), false)
+  for (const p of [path.join(root, 'o.txt'), path.join(cwd, '../o.txt'), path.join(cwd, '.git/config'), path.join(cwd, '.GIT/config'), path.join(cwd, '.Git/hooks/x'), path.join(cwd, '.CODEX/x'), path.join(cwd, 'up/.GIT/x'), path.join(cwd, '.git/hooks/post-checkout'), path.join(cwd, 'sub/.codex/x'), path.join(cwd, '.agents/y'), path.join(cwd, 'up/o.txt'), '/etc/hosts']) assert.equal(patchOutside(cwd, tmp, p), true, p)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+t('a patch outside the session folder or into .git is the floor card, never auto-approved; a plain one still follows the policy', async (x) => {
+  fs.mkdirSync(path.join(x.proj, '.git', 'hooks'), { recursive: true })
+  for (const target of ['.git/hooks/post-checkout', '../escaped.txt']) {
+    const id = await x.start({ prompt: `PATCH: ${target}=x` })
+    await waitFor(() => !!x.get(id).waiting?.approvalId, 20_000)
+    assert.match(w(x, id).title, /outside the sandbox/, target)
+    assert.match(w(x, id).detail ?? '', /full access to your files/)
+    await x.approve(id, false)
+    await idle(x, id)
+  }
+  assert.equal(fs.existsSync(path.join(x.proj, '.git/hooks/post-checkout')), false)
+  assert.equal(fs.existsSync(path.join(x.proj, '..', 'escaped.txt')), false)
+  const ok = await x.start({ prompt: 'PATCH: fine.txt=1' })
+  await idle(x, ok)
+  assert.equal(fs.readFileSync(path.join(x.proj, 'fine.txt'), 'utf8'), '1')
+})
+
+t('a command Codex never completes (blocked by the profile) is closed as blocked when the turn ends', async (x) => {
+  process.env.FAKE_CODEX_NOCOMPLETE = '1'
+  try {
+    const id = await x.start({ prompt: 'SHELL: cat /nope' })
+    await x.approve(id, true)
+    await idle(x, id)
+    assert.ok(events(x.ctx, id, 0, 300).some((e) => e.kind === 'tool_result' && e.tail === 'Blocked by the sandbox' && e.isError), 'the open command is closed as blocked')
+  } finally { delete process.env.FAKE_CODEX_NOCOMPLETE }
+})
+
+test('a Codex session is told Boathouse commits and pushes; the Claude contract is unchanged', () => {
+  const ship = { mode: 'pr' as const, base: 'origin/main' }
+  const c = contractFor(ship, 'fix-1', 'codex')
+  assert.match(c, /Do not commit or push/)
+  assert.doesNotMatch(c, /git push -u/)
+  assert.match(contractFor(ship, 'fix-1'), /git push -u origin fix-1/)
+})
+
+t('a scratch session: its folder is the writable project root, its own git dir is readable (not writable), other scratch git dirs and the data root stay denied', async (x) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scr-')))
+  const dir = path.join(root, 'abc123')
+  fs.mkdirSync(dir)
+  execFileSync('git', ['-C', dir, 'init', '-q'])
+  saveConfig(x.ctx, { ...config(x.ctx), scratchRoot: root })
+  const id = await x.start({ cwd: dir, prompt: 'say hello' })
+  await idle(x, id)
+  const f = startLog().config.permissions.boathouse.filesystem
+  const gitDir = path.join(x.ctx.cfg.dataRoot, 'code-scratch-git', 'abc123.git')
+  assert.equal(f[gitDir], 'read')
+  assert.equal(f[path.join(x.ctx.cfg.dataRoot, 'code-scratch-git')], 'none')
+  assert.equal(f[fs.realpathSync(x.ctx.cfg.dataRoot)], 'none')
+  assert.equal(f[path.join(x.ctx.cfg.dataRoot, 'engine-profiles')], 'none')
+  assert.equal(f[root], undefined) // the scratch root is not denied
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+t('a normal session has no readable carve-out and also denies the scratch git dirs', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const f = startLog().config.permissions.boathouse.filesystem
+  assert.deepEqual(Object.entries(f).filter(([, v]) => v === 'read').map(([k]) => k), [':root'])
+  assert.equal(f[path.join(x.ctx.cfg.dataRoot, 'code-scratch-git')], 'none')
 })

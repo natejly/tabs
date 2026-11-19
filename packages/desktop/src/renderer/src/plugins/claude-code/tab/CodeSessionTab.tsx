@@ -1,4 +1,4 @@
-import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { ApprovalCard } from '../../../components/entries/ApprovalCard'
@@ -16,6 +16,7 @@ import { phaseChip } from '../cardModel'
 import { usd } from '../text'
 import { tabApi } from './api'
 import { CodeComposer } from './Composer'
+import { GoalLine } from './ComposerExtras'
 import './GitActions'
 import { Participants } from './Participants'
 import { headerActions, secondaryViews } from './index'
@@ -25,6 +26,7 @@ import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, to
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
+import { HandoffLinks, HandoffMenu, openSession } from './Handoff'
 import { Transcript } from './Transcript'
 import './tab.css'
 
@@ -116,6 +118,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [tab.id, mac])
+  const [ckpts, setCkpts] = useState<Set<number>>(new Set()) // turns that have a checkpoint to fork from
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); noEvents.current = false }, [id])
   const live = !!s?.live
@@ -146,7 +149,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
   useEffect(() => { if (!live) setQueued(0) }, [live])
-  const hint = s ? `${engineLabel(s)} · ${s.repoId}` : undefined
+  useEffect(() => { // a turn row offers Fork only when the server holds that turn's checkpoint (a session worktree Boathouse made); nothing otherwise
+    if (!s || s.continuedFrom) return setCkpts(new Set())
+    let off = false
+    void codeApi.checkpoints(id).then((r) => { if (!off) setCkpts(new Set(r.turns.map((t) => t.turn))) }).catch(() => { if (!off) setCkpts(new Set()) })
+    return () => { off = true }
+  }, [id, s?.turns, lastState, !!s?.continuedFrom]) // eslint-disable-line react-hooks/exhaustive-deps
+  const hint = s ? `${engineLabel(s)} · ${s.scratch ? 'scratch folder, no project' : s.repoId}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
   const title = s?.title
   useEffect(() => { if (title && tab.title === 'Coding session') stageDispatch({ t: 'patch', id: tab.id, patch: { title } }) }, [title, tab.id, tab.title]) // opened from a notification, before the title was known
@@ -162,7 +171,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     setBusy(true); setErr(null)
     try { await fn(); return true } catch (e) { setErr(errText(e)); return false } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth, also after a refusal; the views beside the tab re-read too
   }
-  const send = (text: string, steer: boolean) => act(async () => { const r = await tabApi.send(id, text, steer); if (r.queued) setQueued((q) => q + 1) })
+  const send = (text: string, steer: boolean, extras?: CodeSendExtras) => act(async () => { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1) })
+  const setGoal = (text: string | null) => act(() => tabApi.goal(id, text))
   const stop = () => void act(() => codeApi.stop(id))
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && (!x.devOnly || devMode)) // Terminal is Dev mode only
   keyAct.current = (k) => {
@@ -174,6 +184,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     else if (k === 'tools') setHide((h) => !h)
     else if (k === 'help') setKeysOpen((o) => !o)
   }
+  const handoff = (fn: () => Promise<{ sessionId: string } | undefined>) => act(async () => { const r = await fn(); if (r) openSession(r.sessionId, s.agentId, `${s.title} (fork)`) }).then(() => undefined)
   const w = s.waiting
   const planAsk = planAskId(s)
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
@@ -192,13 +203,17 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         <div className="ct-row ct-meta">
           <span>{engineLabel(s)}</span>
           {s.model && <span>{s.model}</span>}
+          {s.scratch && <span title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder, no project</span>}
           {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
         </div>
+        {(s.continuedOn || s.continuedFrom || s.forkedFrom) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
+        {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
         <div className="ct-row ct-ctl">
           <Participants s={s} agents={agents} busy={busy} onAdd={(b) => void act(() => tabApi.addBot(id, b))} onRemove={(b) => void act(() => tabApi.removeBot(id, b))} />
           <span className="ct-actions">
             {secondaryViews.filter((v) => !v.devOnly || devMode).map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
             {header.map((a) => a.Component ? <a.Component key={a.id} {...ctx} /> : <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
+            <HandoffMenu s={s} busy={busy} run={handoff} />
             {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
             {typeof window.desktop?.openInEditor === 'function' && <Button size="sm" variant="ghost" onClick={() => void window.desktop.openInEditor(s.cwd).catch(() => {})}>Open in editor</Button>}
             <ShortcutsHelp open={keysOpen} setOpen={setKeysOpen} mac={mac} have={(id) => (id === 'diff' || id === 'terminal' || id === 'files' ? hasView(id) : true)} />
@@ -213,7 +228,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript events={events} hideTools={hide} botName={botName} session={s} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
+      <Transcript events={events} hideTools={hide} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} forkTurns={ckpts} onForkTurn={(n) => void handoff(() => tabApi.fork(id, n))} />
       {s.error && <Banner kind="error">{s.error}</Banner>}
       {needsYou(s) && w && (
         <div className="ct-ask">
@@ -225,7 +240,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       )}
       <Todos todos={todos} />
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
-      <CodeComposer s={s} queued={queued} busy={busy} onSend={send} />
+      {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
+        : <CodeComposer s={s} queued={queued} busy={busy} onSend={send} onGoal={setGoal} />}
     </div>
   )
 }

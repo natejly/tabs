@@ -1,10 +1,12 @@
-import { ACT_ON_OWN_CONFIRMATION_COPY, needsActConfirmation, PERMISSION_STEPS, type CodeSession, type PermissionStep } from '@boathouse/protocol'
-import { useRef, useState } from 'react'
+import { ACT_ON_OWN_CONFIRMATION_COPY, needsActConfirmation, parseGoal, PERMISSION_STEPS, slashFor, type CodeSendExtras, type CodeSession, type PermissionStep } from '@boathouse/protocol'
+import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { askConfirm, Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { composerActions } from './index'
+import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
+import { tabApi } from './api'
 import { enforcesAsk } from './model'
 
 /** Permission chip: the owning Bot's own three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. */
@@ -33,35 +35,82 @@ function PermissionChip({ s }: { s: CodeSession }) {
 }
 
 /** Send or steer, any time: the starting Bot may be sending too. Enter sends (queues while a turn runs), ⌘Enter steers. */
-export function CodeComposer({ s, queued, onSend, busy }: {
+export function CodeComposer({ s, queued, onSend, onGoal, busy }: {
   s: CodeSession; queued: number
-  onSend(text: string, steer: boolean): Promise<boolean>; busy: boolean
+  onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
 }) {
   const [text, setText] = useState('')
+  const [caret, setCaret] = useState(0)
+  const [refs, setRefs] = useState<string[]>([])
+  const [files, setFiles] = useState<string[] | null>(null)
+  const [pick, setPick] = useState(0)
+  const [hush, setHush] = useState(false)
+  const att = useAttach(s)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const pickFile = useRef<HTMLInputElement>(null)
+  const at = hush ? undefined : mentionAt(text, caret)
+  const slash = hush || at ? undefined : /^\/(\w*)$/.exec(text)
+  const cmds = slash ? slashFor(s.engine).filter((c) => c.name.startsWith(slash[1]!.toLowerCase())) : []
+  useEffect(() => { // the @ list: the worktree's files (secrets are never in it), re-asked as the word changes
+    if (!at) { setFiles(null); return }
+    let dead = false
+    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setPick(0) } }).catch(() => { if (!dead) setFiles([]) }), 120)
+    return () => { dead = true; clearTimeout(t) }
+  }, [at?.query, !!at, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `at` is derived from the two it names
+  const rows: Row[] = at && files ? files.map((f) => ({ key: f, label: f })) : slash ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
+  const open = !!(at && files) || !!(slash && cmds.length)
+  const choose = (i: number) => {
+    const r = rows[i]
+    if (!r) return
+    if (at) {
+      const next = `${text.slice(0, at.start)}@${r.key} ${text.slice(caret)}`
+      setText(next); setRefs((a) => (a.includes(r.key) ? a : [...a, r.key])); setFiles(null)
+      const c = at.start + r.key.length + 2
+      requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
+    } else { setText(`/${r.key} `); setCaret(r.key.length + 2); requestAnimationFrame(() => area.current?.focus()) }
+  }
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const go = async (steer: boolean) => {
     const t = text.trim()
-    if (!t || busy) return
-    if (await onSend(t, steer)) setText('')
+    if ((!t && !att.ids.length) || busy || att.busy) return
+    const g = parseGoal(t)
+    if (g && onGoal) { if (await onGoal(g.text)) setText(''); return }
+    if (t === '/goal') return att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.')
+    const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
+    if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}) })) { setText(''); setRefs([]); att.clear(); att.setNotice(null) }
   }
+  const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
-    <div className="ct-composer" data-testid="ct-composer">
+    <div className="ct-composer" data-testid="ct-composer" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
+      {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
+      <AttachStrip items={att.items} onRemove={att.remove} />
+      {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       <textarea
-        aria-label="Message to the session" rows={2} value={text} maxLength={4000}
+        ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={4000}
         placeholder={running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session'}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(e.metaKey || e.ctrlKey) } }}
+        onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+        onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
+        onKeyDown={(e) => {
+          if (open && rows.length) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }
+            if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
+          }
+          if (open && e.key === 'Escape') { e.preventDefault(); setHush(true); return }
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(e.metaKey || e.ctrlKey) } }}
       />
+      <input ref={pickFile} type="file" multiple hidden data-testid="ct-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
       <div className="ct-bar">
+        <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button size="sm" variant="ghost" icon="attach" aria-label="Attach files" disabled={!s.live} onClick={() => pickFile.current?.click()} /></Tip>
         <PermissionChip s={s} />
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
-        {running && <Button size="sm" disabled={!text.trim() || busy} onClick={() => void go(true)}>Steer</Button>}
-        {running ? <Button size="sm" variant="primary" disabled={!text.trim() || busy} onClick={() => void go(false)}>Queue</Button>
-          : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={!text.trim() || busy} onClick={() => void go(false)} />}
+        {running && <Button size="sm" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(true)}>Steer</Button>}
+        {running ? <Button size="sm" variant="primary" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)}>Queue</Button>
+          : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />}
       </div>
     </div>
   )
