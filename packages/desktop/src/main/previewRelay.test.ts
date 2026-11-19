@@ -291,6 +291,11 @@ test('partitions: an agent preview never shares a name with an owner Preview, wh
   assert.equal(requestCancelled(undefined, 'https://example.com/x.png', apps), false)
   assert.equal(requestCancelled(undefined, 'http://localhost:11434/', apps), false)
   assert.equal(requestCancelled(undefined, `${APP}/api/x`, apps), true, 'the Boathouse server stays refused, as before')
+  // the owner's Preview never loads the server through another loopback spelling of its port (APP is localhost:<port>)
+  const port = new URL(APP).port
+  for (const h of ['localhost', '127.0.0.1', '[::1]', '2130706433', '0x7f.1', '0.0.0.0', 'x.localhost']) assert.equal(requestCancelled(undefined, `http://${h}:${port}/pair`, apps), true, h)
+  assert.equal(requestCancelled(undefined, `http://127.0.0.1:${Number(port) + 1}/`, apps), false, 'another port is allowed as before')
+  assert.equal(requestCancelled(undefined, `https://example.com:${port}/x`, apps), false, 'a remote host on that port too')
   // the agent's own session: cancelled, never handed to the default browser
   assert.equal(navVerdict(A, 'https://example.com/'), 'cancel'); assert.equal(navVerdict(A, 'http://localhost:3000/x'), 'allow')
   assert.equal(requestCancelled(A, 'https://example.com/x.png', apps), true); assert.equal(requestCancelled(A, 'http://localhost:3000/a.js', apps), false)
