@@ -266,8 +266,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       // Touch ID: the Electron main process prompts, then resolves with an HMAC proof; a plain click is never enough.
       if (touchid && r !== 'deny') {
         const t = window.desktop.touchid
-        if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Boathouse on your Mac')
-        await t.approve(approval.approvalId, approval.nonce ?? '', `Boathouse: ${approval.summary}`, approval.actionHash ?? '')
+        if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Tabs on your Mac')
+        await t.approve(approval.approvalId, approval.nonce ?? '', `Tabs: ${approval.summary}`, approval.actionHash ?? '')
       } else await api.resolveApproval(approval.approvalId, r, approval.actionHash ?? '', r === 'allow-once' ? edits : undefined)
     } catch (e) {
       setErr(approvalErr(e))

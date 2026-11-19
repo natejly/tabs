@@ -44,7 +44,7 @@ const asError = (e: unknown) => (e instanceof Error ? e : new Error(typeof e ===
 
 /** Dialog body: a fixed sentence, plus the stack only in Dev mode. */
 export const crashDialogText = (err: Error, dev: boolean): string =>
-  dev ? redact(err.stack ?? err.message) : 'Boathouse hit an unexpected error. It keeps running; if something looks wrong, quit and reopen it.'
+  dev ? redact(err.stack ?? err.message) : 'Tabs hit an unexpected error. It keeps running; if something looks wrong, quit and reopen it.'
 
 let dialogShown = false
 /** At most one dialog per run. Returns the text to show, or null when one was already shown. */
@@ -62,7 +62,7 @@ export function installCrashReporting(): void {
     void reportCrash('main', `uncaughtException: ${err.message}`, err.stack)
     void import('./local-settings').then(({ getDevMode }) => getDevMode(), () => false).then((dev) => {
       const text = nextCrashDialog(err, dev)
-      if (text) electron.dialog.showErrorBox('Boathouse hit an error', text)
+      if (text) electron.dialog.showErrorBox('Tabs hit an error', text)
     })
   })
   process.on('unhandledRejection', (e) => {

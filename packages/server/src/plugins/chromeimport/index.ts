@@ -47,7 +47,7 @@ const signinBody = z.object({ agentId: z.string().min(1).max(100), site, expiry:
 const CODES: Record<string, { status: 400 | 404 | 409 | 502 | 504; message: string }> = {
   bad_request: { status: 400, message: 'That request was not valid.' },
   no_bot: { status: 404, message: 'No such Bot.' },
-  no_daemon: { status: 409, message: "Your Mac isn't connected. Open the Boathouse desktop app on it." },
+  no_daemon: { status: 409, message: "Your Mac isn't connected. Open the Tabs desktop app on it." },
   no_browser: { status: 409, message: "The Bot's computer needs the newest display image to keep imported logins private from the Bot's shell. Run pnpm box:build; the computer updates itself once it is idle, or reset it in the Computer tab." },
   unavailable: { status: 409, message: 'Not available yet on this computer.' },
   timeout: { status: 504, message: 'Your Mac did not answer in time.' },
@@ -373,7 +373,7 @@ const chromeimport: PluginManifest = {
   capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   tools: [], hot: [], outbound: [],
   consumes: ['browser-logins', 'browser'],
-  provides: [{ slot: 'browser-logins', id: 'chrome-macos', label: 'Chrome on macOS', description: "Reads the logins of sites you pick from Chrome on a Mac that runs the Boathouse desktop app", platforms: ['darwin'], impl: chromeMacos }],
+  provides: [{ slot: 'browser-logins', id: 'chrome-macos', label: 'Chrome on macOS', description: "Reads the logins of sites you pick from Chrome on a Mac that runs the Tabs desktop app", platforms: ['darwin'], impl: chromeMacos }],
   collections: ['chromeimport_grants', 'chromeimport_keys', 'chromeimport_websealed'],
   routes,
   // A line naming the sites only; the sites are checked hostnames, never anything from a cookie.

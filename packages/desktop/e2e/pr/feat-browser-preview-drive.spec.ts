@@ -162,7 +162,7 @@ test('a Bot asks to open a dev server (a card), drives it in a Preview tab the o
     expect(refused[0], 'a public URL').toMatch(/Preview only opens servers on this Mac/)
     expect(refused[1], '127.0.0.1@evil.com').toMatch(/Preview only opens servers on this Mac/)
     expect(refused[2], 'localhost.evil.com').toMatch(/Preview only opens servers on this Mac/)
-    expect(refused[3], "Boathouse's own port").toMatch(/Boathouse itself/)
+    expect(refused[3], "Tabs's own port").toMatch(/Tabs itself/)
     expect(refused[4], 'navigate to loopback from a Bot web tab is still refused').toMatch(/private, local or a cloud-metadata/)
     expect(refused[5], 'tab_new to loopback is still refused').toMatch(/private, local or a cloud-metadata/)
     expect(refused[7], 'evaluate on a Bot web tab').toMatch(/only on a preview tab/)

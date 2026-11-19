@@ -37,7 +37,7 @@ export const handoffTool: ToolDef = {
     void (async () => {
       // Text-only for every reason: the screen can show anything and ntfy.sh is a third party (E25).
       await notify.send(c.ctx, id, {
-        title: 'Boathouse needs you',
+        title: 'Tabs needs you',
         message: message.slice(0, 180),
         urgent: reason === 'login' || reason === '2fa' || reason === 'payment',
         click: `boathouse://screen/${id}`,

@@ -11,7 +11,7 @@ import type { Rec } from './store.js'
  */
 export function needsHuman(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): string | undefined {
   try {
-    if (toolName.startsWith('mcp__')) return 'it is a tool Boathouse does not know'
+    if (toolName.startsWith('mcp__')) return 'it is a tool Tabs does not know'
     if (dangerous(toolName, input)) return 'it is a force push or hard reset, which always needs your approval'
     const pi = policyInput(ctx, rec, toolName, input)
     const rule = classify(pi)

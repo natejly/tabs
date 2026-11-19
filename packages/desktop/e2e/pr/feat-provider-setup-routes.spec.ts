@@ -30,7 +30,7 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   for (const n of ['Anthropic', 'OpenAI']) {
     const row = keys.getByRole('group', { name: n, exact: true })
     await expect(row.locator('.badge')).toHaveText('Connected')
-    await expect(row.getByText('Set on this computer, not in Boathouse.')).toBeVisible()
+    await expect(row.getByText('Set on this computer, not in Tabs.')).toBeVisible()
   }
   await expect(keys.getByRole('group', { name: 'Fireworks', exact: true }).locator('.badge')).toHaveCount(1) // the fixture may or may not carry a Fireworks key
   await expect(keys.getByRole('button', { name: 'Add another provider' })).toBeVisible()

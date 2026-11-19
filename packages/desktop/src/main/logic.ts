@@ -153,7 +153,7 @@ export function pidAlive(pid: number): boolean {
 
 /** Does a `ps -o command=` line look like our server? Dev: `node --import tsx src/main.ts`; packaged: an Electron utility (node service) helper running server.mjs. */
 export const isServerCommand = (cmd: string): boolean =>
-  /(^|\s)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Boathouse/.test(cmd))
+  /(^|\s)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Tabs|Boathouse/.test(cmd))
 
 /** Line-wise redacting Transform for child stdout/stderr -> log files. Partial lines wait for their newline; the rest flushes at end. */
 export function redactLines(): Transform {

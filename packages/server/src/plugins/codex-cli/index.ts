@@ -17,7 +17,7 @@ registerEngine({
   id: 'codex',
   enforcesAsk: true,
   attendedOnly: async (ctx) => (await codexStatus(ctx)).auth !== 'apiKey', // a ChatGPT sign-in (or one we cannot read) is the owner's subscription: owner-sent turns only, checked on every message (claude-code/attended.ts)
-  hint: 'Boathouse asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several.',
+  hint: 'Tabs asks the owner before each shell command and each file edit, so every shell call is a separate approval card. Combine related checks into ONE shell command instead of several.',
   admit(ctx) {
     if (ctx.plugins.isOff('codex-cli')) throw new HttpError(409, 'Codex is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
     if (!resolveCodex()) throw new HttpError(409, NOT_INSTALLED)
@@ -36,7 +36,7 @@ const codex: PluginManifest = {
   icon: 'code',
   version: '1.0.0',
   app: true,
-  description: 'Run coding sessions on the OpenAI Codex CLI, with Boathouse approvals',
+  description: 'Run coding sessions on the OpenAI Codex CLI, with Tabs approvals',
   tools: [],
   hot: [],
   outbound: [],

@@ -76,7 +76,7 @@ test('mac: the context line names the resolved shell, only when host_shell is a 
 test('mac: with no darwin daemon paired it is needs_connection and its tools are not in the snapshot', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: LEGACY_PLUGINS })
-  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('mac')!), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Boathouse desktop app on it" })
+  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('mac')!), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Tabs desktop app on it" })
   const snap = buildSnapshot(ctx, agent, { provider: 'anthropic' })
   assert.ok(!snap.defs.some((x) => x.name.startsWith('host_')))
   assert.ok(!(await buildSystem(ctx, agent, snap)).some((b) => b.text.includes("The owner's computer runs")))

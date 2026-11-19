@@ -138,7 +138,7 @@ export async function findBinaryAsync(command: string, fresh = false): Promise<s
   shellHits.set(command, { at: Date.now(), path: found })
   return found
 }
-export const NOT_INSTALLED = (label: string): string => `${label} is not installed on this Mac. Install it yourself, then try again. Boathouse never installs agents.`
+export const NOT_INSTALLED = (label: string): string => `${label} is not installed on this Mac. Install it yourself, then try again. Tabs never installs agents.`
 
 /**
  * Which configured agent a session runs: its recorded name (an id, a preset id or a display name, from "use gemini for this"), else the first enabled one.

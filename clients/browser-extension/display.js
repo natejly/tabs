@@ -200,8 +200,9 @@ export function toolLabel(name, input) {
 }
 /** Gate-class titles (server SURFACE_TITLES); a title equal to one of these is the generic default and may be made specific. */
 const GENERIC = new Set([
-    'Run a command on your local computer', 'Read files on your local computer', 'Write files on your local computer', "Run a command on Boathouse's computer",
-    'Create or change a routine', 'Start a subagent', 'Start a helper', 'Send or share something outside Boathouse', 'Use a connected app', "Operate the Bot's screen", 'Act in your Chrome', 'Use the Boathouse browser',
+    'Run a command on your local computer', 'Read files on your local computer', 'Write files on your local computer', "Run a command on Tabs's computer",
+    'Create or change a routine', 'Start a subagent', 'Start a helper', 'Send or share something outside Tabs', 'Use a connected app', "Operate the Bot's screen", 'Act in your Chrome', 'Use the Tabs browser',
+    "Run a command on Boathouse's computer", 'Send or share something outside Boathouse', 'Use the Boathouse browser', // cards stored before the rename
 ]);
 /** Per tool: [card title, what "remember" covers]. `{bot}` is the chat's Bot. */
 const TOOLS = {
@@ -239,7 +240,7 @@ export function approvalTitle(a, bot) {
     if (!GENERIC.has(base))
         return a.title;
     const t = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName][0] : base;
-    return t.replace('{bot}', who).replace("Boathouse's computer", `${who}'s computer`).replace('Start a subagent', 'Start a helper') + q; // old stored cards
+    return t.replace('{bot}', who).replace("Tabs's computer", `${who}'s computer`).replace("Boathouse's computer", `${who}'s computer`).replace('Start a subagent', 'Start a helper') + q; // old stored cards
 }
 /** The plain action for a tool whose card title names no Bot ("Create a routine"); undefined for the rest. */
 export const toolAction = (name) => {

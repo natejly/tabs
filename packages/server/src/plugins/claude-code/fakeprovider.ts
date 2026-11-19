@@ -32,7 +32,7 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       push(say(`Fake session got: ${t.replace(/</g, '\u2039')}${sent.length ? ` [attached: ${sent.join(', ')}]` : ''}`))
       const g = /^\/goal (.+)$/s.exec(t.trim()) // Claude Code's own /goal reports the goal it keeps with an active_goal message
       if (g) push({ ...base, type: 'active_goal', value: /^clear$/i.test(g[1]!) ? null : { condition: g[1]!, iterations: 0, set_at: Date.now(), tokens_at_start: 0 } } as unknown as SDKMessage)
-      const web = /^browse (\S+)/i.exec(t.trim()) // e2e: "browse <url>" drives the session's Boathouse browser server like the engine would (permission check, then navigate and read_page over MCP)
+      const web = /^browse (\S+)/i.exec(t.trim()) // e2e: "browse <url>" drives the session's Tabs browser server like the engine would (permission check, then navigate and read_page over MCP)
       const pv = /^preview (\d+)/i.exec(t.trim()) // e2e: "preview <port>" opens that dev server in the session's own preview tab and clicks its first control over MCP
       const srv = (options?.mcpServers as Record<string, { url: string; headers: Record<string, string> }> | undefined)?.boathouse
       if ((web || pv) && srv && options?.canUseTool) {

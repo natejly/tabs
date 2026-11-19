@@ -113,7 +113,7 @@ test('creation paths: a device token, the generic connect route, a package, a Bo
   await assert.rejects(session(s.ctx, 'pk'), /plugin package cannot run a local program/)
 })
 
-test('validation: a missing command, a folder holding Boathouse data, a working folder outside the grants', async () => {
+test('validation: a missing command, a folder holding Tabs data, a working folder outside the grants', async () => {
   const s = mk()
   assert.equal((await s.post('/api/apps/mcp/local', form({ command: '  ' }))).status, 400)
   assert.equal((await s.post('/api/apps/mcp/local', form({ env: { 'bad name': 'x' } }))).status, 400)
@@ -204,7 +204,7 @@ test('local command: the sandbox blocks reads and writes outside its scratch dir
   assert.match(await write(path.join(home, 'planted')), /^ERR (EPERM|EACCES)/)
   assert.match(await write(path.join(REPO, 'planted-by-sandbox')), /^ERR (EPERM|EACCES)/) // even inside a read-only grant
   assert.match(await read(path.join(os.homedir(), '.ssh', 'config')), /^ERR/)
-  assert.match(await read(path.join(s.ctx.cfg.dataRoot, 'secrets.key')), /^ERR (EPERM|EACCES)/) // the Boathouse data root is walled off
+  assert.match(await read(path.join(s.ctx.cfg.dataRoot, 'secrets.key')), /^ERR (EPERM|EACCES)/) // the Tabs data root is walled off
   assert.match(await read(path.join(scratchDir(s.ctx, id), '..', '..', 'server.db')), /^ERR (EPERM|EACCES|ENOENT)/)
   assert.equal(await write(path.join(scratchDir(s.ctx, id), 'mine')), 'OK') // scratch is writable
   assert.ok(!fs.existsSync(path.join(home, 'planted')) && !fs.existsSync(path.join(REPO, 'planted-by-sandbox')))
@@ -220,7 +220,7 @@ test('local command: the sandbox blocks reads and writes outside its scratch dir
   assert.match(await read(path.join(home, 'canary')), /^ERR/) // the other folder is still closed
 })
 
-test('local command: loopback to the Boathouse port is refused, other outbound connections work', { skip: mac }, async () => {
+test('local command: loopback to the Tabs port is refused, other outbound connections work', { skip: mac }, async () => {
   const net = await import('node:net')
   const open = (port: number) => new Promise<NetT.Server>((r) => { const sv = net.createServer((c) => c.end()); sv.listen(port, '127.0.0.1', () => r(sv)) })
   const a = await open(0)
@@ -229,7 +229,7 @@ test('local command: loopback to the Boathouse port is refused, other outbound c
   const aPort = (a.address() as NetT.AddressInfo).port
   const bPort = (b.address() as NetT.AddressInfo).port
   const s = mk()
-  ;(s.ctx.cfg as { port: number }).port = aPort // pretend the Boathouse server listens on a
+  ;(s.ctx.cfg as { port: number }).port = aPort // pretend the Tabs server listens on a
   // the fixture has no connect tool: use node -e through the same sandbox by pointing the command at a one-off script in the granted checkout
   const script = path.join(REPO, 'packages/server/src/plugins/mcp/testdata/connect-probe.mjs')
   const id = await addLocal(s, { name: 'Probe', args: [script, String(aPort), String(bPort)] })
@@ -305,7 +305,7 @@ test('lifecycle: removing the server or shutting the plugin host down kills the 
   await gone(pidB, 1500)
 })
 
-test('lifecycle: no orphan when Boathouse is killed outright (stdin EOF is ignored by the server, only the watchdog can stop it)', { skip: mac }, async () => {
+test('lifecycle: no orphan when Tabs is killed outright (stdin EOF is ignored by the server, only the watchdog can stop it)', { skip: mac }, async () => {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'orphan-'))
   cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }))
   const host = spawn(process.execPath, ['--import', 'tsx', path.join(here, 'testdata', 'orphan-host.ts'), root, FIX, '--stubborn'], { cwd: path.resolve(here, '../../..'), env: { ...process.env, GRANT: REPO }, stdio: ['ignore', 'pipe', 'inherit'] })

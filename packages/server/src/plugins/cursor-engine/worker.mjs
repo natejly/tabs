@@ -85,7 +85,7 @@ async function main() {
         const hit = (Array.isArray(listed) ? listed : []).find((x) => x.id === m.model || (Array.isArray(x.aliases) && x.aliases.includes(m.model)))
         if (m.model && !hit) out({ ev: 'log', text: `Cursor does not offer ${m.model}; using its own default\n` })
         // Boathouse's gate rides on a preToolUse/beforeShellExecution hook read from the session's own HOME (the "user" layer; hooks.ts). The repo's settings ('project') and plugins stay unloaded: a repo is not trusted. The tool list drops sub-agents, MCP, diffs, web and computer use. The sandbox and Auto-review are asked for, but nothing here can confirm they started.
-        const options = { model: { id: hit ? hit.id : 'default' }, name: 'Boathouse', mode: 'agent', tools: ['shell', 'read', 'edit', 'grep', 'glob', 'ls', 'readLints', 'updateTodos', 'readTodos'], local: { cwd: m.cwd, autoReview: true, sandboxOptions: { enabled: true }, settingSources: ['user', 'team', 'mdm'], enableAgentRetries: true } }
+        const options = { model: { id: hit ? hit.id : 'default' }, name: 'Tabs', mode: 'agent', tools: ['shell', 'read', 'edit', 'grep', 'glob', 'ls', 'readLints', 'updateTodos', 'readTodos'], local: { cwd: m.cwd, autoReview: true, sandboxOptions: { enabled: true }, settingSources: ['user', 'team', 'mdm'], enableAgentRetries: true } }
         agent = m.resume ? await Agent.resume(m.resume, options) : await Agent.create(options)
         out({ ev: 'ready', agentId: agent.agentId, model: options.model.id, options })
       } catch (e) { out({ ev: 'error', ...plain(e) }); process.exit(0) }

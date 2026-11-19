@@ -31,7 +31,7 @@ test('agent rows show the icon, with the unread and waiting dots on it', async (
   const icon = await boxOf(b01.locator('.ava-rail'))
   const name = await boxOf(b01.locator('b'))
   expect(icon.x + icon.width).toBeLessThanOrEqual(name.x + 1)
-  const home = row('Boathouse')
+  const home = row('Tabby')
   await home.scrollIntoViewIfNeeded()
   await expect(home.locator('.bhm, .ava-rail')).toBeVisible()
 

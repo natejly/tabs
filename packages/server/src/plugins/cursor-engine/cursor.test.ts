@@ -159,7 +159,7 @@ const sdkStyleHook = (command: string, payload: string, env: Record<string, stri
   c.on('close', (code) => resolve({ code, out }))
 })
 
-test('the hook command: allow only when Boathouse says so; no socket, a wrong inode, a bad token, a malformed request or a closed connection are all a deny with exit 2', async () => {
+test('the hook command: allow only when Tabs says so; no socket, a wrong inode, a bad token, a malformed request or a closed connection are all a deny with exit 2', async () => {
   const seen: unknown[] = []
   const srv = await startHookServer(async (p) => { seen.push(p); return (p as { tool_name?: string }).tool_name === 'Read' ? { allow: true } : { allow: false, message: 'not now' } })
   try {
@@ -292,7 +292,7 @@ const tool = (w: Record<string, any>): string => String(w.toolName)
 t('start, message, finish: a card names the limit first, then the agent runs with the restricted tools, our hooks and a private HOME; tokens are recorded', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
   await waitFor(() => x.get(id).waiting?.toolName === START, 20_000)
-  assert.match(JSON.stringify(x.get(id).waiting), /cannot prove/) // the card says Boathouse cannot prove every path is gated
+  assert.match(JSON.stringify(x.get(id).waiting), /cannot prove/) // the card says Tabs cannot prove every path is gated
   assert.ok(START_CARD.includes('cannot prove'))
   await x.settle(id)
   assert.equal(x.get(id).error, undefined)

@@ -496,7 +496,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />
-          <p>Starting Boathouse…</p>
+          <p>Starting Tabs…</p>
         </div>
       )}
     </>

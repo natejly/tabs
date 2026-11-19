@@ -143,7 +143,7 @@ test('H7 + H6 + H11: kill switch over HTTP, audit rows without secrets, credenti
 
     const sp = await call('POST', '/api/sendPrompt', { agentId: main.id, messageId: 'm1', text: 'hi' })
     assert.equal(sp.status, 409)
-    assert.equal(((await sp.json()) as { error: string }).error, 'Boathouse is stopped. Resume in Settings.')
+    assert.equal(((await sp.json()) as { error: string }).error, 'Tabs is stopped. Resume in Settings.')
     await assert.rejects(ctx.claude.stream(sonnet(main.id), h.handlers), /stopped/)
     assert.equal(inner.calls, 0)
     await assert.rejects(ctx.bridge.request({ type: 'read', requestId: 'r', path: '/x', authorizedBy: 'approval' }, { timeoutMs: 100 }), /stopped/)

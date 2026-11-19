@@ -13,7 +13,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
   const own = (id: string) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')
-    if (!canCheckpoint(ctx, s)) throw new HttpError(409, 'This session has no worktree of its own that Boathouse made, so there are no checkpoints.')
+    if (!canCheckpoint(ctx, s)) throw new HttpError(409, 'This session has no worktree of its own that Tabs made, so there are no checkpoints.')
     return s
   }
   const read = async <T>(f: () => Promise<T>, what: string): Promise<T> => { try { return await f() } catch (e) { throw new HttpError(409, `${what}: ${errMsg(e).slice(0, 300)}`) } }
@@ -23,7 +23,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const known = sessions(ctx).get(c.req.param('id'))
     // A read, not an error: the tab asks for every session. `none` says why the list is empty.
-    if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: 'This session has no worktree of its own that Boathouse made, so no turns are recorded.' })
+    if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: 'This session has no worktree of its own that Tabs made, so no turns are recorded.' })
     const s = own(c.req.param('id'))
     const rs = await read(() => refs(s.cwd, s.id), 'Checkpoints could not be read')
     const done = turnsOf(rs).filter((t) => t.pre && t.end)

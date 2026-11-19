@@ -46,7 +46,7 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
     ...(num(pin) !== undefined ? { priceIn: num(pin) } : {}), ...(num(pout) !== undefined ? { priceOut: num(pout) } : {}),
   })
   return (
-    <SettingRow setting="models.model-details" label="Model details" desc="Correct the context window, image support, reasoning and price Boathouse assumes for a model.">
+    <SettingRow setting="models.model-details" label="Model details" desc="Correct the context window, image support, reasoning and price Tabs assumes for a model.">
       <Button type="button" aria-label="Edit model details" aria-expanded={open} onClick={() => setOpen(!open)} size="sm">{open ? 'Hide' : 'Edit'}</Button>
       {open && (
         <div className="stack gap" style={{ marginTop: 'var(--s-3)' }}>

@@ -320,7 +320,7 @@ t('turn into project: a gitfile rewritten to point elsewhere, a git dir that is 
   const post = () => x.http(`/sessions/${id}/scratch/project`, 'POST', { path: d })
   const gf = fs.readFileSync(path.join(s.cwd, '.git'), 'utf8')
   fs.writeFileSync(path.join(s.cwd, '.git'), `gitdir: ${path.join(other, '.git')}\n`)
-  let r = await post(); assert.equal(r.status, 409); assert.match(r.j.error, /not the gitfile Boathouse made/)
+  let r = await post(); assert.equal(r.status, 409); assert.match(r.j.error, /not the gitfile Tabs made/)
   fs.rmSync(path.join(s.cwd, '.git')); fs.mkdirSync(path.join(s.cwd, '.git')) // a real folder where the gitfile was
   r = await post(); assert.equal(r.status, 409)
   fs.rmSync(path.join(s.cwd, '.git'), { recursive: true }); fs.writeFileSync(path.join(s.cwd, '.git'), gf)
@@ -407,7 +407,7 @@ t('turn into project across volumes: the copy path keeps the scratch folder unti
   fs.rmSync(empty, { recursive: true, force: true })
 })
 
-t('filters: a clean filter planted in the repository config runs in no Boathouse git call (checkpoints, status, commit routes) and sees no key', hold, async (x) => {
+t('filters: a clean filter planted in the repository config runs in no Tabs git call (checkpoints, status, commit routes) and sees no key', hold, async (x) => {
   const id = await x.start()
   const s = x.rec(id)
   const gd = gitDirOf(x.ctx, id)
@@ -433,7 +433,7 @@ t('filters: a clean filter planted in the repository config runs in no Boathouse
     // The status and diff of the owner's own work keep the repo's own filters (LFS, eol): a worker cannot plant one without a card (policy test), and when one does run it sees no credentials.
     fs.writeFileSync(path.join(s.cwd, 'a.txt'), 'hello3\n')
     await x.http(`/sessions/${id}/diff`)
-    if (fs.existsSync(mark)) assert.match(fs.readFileSync(mark, 'utf8'), /env=none/, 'a filter that runs inside Boathouse git must see no ANTHROPIC_API_KEY')
+    if (fs.existsSync(mark)) assert.match(fs.readFileSync(mark, 'utf8'), /env=none/, 'a filter that runs inside Tabs git must see no ANTHROPIC_API_KEY')
   } finally { if (oldKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = oldKey }
 })
 

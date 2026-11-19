@@ -173,7 +173,7 @@ test('session card: Approve only when the whole command is on the card; otherwis
 
 test('session card: a session-start ask has no command, so it keeps Approve however long its wording is; a command tool does not', () => {
   const ids = (d: CodeCardData) => cardModel(d).actions.map((a) => a.id)
-  const long = 'Boathouse asks you before each command, but cannot prove every path is gated. '.repeat(4) + '— Allow?'
+  const long = 'Tabs asks you before each command, but cannot prove every path is gated. '.repeat(4) + '— Allow?'
   assert.deepEqual(ids(waitCard({ toolName: 'mcp__cursor__start_session', detail: long })), ['approve', 'deny', 'open'])
   assert.deepEqual(ids(waitCard({ toolName: 'Bash', detail: long })), ['open', 'deny'])
   assert.deepEqual(ids(waitCard({ toolName: 'mcp__cursor__start_session_evil', detail: long })), ['open', 'deny'])

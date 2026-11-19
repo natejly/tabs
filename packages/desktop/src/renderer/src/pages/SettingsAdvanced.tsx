@@ -206,7 +206,7 @@ function KeyRow({ p, reload, dev }: { p: ProviderInfo; reload(): Promise<unknown
   }, 'Connection OK')
   const k = keyState(p, dev)
   const link = KEY_LINKS[p.id]
-  const origin = k.origin ?? (p.source === 'settings' ? 'Saved in Boathouse' : null)
+  const origin = k.origin ?? (p.source === 'settings' ? 'Saved in Tabs' : null)
   const meta = [k.line && <>Key ending in <span className="mono">{p.last4}</span></>, origin].filter(Boolean)
     .flatMap((x, i) => (i ? [' · ', x] : [x]))
   return (
@@ -365,7 +365,7 @@ export function ServerSection({ setting }: { setting?: string }) {
   const saveIt = () => run(async () => {
     await window.desktop.setRemoteServer(remote ? { url, token } : null)
     const warning = remote && /^http:\/\//i.test(url.trim()) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url.trim()) ? ' Warning: plain http to a non-local host is not encrypted.' : ''
-    return { kind: 'ok', text: 'Saved. Restart Boathouse to switch servers.' + warning }
+    return { kind: 'ok', text: 'Saved. Restart Tabs to switch servers.' + warning }
   })
   return (
     <>

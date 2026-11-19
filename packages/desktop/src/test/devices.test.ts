@@ -71,6 +71,7 @@ import { isServerCommand } from '../main/logic'
 test('isServerCommand', () => {
   assert.equal(isServerCommand('node --import tsx src/main.ts'), true)
   assert.equal(isServerCommand('/App/Boathouse Helper.app/Contents/MacOS/Boathouse Helper --type=utility --utility-sub-type=node.mojom.NodeService --service-sandbox-type=none'), true)
+  assert.equal(isServerCommand('/App/Tabs Helper.app/Contents/MacOS/Tabs Helper --type=utility --utility-sub-type=node.mojom.NodeService --service-sandbox-type=none'), true)
   assert.equal(isServerCommand('/Applications/Slack.app/Contents/Frameworks/Slack Helper.app/Contents/MacOS/Slack Helper --type=utility --utility-sub-type=node.mojom.NodeService'), false)
   assert.equal(isServerCommand('/usr/sbin/cfprefsd agent'), false)
   assert.equal(isServerCommand(''), false)

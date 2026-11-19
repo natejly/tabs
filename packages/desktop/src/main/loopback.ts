@@ -12,7 +12,7 @@ export async function startLoopback(ms = 300_000): Promise<{ redirectUri: string
     const err = u.searchParams.get('error')
     const code = u.searchParams.get('code')
     const state = u.searchParams.get('state')
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Boathouse</title><body style="font:16px system-ui;padding:3rem">You can close this tab and return to Boathouse.</body>')
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Tabs</title><body style="font:16px system-ui;padding:3rem">You can close this tab and return to Tabs.</body>')
     clearTimeout(timer)
     server.close()
     server.closeAllConnections()

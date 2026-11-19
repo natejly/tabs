@@ -35,7 +35,7 @@ if (!v.ok) { console.error(`Not signing: the folder is not a valid plugin.\n${v.
 
 const pem = fs.readFileSync(keyPath, 'utf8')
 const keyId = crypto.createHash('sha256').update(crypto.createPublicKey(pem).export({ type: 'spki', format: 'der' })).digest('base64url')
-if (!trust.keys.some((t) => t.id === keyId)) console.warn(`Warning: key ${keyId} is not pinned in Boathouse; installs will refuse this signature.`)
+if (!trust.keys.some((t) => t.id === keyId)) console.warn(`Warning: key ${keyId} is not pinned in Tabs; installs will refuse this signature.`)
 const sig = signFiles(v.files, pem, keyId)
 fs.writeFileSync(path.join(folder, SIGNATURE), JSON.stringify(sig, null, 2) + '\n')
 console.log(`Signed ${v.manifest.id}@${v.manifest.version} with key ${keyId}\nsha256 ${sig.sha256}\nWrote ${path.join(folder, SIGNATURE)}`)

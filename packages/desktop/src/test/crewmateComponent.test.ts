@@ -21,8 +21,8 @@ test('variant: outline draws the ring (two subpaths), solid one; photo hides the
 })
 
 test('BotCrewmate: main Bot is the lavender squircle; old Bots get a stable derived look; moods map', () => {
-  const main = renderToStaticMarkup(h(BotCrewmate, { agent: { id: 'x', name: 'Boathouse', isMain: true }, mood: 'sleeping' }))
-  assert.match(main, /fill="#8E8CF8"/); assert.match(main, /aria-label="Boathouse, sleepy"/)
+  const main = renderToStaticMarkup(h(BotCrewmate, { agent: { id: 'x', name: 'Tabby', isMain: true }, mood: 'sleeping' }))
+  assert.match(main, /fill="#8E8CF8"/); assert.match(main, /aria-label="Tabby, sleepy"/)
   const a = renderToStaticMarkup(h(BotCrewmate, { agent: { id: 'b-1', name: 'A' } })), b = renderToStaticMarkup(h(BotCrewmate, { agent: { id: 'b-1', name: 'A' } }))
   assert.equal(a, b)
 })

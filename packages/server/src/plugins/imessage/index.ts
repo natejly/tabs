@@ -21,7 +21,7 @@ const GUIDE = `Messages (the owner's texts on their Mac):
 - messages_send needs the owner's approval (unless they allowed that person without asking, and you have read nothing untrusted this turn) and is then held for 90 s so they can cancel. Tell them it is held. One person only, never a group.
 - If a name is unclear you get the candidates and nothing is sent: ask which one. You cannot change the Allowed recipients list.`
 
-export const NEED_FDA = 'Give Boathouse Full Disk Access in System Settings to use Messages.'
+export const NEED_FDA = 'Give Tabs Full Disk Access in System Settings to use Messages.'
 const TTL_MS = 30_000
 
 export interface Permissions { available: boolean; hint?: string; status?: ImsgStatus }

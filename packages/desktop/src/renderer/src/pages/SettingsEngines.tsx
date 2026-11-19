@@ -32,7 +32,7 @@ export function EnginesPage() {
           {visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
           <section className="stack gap" aria-label="Get more plugins" data-setting="apps.catalog">
             <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><Button onClick={() => setDialog(true)}>Install from URL or file…</Button></div>
-            <SettingRow setting="apps.unsigned" label="Allow unsigned plugins" desc="Plugins not signed by Boathouse can add skills and MCP servers. Only turn this on for plugins you trust.">
+            <SettingRow setting="apps.unsigned" label="Allow unsigned plugins" desc="Plugins not signed by Tabs can add skills and MCP servers. Only turn this on for plugins you trust.">
               <Switch checked={settings.allowUnsignedPlugins === true} label="Allow unsigned plugins" onChange={(v) => void patchSettings({ allowUnsignedPlugins: v }).catch(onError)} />
             </SettingRow>
             <Catalog installed={rows} onStage={setReview} onError={onError} />

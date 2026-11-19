@@ -74,7 +74,7 @@ const core: PluginManifest = {
     widgetRoutes(app, ctx)
     libraryRoutes(app, ctx)
     skillRoutes(app, ctx)
-    app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Boathouse guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
+    app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Tabs guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
   },
   widgets: { ...coreWidgets, ...noticeWidgets }, // not coreWidgets alone: a typed reply closes those, a notice stays until the owner acts
   onSteer: skipCards,

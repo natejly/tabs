@@ -26,5 +26,5 @@ test('Settings > Context shows the system prompt per block (Dev mode)', async ({
   await page.screenshot({ path: testInfo.outputPath(`sysprompt-${theme}-2.png`) })
 
   await first.getByRole('radio', { name: 'Raw', exact: true }).click()
-  await expect(first.locator('pre')).toContainText('You are a Bot inside "Boathouse", a personal agent app.')
+  await expect(first.locator('pre')).toContainText('You are a Bot inside "Tabs", a personal agent app.')
 })

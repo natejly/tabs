@@ -47,7 +47,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
         try { await api.updateSecret(secret.id, body) } catch (e) {
           // Loosening a Touch ID secret needs a fresh proof: prompt, then retry once with it.
           if (!(e instanceof ApiError && e.status === 403 && /Touch ID/.test(e.message)) || !window.desktop.touchid) throw e
-          await api.updateSecret(secret.id, { ...body, ...(await window.desktop.touchid.authorize(secret.id, `Boathouse: lower the protection on ${secret.name}`)) })
+          await api.updateSecret(secret.id, { ...body, ...(await window.desktop.touchid.authorize(secret.id, `Tabs: lower the protection on ${secret.name}`)) })
         }
       }
       onSaved()
@@ -77,7 +77,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
           <Field label="1Password reference">
             {(id) => <input id={id} className="input mono" value={ref} placeholder="op://Private/GitHub/password" autoComplete="off" spellCheck={false} onChange={(e) => setRef(e.target.value.trim())} />}
           </Field>
-          <p className="hint">{opOk === false ? 'The 1Password CLI (op) is not installed or not signed in. Install it and turn on its desktop app integration.' : 'Read with the op command each time it is used. Boathouse never stores the value.'}</p>
+          <p className="hint">{opOk === false ? 'The 1Password CLI (op) is not installed or not signed in. Install it and turn on its desktop app integration.' : 'Read with the op command each time it is used. Tabs never stores the value.'}</p>
         </>
       ) : defs && replace ? (
         <fieldset className="stack">
@@ -132,7 +132,7 @@ function Row({ s, canReveal, onEdit, onDeleted, onError }: { s: SecretRow; canRe
     try { await api.deleteSecret(s.id); onDeleted() } catch (e) { onError(e) }
   }
   const reveal = async () => {
-    try { cancel.current = showFor(setValue, await window.desktop.touchid!.reveal(s.id, `Boathouse: show ${s.name}`)) } catch (e) { onError(e) }
+    try { cancel.current = showFor(setValue, await window.desktop.touchid!.reveal(s.id, `Tabs: show ${s.name}`)) } catch (e) { onError(e) }
   }
   return (
     <li className="vault-row">

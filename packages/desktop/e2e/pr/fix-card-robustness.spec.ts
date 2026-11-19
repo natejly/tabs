@@ -45,7 +45,7 @@ test('a throwing entry and an unknown kind leave the chat and composer working',
   await expect(page.getByText('after the bad ones')).toBeVisible()
   await expect(page.getByText('This item could not be shown.')).toHaveCount(1)
   await expect(page.getByText('items.map is not a function')).toHaveCount(0) // the error text is Dev mode only
-  await expect(page.getByText('This item needs a newer version of Boathouse.')).toHaveCount(0) // plain mode's whitelist hides unknown kinds
+  await expect(page.getByText('This item needs a newer version of Tabs.')).toHaveCount(0) // plain mode's whitelist hides unknown kinds
   await expect(page.getByText('Something went wrong')).toHaveCount(0)
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('still typing')
@@ -58,7 +58,7 @@ test('a throwing entry and an unknown kind leave the chat and composer working',
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828): act only once the Throwaway composer is there
-  await expect(page.getByText('This item needs a newer version of Boathouse.')).toHaveCount(1)
+  await expect(page.getByText('This item needs a newer version of Tabs.')).toHaveCount(1)
   await expect(page.getByText(/This item could not be shown\. .*items\.map/)).toHaveCount(1)
 })
 
