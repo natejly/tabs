@@ -29,8 +29,8 @@ export const WHOLE = [
 ]
 
 /** Known secret values and secret shapes hidden. Leaves paths and ids alone (transcript use). */
-/** `scheme://user:pass@host` of any scheme (https, postgres, amqp, redis, ...). Every quantifier is bounded. */
-export const URL_CREDS = /\b([a-z][a-z0-9+.-]{0,19}:\/\/)[^\s/:@'"`]{1,100}:[^\s/@'"`]{1,200}@/gi
+/** `scheme://user:pass@host` of any scheme (https, postgres, redis, mongodb+srv, jdbc:mysql, ...). Same shape as the https-only rule it replaced (unbounded user and password, so a long username or a JWT password is covered); the scheme is bounded, so a hostile line costs little. Mirrored in clients/browser-extension/redact.js and ios BoathouseKit Redact.swift (redact.fixtures.json holds the shared cases). */
+export const URL_CREDS = /\b([a-z][a-z0-9+.-]{0,19}:\/\/)[^\s/:@]+:[^\s/@]+@/gi
 export function redactSecrets(text: string): string {
   let out = text
   for (const v of KNOWN) out = out.split(v).join(HIDDEN)

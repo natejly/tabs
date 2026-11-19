@@ -20,21 +20,27 @@ const scrub = (ctx: Ctx, t: string): string => redactSecrets(ctx.vault?.scrubAll
 /** File text for the scan. UTF-16 with a byte-order mark is decoded first: its NUL-spread letters would hide every pattern from a utf8 read. */
 function text(b: Buffer): string {
   if (b[0] === 0xff && b[1] === 0xfe) return b.subarray(2).toString('utf16le')
-  if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(2)).swap16().toString('utf16le')
+  if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(2, 2 + ((b.length - 2) & ~1))).swap16().toString('utf16le') // swap16 needs whole code units
   return b.toString('utf8')
 }
 
-/** The committed diff of the branch (`git diff <base>..HEAD`): files whose added lines look like secrets, or whose names do. Catches what was committed before this finish (by the worker's own commit, the owner's, or a hook). */
-function unsafeCommitted(ctx: Ctx, patch: string): string | undefined {
-  const bad: string[] = []
-  for (const part of patch.split(/^(?=diff --git )/m)) {
-    const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(part)
-    if (!m) continue
-    const added = part.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1)).join('\n')
-    if (isSecretPath(m[2]!) || scrub(ctx, added) !== added) bad.push(m[2]!)
-  }
-  return bad.length ? `${bad.length} file${bad.length === 1 ? ' in' : 's in'} the branch's commits look${bad.length === 1 ? 's' : ''} like secrets or contain a key, token or password: ${bad.slice(0, 20).join(', ')}` : undefined
+/** The committed diff of the branch (`git diff <base>..HEAD`, shapes pinned in routes.git.ts): files whose names look secret or whose ADDED lines (of every section, parsed or not) look like secrets. Fails closed: anything it cannot account for is a stop. */
+function unsafeCommitted(ctx: Ctx, patch: string, names: string[]): string | undefined {
+  const sections = patch.split(/^(?=diff --git )/m)
+  if (sections[0] !== undefined && !sections[0].startsWith('diff --git ') && sections[0].trim()) return 'the diff had text that is not part of any file, so it could not be checked'
+  const parts = sections.filter((x) => x.startsWith('diff --git '))
+  if (parts.length !== names.length) return `the diff shows ${parts.length} files but git lists ${names.length}, so it could not be checked`
+  const bad = new Set(names.filter((n) => isSecretPath(n)))
+  parts.forEach((part, i) => {
+    const lines = part.split('\n')
+    const h = lines.findIndex((l) => l.startsWith('@@'))
+    const added = h < 0 ? '' : lines.slice(h).filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n') // after the first hunk header every `+` line is content, even `+++ x`
+    if (scrub(ctx, added) !== added) bad.add(names[i]!)
+  })
+  const list = [...bad]
+  return list.length ? `${list.length} file${list.length === 1 ? ' in' : 's in'} the branch's commits look${list.length === 1 ? 's' : ''} like secrets or contain a key, token or password: ${list.slice(0, 20).join(', ')}` : undefined
 }
+const BASE = /^(?:[0-9a-f]{40}|origin\/[\w][\w./-]{0,150})$/
 
 /** Why these changes cannot be committed automatically, or undefined: a secret-looking name or content, a nested repo, a link, or a file over the cap. Reads the working files, never follows a link. */
 function unsafe(ctx: Ctx, cwd: string, files: CodeGitView['changed']): string | undefined {
@@ -104,12 +110,15 @@ async function steps(ctx: Ctx, id: string, o: { approved: boolean; botId: string
     if (view.can.push) return `${done.join(' ')} ${view.can.push.startsWith('Nothing to push') ? 'Nothing to commit or push.' : `Nothing was pushed: ${view.can.push}`}`.trim()
     if (busyNow(cur(ctx, id)!)) return stop('the session started working again. Nothing more was done')
     const from = cur(ctx, id)!.ship?.baseSha ?? cur(ctx, id)!.result?.baseSha ?? cur(ctx, id)!.ship?.base
-    if (from) {
-      const patch = await og(s.cwd, ['diff', '--no-ext-diff', '--no-textconv', `${from}..HEAD`], { maxBuffer: 32 * 1024 * 1024 }).catch(() => undefined)
-      if (patch === undefined) return stop('the branch\'s commits could not be read to check them for secrets. Nothing was pushed')
-      const bad = unsafeCommitted(ctx, patch)
-      if (bad) return stop(`${bad}. Nothing was pushed. The owner can review the commits and push from the Git tab.`)
-    }
+    if (!from || !BASE.test(from)) return stop(`the branch's base ${from ? 'is not a plain commit or origin branch' : 'is not recorded'}, so its commits could not be checked for secrets. Nothing was pushed. The owner can review and push from the Git tab`)
+    const range = `${from}..HEAD`
+    const [patch, nameZ] = await Promise.all([
+      og(s.cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', range, '--'], { maxBuffer: 32 * 1024 * 1024 }).catch(() => undefined),
+      og(s.cwd, ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', range, '--']).catch(() => undefined),
+    ])
+    if (patch === undefined || nameZ === undefined) return stop('the branch\'s commits could not be read to check them for secrets. Nothing was pushed')
+    const bad = unsafeCommitted(ctx, patch, nameZ.split('\0').filter(Boolean))
+    if (bad) return stop(`${bad}. Nothing was pushed. The owner can review the commits and push from the Git tab.`)
     done.push(await doPush(ctx, cur(ctx, id)!, view, ship, 'Boathouse'))
     audit('push', view.branch)
     ;({ view, ship } = await gitView(ctx, cur(ctx, id)!)); view = noHooks(view)
