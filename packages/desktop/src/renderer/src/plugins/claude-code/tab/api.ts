@@ -1,4 +1,4 @@
-import type { EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEvent, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras } from '@boathouse/protocol'
+import type { EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 
 const B = '/api/claude-code/sessions'
@@ -8,6 +8,12 @@ export const tabApi = {
   events: (id: string, after: number) => req<CodeEvent[]>('GET', `${B}/${encodeURIComponent(id)}/events?after=${after}&limit=500`),
   /** The waiting session's approval as the gate holds it (full detail with its truncation marker). null once it is answered or when nothing waits. */
   approval: (id: string) => req<Extract<EntryBody, { kind: 'approval' }> | null>('GET', `${B}/${encodeURIComponent(id)}/approval`),
+  /** Owner only. Engines that are installed, on and signed in, with their own models. */
+  engines: () => req<CodeEnginesRes>('GET', '/api/claude-code/engines'),
+  /** End this session and start a new one in the same worktree on another engine. */
+  continueOn: (id: string, engine: CodeEngineId, model?: string, prompt?: string, profile?: string) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/continue`, { engine, ...(model ? { model } : {}), ...(profile && profile !== 'default' ? { profile } : {}), ...(prompt ? { prompt } : {}) }),
+  /** A new worktree from the session's HEAD, or from the end of checkpoint `turn`. The original keeps running. */
+  fork: (id: string, turn?: number) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/fork`, turn ? { turn } : {}),
   addBot: (id: string, botId: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/bots`, { botId }),
   removeBot: (id: string, botId: string) => req<CodeBotsRes>('DELETE', `${B}/${encodeURIComponent(id)}/bots/${encodeURIComponent(botId)}`),
   /** Owner-only answers. A Claude plan settles the waiting ask; any other plan sends a message to the session. */
