@@ -315,6 +315,23 @@ export function applyMove(cwd: string, sid: string, kind: 'undo' | 'redo', n: nu
   })
 }
 
+/** A session continued on another engine keeps its turn history: every checkpoint ref of `from` is copied under `to` (same commits), so numbering and Undo carry on. Returns how many. */
+export async function copyRefs(cwd: string, from: string, to: string): Promise<number> {
+  if (!SID.test(to)) return 0
+  let n = 0
+  for (const r of await refs(cwd, from)) { try { await git(cwd, ['update-ref', `${PREFIX(to)}${r.leaf}`, r.sha]); n++ } catch { /* one odd ref must not stop the rest */ } }
+  return n
+}
+
+/** A fork from a turn: `cwd` is a clean worktree at commit `head`; every path where checkpoint `ckpt` differs from it is written or removed, so it holds the files as that turn ended (uncommitted work included). Nested repos are left alone. */
+export async function restoreTree(cwd: string, head: string, ckpt: string): Promise<{ restored: number; removed: number }> {
+  const moves = (await raw(cwd, head, ckpt)).filter((m) => ![m.oldMode, m.newMode].includes('160000'))
+  const restore = moves.filter((m) => sha(m.newSha) !== undefined).map((m) => m.path)
+  const remove = moves.filter((m) => sha(m.newSha) === undefined).map((m) => m.path)
+  await place(cwd, ckpt, restore, remove)
+  return { restored: restore.length, removed: remove.length }
+}
+
 /** Delete every checkpoint ref of a session. Never throws. */
 export async function prune(cwd: string, sid: string): Promise<void> {
   try { await dropRefs(cwd, sid, (await refs(cwd, sid)).map((r) => r.leaf)) } catch (e) { log.error('claude-code', '[claude-code] checkpoint prune failed', { extra: errMsg(e) }) }

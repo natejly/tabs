@@ -1,8 +1,10 @@
 import os from 'node:os'
 import path from 'node:path'
 import type { CodeEngineId, CodeEvent, CodeForge } from '@boathouse/protocol'
+import { OWNER_RECENT_MIN } from '@boathouse/protocol'
 import { z } from 'zod'
 import { CODE_CONTROL_ACTIONS, CODE_ENGINE_LABELS, controlOf, type CodeStatusWait } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -10,7 +12,8 @@ import { guardQuickFile } from './quickfile.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
 import { assertAttended } from './attended.js'
-import { pickSession, readIntent } from './intent.js'
+import { pickSession, readIntent, switchPhrase } from './intent.js'
+import { continueOn, fork, ownerSentRecently, type By } from './handoff.js'
 import { contractFor } from './ship.js'
 import { git } from './git.js'
 import { forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
@@ -128,6 +131,54 @@ async function waitFor(i: Record<string, unknown>, c: ToolCtx, w: CodeStatusWait
   return [why, ...rows.map((s) => `${s.phase ?? s.state}: ${row(s)}`)].join('\n')
 }
 
+/** `code start from=...`: the engine and model of the new session, read through intent.ts like a plain start. Natural words ("continue this on codex") in the prompt fill an engine the Bot left out. */
+const fromIntent = (c: Pick<ToolCtx, 'ctx' | 't'>, i: Record<string, unknown>) => {
+  let dflt: CodeEngineId = 'claude-code'
+  try { dflt = pickEngine(c.ctx, c.t.agent.id) } catch { /* the engine is checked below, by name */ }
+  const said = !opt(i.engine) ? switchPhrase(String(i.prompt ?? '')) : undefined
+  const it = readIntent({ engine: opt(i.engine) ?? said?.engine, model: opt(i.model) ?? said?.model, effort: opt(i.effort) }, dflt)
+  return { it, engine: it.engine ?? dflt }
+}
+const forkOf = (i: Record<string, unknown>): boolean => {
+  const w = opt(i.worktree)
+  if (w && w !== 'new' && w !== 'same') throw new Error("Not started: with from, worktree is 'new' (a fork in a new worktree) or left out (the same worktree).")
+  return w === 'new'
+}
+const minutesAgo = `${OWNER_RECENT_MIN} minutes`
+/** The card for a Bot moving a session onto another engine: raised when the owner wrote to it lately (same class as taking a session over), or when the new engine's agent decides what it asks. Refused here, before a card, when it cannot work. */
+async function prepareFrom(i: Record<string, unknown>, c: ToolCtx, clean: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const src = which(c, i.from)
+  const isFork = forkOf(i)
+  if (!isFork) notDriving(c, src)
+  const { it, engine } = fromIntent(c, i)
+  const e = engineFor({ engine })
+  if (engine !== 'claude-code') { try { if (!e) throw new HttpError(409, `${CODE_ENGINE_LABELS[engine]} is not available`); e.admit(c.ctx) } catch (x) { throw new Error(`Not started: ${errMsg(x)}`) } }
+  const { engine: _e, model: _m, effort: _f, ...rest } = clean
+  const recent = !isFork && ownerSentRecently(c.ctx, src.id)
+  return { ...rest, from: src.id, engine, ...(it.model ? { model: it.model } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}), about: `"${src.title}" in ${src.repoId}`, ...(recent ? { ...TAKEOVER, _holder: `the owner, who wrote to it in the last ${minutesAgo}` } : {}), ...(e?.enforcesAsk === false ? AGENT_DECIDES : {}) }
+}
+function fromSummary(i: Record<string, unknown>, x?: { ctx: Ctx }): string {
+  const label = CODE_ENGINE_LABELS[(i.engine as CodeEngineId) ?? 'claude-code'] ?? 'another engine'
+  const fork = i.worktree === 'new'
+  const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined
+  return `${fork ? 'Fork' : 'Continue'} coding session ${String(i.about ?? i.from)} on ${named ? `${named.name} (runs: ${named.runs})` : label}${fork ? ' in a new worktree; the original keeps running' : ': it ends and the new one takes over the same worktree and branch'}.${i._takeover === true ? ` ${String(i._holder)} was talking to it.` : ''}${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? label)}` : ''}`
+}
+async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> {
+  const src = which(c, i.from)
+  const isFork = forkOf(i)
+  if (!isFork) notDriving(c, src)
+  const { it, engine } = fromIntent(c, i)
+  const mark = engineFor({ engine })?.enforcesAsk === false
+  if (mark && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[engine])} Starting it needs the owner's approval card. Ask again to raise it.`
+  if (!isFork && ownerSentRecently(c.ctx, src.id) && c.authorizedBy !== 'approval') return `Not moved: the owner wrote to "${src.title}" in the last ${minutesAgo}, and switching it needs their approval card. Ask again to raise it.`
+  const by: By = { source: c.source, origin: 'agent', ...(c.turn.tainted ? { tainted: true, taintSources: [...c.turn.sources] } : {}), parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } }
+  const seed = { engine, ...(opt(i.model) ?? it.model ? { model: opt(i.model) ?? it.model } : {}), ...(opt(i.prompt) ? { prompt: opt(i.prompt) } : {}) }
+  try {
+    const s = isFork ? await fork(c.ctx, src.id, seed, by) : await continueOn(c.ctx, src.id, seed, by)
+    return `${isFork ? 'Forked' : 'Continued'} "${src.title}" as session ${s.id} on ${CODE_ENGINE_LABELS[engine]} in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${isFork ? 'The original keeps running. ' : 'The old session ended; its worktree and branch were kept. '}${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll.`
+  } catch (e) { return `Not ${isFork ? 'forked' : 'moved'}: ${errMsg(e)}` }
+}
+
 export const codeTools: ToolDef[] = [
   {
     name: 'code',
@@ -136,7 +187,7 @@ export const codeTools: ToolDef[] = [
     taintGate: (i) => i.action !== 'stop' && i.action !== 'take' && i.action !== 'give', // stopping and moving control carry nothing out
     destructive: (i) => i._takeover === true || i._agentDecides === true, // a start on an engine that does not enforce asking is the same class: one card in every mode.   taking a session the owner drives: always one card, never waived by Skip, Act on its own or a tainted turn (same class as take_owner_tab)
     surface: (i) => (i.action === 'stop' || i.action === 'give' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
-    description: "Coding sessions on the owner's Mac, run and steered by language. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay), take and give (control: the owner may take any session over in its tab, and while they drive it message, finish and stop from you are refused; you give a session to the owner, and take it back only when they ask, which needs their one approval). repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
+    description: "Coding sessions on the owner's Mac, run and steered by language. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay), start with from (continue an existing session on another engine in the same worktree, or fork it with worktree 'new'), take and give (control: the owner may take any session over in its tab, and while they drive it message, finish and stop from you are refused; you give a session to the owner, and take it back only when they ask, which needs their one approval). repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
     properties: {
       action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop | take | give' },
       prompt: S('start: the brief. message: what to tell the session'),
@@ -147,6 +198,7 @@ export const codeTools: ToolDef[] = [
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
       worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
+      from: S("start: move or copy an existing session onto the engine/model above ('continue this on codex'): the new session is seeded with that session's goal, transcript summary, files, diff stat, todos and last plan. Default: same worktree, the old one ends. With worktree 'new': a fork into a new worktree, the old one keeps running. prompt is then optional."),
       session: S('message, finish, stop, take, give: the session id, or words from its title, repo or engine (omit for the one running session)'),
     },
     required: ['action'],
@@ -166,6 +218,7 @@ export const codeTools: ToolDef[] = [
         if (act === 'take' && drives(s, c.t.agent.id)) throw new Error(`You already drive "${s.title}"; there is nothing to take.`) // thrown here, so no card (skipApproval is for built-ins only)
         return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}`, ...(act === 'take' && !drives(s, c.t.agent.id) ? { ...TAKEOVER, _holder: controlOf(s).holder === 'owner' ? 'the owner' : (c.ctx.agents.get(controlOf(s).botId ?? '')?.name ?? 'another Bot') } : {}) }
       }
+      if (opt(i.from)) return prepareFrom(i, c, clean)
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
       const r0 = await resolveRepo(c.ctx, c.t.agent.id, opt(q.repo))
@@ -192,6 +245,7 @@ export const codeTools: ToolDef[] = [
     },
     summary: (i, x) => {
       const act = actionOf(i)
+      if (act === 'start' && opt(i.from)) return fromSummary(i, x)
       if (act === 'stop') return `Stop coding session ${String(i.session ?? '')}`.trim()
       if (act === 'take') return `Take over coding session ${String(i.about ?? i.session)} from ${String(i._holder ?? 'its holder')}, who is driving it`
       if (act === 'give') return `Give coding session ${String(i.about ?? i.session)} to the owner`
@@ -232,6 +286,7 @@ export const codeTools: ToolDef[] = [
         const out = await deliver(c, s, shipText(s))
         return `${out} ${s.ship?.mode === 'pr' ? 'It will push its task branch and open the pull request; the owner approves any push the start did not already cover.' : `Nothing will be pushed: ${s.ship?.why ?? 'pushing is not possible here'}.`} Do not claim a push or pull request until code_status says so.`
       }
+      if (opt(i.from)) return runFrom(i, c)
       const resume = opt(i.resume)
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const prompt = str(i.prompt, 'prompt')

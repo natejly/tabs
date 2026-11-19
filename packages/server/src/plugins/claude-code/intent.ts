@@ -102,3 +102,15 @@ export function pickSession(ctx: Ctx, agentId: string, words: string | undefined
   return last ? { s: last } : { ask: 'There are no coding sessions yet.' }
 }
 const engineLabel = (s: Rec): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
+
+/** "continue this on codex", "switch it to cursor with gpt-5.5", "carry on in claude opus": the engine and model words of a switch, for readIntent. undefined when the words are not a switch to a known engine. */
+export function switchPhrase(text: string): { engine: string; model?: string } | undefined {
+  const w = text.toLowerCase().replace(/\s+/g, ' ').trim() // not norm(): a model id keeps its dots and dashes
+  const m = /\b(?:continue|carry on|pick (?:this|it) up|switch|move|hand ?off|hand over|go|run)\b(?: (?:this|it|that|the session|the work|over|again))* (?:on|to|in|onto|with|using) (.+)$/.exec(w)
+  if (!m) return undefined
+  const [eng, ...tail] = m[1]!.split(/ (?:with|using|and use|model) /)
+  const engine = eng!.trim()
+  if (!readIntent({ engine }, 'claude-code').engine) return undefined
+  const model = tail.join(' ').trim()
+  return { engine, ...(model ? { model } : {}) }
+}
