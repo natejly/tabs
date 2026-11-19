@@ -106,9 +106,6 @@ export const editedFiles = (rows: Row[]): string[] => [...new Set(rows.flatMap((
 /** Queue count after new events: one queued message is consumed per finished turn; nothing stays queued once the run is not live. */
 export const queueAfter = (queued: number, ev: { turnsEnded: number; live: boolean }): number => (ev.live ? Math.max(0, queued - ev.turnsEnded) : 0)
 
-/** The gate prints this where it cut a long command (util.ts `cap`): head, marker, tail. */
-export const CUT = /\.\.\.\[\d+ chars truncated\]\.\.\./
-
 /** The gate's own approval entry, as the tab's card shows it: the command or change is the card's inline preview (above the Details that hold the worker-written intent), bidi marks are visible. Nothing here comes from the shorter wait record. */
 export function approvalView(a: Approval): Approval {
   const detail = visible(a.detail ?? '').trim()
