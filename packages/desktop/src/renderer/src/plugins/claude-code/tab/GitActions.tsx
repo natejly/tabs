@@ -60,7 +60,7 @@ function CommitDialog({ id, v, onClose, onDone }: { id: string; v: GitView; onCl
   return (
     <Dialog title="Commit changes" size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!msg.trim() || !paths.length || changed || (v.working && !okWorking)} onClick={() => void go()}>Commit {paths.length} file{paths.length === 1 ? '' : 's'}</Button></>}>
       <div className="gx-body">
-        <p className="gx-lead">Commit the ticked files on <strong>{v.branch}</strong>. Nothing else is staged.{v.hooks ? ' Git hooks will run (a repo setting).' : ''}</p>
+        <p className="gx-lead">Commit the ticked files on <strong>{v.branch}</strong>. Nothing else is staged.{v.hooks ? ' Repo hooks will run, including any the agent wrote (a repo setting).' : ''}</p>
         {secrets.length > 0 && <p className="gx-warn" role="alert">{secrets.length} file{secrets.length === 1 ? ' looks' : 's look'} like secrets or credentials ({secrets.slice(0, 3).map((f) => f.path.split('/').pop()).join(', ')}{secrets.length > 3 ? ', …' : ''}). {secrets.length === 1 ? 'It is' : 'They are'} unticked: tick only if you mean to commit {secrets.length === 1 ? 'it' : 'them'}.</p>}
         {v.working && <div className="gx-warn" role="alert"><p>The session is still working, so a file may be half-written.</p><Checkbox checked={okWorking} onChange={setOkWorking} label="Commit anyway" /></div>}
         {changed && <p className="gx-warn" role="alert">The files changed since this opened. Close it and open it again.</p>}
@@ -145,7 +145,7 @@ export function GitActions({ session }: TabCtx) {
   const sync = v.upstream ? (v.ahead || v.behind ? `${v.ahead ? `↑${v.ahead}` : ''}${v.ahead && v.behind ? ' ' : ''}${v.behind ? `↓${v.behind}` : ''}` : '') : v.ahead ? 'not pushed' : ''
   const syncTip = v.upstream ? `${v.ahead} ahead, ${v.behind} behind origin/${v.branch}` : `${v.branch} is not on origin yet (${v.ahead} commit${v.ahead === 1 ? '' : 's'} ahead of ${v.base})`
   const disabled = primary !== 'view' && (!!primaryWhy || !!run)
-  const tipFor = disabled && primaryWhy ? primaryWhy : primary === 'push' ? `Push ${v.branch} to origin${v.hooks ? ' (git hooks will run)' : ''}` : primary === 'commit' ? `Commit changes on ${v.branch}` : primary === 'pr' ? `Open a ${v.forge.noun} for ${v.branch} into ${v.base}` : v.pr ? `${v.forge.noun} #${v.pr.number} on ${v.forge.label}` : undefined
+  const tipFor = disabled && primaryWhy ? primaryWhy : primary === 'push' ? `Push ${v.branch} to origin${v.hooks ? ' (repo hooks will run, including any the agent wrote)' : ''}` : primary === 'commit' ? `Commit changes on ${v.branch}` : primary === 'pr' ? `Open a ${v.forge.noun} for ${v.branch} into ${v.base}` : v.pr ? `${v.forge.noun} #${v.pr.number} on ${v.forge.label}` : undefined
   const main = <Button size="sm" variant="secondary" icon={ICON[primary]} disabled={disabled} className="gx-main" onClick={() => (primary === 'view' ? view() : press(primary))}>{label}</Button>
   return (
     <span className={`gx${run ? ' running' : ''}`} role="group" aria-label="Git actions" data-testid="git-actions" data-next={v.next ?? 'none'}>

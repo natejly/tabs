@@ -21,7 +21,7 @@ export interface CodeEngine {
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
   enforcesAsk: boolean
   /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
-  status?(ctx: Ctx): Promise<{ ready: boolean; models: { id: string; label: string }[] }>
+  status?(ctx: Ctx): Promise<EngineStatus>
   /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */
   admit(ctx: Ctx): void
   /** `options.canUseTool` is the approval gate and must be asked before any tool runs. */
@@ -57,3 +57,7 @@ export function pickEngine(ctx: Ctx, agentId: string): CodeEngineId {
   e.admit(ctx)
   return id
 }
+
+/** Readiness as the New tab and the Continue menu need it: installed, turned on and signed in, with the engine's own models and, when not ready, a plain sentence for the owner. */
+export interface EngineStatus { ready: boolean; hint?: string; models: { id: string; label: string; isDefault?: boolean }[] }
+export const registeredEngine = (id: CodeEngineId): CodeEngine | undefined => engines.get(id)

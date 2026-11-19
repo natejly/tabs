@@ -2,7 +2,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CodeEngineId, CodeEvent, CodeForge, EngineProfile } from '@boathouse/protocol'
 import { z } from 'zod'
-import { CODE_ENGINE_LABELS, SCRATCH_REPO, SCRATCH_WHY, type CodeStatusWait } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, SCRATCH_REPO, SCRATCH_WHY, decidesSentence, type CodeStatusWait } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
@@ -88,7 +88,6 @@ const PUSH = { _push: true, _sensitive: 'send' } as const
 const JOIN = { _join: true, _sensitive: 'takeover' } as const
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
 const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
-const decidesSentence = (who: string): string => `${who} decides what it asks before running commands or editing; Boathouse can't stop them beforehand.`
 const ACTIONS = ['start', 'message', 'finish', 'stop', 'join', 'import'] as const
 type Action = (typeof ACTIONS)[number]
 const actionOf = (i: Record<string, unknown>): Action => {
@@ -253,7 +252,7 @@ export const codeTools: ToolDef[] = [
         const s = which(c, i.session)
         if (s.continuedOn) throw new Error(continuedText(s)) // before any card: it cannot be sent to
         if (act === 'message') str(i.prompt, 'prompt')
-        return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}`, ...(act === 'finish' && ownerActive(liveRec(c.ctx, s.id) ?? s) ? OWNER_ACTIVE : {}), ...(act === 'finish' && !shipsItself(s) && s.ship?.mode === 'pr' && !s.ship.authorised ? PUSH : {}) } // finishing over an owner who is typing needs the same card as stopping
+        return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}`, ...(act === 'finish' && ownerActive(liveRec(c.ctx, s.id) ?? s) ? OWNER_ACTIVE : {}), ...(act === 'finish' && !shipsItself(s) && s.ship?.mode === 'pr' && (!s.ship.authorised || s.tainted) ? PUSH : {}) } // finishing over an owner who is typing needs the same card as stopping
       }
       if (act === 'import') return clean
       if (act === 'join') {
@@ -299,7 +298,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'start' && opt(i.from)) return fromSummary(i, x)
       if (act === 'import') return `Offer earlier coding sessions${i.repo ? ` in ${String(i.repo)}` : ''}`
       if (act === 'join') return `Let ${String(i._who ?? 'this Bot')} take part in coding session ${String(i.about ?? i.session)}: message, steer, finish and stop it alongside you. It keeps running under ${String(i._home ?? 'its home Bot')}'s approval modes, not ${String(i._who ?? 'this Bot')}'s`
-      if (act === 'finish' && i._push === true) return `Finish coding session ${String(i.about ?? i.session)}: Boathouse commits all its changes (never secret-looking files), pushes its task branch to origin and opens the pull request. The worker cannot push itself and the start did not cover the push`
+      if (act === 'finish' && i._push === true) return `Finish coding session ${String(i.about ?? i.session)}: Boathouse commits all its changes (never secret-looking files), pushes its task branch to origin and opens the pull request. The worker cannot push itself and the start did not cover the push (or the session read untrusted content).${i._ownerActive === true ? ' The owner is also typing in it (input in the last 10 minutes).' : ''}`
       if (act === 'finish' && i._ownerActive === true) return `Finish coding session ${String(i.about ?? i.session)} while the owner is typing in it (input in the last 10 minutes): commit, push its task branch and open the pull request when allowed`
       if (act === 'stop') return i._ownerActive === true ? `Stop coding session ${String(i.about ?? i.session)}, which you sent a message in the last 10 minutes` : `Stop coding session ${String(i.session ?? '')}`.trim()
       if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}${Array.isArray(i.attachments) && i.attachments.length ? ` with ${i.attachments.length} file${i.attachments.length === 1 ? '' : 's'}` : ''}`
