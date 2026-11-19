@@ -107,9 +107,10 @@ export function allowedTranscript(file: unknown): { engine: NativeEngine; id: st
 async function scan(file: string, maxBytes: number, on: (line: string) => boolean | void, start = 0): Promise<{ truncated: boolean; bytes: number }> {
   const ok = allowedTranscript(file)
   if (!ok) throw new Error('Not a transcript file')
-  // O_NOFOLLOW_ANY (macOS) refuses a link anywhere in the path, not only at the end; an OS that does not know the flag says EINVAL and the plain one is used.
-  const base = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
-  const fh = await (process.platform === 'darwin' ? fs.promises.open(ok.file, base | 0x20000000).catch((e: NodeJS.ErrnoException) => (e.code === 'EINVAL' ? fs.promises.open(ok.file, base) : Promise.reject(e))) : fs.promises.open(ok.file, base))
+  // macOS: O_NOFOLLOW_ANY alone refuses a link anywhere in the path (combined with O_NOFOLLOW the kernel stops enforcing it for the middle components, the same finding as worktreefiles.ts).
+  // Elsewhere, and where the flag is unknown (EINVAL), O_NOFOLLOW refuses a link at the end; the dev/ino check below covers the rest.
+  const plain = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
+  const fh = await (process.platform === 'darwin' ? fs.promises.open(ok.file, fs.constants.O_RDONLY | 0x20000000).catch((e: NodeJS.ErrnoException) => (e.code === 'EINVAL' ? fs.promises.open(ok.file, plain) : Promise.reject(e))) : fs.promises.open(ok.file, plain))
   try {
     const st = await fh.stat()
     if (!st.isFile() || st.dev !== ok.dev || st.ino !== ok.ino || st.nlink > 1) throw new Error('Not a transcript file') // swapped between the check and the open
@@ -339,7 +340,7 @@ export async function readNative(engine: NativeEngine, id: string): Promise<Nati
   }
   if (!a.cwd) return undefined
   const session: NativeSession = {
-    engine, id: ok.id, title: titleOf(a, a.messages.find((m) => m.role === 'user')?.text ?? first), cwd: clean(a.cwd, 500), ...(a.branch ? { branch: clean(a.branch, 120) } : {}),
+    engine, id: ok.id, title: titleOf(a, first ?? a.messages.find((m) => m.role === 'user')?.text), cwd: clean(a.cwd, 500), ...(a.branch ? { branch: clean(a.branch, 120) } : {}),
     ...(a.first ? { startedAt: a.first } : {}), updatedAt: Math.round(st.mtimeMs), messages: a.count, ...(truncated ? { approx: true as const } : {}), bytes,
   }
   return { session, messages: a.messages, hidden: Math.max(0, a.count - a.messages.length), ...(truncated ? { truncated: true as const } : {}) }

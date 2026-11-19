@@ -249,6 +249,7 @@ test('a transcript bigger than the scan limit shows its LAST messages (read from
     const t = (await readNative('claude-code', ID1))!
     assert.equal(t.truncated, true)
     assert.equal(t.session.title, 'the opening prompt'); assert.equal(t.session.cwd, repo)
+    assert.equal((await listNative(repo))[0]!.title, t.session.title) // the list, the preview and the record name it alike
     assert.equal(t.messages.length, LIMITS.viewMsgs)
     assert.equal(t.messages.at(-1)!.text, 'LAST-69')
     assert.ok(t.messages.some((m) => m.text === 'LAST-00'))

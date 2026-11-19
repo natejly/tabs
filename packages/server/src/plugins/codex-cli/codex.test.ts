@@ -243,6 +243,18 @@ t('steering starts a new turn; stop then resume continues the same Codex thread'
   assert.ok(lines().some((l) => l['thread/resume']?.cwd === x.proj))
 })
 
+t('resuming a Codex thread that no longer exists answers with the friendly message, for a plain resume and for an adopted fork', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  await stop(x.ctx, id)
+  for (const fork of [false, true]) {
+    sessions(x.ctx).put({ ...x.get(id), sdkSessionId: 'thr-gone', state: 'idle', live: false, ...(fork ? { forkOnResume: true as const } : {}) })
+    await resume(x.ctx, id, 'carry on')
+    await waitFor(() => x.get(id).state === 'failed', 30_000)
+    assert.match(x.get(id).error ?? '', /That Codex session no longer exists in Codex\. Start a new session\./)
+  }
+})
+
 t('an adopted thread forks on its first resume: thread/fork, a new thread id, and the flag is spent', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
   await idle(x, id)
