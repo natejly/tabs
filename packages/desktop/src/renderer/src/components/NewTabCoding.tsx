@@ -40,7 +40,7 @@ function ChipSelect({ label, value, options, onChange, icon, selfNamed }: { labe
 }
 
 /** Engine rail + model list in the chat composer's picker card (modelpicker.css): the rail is the engines, only ready ones can be picked. */
-function EnginePicker({ engines, engine, model, onPick }: { engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; onPick(engine: string, model: string): void }) {
+function EnginePicker({ engines, engine, model, onPick, onSetup }: { engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; onPick(engine: string, model: string): void; onSetup(): void }) {
   const [open, setOpen] = useState(false)
   const [rail, setRail] = useState(engine.id)
   const [q, setQ] = useState('')
@@ -68,14 +68,15 @@ function EnginePicker({ engines, engine, model, onPick }: { engines: CodeEngineV
             {engines.map((e) => (
               <Tip key={e.id} label={e.ready ? e.label : `${e.hint ?? 'Not set up'} Set up in Settings.`} side="right">
                 <Button variant="ghost" className={`mp-route${e.id === shown.id ? ' on' : ''}`} aria-label={e.ready ? e.label : `${e.label}, set up in Settings`} aria-pressed={e.id === shown.id} aria-disabled={!e.ready || undefined} data-ready={String(e.ready)}
-                  onClick={() => { if (e.ready) { setRail(e.id); setQ('') } }}>
+                  onClick={() => { setRail(e.id); setQ('') }}>
                   <span className="mp-route-name">{e.label}</span>
                 </Button>
               </Tip>
             ))}
           </div>
           <div className="mp-main">
-            <div className="mp-head"><strong>{shown.label}{shown.preview ? ' (Preview)' : ''}</strong><span className="mp-sub">{shown.ready ? (shown.decides ? decidesSentence(shown.label) : 'Models') : `${shown.hint ?? 'Not set up'} Set up in Settings.`}</span></div>
+            <div className="mp-head"><strong>{shown.label}{shown.preview ? ' (Preview)' : ''}</strong><span className="mp-sub">{shown.ready ? (shown.decides ? decidesSentence(shown.label) : 'Models') : `${shown.hint ?? 'Not set up.'} Set up in Settings.`}</span></div>
+            {!shown.ready && <div className="ncs-setup"><Button size="sm" onClick={() => { setOpen(false); onSetup() }}>Set up in Settings</Button></div>}
             {shown.models.length > 6 && <input data-autofocus type="search" className="mp-search" placeholder="Search models" aria-label="Search models" value={q} onChange={(e) => setQ(e.target.value)} />}
             <div id={`${uid}-list`} className="mp-list" role="listbox" aria-label="Models">
               {rows.map((m) => (
@@ -84,7 +85,7 @@ function EnginePicker({ engines, engine, model, onPick }: { engines: CodeEngineV
                   <span className="mp-opt-name">{m.label}</span>{m.isDefault && m.label !== 'Default' && <span className="mp-def">Default</span>}
                 </div>
               ))}
-              {!rows.length && <p className="mp-none">{shown.ready ? 'No models match.' : 'Not ready.'}</p>}
+              {!rows.length && shown.ready && <p className="mp-none">No models match.</p>}
             </div>
           </div>
           <div className="mp-foot"><span>Set for this session</span></div>
@@ -181,7 +182,7 @@ export function NewTabCoding({ onStarted, onBack }: { onStarted(item: OpenItem):
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go() } }} />
         {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}
         <div className="ncs-bar">
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} onPick={(e, m) => set({ engine: e, models: { ...prefs.models, [e]: m } })} />}
+          {engine && <EnginePicker engines={engines} engine={engine} model={model} onPick={(e, m) => set({ engine: e, models: { ...prefs.models, [e]: m } })} onSetup={() => navigate('settings:models')} />}
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} onMode={(m) => void pickMode(m)} />}

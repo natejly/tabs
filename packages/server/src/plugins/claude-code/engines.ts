@@ -18,6 +18,8 @@ export interface CodeEngine {
   attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
   enforcesAsk: boolean
+  /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
+  status?(ctx: Ctx): Promise<EngineStatus>
   /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */
   admit(ctx: Ctx): void
   /** `options.canUseTool` is the approval gate and must be asked before any tool runs. */
@@ -51,11 +53,6 @@ export function pickEngine(ctx: Ctx, agentId: string): CodeEngineId {
   return id
 }
 
-/** What the owner's New tab needs to know about one engine: is it installed and signed in, and which models it offers. */
-export interface EngineStatus { ready: boolean; /** Plain sentence for the owner when not ready. */ hint?: string; models: { id: string; label: string; isDefault?: boolean }[] }
-type StatusFn = (ctx: Ctx) => Promise<EngineStatus>
-const statuses = new Map<string, StatusFn>()
-/** Each engine's own plugin says how to read its readiness (it already has the status code behind Settings > Models). */
-export const setEngineStatus = (id: CodeEngineId, f: StatusFn): void => void statuses.set(id, f)
-export const engineStatusOf = (id: CodeEngineId): StatusFn | undefined => statuses.get(id)
+/** Readiness as the New tab and the Continue menu need it: installed, turned on and signed in, with the engine's own models and, when not ready, a plain sentence for the owner. */
+export interface EngineStatus { ready: boolean; hint?: string; models: { id: string; label: string; isDefault?: boolean }[] }
 export const registeredEngine = (id: CodeEngineId): CodeEngine | undefined => engines.get(id)

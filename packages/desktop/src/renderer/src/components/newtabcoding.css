@@ -34,6 +34,7 @@
 .ncs-empty { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); padding: var(--s-6) 0; }
 .ncs-empty p { margin: 0; color: var(--text-2); font-size: 15px; }
 .ntp-mode { display: flex; justify-content: center; margin-bottom: var(--s-4); }
-.ui-btn.mp-route[data-ready='false'] { color: var(--text-3); cursor: default; }
+.ui-btn.mp-route[data-ready='false'] { color: var(--text-3); cursor: default; opacity: .45; }
 .ui-btn.mp-route[data-ready='false']:hover { background: transparent; color: var(--text-3); }
 [data-ui-layer].mp-card.ncs-pop { height: min(320px, 40vh); }
+.ncs-setup { margin: var(--s-2) 0; }
