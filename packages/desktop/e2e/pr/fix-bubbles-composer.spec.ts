@@ -7,11 +7,11 @@ test('composer, bubbles, one column, whole-px type', async ({ page, env, theme }
   await setMainSize(e.app, page, 1440, 900)
   const area = page.locator('.composer textarea')
 
-  // composer at rest (the box autofocuses: blur first), then focused
+  // composer at rest (two lines since #1076: 82px) (the box autofocuses: blur first), then focused
   await area.evaluate((t) => (t as HTMLElement).blur())
   await page.waitForTimeout(300)
   const rest = await page.locator('.composer').evaluate((c) => { const s = getComputedStyle(c); const b = c.getBoundingClientRect(); const send = c.querySelector('.btn.send') as HTMLElement; const sb = send.getBoundingClientRect(); return { h: b.height, w: b.width, r: s.borderRadius, shadow: s.boxShadow, border: s.borderColor, sendW: sb.width, sendH: sb.height, sendR: getComputedStyle(send).borderRadius } })
-  expect(rest).toMatchObject({ h: 48, r: '16px', shadow: 'none', sendW: 32, sendH: 32, sendR: '8px' })
+  expect(rest).toMatchObject({ h: 82, r: '16px', shadow: 'none', sendW: 32, sendH: 32, sendR: '8px' })
   expect(rest.w).toBe(960)
   await area.focus()
   await page.waitForTimeout(300)
