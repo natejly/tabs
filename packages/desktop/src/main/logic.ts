@@ -3,7 +3,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { Transform } from 'node:stream'
 import { redact } from '@boathouse/protocol/redact'
 // Pure helpers (no electron imports) so they can be unit-tested.
-import type { Entry } from '@boathouse/protocol'
+import { CODE_NOTE_KINDS, type CodeNote, type Entry } from '@boathouse/protocol'
 import { shownError } from '../renderer/src/lib/visibility'
 
 export function statusLabel(s: { halted: boolean; pending: number }): string {
@@ -103,6 +103,15 @@ export function groupNotes(notes: DeskNote[]): { agentId: string; sessionId?: st
       : { agentId, ...(g.every((x) => x.sessionId === g[0]!.sessionId) && g[0]!.sessionId ? { sessionId: g[0]!.sessionId } : {}), title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180), keys: keysOf(g) }),
   ]
 }
+
+/** A `codenote` frame, checked (it is shown on the lock screen): ids and kind must be the known shapes, the text one short line. Anything else is dropped. */
+export function validCodeNote(v: unknown): CodeNote | null {
+  const n = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  if (typeof n.sessionId !== 'string' || !n.sessionId || typeof n.agentId !== 'string' || !n.agentId || typeof n.text !== 'string' || !(CODE_NOTE_KINDS as readonly unknown[]).includes(n.kind)) return null
+  return { sessionId: n.sessionId, agentId: n.agentId, kind: n.kind as CodeNote['kind'], ...(typeof n.ask === 'string' ? { ask: n.ask as CodeNote['ask'] } : {}), ...(typeof n.approvalId === 'string' && n.approvalId.length <= 200 ? { approvalId: n.approvalId } : {}), title: typeof n.title === 'string' ? n.title : '', text: clip(redact(n.text.replace(/\s+/g, ' ').trim()), 140) }
+}
+/** Clicking a coding note opens that session's tab (the renderer's `code:<bot>/<session>` target). */
+export const codeNoteTarget = (n: { agentId: string; sessionId: string }): string => `code:${n.agentId}/${n.sessionId}`
 
 /** Where clicking a notification goes: the chat that holds the card. */
 export const clickTarget = (n: { agentId: string }): string => `chat:${n.agentId}`
