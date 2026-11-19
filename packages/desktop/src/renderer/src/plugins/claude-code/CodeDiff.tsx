@@ -106,7 +106,7 @@ function TurnPane({ id, turn, setTurn }: { id: string; turn: number | null; setT
       )}
       {cps.err ? <Banner kind="error" onRetry={() => void cps.reload()}>{cps.err}</Banner>
         : !cps.data ? <Skeleton lines={4} />
-        : sel === null ? <p className="hint">No turns recorded yet. A turn is recorded each time the session finishes one.</p>
+        : sel === null ? <p className="hint">{cps.data.none ?? 'No turns recorded yet. A turn is recorded each time the session finishes one.'}</p>
         : undone ? <Banner kind="info">Turn {sel} is undone: its changes are not in the files now. Redo puts them back.</Banner>
         : <View k={`t:${id}:${sel}:${rev}`} load={() => codeApi.turnDiff(id, sel)} empty={`Turn ${sel} changed no files.`} />}
       {dlg && (sel !== null || dlg === 'redo') && <UndoDialog id={id} kind={dlg} turn={dlg === 'undo' ? sel! : redo?.turn ?? 0} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setTurn(null); setRev((r) => r + 1) }} />}

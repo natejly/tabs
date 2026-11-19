@@ -50,7 +50,11 @@ test('the card’s Open shows the session as a tab the owner can type into at on
   await expect(tab.getByRole('button', { name: 'Take over' })).toHaveCount(0)
   await expect.poll(() => tab.locator('.xterm-rows').innerText()).toContain('refactor the paging code')
   await expect(head.getByRole('button', { name: /Take over|^Hand to / })).toHaveCount(0)
-  for (const n of ['Stop', 'Open in editor']) await expect(head.getByRole('button', { name: n, exact: true })).toBeVisible()
+  await expect(head.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+  // The terminal split leaves the tab narrow, so Open in editor sits in the "More actions" menu.
+  await head.getByRole('button', { name: 'More actions', exact: true }).click()
+  await expect(page.getByRole('menu', { name: 'More actions' }).getByText('Open in editor', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
 
   // No take over first: the owner's keys reach the session straight away.
   await tab.getByTestId('code-term').click()
