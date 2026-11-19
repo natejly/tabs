@@ -7,6 +7,7 @@ import { discard, pollPrs, refresh, sharedWorktree } from './finish.js'
 import { ownWorktree } from './ship.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
+import { outsideMcp } from './outside.js'
 import { prune, startCheckpoints } from './checkpoint.js'
 import { codeRoutes } from './routes.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
@@ -77,7 +78,7 @@ const plugin: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
-  collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles'],
+  collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
@@ -154,7 +155,7 @@ const plugin: PluginManifest = {
   inbox: {
     reconcile: reconcileItems,
   },
-  publicRoutes: hookRoutes,
+  publicRoutes: (app, ctx) => { hookRoutes(app, ctx); outsideMcp(app, ctx) }, // /mcp checks its own token, loopback and Host
   routes: codeRoutes,
   upgrades: (ctx) => [...termUpgrades(ctx), ...shellUpgrades(ctx)],
 }
