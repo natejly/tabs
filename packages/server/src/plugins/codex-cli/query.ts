@@ -1,18 +1,25 @@
 import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
-import type { Rec } from '../claude-code/store.js'
+import { config, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
 import { pickModel, type Listed } from './models.js'
-import { commandCall, mcpCall, patchCalls, toolUse, type GateCall } from './perm.js'
+import { asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
 
-/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. `workspace-write`: even an approved command stays inside the session folder, without network. Never `never`, never full access. */
+/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. `workspace-write`: an approved command stays in the sandbox (the session folder, plus /tmp and $TMPDIR, no network) UNLESS Codex asked to leave it: see perm.ts `outsideSandbox`, which makes that its own card. Never `never`, never full access. */
 export const APPROVAL_POLICY = 'untrusted'
 export const SANDBOX = 'workspace-write'
+/**
+ * Per thread, start and resume: /tmp is not a writable root (the sandbox keeps $TMPDIR, which is a private per-session folder, see below). A shared $TMPDIR held a compile cache
+ * (tsx) that code later ran from with full rights, so a sandboxed write there was a way out.
+ */
+export const THREAD_CONFIG = { sandbox_workspace_write: { exclude_slash_tmp: true } }
 export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
 
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
@@ -41,8 +48,10 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   const cwd = options.cwd ?? rec.cwd
   const asks = new Set<AbortController>()
   const items = new Map<string, Record<string, any>>()
+  const raw = new Map<string, RawTurn>() // turn id -> what the model's own tool calls showed (only a thread started by us streams them)
   const approved = new Map<string, string>() // approval id -> the gate calls the owner allowed, so a request that is asked twice shows one card
   let server: Server | undefined
+  let tmp = ''
   let rpc: Rpc | undefined
   let tid = ''
   let turnId = ''
@@ -59,7 +68,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     lastText = ''
   }
   /** Everything that holds a process or a decision: the server (SIGKILL: it and the commands it started), the gate asks in flight. */
-  const teardown = (): void => { for (const c of asks) c.abort(); server?.kill() }
+  const teardown = (): void => { for (const c of asks) c.abort(); server?.kill(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }) }
   const fail = (e: unknown): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its server must not outlive it
 
   /** One gate decision; a throw or an abort is a denial. */
@@ -82,7 +91,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const p = r.params
     const item = typeof p.itemId === 'string' ? items.get(p.itemId) : undefined
     switch (r.method) {
-      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item)], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' } // never acceptForSession or an exec-policy amendment
+      // Never acceptForSession or an exec-policy amendment. A command that may leave the sandbox is a distinct floor card (perm.ts outsideSandbox): accept is the only approve there is, and it runs as asked.
+      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' }
       case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item), String(p.itemId))) ? 'accept' : 'decline' }
       case 'mcpServer/elicitation/request': return { action: (await allowAll([mcpCall(p)], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
@@ -94,6 +104,13 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   }
 
   function onNote({ method, params: d }: Notification): void {
+    if (method === 'rawResponseItem/completed' && typeof d.turnId === 'string') { // before the thread filter: a sub-agent's turn is judged by its own calls too
+      const r = raw.get(d.turnId) ?? { seen: false, escalated: false }
+      r.seen = true
+      if (asksEscalation(d.item)) r.escalated = true // for the rest of the turn: a call and its approval cannot be paired, so over-warning beats under-warning
+      raw.set(d.turnId, r)
+      return
+    }
     if (d.threadId && d.threadId !== tid) return // another thread (a sub-agent): not ours to show
     switch (method) {
       case 'turn/started': turnAt = Date.now(); turnId = d.turn?.id ?? turnId; interrupting = false; break
@@ -133,14 +150,18 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   async function boot(): Promise<void> {
     const bin = deps.resolve()
     if (!bin) throw new Error(NOT_INSTALLED)
-    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr })
+    const useGlobal = config(ctx).codexGlobalSetup === true
+    tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
+    fs.rmSync(tmp, { recursive: true, force: true })
+    fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
+    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp })
     rec.pid = server.pid
     if (closed) return void server.kill() // Stop came while it was starting: teardown ran before there was a server to kill
     void server.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`)) })
     rpc = new Rpc(server)
     rpc.onNotification = onNote
     rpc.onRequest = onRequest
-    await handshake(rpc, '1')
+    await handshake(rpc, '1', true)
     const acct = (await rpc.request<{ account: { type: string; planType?: string } | null }>('account/read', {})).account
     if (!acct) throw new Error(SIGNED_OUT)
     // A ChatGPT plan is the owner's own subscription: attended chats only. An API key is metered and runs anywhere.
@@ -148,10 +169,33 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
     const pick = pickModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Codex does not offer ${pick.wanted}; using its own default\n`)
-    const base = { cwd, approvalPolicy: APPROVAL_POLICY, sandbox: SANDBOX, ...(pick.model ? { model: pick.model } : {}) }
-    const t = options.resume
-      ? await rpc.request<{ thread: { id: string } }>('thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
-      : await rpc.request<{ thread: { id: string } }>('thread/start', { ...base, serviceName: 'boathouse' })
+    // Not "Use my global Codex setup": every MCP server the owner configured is switched off by name (the plugin-provided ones are already gone, see ISOLATE).
+    // A name Codex cannot take an `enabled` override for (it is not defined in the config) is dropped and the call retried: failing to start would be worse than that one name staying.
+    let off: string[] = []
+    if (!useGlobal) {
+      for (let cursor: string | undefined, n = 0; n < 20; n++) {
+        const page = await rpc.request<{ data?: { name: string }[]; nextCursor?: string | null }>('mcpServerStatus/list', cursor ? { cursor } : {}).catch((e) => { throw new Error(`Boathouse could not check which Codex tools are on, so it did not start Codex (${errMsg(e)}). Turn on "Use my global Codex setup" in Settings only if you accept them.`) })
+        off.push(...(page.data ?? []).map((s) => s.name))
+        if (!page.nextCursor) break
+        cursor = page.nextCursor
+      }
+    }
+    const start = async (): Promise<{ thread: { id: string } }> => {
+      const tc = { ...THREAD_CONFIG, ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
+      const base = { cwd, approvalPolicy: APPROVAL_POLICY, sandbox: SANDBOX, config: tc, ...(pick.model ? { model: pick.model } : {}) }
+      // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
+      return options.resume
+        ? await rpc!.request<{ thread: { id: string } }>('thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
+        : await rpc!.request<{ thread: { id: string } }>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
+    }
+    let t: { thread: { id: string } } | undefined
+    for (let n = 0; !t; n++) {
+      try { t = await start() } catch (e) {
+        const bad = /mcp_servers\.([\w.-]+)/.exec(errMsg(e))?.[1]
+        if (n >= 5 || !bad || !off.includes(bad)) throw e
+        off = off.filter((x) => x !== bad)
+      }
+    }
     tid = t.thread.id
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
