@@ -70,6 +70,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/repos': 'owner',
   'POST /api/claude-code/sessions/:id/discard': 'owner',
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
+  'POST /api/claude-code/sessions/:id/continue': 'owner',
+  'POST /api/claude-code/sessions/:id/fork': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
   'POST /api/claude-code/sessions/:id/steer': 'owner',
   'PUT /api/claude-plan/config': 'owner',

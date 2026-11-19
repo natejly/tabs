@@ -16,7 +16,7 @@ const cur = (ctx: Ctx, id: string): Rec | undefined => liveRec(ctx, id) ?? sessi
 
 /** Another live (not discarded) session in the same folder. `ignoreAgent`: that Bot's sessions are going away too. */
 export const sharedWorktree = (ctx: Ctx, s: Rec, ignoreAgent?: string): boolean =>
-  sessions(ctx).list().some((o) => o.id !== s.id && o.cwd === s.cwd && !o.discardedAt && o.agentId !== ignoreAgent)
+  sessions(ctx).list().some((o) => o.id !== s.id && o.cwd === s.cwd && !o.discardedAt && !o.continuedOn && o.agentId !== ignoreAgent) // a session that was continued on another engine has handed the folder on: it no longer holds it
 
 /** Remove a finished task's worktree and branch only when nothing can be lost: clean tree, every commit already on the pushed branch or the base. Plain `worktree remove` and `branch -d` (never forced), so git itself refuses the rest. Idempotent; records why it kept anything. */
 export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
