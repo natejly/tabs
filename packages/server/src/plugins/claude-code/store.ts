@@ -95,6 +95,8 @@ export function syncCodeConfig(ctx: Ctx): void {
 }
 /** Settings > Coding: let sessions load the owner's user-level Claude Code setup (default off). */
 export const useGlobalSetup = (ctx: Ctx): boolean => ctx.settings.pluginSetting('claude-code', 'globalSetup') === true
+/** What the owner reads for a session's repo: its label, or "Scratch folder" for a scratch session (no project, no branch worth showing). */
+export const repoLabel = (ctx: Ctx, s: { repoId: string; scratch?: true }): string => (s.scratch ? 'Scratch folder' : repoOf(ctx, s.repoId)?.label ?? s.repoId)
 export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => config(ctx).repos.find((r) => r.id === idOrLabel || r.label === idOrLabel)
 
 /** Test seam: the clock. */
@@ -124,7 +126,7 @@ export const fallback = (s: Rec, repo?: string): string => {
 /** Post the card on first sync, update it in place afterwards. Never throws: a missing card must not break a session. */
 export function syncCard(ctx: Ctx, s: Rec): void {
   try {
-    const repo = repoOf(ctx, s.repoId)?.label ?? s.repoId
+    const repo = repoLabel(ctx, s)
     const body = {
       data: cardData(s, repo), fallback: fallback(s, repo),
       state: s.state === 'failed' ? ('failed' as const) : s.state === 'queued' || s.live ? ('active' as const) : ('done' as const),

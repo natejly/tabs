@@ -39,7 +39,7 @@ const IDENT = { GIT_AUTHOR_NAME: 'Boathouse', GIT_AUTHOR_EMAIL: 'checkpoint@boat
 /** The session's own made worktree, still on disk. */
 export function canCheckpoint(ctx: Ctx, s: Rec): boolean {
   const repo = repoOf(ctx, s.repoId)
-  return !!repo && ownWorktree(s, repo.path) && fs.existsSync(s.cwd)
+  return (!!repo || !!s.scratch) && ownWorktree(s, repo?.path) && fs.existsSync(s.cwd) // a scratch folder is Boathouse's own checkout too
 }
 
 const headOf = (cwd: string): Promise<string> => git(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => 'none')

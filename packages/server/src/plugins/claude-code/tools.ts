@@ -2,7 +2,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CodeEngineId, CodeEvent, CodeForge, EngineProfile } from '@boathouse/protocol'
 import { z } from 'zod'
-import { CODE_ENGINE_LABELS, type CodeStatusWait } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, SCRATCH_REPO, SCRATCH_WHY, type CodeStatusWait } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
@@ -16,12 +16,13 @@ import { engineFor, pickEngine } from './engines.js'
 import { getProfile, matchProfile } from './profiles.js'
 import { offerImport } from './importcard.js'
 import { assertAttended } from './attended.js'
-import { pickSession, readIntent, switchPhrase } from './intent.js'
+import { pickSession, readIntent, switchPhrase, wantsScratch } from './intent.js'
 import { continueOn, fork, modelProblem, type By } from './handoff.js'
 import { contractFor } from './ship.js'
 import { git } from './git.js'
 import { forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
 import { measuredLine, prLine } from './facts.js'
+import { factsText, reviewFacts } from './reviewguide.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
 import { addBot, clashOf, goalOf, joinable, ownerActive, startCwd, visibleTo } from './control.js'
 import { config, events, sessions, type Rec } from './store.js'
@@ -36,6 +37,8 @@ const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boole
 const noClash = (c: Pick<ToolCtx, 'ctx' | 't'>, cwd: string | undefined, resume: string | undefined): void => { const why = clashOf(c.ctx, c.t.agent.id, cwd, resume); if (why) throw new Error(`Not started: ${why}.`) }
 /** A session that was continued on another engine takes no more work: the answer names the one that does. */
 const continuedText = (s: Rec): string => `Not sent: "${s.title}" was continued on ${CODE_ENGINE_LABELS[s.continuedOn!.engine ?? 'claude-code']} (session ${s.continuedOn!.sessionId}); use that session.`
+/** The owner's words ask for a scratch folder (intent.ts) and no approved repo goes by that name. Decided the same way by prepare and run, never from a flag the model passes. */
+const scratchAsked = (ctx: ToolCtx['ctx'], i: Record<string, unknown>): boolean => wantsScratch({ repo: opt(i.repo), text: `${opt(i.title) ?? ''} ${opt(i.prompt) ?? ''}`, resume: opt(i.resume), worktree: opt(i.worktree) }) && !matchRepo(ctx, opt(i.repo))
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. */
 const mark = (c: ToolCtx, s: Rec): void => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ...c.turn.sources])]; save(c.ctx, r) }
 /** Worker output is untrusted content whatever it read (we do not detect that): the turn and the chat are tainted like a web read, with 'claude-code' plus the sources of the turns that started or steered it. An outbound call here or in the next owner turn needs its card. */
@@ -69,6 +72,7 @@ type Preview = { mode?: string; base?: string; why?: string; forge?: CodeForge }
 /** What approving the start card authorises, in plain words (empty when the repo is not known yet). */
 const shipSentence = (i: Record<string, unknown>): string => {
   const p = i.shipPreview as Preview | undefined
+  if (i.scratch === true) return ' It works in a fresh scratch folder with no project and no remote. Boathouse\'s buttons never push from it, and the agent\'s own push would ask the owner; the owner can turn the folder into a project later.'
   return !p ? '' : p.mode === 'pr' ? ` It may push its own task branch (${String(i.branch)}) and open ${p.forge && p.forge !== 'github' ? `a ${forgeOf(p.forge).noun} on ${forgeOf(p.forge).label} (${forgeOf(p.forge).cli})` : 'a pull request'} into ${p.base}. Nothing else is pushed.` : ` It works on its own task branch (${String(i.branch)}) and pushes nothing: ${p.why}.`
 }
 /** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
@@ -223,7 +227,7 @@ export const codeTools: ToolDef[] = [
     properties: {
       action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop | join | import (offer the owner their earlier terminal sessions in a repo as a card they answer; you cannot see or import them)' },
       prompt: S('start: the brief. message: what to tell the session'),
-      repo: S('start: repo name, or an absolute folder path (omit for the repo used last)'),
+      repo: S("start: repo name, or an absolute folder path (omit for the repo used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
       title: S('start: short title (default: first line of the brief)'),
       engine: S("start: the coding engine in the owner's words, e.g. codex, cursor, opencode, claude (default: the Bot's setting)"),
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
@@ -241,7 +245,7 @@ export const codeTools: ToolDef[] = [
     async prepare(i, c) {
       const act = actionOf(i)
       if ((act === 'start' || act === 'message') && typeof i.prompt === 'string') { const cmd = commandRefusal(i.prompt); if (cmd) throw new Error(`Not ${act === 'start' ? 'started' : 'sent'}: ${cmd}`) } // before any card is raised
-      const { _sensitive: _never, _ownerActive: _no, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, ...clean } = i // the model never supplies a card class
+      const { _sensitive: _never, _ownerActive: _no, _join: _jn, _who: _wh, _home: _hm, _agentDecides: _ad, scratch: _sc, ...clean } = i // the model never supplies a card class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
         if (s.continuedOn) throw new Error(continuedText(s)) // before any card: it cannot be sent to
@@ -258,7 +262,8 @@ export const codeTools: ToolDef[] = [
       if (opt(i.from)) return prepareFrom(i, c, clean)
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
-      const r0 = await resolveRepo(c.ctx, c.t.agent.id, opt(q.repo))
+      const scratch = scratchAsked(c.ctx, q)
+      const r0 = scratch ? ({} as { repo?: undefined }) : await resolveRepo(c.ctx, c.t.agent.id, opt(q.repo))
       if ('ask' in r0) throw new Error(`Not started: ${r0.ask}`)
       let dflt: ReturnType<typeof pickEngine> = 'claude-code'
       try { dflt = pickEngine(c.ctx, c.t.agent.id) } catch (e) { if (!opt(q.engine)) throw new Error(`Not started: ${errMsg(e)}`) }
@@ -278,6 +283,7 @@ export const codeTools: ToolDef[] = [
       const repo = 'repo' in r0 ? r0.repo : undefined
       const w = opt(q.worktree)
       const mark = engineFor({ engine: eng })?.enforcesAsk === false ? AGENT_DECIDES : {}
+      if (scratch) return { ...mapped, ...mark, scratch: true, shipPreview: { mode: 'branch', why: SCRATCH_WHY } } // the card says where it works: no repo to name, nothing to push
       if (repo) noClash(c, startCwd(repo.path, w, opt(q.resume)), opt(q.resume)) // the same default create() uses
       if (!repo || opt(q.resume) || (w && w !== 'new')) return { ...mapped, ...mark }
       const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60), config(c.ctx).branchPrefix)
@@ -297,7 +303,7 @@ export const codeTools: ToolDef[] = [
       const base = CODE_ENGINE_LABELS[(i.engine as keyof typeof CODE_ENGINE_LABELS) ?? 'claude-code'] ?? 'Claude Code'
       const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined // the configured agent and the command that will run, not just "Other agent"
       const label = `${named ? `${named.name} (runs: ${named.runs})` : base}${typeof i.profileName === 'string' && i.profileName ? ` on the ${i.profileName} account` : ''}`
-      return `Start ${label} in ${String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? (typeof i.model === 'string' && i.model ? i.model : label))}` : ''}${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
+      return `Start ${label} in ${i.scratch === true ? 'a scratch folder, no project' : String(i.repo ?? 'the last repo')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? (typeof i.model === 'string' && i.model ? i.model : label))}` : ''}${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`
     },
     detail: (i) => { const { shipPreview: _p, action, ...rest } = i; return action === 'start' ? `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() : String(i.prompt ?? '') },
     approved(i) { if (i.action === 'start') { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) } },
@@ -339,6 +345,11 @@ export const codeTools: ToolDef[] = [
       const pm = opt(i.profile) ? matchProfile(c.ctx, eff, opt(i.profile)) : undefined // prepare already mapped it to an id; a direct call (owner click, test) is read the same way
       if (pm && !('id' in pm)) return `Not started: no ${CODE_ENGINE_LABELS[eff]} account is called "${String(i.profile).slice(0, 40)}". Ask the owner which one to use.`
       const brief = { profile: pm && !pm.default ? pm.id : undefined, prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), effort: opt(i.effort) as Rec['effort'], engine, resume }
+      if (scratchAsked(c.ctx, i)) {
+        const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: SCRATCH_REPO, scratch: true, prompt, title: brief.title, model: brief.model, effort: brief.effort, engine, profile: brief.profile, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
+        if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
+        return `Started session ${s.id} (${s.state}) in ${s.cwd}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Boathouse's buttons never push from it (an agent's own push asks the owner); only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
+      }
       const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
       if ('ask' in r) return `Not started: ${r.ask}`
       if ('unapproved' in r) {
@@ -363,7 +374,7 @@ export const codeTools: ToolDef[] = [
     name: 'code_status',
     readOnly: true,
     poll: true,
-    description: "How the coding sessions are going. wait 'any' or 'all' blocks (up to timeoutSec, at most 540) until one or every session that is running right now reaches needs_you, ready, failed or done, so you do not poll; with no session running it returns at once. Without a session: this Bot's sessions, each as id · title · state · cost · step, then who started it and the last brief. With one (an id, or words from its title or repo): its details, last message, files, measured result (phase, commits, pull request) and recent activity.",
+    description: "How the coding sessions are going. wait 'any' or 'all' blocks (up to timeoutSec, at most 540) until one or every session that is running right now reaches needs_you, ready, failed or done, so you do not poll; with no session running it returns at once. Without a session: this Bot's sessions, each as id · title · state · cost · step, then who started it and the last brief. With one (an id, or words from its title or repo): its details, last message, files, measured result (phase, commits, pull request), review facts (files by area, tests changed, risky paths, files outside the plan) and recent activity.",
     properties: {
       session: S('Session id, or words from its title, repo or engine (optional)'),
       wait: { type: 'string', enum: ['any', 'all'], description: 'Block until any one / all running sessions settle (optional)' },
@@ -384,11 +395,12 @@ export const codeTools: ToolDef[] = [
       readTainted(c, s) // the whole final text (16 KB) is worker output
       const recent = events(c.ctx, s.id, 0, 5000).slice(-20).map(oneLine)
       return [
-        row(s), `Repo: ${s.repoId} · ${s.cwd}${s.branch ? ` · ${s.branch}` : ''} · turns ${s.turns} · live ${s.live}`,
+        row(s), `Repo: ${s.scratch ? 'scratch folder, no project' : s.repoId} · ${s.cwd}${s.branch ? ` · ${s.branch}` : ''} · turns ${s.turns} · live ${s.live}`,
         ...(s.error ? [`Error: ${s.error}`] : []),
         `Files (${s.files.length}): ${s.files.slice(0, 30).join(', ') || 'none'}`, `Last message: ${s.lastText ?? '(none yet)'}`,
         ...(s.phase ? [`Phase: ${s.phase}`] : []), ...(s.result ? [measuredLine(s.result), ...[prLine(s.result)].filter((x): x is string => !!x)] : []),
         ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [await evidenceOfAsync(s)] : []),
+        `Review facts (measured from git, no model; the Bot never gets the owner's written guide): ${factsText(await reviewFacts(c.ctx, s), 1800)}`,
         'Recent activity:', ...recent,
       ].join('\n')
     },

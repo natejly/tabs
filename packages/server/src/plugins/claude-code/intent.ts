@@ -114,3 +114,13 @@ export function switchPhrase(text: string): { engine: string; model?: string } |
   const model = tail.join(' ').trim()
   return { engine, ...(model ? { model } : {}) }
 }
+
+/** "Try this in a scratch folder": the owner wants a throwaway folder with no project. True when `repo` is the word itself (scratch, a scratch folder, no project, throwaway), or when no repo was named and the brief says so in as many words. A named repo, a resume or an explicit worktree always wins: the words never turn a real repo into scratch. */
+const SCRATCH_REPO_WORD = /^(a |the |my )?(new )?(scratch|throwaway|temp|temporary)( (folder|dir|directory|space|session|project|repo))?$|^no project$|^without a project$/
+const SCRATCH_PHRASE = /\b(in|into|use|using|start|open|make|create)( a| an| the| my)?( new| fresh)? (scratch|throwaway) (folder|dir|directory|space|session|project)\b|\bscratch (folder|dir|directory|space|session)\b[^.\n]{0,20}\bno project\b|\b(with|using|in) no project\b|\bwithout a project\b/
+export function wantsScratch(i: { repo?: string; text?: string; resume?: string; worktree?: string }): boolean {
+  if (i.resume?.trim() || (i.worktree?.trim() && i.worktree.trim() !== 'new')) return false
+  const repo = i.repo?.trim()
+  if (repo) return SCRATCH_REPO_WORD.test(norm(repo))
+  return SCRATCH_PHRASE.test(norm(i.text ?? ''))
+}
