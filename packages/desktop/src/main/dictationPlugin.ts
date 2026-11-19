@@ -40,7 +40,7 @@ export function dictationMainPlugin(d: { handle: IpcHandle }): DesktopPlugin {
   // Not on Windows/Linux, and not in e2e: nothing registers, nothing spawns.
   const live = process.platform === 'darwin' && process.env.BOATHOUSE_E2E !== '1'
   let actBins: ReturnType<typeof bundleBins> | null = null
-  const toast = (text: string) => { if (Notification.isSupported()) nativeNote({ title: 'Boathouse', body: text, silent: true }).show() }
+  const toast = (text: string) => { if (Notification.isSupported()) nativeNote({ title: 'Tabs', body: text, silent: true }).show() }
   const ctl = createDictationController({
     spawnAct: async (onExit) => {
       actBins ??= bundleBins('act', 'Dictation needs the local helper, and swiftc was not found.', 'Could not build the boathouse-act helper.')

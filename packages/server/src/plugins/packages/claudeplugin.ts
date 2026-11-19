@@ -65,7 +65,7 @@ export function fromClaudePlugin(files: Files): { json: Record<string, unknown>;
         const out: Record<string, unknown>[] = []
         for (const h of isObj(g) && Array.isArray(g.hooks) ? g.hooks : []) {
           if (!isObj(h)) { skip('not a hook definition'); continue }
-          if (h.type === 'command') { skip('runs a shell command; Boathouse does not run plugin shell hooks'); continue }
+          if (h.type === 'command') { skip('runs a shell command; Tabs does not run plugin shell hooks'); continue }
           if (h.type !== 'mcp_tool') { skip(`the ${String(h.type)} hook type is not supported`); continue }
           const server = typeof h.server === 'string' ? lowerSlug(h.server).slice(0, 32) : ''
           if (!loaded.has(server)) { skip(`${event} hook on "${String(h.server)}": its MCP server is not loaded`); continue }

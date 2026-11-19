@@ -93,7 +93,7 @@ test('d/e/f/g. one running session: follow-up, status, finish and stop need no i
   const m = await w.say('also run the tests', [['code', { action: 'message', prompt: 'Also run the tests.' }]])
   assert.match(m.out[0]!, /^Sent to "Fix failing test"/)
   await waitFor(() => w.fakes[0]!.pushed.length === 2)
-  assert.equal(w.fakes[0]!.pushed[1]!.message.content, '[Bot Boathouse] Also run the tests.')
+  assert.equal(w.fakes[0]!.pushed[1]!.message.content, '[Bot Tabby] Also run the tests.')
   assert.equal(m.approvals.length, 0)
   const e = await w.say('how is it going?', [['code_status', {}]])
   assert.match(e.out[0]!, /Fix failing test · running/)
@@ -103,7 +103,7 @@ test('d/e/f/g. one running session: follow-up, status, finish and stop need no i
   w.ctx.approvals.resolve(((f.approvals[0]!.body as unknown) as { approvalId: string }).approvalId, 'allow-once')
   await w.ctx.loop.idle(w.id)
   await waitFor(() => w.fakes[0]!.pushed.length === 3)
-  assert.match(String(w.fakes[0]!.pushed[2]!.message.content), /^\[Bot Boathouse\] The owner says to ship it\. Work only on branch /)
+  assert.match(String(w.fakes[0]!.pushed[2]!.message.content), /^\[Bot Tabby\] The owner says to ship it\. Work only on branch /)
   const s = await w.say('stop it', [['code', { action: 'stop' }]])
   assert.match(s.out[0]!, /Stopped "Fix failing test"/) // stop is never carded
   assert.equal(s.approvals.length, 0)

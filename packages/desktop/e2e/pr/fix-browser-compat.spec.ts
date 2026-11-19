@@ -48,7 +48,7 @@ const PAGE = `<!doctype html><meta charset=utf-8><title>Compat P</title><body st
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();window.__drop={files:[...e.dataTransfer.files].map(f=>f.name+':'+f.size),types:[...e.dataTransfer.types]}})</script></body>`
 const SW = `self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(clients.claim()));self.addEventListener('fetch',e=>{if(new URL(e.request.url).pathname==='/sw-ping')e.respondWith(new Response('from-sw'))})`
 function makePdf(): Buffer {
-  const stream = 'BT /F1 24 Tf 20 100 Td (Boathouse PDF) Tj ET'
+  const stream = 'BT /F1 24 Tf 20 100 Td (Tabs PDF) Tj ET'
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
   let s = '%PDF-1.4\n'; const off: number[] = []
   objs.forEach((o, i) => { off.push(s.length); s += `${i + 1} 0 obj\n${o}\nendobj\n` })

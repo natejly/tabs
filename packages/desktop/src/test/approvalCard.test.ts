@@ -105,7 +105,7 @@ test('approved line states the decision, not a past-tense outcome', async () => 
 
 test('skipped and expired lines name the Bot\'s computer, not the raw gate title', async () => {
   const { resolvedLine } = await import('../renderer/src/components/entries/ApprovalCardView')
-  const a = mk(undefined, { surface: 'box_shell', toolName: 'box_write_file', title: "Run a command on Boathouse's computer" })
+  const a = mk(undefined, { surface: 'box_shell', toolName: 'box_write_file', title: "Run a command on Tabs's computer" })
   assert.equal(resolvedLine({ ...a, status: 'skipped' }, 'skipped', 'Wren'), "Skipped. You replied in chat: Write a file on Wren's computer")
   assert.equal(resolvedLine({ ...a, status: 'expired' }, 'expired', 'Wren'), "Expired: Write a file on Wren's computer")
 })
@@ -134,7 +134,7 @@ test('Allow for this chat: button and hint only for a pending card with chatScop
 })
 
 test('title follows the tool, names the chat\'s Bot; no raw tool ids; the two Allow labels are distinct', () => {
-  const g = mk(undefined, { surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', grant: true, chatScope: 'box_write_file' })
+  const g = mk(undefined, { surface: 'box_shell', title: "Run a command on Tabs's computer", toolName: 'box_write_file', grant: true, chatScope: 'box_write_file' })
   const h = html(g, false, { agents: [{ id: 'b1', name: 'Wren' }], agentId: 'b1' })
   assert.ok(h.includes("Write a file on Wren&#x27;s computer"))
   assert.ok(h.includes('Always allow') && h.includes('Allow for this chat') && h.includes('Remembers writing files for this chat only'))

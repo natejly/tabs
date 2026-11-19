@@ -15,7 +15,7 @@ test('ChatGPT plan: every state has one badge and the right button', () => {
   assert.deepEqual([exp.badge.text, exp.badge.cls, exp.primary], ['Sign-in expired', 'bad', 'Sign in again'])
   const att = chatgptState(gpt('connected', false, 'a@b.co'), false)
   assert.deepEqual([att.badge.text, att.primary, att.secondary], ['Needs attention', 'Sign in again', 'Sign out'])
-  assert.match(att.line!, /has not allowed Boathouse to use your plan/)
+  assert.match(att.line!, /has not allowed Tabs to use your plan/)
   assert.equal(chatgptState(null, false).badge.text, 'Not connected')
 })
 

@@ -80,7 +80,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const host = ctx.agents.ensureMain()
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
-    const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Boathouse cannot enforce; a trusted repo starts at Act on its own when none is picked
+    const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked
     const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : { worktree: b.workspace === 'current' ? 'none' : 'new' }), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r

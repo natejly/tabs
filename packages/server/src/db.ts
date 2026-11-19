@@ -83,6 +83,9 @@ INSERT INTO entries_fts(rowid,text) SELECT rowid, coalesce(json_extract(data,'$.
   approval_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, agent_id TEXT NOT NULL, session TEXT NOT NULL, tool_use_id TEXT NOT NULL, tool_name TEXT NOT NULL,
   surface TEXT NOT NULL, digest TEXT NOT NULL, source TEXT NOT NULL, forced INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, state TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS approval_resume_state ON approval_resume(state);`)
+}, (db) => {
+  // 4 = the main Bot's stock name moves from Boathouse to Tabby. Only the exact old default: a name the owner chose stays. Re-running changes nothing.
+  db.exec(`UPDATE agents SET data = json_set(data, '$.name', 'Tabby') WHERE json_extract(data, '$.isMain') = 1 AND json_extract(data, '$.name') = 'Boathouse'`)
 }]
 
 /** Runs pending migrations, each in its own transaction with the version bump. `file` = existing data to snapshot first. */

@@ -18,7 +18,7 @@ export function useOwnerData() {
   }, [api])
   useEffect(() => { reload() }, [reload])
   const removeAll = async (): Promise<boolean> => {
-    if (!api || !await askConfirm({ title: 'Remove imported Chrome data?', body: 'Removes the imported cookies from Boathouse, and the saved passwords, bookmarks and history. Your Chrome profile is not touched.', confirmLabel: 'Remove', danger: true })) return false
+    if (!api || !await askConfirm({ title: 'Remove imported Chrome data?', body: 'Removes the imported cookies from Tabs, and the saved passwords, bookmarks and history. Your Chrome profile is not touched.', confirmLabel: 'Remove', danger: true })) return false
     await api.removeAll(); reload(); return true
   }
   const clearHistory = async () => {

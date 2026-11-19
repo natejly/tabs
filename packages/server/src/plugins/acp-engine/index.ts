@@ -14,12 +14,12 @@ import { browse } from './registry.js'
 registerEngine({
   id: 'acp' as CodeEngineId,
   enforcesAsk: false,
-  hint: 'Boathouse shows the owner a card for each tool call this agent asks permission for; the agent decides which calls it asks about. Combine related checks into ONE shell command instead of several.',
+  hint: 'Tabs shows the owner a card for each tool call this agent asks permission for; the agent decides which calls it asks about. Combine related checks into ONE shell command instead of several.',
   admit(ctx) {
     if (ctx.plugins.isOff('acp-engine')) throw new HttpError(409, 'Other agents are off. Turn them on from the Plugins page, or change the coding engine.')
     const on = readAgents(ctx).filter((a) => a.enabled)
     if (!on.length) throw new HttpError(409, 'No other agent is set up. Add one in Settings > Models > Other agents, or change the coding engine.')
-    if (!on.some((a) => findBinary(a.command))) throw new HttpError(409, `${on[0]!.label} is not installed on this Mac. Install it yourself, or change the coding engine. Boathouse never installs agents.`)
+    if (!on.some((a) => findBinary(a.command))) throw new HttpError(409, `${on[0]!.label} is not installed on this Mac. Install it yourself, or change the coding engine. Tabs never installs agents.`)
   },
   describe: (ctx, model) => { const a = pickAgent(readAgents(ctx), model); return 'error' in a ? undefined : { name: a.label, runs: a.line ?? [a.command, ...a.args].join(' ') } },
   attendedOnly: true, // an agent's own sign-in may be a subscription: owner-started turns only, including later messages to a running or resumed session
@@ -42,7 +42,7 @@ const acp: PluginManifest = {
   name: 'Other agents',
   icon: 'code',
   version: '1.0.0',
-  description: 'Run coding sessions on other ACP agents, such as Gemini CLI, with Boathouse approvals',
+  description: 'Run coding sessions on other ACP agents, such as Gemini CLI, with Tabs approvals',
   tools: [],
   hot: [],
   outbound: [],

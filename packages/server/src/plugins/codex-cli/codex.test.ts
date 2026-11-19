@@ -823,7 +823,7 @@ t('a command Codex never completes (blocked by the profile) is closed as blocked
   } finally { delete process.env.FAKE_CODEX_NOCOMPLETE }
 })
 
-test('a Codex session is told Boathouse commits and pushes; the Claude contract is unchanged', () => {
+test('a Codex session is told Tabs commits and pushes; the Claude contract is unchanged', () => {
   const ship = { mode: 'pr' as const, base: 'origin/main' }
   const c = contractFor(ship, 'fix-1', 'codex')
   assert.match(c, /Do not commit or push/)

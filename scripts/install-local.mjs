@@ -9,8 +9,9 @@ import { dirname, resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '..')
 const parent = dirname(root)
 const wt = resolve(parent, 'wt-package')
-const rel = 'packages/desktop/release/mac-arm64/Boathouse.app'
-const dest = '/Applications/Boathouse.app'
+const rel = 'packages/desktop/release/mac-arm64/Tabs.app'
+const dest = '/Applications/Tabs.app'
+const legacy = '/Applications/Boathouse.app' // the pre-rename bundle (same appId): quit and back it up too, or two apps fight over one id
 const noInstall = process.argv.includes('--no-install')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const fail = (m) => { throw new Error(m) }
@@ -44,7 +45,7 @@ try {
   sh('pnpm', ['install', '--frozen-lockfile'], { cwd: wt })
   sh('pnpm', ['package'], { cwd: wt })
   const built = resolve(wt, rel)
-  const bin = `${built}/Contents/MacOS/Boathouse`
+  const bin = `${built}/Contents/MacOS/Tabs`
   existsSync(bin) || fail(`packaged binary missing: ${bin}`)
 
   // 4. sealed smoke test: source server + packaged app, temp HOME/data, fake provider, E2E mode
@@ -80,22 +81,22 @@ try {
   else {
   // 5. install: quit running app, back up, ditto, verify asar
   console.log('\n== install')
-  const live = `${dest}/Contents/MacOS/Boathouse`
-  const running = () => { try { return out('pgrep', ['-f', live]) !== '' } catch { return false } }
-  if (running()) {
-    try { sh('osascript', ['-e', 'tell application "Boathouse" to quit']) } catch {}
-    await until('Boathouse to quit', 15_000, () => !running())
+  const lives = [[dest, 'Tabs'], [legacy, 'Boathouse']].map(([app, name]) => ({ app, name, bin: `${app}/Contents/MacOS/${name}` }))
+  const running = (l) => { try { return out('pgrep', ['-f', l.bin]) !== '' } catch { return false } }
+  for (const l of lives) if (running(l)) {
+    try { sh('osascript', ['-e', `tell application "${l.name}" to quit`]) } catch {}
+    await until(`${l.name} to quit`, 15_000, () => !running(l))
   }
   const d = new Date(), p2 = (n) => String(n).padStart(2, '0')
   const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`
-  if (existsSync(dest)) { const bak = resolve(parent, `Boathouse-backup-${stamp}.app`); sh('mv', [dest, bak]); console.log(`old app -> ${bak}`) }
+  for (const l of lives) if (existsSync(l.app)) { const bak = resolve(parent, `${l.name}-backup-${stamp}.app`); sh('mv', [l.app, bak]); console.log(`old app -> ${bak}`) }
   sh('ditto', [built, dest])
   const asar = 'Contents/Resources/app.asar'
   sha(`${dest}/${asar}`) === sha(`${built}/${asar}`) || fail('installed app.asar sha256 differs from the built one')
   console.log('app.asar sha256 verified')
 
   // 6. keep newest 3 backups (names sort chronologically)
-  const baks = readdirSync(parent).filter((n) => /^Boathouse-backup-.*\.app$/.test(n)).sort()
+  const baks = readdirSync(parent).filter((n) => /^(Tabs|Boathouse)-backup-.*\.app$/.test(n)).sort((a, b) => a.replace(/^[^-]+-/, "").localeCompare(b.replace(/^[^-]+-/, "")))
   for (const n of baks.slice(0, -3)) { rmSync(resolve(parent, n), { recursive: true, force: true }); console.log(`deleted old backup ${n}`) }
 
   // 7. launch + health

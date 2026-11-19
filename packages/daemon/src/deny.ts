@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { basename, join, sep } from 'node:path'
 import { dataRoot } from './settings.js'
 
-export const DENIED_PATH = 'Boathouse never touches that location'
+export const DENIED_PATH = 'Tabs never touches that location'
 export const DENIED_COMMAND = 'That command is blocked on this computer'
 
 export interface DenyCtx { home?: string; dataRoot?: string }

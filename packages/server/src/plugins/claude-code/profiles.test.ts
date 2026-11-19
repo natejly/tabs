@@ -80,8 +80,8 @@ test('profiles: the Default is never stored, renamed or removed; remove deletes 
   fs.rmSync(profileDir(ctx, a), { recursive: true })
   fs.symlinkSync(profileDir(ctx, b), profileDir(ctx, a))
   sessions(ctx).put(newRec(ctx.agents.ensureMain().id, root, { profile: { id: a.id, name: 'A' } }))
-  assert.throws(() => profileEnv(ctx, { profile: { id: a.id, name: 'A' } }), /not where Boathouse put it/)
-  assert.throws(() => removeProfile(ctx, a.id), /not where Boathouse put it/)
+  assert.throws(() => profileEnv(ctx, { profile: { id: a.id, name: 'A' } }), /not where Tabs put it/)
+  assert.throws(() => removeProfile(ctx, a.id), /not where Tabs put it/)
   assert.ok(fs.existsSync(path.join(profileDir(ctx, b), 'keep')))
 }))
 
@@ -318,7 +318,7 @@ test('sign-in: the first printed link on a Claude host is shown even after anoth
       fs.rmSync(profileDir(ctx, w), { recursive: true }); fs.symlinkSync(profileDir(ctx, b), profileDir(ctx, w))
       const out = startLogin(ctx, w)
       assert.equal(out.phase, 'failed')
-      assert.match(out.error ?? '', /not where Boathouse put it/)
+      assert.match(out.error ?? '', /not where Tabs put it/)
       assert.equal((await profileStatus(ctx, w).catch((e: Error) => ({ state: 'error', hint: e.message }))).state, 'error')
     })
   } finally { r.cleanup() }

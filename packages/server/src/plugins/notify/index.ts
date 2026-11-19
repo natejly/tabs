@@ -63,7 +63,7 @@ const notify: PluginManifest = {
     app.delete('/api/apps/notify', (c) => denyNonOwner(c) ?? (configs(ctx).del('main'), ctx.audit.log('notify_removed', undefined, {}), c.json({ ok: true })))
     app.post('/api/apps/notify/test', async (c) => {
       if (!config(ctx)) throw new HttpError(400, 'Set up the phone first')
-      const res = await push(ctx, 'owner', { title: 'Boathouse', message: 'Test notification. It works!' })
+      const res = await push(ctx, 'owner', { title: 'Tabs', message: 'Test notification. It works!' })
       return c.json({ ok: res === 'sent', result: res })
     })
   },

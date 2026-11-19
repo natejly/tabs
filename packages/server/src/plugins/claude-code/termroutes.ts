@@ -35,7 +35,7 @@ export function termRoutes(app: Hono, ctx: Ctx): void {
     if (!canDrive(c)) return c.json({ error: 'Only the owner can do that' }, 403)
     const p = Input.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, 'Nothing to send')
-    if (ctx.settings.get().halted) throw new HttpError(409, 'Boathouse is stopped. Resume in Settings.') // E19
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.') // E19
     const e = live(c)
     if (!e.write) throw new HttpError(409, 'This session has no interactive terminal')
     if (e.canWrite && !e.canWrite()) throw new HttpError(409, 'This terminal is read-only right now.')

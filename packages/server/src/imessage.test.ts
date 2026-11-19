@@ -19,7 +19,7 @@ import type { ToolCtx, ToolDef } from './tools/types.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 const BODY = 'SECRET-BODY-do-not-log'
-const FDA: ImsgStatus = { fullDiskAccess: true, automation: true, contacts: true, hostApp: 'Boathouse' }
+const FDA: ImsgStatus = { fullDiskAccess: true, automation: true, contacts: true, hostApp: 'Tabs' }
 const SAM = { name: 'Sam Lee', handles: ['(415) 555-0100'] }
 
 class FakeHost implements MacHost {
@@ -27,7 +27,7 @@ class FakeHost implements MacHost {
   online = true
   status: ImsgStatus = FDA
   on: Partial<Record<ImsgOp, (args: Record<string, unknown>) => unknown>> = { contacts: (a) => ({ people: /sam/i.test(String(a.name)) ? [SAM] : [] }) }
-  available(): { ok: true } | { ok: false; hint: string } { return this.online ? { ok: true } : { ok: false, hint: 'Open Boathouse on your Mac to use Messages.' } }
+  available(): { ok: true } | { ok: false; hint: string } { return this.online ? { ok: true } : { ok: false, hint: 'Open Tabs on your Mac to use Messages.' } }
   async imsg<T>(_c: Ctx, op: ImsgOp, args: Record<string, unknown>): Promise<T> {
     this.calls.push({ op, args })
     if (op === 'status') return this.status as never
@@ -110,7 +110,7 @@ test('status: no daemon, checking, not macOS, no Full Disk Access, ready, Automa
   const s = await mk()
   try {
     host.online = false
-    assert.deepEqual(imessage.status!(s.ctx), { state: 'needs_connection', hint: 'Open Boathouse on your Mac to use Messages.' })
+    assert.deepEqual(imessage.status!(s.ctx), { state: 'needs_connection', hint: 'Open Tabs on your Mac to use Messages.' })
     host.online = true
     assert.deepEqual(imessage.status!(s.ctx), { state: 'ready' })
     host.status = { ...FDA, fullDiskAccess: false }
@@ -122,7 +122,7 @@ test('status: no daemon, checking, not macOS, no Full Disk Access, ready, Automa
     host.on.status = undefined
     host.imsg = async () => { throw new ImsgFail('not_macos') }
     assert.equal((await checkStatus(s.ctx, true)).available, false)
-    assert.deepEqual(imessage.status!(s.ctx), { state: 'needs_connection', hint: 'Open Boathouse on your Mac to use Messages.' })
+    assert.deepEqual(imessage.status!(s.ctx), { state: 'needs_connection', hint: 'Open Tabs on your Mac to use Messages.' })
   } finally { s.cleanup() }
 })
 
@@ -151,7 +151,7 @@ test('Apps catalog has a Messages row: needs_connection without a daemon (real b
     const row = appRows(ctx).find((r) => r.id === 'imessage')!
     assert.ok(row)
     assert.equal(row.state, 'needs_connection')
-    assert.equal(row.hint, 'Open Boathouse on your Mac to use Messages.')
+    assert.equal(row.hint, 'Open Tabs on your Mac to use Messages.')
     const send = row.tools.find((t) => t.name === 'messages_send')!
     assert.equal(send.outbound, true)
   } finally { cleanup() }
@@ -190,7 +190,7 @@ test('bridge host: no computer connected is an offline ImsgFail', async () => {
   setHost()
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    assert.deepEqual(getHost().available(ctx), { ok: false, hint: 'Open Boathouse on your Mac to use Messages.' })
+    assert.deepEqual(getHost().available(ctx), { ok: false, hint: 'Open Tabs on your Mac to use Messages.' })
     await assert.rejects(getHost().imsg(ctx, 'threads', {}), (e: unknown) => e instanceof ImsgFail && e.code === 'offline')
   } finally { cleanup() }
 })

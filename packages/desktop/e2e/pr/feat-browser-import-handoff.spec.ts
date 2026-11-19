@@ -21,11 +21,11 @@ test('Settings, Browser shows without Dev mode: import card, passwords, history,
   await expect(sec.getByRole('heading', { name: 'Browsing history' })).toBeVisible()
   await expect(sec.getByRole('heading', { name: 'Shared with Bots' })).toBeVisible()
   await expect(sec).toContainText('Nothing right now. Bots browse in their own browser and never touch yours.')
-  await expect(sec).toContainText('Make Boathouse your default browser')
+  await expect(sec).toContainText('Make Tabs your default browser')
   await expect(sec.getByText('Later', { exact: true })).toBeVisible()
   await shot(page, `settings-browser-${size.width}-${theme}`)
   await sec.getByRole('button', { name: 'Import from Chrome…' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Boathouse' })
+  const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })
   await expect(sheet.getByLabel('Chrome profile')).toBeVisible()
   for (const n of ['Logins (cookies)', 'Bookmarks', 'History (last 90 days)']) await expect(sheet.getByRole('checkbox', { name: new RegExp(n.replace(/[()]/g, '\\$&')) })).toBeChecked()
   await expect(sheet.getByRole('checkbox', { name: /Passwords/ })).not.toBeChecked() // F23: off by default

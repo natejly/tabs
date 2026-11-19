@@ -17,7 +17,7 @@ let expiry: ReturnType<typeof setTimeout> | undefined
 
 export function createTray(showWindow: () => void, quit: () => void): void {
   tray = new Tray(icon('idle'))
-  tray.setToolTip('Boathouse')
+  tray.setToolTip('Tabs')
   const refresh = () => {
     const now = Date.now(), cur = oldestStart(state.runs.values())
     if (cur === null && runStart !== null) doneUntil = doneAfter(runStart, now, doneUntil)
@@ -32,7 +32,7 @@ export function createTray(showWindow: () => void, quit: () => void): void {
         { label, enabled: false },
         { label: 'Stop all agents', click: () => void stopAll() },
         { label: 'Resume', click: () => void resume() },
-        { label: 'Open Boathouse', click: showWindow },
+        { label: 'Open Tabs', click: showWindow },
         { type: 'separator' },
         { label: 'Quit', click: quit },
       ]),

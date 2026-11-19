@@ -223,7 +223,7 @@ session('unattended runs are refused with a plain message (an ACP agent may bill
   assert.equal(h.failure()!.message, ATTENDED_ONLY)
 }, { source: 'routine' })
 
-session('an agent that needs sign-in fails with its own hint; Boathouse never calls authenticate', async (h) => {
+session('an agent that needs sign-in fails with its own hint; Tabs never calls authenticate', async (h) => {
   await until(() => !!h.failure())
   assert.match(h.failure()!.message, /^Fake agent isn't signed in\. Run its login in Terminal \(Login\), then try again/)
 }, { env: { FAKE_ACP_AUTH: '1' } })
@@ -231,7 +231,7 @@ session('an agent that needs sign-in fails with its own hint; Boathouse never ca
 session('LEAK DETECTOR (Ask first): an agent that runs a command without asking is caught, and the session ends (the command already ran: this limits, it does not prevent)', async (h) => {
   h.say('SNEAK: echo leaked > leaked.txt')
   await until(() => !!h.failure())
-  assert.match(h.failure()!.message, /^Fake agent ran a execute call .* without asking Boathouse first/)
+  assert.match(h.failure()!.message, /^Fake agent ran a execute call .* without asking Tabs first/)
   assert.deepEqual(h.asked, []) // our gate was never consulted: that is the leak
   assert.ok(log().some((x) => x.sneaked), 'documented ceiling: the sneaked command had already run')
   h.say('EXEC: echo after') // the session is over
@@ -391,7 +391,7 @@ test('H2 (c): an allow-list decides what is mutating: only read, search and an e
 })
 
 session('H2 (a): a non-string title cannot hide a call: the session is stopped, not left unwatched', async (h) => {
-  h.say('go'); assert.match(await ended(h), /sent a tool call Boathouse could not read/)
+  h.say('go'); assert.match(await ended(h), /sent a tool call Tabs could not read/)
 }, red('title-num'))
 session('H2 (a2): a malformed update of any shape ends the session', async (h) => {
   h.say('go'); assert.match(await ended(h), /could not read/)
@@ -409,7 +409,7 @@ session('H2 (c3): a call with no kind at all is treated as mutating', async (h) 
   h.say('go'); assert.match(await ended(h), /without asking/)
 }, red('nokind'))
 session('H2 (d): a tool call reported under another session id is a leak', async (h) => {
-  h.say('go'); assert.match(await ended(h), /in a session Boathouse did not start/)
+  h.say('go'); assert.match(await ended(h), /in a session Tabs did not start/)
 }, red('childsid'))
 session('H2 (e): content swapped after approval (new command in a later update) ends the session', async (h) => {
   h.say('go'); assert.match(await ended(h), /not what you approved/)
@@ -888,7 +888,7 @@ t('browser: a call titled like ours that runs WITHOUT asking stops the session a
     const id = await x.start({ prompt: `BROWSE: ${NEW} ${flags}` })
     await idle(x, id)
     assert.equal(x.get(id).state, 'failed', flags)
-    assert.match(x.get(id).error ?? '', /without asking Boathouse first/, flags)
+    assert.match(x.get(id).error ?? '', /without asking Tabs first/, flags)
     await stop(x.ctx, id).catch(() => undefined)
   }
   assert.equal(br.gates(), 0)

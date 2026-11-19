@@ -82,7 +82,7 @@ if (!env.CSC_LINK && !env.CSC_NAME) {
 run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
 
 // Post-build checks on the produced app: the SDK's native claude binary shipped (extraResources, outside app.asar), fuses as intended and (when signing) every Mach-O under Resources signed.
-const app = resolve(root, 'packages/desktop/release/mac-arm64/Boathouse.app')
+const app = resolve(root, 'packages/desktop/release/mac-arm64/Tabs.app')
 accessSync(`${app}/Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
 for (const f of CURSOR_NATIVE) accessSync(`${app}/Contents/Resources/server/node_modules/@cursor/sdk-darwin-arm64/${f}`) // the Cursor SDK's platform package shipped
 accessSync(`${app}/Contents/Resources/${CURSOR_WORKER.to}`)

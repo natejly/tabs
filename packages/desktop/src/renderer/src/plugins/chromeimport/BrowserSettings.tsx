@@ -45,7 +45,7 @@ export function BrowserSettings() {
       </SettingRow>
       <div className="bset-block">
         <h3>Import from Chrome</h3>
-        <p className="hint">Brings your own Chrome browsing into Boathouse. Bots never get it: it stays on this Mac, in this app. macOS will ask for Keychain access to Chrome&rsquo;s data (cookies and passwords).</p>
+        <p className="hint">Brings your own Chrome browsing into Tabs. Bots never get it: it stays on this Mac, in this app. macOS will ask for Keychain access to Chrome&rsquo;s data (cookies and passwords).</p>
         {d.imported && s ? (
           <>
             <div className="bset-tiles">
@@ -105,7 +105,7 @@ export function BrowserSettings() {
         <p className="hint">{STAYS_LOCAL}</p>
       </div>
       <div className="bset-row" data-setting="general.browser-default">
-        <div><strong>Make Boathouse your default browser</strong><span className="hint">Links from other apps would open in Boathouse. Not built yet.</span></div>
+        <div><strong>Make Tabs your default browser</strong><span className="hint">Links from other apps would open in Tabs. Not built yet.</span></div>
         <span className="bset-later" aria-disabled="true">Later</span>
       </div>
       {sheet && <ChromeImportSheet onClose={() => { setSheet(false); d.reload() }} />}

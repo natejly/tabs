@@ -203,7 +203,7 @@ const clientTools = (tools: ToolParam[]): ToolParam[] => tools.filter((t) => (t 
 const nameOf = (t: ToolParam): string => (t as { name: string }).name
 
 function limitText(i: any): string {
-  if (i?.isUsingOverage === true) return 'Your Claude plan is out and the CLI moved to paid extra usage, so Boathouse stopped. Nothing else was charged.'
+  if (i?.isUsingOverage === true) return 'Your Claude plan is out and the CLI moved to paid extra usage, so Tabs stopped. Nothing else was charged.'
   const t = Number(i?.resetsAt)
   const when = Number.isFinite(t) && t > 0 ? new Date(t < 1e12 ? t * 1000 : t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : ''
   return `Claude plan limit reached${when ? `; it resets around ${when}` : ''}. Nothing else was charged.`
@@ -226,7 +226,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     s.dead = true
     clearTimeout(s.stallT)
     clearTimeout(s.ttl)
-    for (const done of [...s.parked.values()]) done(errResult('Boathouse stopped this call'))
+    for (const done of [...s.parked.values()]) done(errResult('Tabs stopped this call'))
     s.mcp?.close() // open connections get a moment to deliver the error results above
     // sync: on shutdown the process can exit before the child's 'close' fires, which would leave the token in mcp.json behind
     try { fs.rmSync(s.dir, { recursive: true, force: true }) } catch { /* best effort */ }
@@ -287,7 +287,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const ok = name.startsWith(PREFIX) && s.tools.some((t) => nameOf(t) === name.slice(PREFIX.length))
     const input = a?.input && typeof a.input === 'object' ? a.input : {}
     // Allow only means "this is one of Boathouse's tools"; the real decision is the loop's gate. No card is raised here and permissions are never widened.
-    return { content: [{ type: 'text', text: JSON.stringify(ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Only Boathouse tools can be used here.' }) }] }
+    return { content: [{ type: 'text', text: JSON.stringify(ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Only Tabs tools can be used here.' }) }] }
   }
 
   async function call(s: Session, p: CallParams, extra: CallExtra): Promise<McpResult> {
@@ -298,7 +298,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     for (let n = 0; typeof id === 'string' && !e && n < 10; n++) { await sleep(50); e = s.emitted.get(id) }
     if (typeof id !== 'string' || !e || e.consumed || e.name !== p.name || e.input !== canon(p.arguments ?? {})) {
       log.warn('claude-plan', 'refused an MCP tool call', { tool: p.name })
-      return errResult('Not a tool call Boathouse issued.')
+      return errResult('Not a tool call Tabs issued.')
     }
     e.consumed = true
     const have = s.results.get(id)
@@ -310,7 +310,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     s.mcp = await startMcpHost({
       list: () => [
         ...s.tools.map((t) => ({ name: nameOf(t), description: (t as { description?: string }).description ?? '', inputSchema: (t as { input_schema: any }).input_schema })),
-        { name: PROMPT, description: 'Permission filter for Boathouse tools.', inputSchema: { type: 'object' as const, properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] } },
+        { name: PROMPT, description: 'Permission filter for Tabs tools.', inputSchema: { type: 'object' as const, properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] } },
       ],
       call: (p, extra) => call(s, p, extra),
     })
@@ -325,7 +325,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     if (ev.permissionMode !== 'default') return bad('the CLI is not in default permission mode')
     if (ev.apiKeySource !== 'none') return bad('the CLI would bill something other than your plan')
     const m = ev.mcp_servers
-    if (!Array.isArray(m) || m.length !== 1 || m[0]?.name !== 'boathouse' || m[0]?.status !== 'connected') return bad('the CLI did not connect only to Boathouse')
+    if (!Array.isArray(m) || m.length !== 1 || m[0]?.name !== 'boathouse' || m[0]?.status !== 'connected') return bad('the CLI did not connect only to Tabs')
     if (!empty(ev.slash_commands) || !empty(ev.skills)) return bad('the CLI has skills or commands enabled')
   }
 
@@ -338,7 +338,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const h = s.h
     switch (e?.type) {
       case 'message_start': {
-        if (!s.busy) return fail(s, new ProviderError('Claude plan', undefined, 'the Claude CLI went on without Boathouse')) // e.g. it answered an unknown tool itself
+        if (!s.busy) return fail(s, new ProviderError('Claude plan', undefined, 'the Claude CLI went on without Tabs')) // e.g. it answered an unknown tool itself
         const u = e.message?.usage ?? {}
         s.msg = { id: typeof e.message?.id === 'string' ? e.message.id : undefined, blocks: new Map(), usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0 } }
         reportUsage(h, s.msg.usage)

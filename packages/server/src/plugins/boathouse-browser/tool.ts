@@ -149,8 +149,8 @@ async function preparePreview(c: Prep, input: Record<string, unknown>): Promise<
   const p = parsePreviewUrl(raw)
   if (!p.ok) throw new Error(p.reason)
   const u = new URL(p.url)
-  if (isInternalPort(c.ctx, u.port || '80')) throw new Error('That is Boathouse itself, not a dev server.')
-  if (!relayOf(c.ctx).connected()) throw new Error('Previews open as tabs in the Boathouse app, and it is not connected.')
+  if (isInternalPort(c.ctx, u.port || '80')) throw new Error('That is Tabs itself, not a dev server.')
+  if (!relayOf(c.ctx).connected()) throw new Error('Previews open as tabs in the Tabs app, and it is not connected.')
   { // re-pointing a preview tab the owner holds with Take over is an act on it: refused before any card (run() checks again)
     const s = B.browsersOf(c.ctx).sessions.get(c.t.agent.id), cur = typeof input.tabId === 'string' ? input.tabId : B.keeping() ? undefined : s?.current
     const reuse = s && cur ? (await B.pages(s).catch(() => [])).find((p) => p.targetId === cur && p.preview) : undefined
@@ -199,7 +199,7 @@ const paused = (ctx: Ctx, id: string, act: string, input: Record<string, unknown
 async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
   const ctl = controlFor(ctx)
   if (handoffPending(ctx, id, s.current)) return 'The owner has already been asked. Wait for them.'
-  if (!s.l.desktop && !B.limits(ctx).visible && !viewing(ctx, id)) return "The browser window is hidden (Settings › Boathouse browser) and no Browser tab is open, so the owner cannot take over. Report that this step needs them."
+  if (!s.l.desktop && !B.limits(ctx).visible && !viewing(ctx, id)) return "The browser window is hidden (Settings › Tabs browser) and no Browser tab is open, so the owner cannot take over. Report that this step needs them."
   const reason = REASONS.includes(args.reason as string) ? (args.reason as string) : 'other'
   const what = reason === 'captcha' ? 'A bot check' : reason === '2fa' ? 'A verification code' : reason === 'login' ? 'A sign-in' : 'Your help'
   const t = await B.tabOf(s)
@@ -209,7 +209,7 @@ async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, 
   const site = (t.url && siteOf(t.url)) || 'a page'
   ctx.inbox.publish({ id: itemId, pluginId: B.ID, agentId: id, kind: 'question', title: `${what} needed in the Bot's browser`, summary: `Finish it in the browser window on ${site}, then press "I'm done".`, href: `chat/${id}`, actionable: true,
     actions: [{ id: 'done', label: "I'm done", style: 'primary' }, { id: 'cancel', label: 'Cancel' }] })
-  void push(ctx, id, { title: 'Boathouse needs you', message: `${what} needed in the browser (${site})`, urgent: reason !== 'other' }).catch(() => {})
+  void push(ctx, id, { title: 'Tabs needs you', message: `${what} needed in the browser (${site})`, urgent: reason !== 'other' }).catch(() => {})
   ctx.audit.log('browser_handoff', id, { agentId: id, reason, outcome: 'asked' })
   try {
     const r = await ctl.waitHandoff(tabKey(id, t.targetId), signal)
@@ -224,7 +224,7 @@ async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, 
 export const browserTool: ToolDef = {
   name: NAME,
   description:
-    "Your own browser, inside the owner's Boathouse app (not Chrome): every page is a tab they can watch in the Stage and take over. Your tabs start signed out; a site is signed in only if the owner shared it with you or handed you their tab. " +
+    "Your own browser, inside the owner's Tabs app (not Chrome): every page is a tab they can watch in the Stage and take over. Your tabs start signed out; a site is signed in only if the owner shared it with you or handed you their tab. " +
     'navigate returns the title and page text. read_page lists interactive elements as [ref] role "name" plus a snapshotId; click and type need that snapshotId and a ref, and a stale snapshotId is refused (read_page again; it goes stale after the page changes). find searches elements by text. get_text returns the page text. type replaces text unless append, and is never echoed back. screenshot attaches an image. ' +
     `Tabs: your own tabs and the owner's open tabs are listed in your context each turn (id, title, host; * marks your active tab). tabs_list shows yours with full addresses. tab_new opens a tab (at url if given; you keep at most ${B.MAX_TABS}, the least recently used closes), tab_switch makes one active, tab_close closes one; name a tab with tabId, default is the active tab. ` +
     "Hand-off: when the owner says 'take over my <site> tab', call take_owner_tab with that tab's id (like o12) from the owner's tabs in your context; the owner approves once, then it is their real tab, with their sign-in and what they typed, and you work in it like your own, but only on that site (use tab_new for any other site). When you are done, or the owner says take it back, call give_tab (tabId = that tab): you stop driving it and it stays theirs. give_tab on one of your own tabs opens that page as a new tab for the owner (it loads fresh; nothing is copied) and closes yours, after the owner approves. A bank or money site is never handed over. " +
@@ -384,7 +384,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           return `Opened ${siteOf(_url) ?? 'the page'} as a tab for the owner (it loads fresh in their browser; nothing was copied) and closed yours. They continue there.`
         }
         case 'preview_open': {
-          if (!s.l.desktop) return 'Previews open as tabs in the Boathouse app; this browser is not running there.'
+          if (!s.l.desktop) return 'Previews open as tabs in the Tabs app; this browser is not running there.'
           const all = await B.pages(s)
           const cur = tabId ?? (B.keeping() ? undefined : s.current) // a coding session never defaults to the Bot's own active tab
           const reuse = all.find((p) => p.targetId === cur && p.preview) // the Bot's own preview tab (a coding session passes its own, never another's)

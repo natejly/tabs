@@ -80,7 +80,7 @@ for (const [label, agent, o] of MODES) {
     assert.equal(sessions(w.ctx).list().length, 0, `no session before the card is answered (out: ${r.out.join(' | ')})`)
     assert.equal(r.approvals.length, 1, 'exactly one card is waiting')
     const card = JSON.stringify(r.approvals[0]!.body)
-    assert.match(card, /decides what it asks before running commands or editing; Boathouse can't stop them beforehand/)
+    assert.match(card, /decides what it asks before running commands or editing; Tabs can't stop them beforehand/)
   }, agent))
 }
 

@@ -31,7 +31,7 @@ function SignIn({ onDone }: { onDone(): void }) {
         <div className="stack gap-2" role="group" aria-label="Codex sign-in">
           <span>1. Open <ExtLink href={login.url}>{new URL(login.url).host}</ExtLink> and sign in.</span>
           <span>2. Enter this code: <strong data-codex-code>{login.code}</strong></span>
-          <div className="row gap"><span className="hint grow">Waiting for you to finish. Codex keeps the login itself; Boathouse never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
+          <div className="row gap"><span className="hint grow">Waiting for you to finish. Codex keeps the login itself; Tabs never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
         </div>
       )}
       {login.phase === 'failed' && <p className="error-text" role="alert">{login.error}</p>}

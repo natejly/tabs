@@ -34,12 +34,12 @@ const SID = /^[\w-]{1,64}$/
 const BIG = 5 * 1024 * 1024
 const BUDGET_MS = 45_000
 const ZERO = /^0+$/
-const IDENT = { GIT_AUTHOR_NAME: 'Boathouse', GIT_AUTHOR_EMAIL: 'checkpoint@boathouse.local', GIT_COMMITTER_NAME: 'Boathouse', GIT_COMMITTER_EMAIL: 'checkpoint@boathouse.local', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' }
+const IDENT = { GIT_AUTHOR_NAME: 'Tabs', GIT_AUTHOR_EMAIL: 'checkpoint@boathouse.local', GIT_COMMITTER_NAME: 'Tabs', GIT_COMMITTER_EMAIL: 'checkpoint@boathouse.local', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' }
 
 /** The session's own made worktree, still on disk. */
 export function canCheckpoint(ctx: Ctx, s: Rec): boolean {
   const repo = repoOf(ctx, s.repoId)
-  return (!!repo || !!s.scratch) && ownWorktree(s, repo?.path) && fs.existsSync(s.cwd) // a scratch folder is Boathouse's own checkout too
+  return (!!repo || !!s.scratch) && ownWorktree(s, repo?.path) && fs.existsSync(s.cwd) // a scratch folder is Tabs's own checkout too
 }
 
 const headOf = (cwd: string): Promise<string> => git(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => 'none')

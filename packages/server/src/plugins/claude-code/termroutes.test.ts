@@ -85,7 +85,7 @@ test('E19: terminal input is refused while halted; resize stays', async () => {
   app.onError((e, c) => c.json({ error: e.message }, (e as { status?: number }).status as 409 ?? 500))
   const r = await post(app, '/api/coding/terminals/t1/input', { data: 'hi' })
   assert.equal(r.status, 409)
-  assert.match(await r.text(), /Boathouse is stopped/)
+  assert.match(await r.text(), /Tabs is stopped/)
   assert.equal((await post(app, '/api/coding/terminals/t1/resize', { cols: 44, rows: 30 })).status, 200)
   assert.deepEqual(sent, [])
   assert.deepEqual(sizes, ['44x30'])

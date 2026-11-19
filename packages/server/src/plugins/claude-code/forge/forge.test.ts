@@ -304,7 +304,7 @@ test('resolveShip: the origin host picks the forge; missing CLI or login ends on
       assert.equal((await resolveShip(o)).why, 'glab is not installed. Install it with: brew install glab')
     }, 'none')
     // an existing checkout and a repo with no origin never reach a forge
-    assert.equal((await resolveShip({ freshBranch: false, hasOrigin: false })).why, 'This is an existing checkout, not a task branch Boathouse made')
+    assert.equal((await resolveShip({ freshBranch: false, hasOrigin: false })).why, 'This is an existing checkout, not a task branch Tabs made')
   } finally { fx.cleanup() }
 })
 

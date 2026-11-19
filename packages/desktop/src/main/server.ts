@@ -46,7 +46,7 @@ async function healthy(): Promise<boolean> {
   const served = ((await res.json().catch(() => null)) as { dataRootId?: unknown } | null)?.dataRootId
   const verdict = attachDecision(dataRootId(dataRoot()), typeof served === 'string' ? served : undefined)
   if (verdict === 'refuse') {
-    const msg = `port ${new URL(serverUrl()).port} is held by another Boathouse server using a different data folder. Quit it, or free the port, then restart the app.`
+    const msg = `port ${new URL(serverUrl()).port} is held by another Tabs server using a different data folder. Quit it, or free the port, then restart the app.`
     console.error('[desktop]', msg)
     throw new Error(msg[0]!.toUpperCase() + msg.slice(1))
   }

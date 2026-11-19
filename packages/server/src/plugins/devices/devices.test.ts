@@ -216,7 +216,7 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     assert.equal(calls.length, 1)
     const h = calls[0]!.init.headers as Record<string, string>
     assert.equal(calls[0]!.url, `https://ntfy.sh/${ph.topic}`)
-    assert.deepEqual([h.Title, calls[0]!.init.body, h.Priority, h.Click], ['Boathouse', 'Check Boathouse', '4', 'boathouse://chat/a1?entry=e1'])
+    assert.deepEqual([h.Title, calls[0]!.init.body, h.Priority, h.Click], ['Tabs', 'Check Tabs', '4', 'boathouse://chat/a1?entry=e1'])
 
     // finished jobs ping once; routine chatter, streaming, and held text stay quiet; spend-limit errors ping
     pub(text('t1', { streaming: true }))
@@ -227,7 +227,7 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     pub({ ...approval('x'), entryId: 'er', body: { kind: 'error', message: 'Daily spend limit reached' } })
     await new Promise((r) => setTimeout(r, 20))
     assert.equal(calls.length, 3)
-    assert.ok(calls.slice(1).every((c) => (c.init.headers as Record<string, string>).Priority === undefined && c.init.body === 'Check Boathouse'))
+    assert.ok(calls.slice(1).every((c) => (c.init.headers as Record<string, string>).Priority === undefined && c.init.body === 'Check Tabs'))
     assert.ok(!calls.some((c) => JSON.stringify(c).match(/Secret|private|bot/i)))
 
     // 20 an hour for everything but approvals
@@ -239,7 +239,7 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     pub(approval('e9'))
     await new Promise((r) => setTimeout(r, 20))
     assert.equal((calls.at(-1)!.init.headers as Record<string, string>).Click, 'https://mac.tailnet.ts.net/open?agent=a1&entry=e9')
-    assert.equal(calls.at(-1)!.init.body, 'Check Boathouse')
+    assert.equal(calls.at(-1)!.init.body, 'Check Tabs')
 
     assert.equal(calls.length, 4 + 18 + 1)
 
@@ -253,7 +253,7 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     const o = await fetch(base + '/open?agent=a1&entry=e-1_x')
     assert.equal(o.status, 200)
     const html = await o.text()
-    assert.ok(html.includes('url=boathouse://chat/a1?entry=e-1_x') && html.includes('Open Boathouse'))
+    assert.ok(html.includes('url=boathouse://chat/a1?entry=e-1_x') && html.includes('Open Tabs'))
     for (const q of ['agent=a1&entry=<script>', 'agent=a/b', 'entry=e1', 'agent=' + 'a'.repeat(65)]) assert.equal((await fetch(base + '/open?' + q)).status, 400, q)
   } finally {
     net.fetch = real

@@ -90,7 +90,7 @@ export function QuickEntry() {
             disabled={down} onChange={(e) => setText(e.target.value)} onKeyDown={key} />
           <span className="quick-keys" aria-hidden><kbd className="kbd">↵</kbd><kbd className="kbd">esc</kbd></span>
         </div>
-        {(down || note) && <div className={`hint quick-note${down ? ' error-text' : ''}`} role="status">{down ? "Can't reach the Boathouse server. Is the app running?" : note}</div>}
+        {(down || note) && <div className={`hint quick-note${down ? ' error-text' : ''}`} role="status">{down ? "Can't reach the Tabs server. Is the app running?" : note}</div>}
       </div>
     </div>
   )

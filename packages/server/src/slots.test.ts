@@ -178,7 +178,7 @@ test('no computer paired: the consumer hint has no provider advice and no platfo
 test('an agent-slot provider is available while a daemon of its platform is paired (online or not); its consumer goes needs_connection, never throws', () => {
   const { ctx, cleanup } = mk([]) // the real `mac` plugin consumes local-exec and provides zsh (darwin)
   const cons = ctx.plugins.get('mac')!
-  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Boathouse desktop app on it" })
+  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Tabs desktop app on it" })
   assert.deepEqual(ids(ctx, ['mac']), ['core'])
   hello(ctx, 'm1', 'linux')
   assert.equal(ctx.plugins.status(cons).state, 'needs_connection')

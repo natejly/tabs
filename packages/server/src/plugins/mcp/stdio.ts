@@ -69,7 +69,7 @@ export function parseStdio(ctx: Ctx, v: unknown, old?: StdioConfig): StdioConfig
     if (!path.isAbsolute(p) || !isDir(p)) throw new HttpError(400, `Folder not found: ${p}`)
     const rp = real(p)
     if (rp === '/') throw new HttpError(400, 'Giving access to the whole disk is not allowed')
-    if (covers(rp, root) || covers(root, rp)) throw new HttpError(400, "That folder holds or is inside Boathouse's own data and cannot be shared with a server")
+    if (covers(rp, root) || covers(root, rp)) throw new HttpError(400, "That folder holds or is inside Tabs's own data and cannot be shared with a server")
     if (!folders.some((x) => x.path === rp && x.write === (o.write === true))) folders.push({ path: rp, write: o.write === true })
   }
   const cwd = i.cwd === undefined || i.cwd === '' || i.cwd === null ? undefined : str(i.cwd, 1000, 'The working folder')

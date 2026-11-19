@@ -208,7 +208,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   if (enabled === false) return (
     <div className="bt bt-empty" role="status">
       <strong>Browser is off</strong>
-      <p>The Boathouse browser is a separate Chrome that only {name} uses, with its own profile. It is off until you turn it on in Apps, and it only opens public sites.</p>
+      <p>The Tabs browser is a separate Chrome that only {name} uses, with its own profile. It is off until you turn it on in Apps, and it only opens public sites.</p>
       <button type="button" className="bt-btn" onClick={() => { openAppNext('boathouse-browser'); emit('apps:open'); navigate('apps') }}>Open Apps</button>
     </div>
   )

@@ -73,7 +73,7 @@ type Preview = { mode?: string; base?: string; why?: string; forge?: CodeForge }
 /** What approving the start card authorises, in plain words (empty when the repo is not known yet). */
 const shipSentence = (i: Record<string, unknown>): string => {
   const p = i.shipPreview as Preview | undefined
-  if (i.scratch === true) return ' It works in a fresh scratch folder with no project and no remote. Boathouse\'s buttons never push from it, and the agent\'s own push would ask the owner; the owner can turn the folder into a project later.'
+  if (i.scratch === true) return ' It works in a fresh scratch folder with no project and no remote. Tabs\'s buttons never push from it, and the agent\'s own push would ask the owner; the owner can turn the folder into a project later.'
   return !p ? '' : p.mode === 'pr' ? ` It may push its own task branch (${String(i.branch)}) and open ${p.forge && p.forge !== 'github' ? `a ${forgeOf(p.forge).noun} on ${forgeOf(p.forge).label} (${forgeOf(p.forge).cli})` : 'a pull request'} into ${p.base}. Nothing else is pushed.` : ` It works on its own task branch (${String(i.branch)}) and pushes nothing: ${p.why}.`
 }
 /** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
@@ -298,7 +298,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'start' && opt(i.from)) return fromSummary(i, x)
       if (act === 'import') return `Offer earlier coding sessions${i.repo ? ` in ${String(i.repo)}` : ''}`
       if (act === 'join') return `Let ${String(i._who ?? 'this Bot')} take part in coding session ${String(i.about ?? i.session)}: message, steer, finish and stop it alongside you. It keeps running under ${String(i._home ?? 'its home Bot')}'s approval modes, not ${String(i._who ?? 'this Bot')}'s`
-      if (act === 'finish' && i._push === true) return `Finish coding session ${String(i.about ?? i.session)}: Boathouse commits all its changes (never secret-looking files), pushes its task branch to origin and opens the pull request. The worker cannot push itself and the start did not cover the push (or the session read untrusted content).${i._ownerActive === true ? ' The owner is also typing in it (input in the last 10 minutes).' : ''}`
+      if (act === 'finish' && i._push === true) return `Finish coding session ${String(i.about ?? i.session)}: Tabs commits all its changes (never secret-looking files), pushes its task branch to origin and opens the pull request. The worker cannot push itself and the start did not cover the push (or the session read untrusted content).${i._ownerActive === true ? ' The owner is also typing in it (input in the last 10 minutes).' : ''}`
       if (act === 'finish' && i._ownerActive === true) return `Finish coding session ${String(i.about ?? i.session)} while the owner is typing in it (input in the last 10 minutes): commit, push its task branch and open the pull request when allowed`
       if (act === 'stop') return i._ownerActive === true ? `Stop coding session ${String(i.about ?? i.session)}, which you sent a message in the last 10 minutes` : `Stop coding session ${String(i.session ?? '')}`.trim()
       if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}${Array.isArray(i.attachments) && i.attachments.length ? ` with ${i.attachments.length} file${i.attachments.length === 1 ? '' : 's'}` : ''}`
@@ -333,7 +333,7 @@ export const codeTools: ToolDef[] = [
         const s = which(c, i.session)
         if (ownerActive(liveRec(c.ctx, s.id) ?? s) && c.authorizedBy !== 'approval') return `Not finished: the owner sent "${s.title}" input in the last 10 minutes, so finishing it needs their approval card. Ask again to raise it.`
         if (s.result?.pr?.state === 'open') return `"${s.title}" already has an open pull request: ${s.result.pr.url}. Nothing more to do; the owner reviews and merges it.`
-        if (!shipsItself(s)) return shipItself(c.ctx, s.id, { approved: c.authorizedBy === 'approval', botId: c.t.agent.id }) // Codex: its sandbox cannot commit or push, so Boathouse does the git
+        if (!shipsItself(s)) return shipItself(c.ctx, s.id, { approved: c.authorizedBy === 'approval', botId: c.t.agent.id }) // Codex: its sandbox cannot commit or push, so Tabs does the git
         const out = await deliver(c, s, shipText(s))
         return `${out} ${s.ship?.mode === 'pr' ? 'It will push its task branch and open the pull request; the owner approves any push the start did not already cover.' : `Nothing will be pushed: ${s.ship?.why ?? 'pushing is not possible here'}.`} Do not claim a push or pull request until code_status says so.`
       }
@@ -352,7 +352,7 @@ export const codeTools: ToolDef[] = [
       if (scratchAsked(c.ctx, i)) {
         const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: SCRATCH_REPO, scratch: true, prompt, title: brief.title, model: brief.model, effort: brief.effort, engine, profile: brief.profile, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
         if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-        return `Started session ${s.id} (${s.state}) in ${s.cwd}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Boathouse's buttons never push from it (an agent's own push asks the owner); only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
+        return `Started session ${s.id} (${s.state}) in ${s.cwd}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Tabs's buttons never push from it (an agent's own push asks the owner); only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
       }
       const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
       if ('ask' in r) return `Not started: ${r.ask}`
