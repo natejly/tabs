@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
 import { redactSecrets } from '../../redact.js'
 import { ntfyNotifier } from '../notify/push.js'
-import { ownerHolds } from './control.js'
+import { ownerActive } from './control.js'
 import { originOf, sessions, type Rec } from './store.js'
 
 /** Settings → Coding → Notifications: `all` (default), `needs` (only when it waits on the owner) or `off`. Owner-only like every plugin setting. */
@@ -17,8 +17,8 @@ interface State { key: string; kind: CodeNoteKind; ask?: CodeNoteAsk; approvalId
 export function stateOf(s: Rec): State | undefined {
   if (s.result?.pr?.state === 'merged' && !s.live) return { key: 'merged', kind: 'merged' }
   const w = s.waiting
-  // An owner-opened session (or a Bot's the owner has taken over: `ownerHolds`) stays live between turns (phase says running until its idle close 30 min later): a finished turn is its idle state, keyed on the turn count so the idle close itself is silent.
-  if ((originOf(s) === 'user' || ownerHolds(s)) && s.live && s.state === 'idle' && s.phase === 'running') return { key: `finished:${s.turns}`, kind: 'finished' }
+  // An owner-opened session (or a Bot's the owner has sent input to in the last 10 minutes: `ownerActive`, which keeps it open between turns) stays live between turns (phase says running until its idle close 30 min later): a finished turn is its idle state, keyed on the turn count so the idle close itself is silent.
+  if ((originOf(s) === 'user' || ownerActive(s)) && s.live && s.state === 'idle' && s.phase === 'running') return { key: `finished:${s.turns}`, kind: 'finished' }
   switch (s.phase) {
     case 'needs_you': {
       if (w?.kind === 'resume') return undefined // a restart cut it off: the resume card is there, and a restart announces nothing
