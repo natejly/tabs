@@ -25,10 +25,18 @@ Old invariant: a Bot can never reach `persist:boathouse-web`. Owner decision 202
 4. Banks and other money sites (`isSensitiveSite`) are refused at grant time, in main, whoever asks; the server refuses before any card.
 5. No cookie or storage reach: on an owner tab only `OWNER_TAB_METHODS` run (`protocol/src/botRelay.ts`): the high-level set (accessibility tree, DOM focus and quads, input, page navigate/reload/screenshot, `Runtime.*`). `Storage.*`, `Network.*`, `Target.createTarget`/`closeTarget`, `Fetch`, printing, permissions and every other method are refused. `Runtime.evaluate` / `callFunctionOn` are refused when the script mentions cookies, localStorage, sessionStorage, IndexedDB, CacheStorage, service workers or credentials (the tool's own scripts never do). `Storage.getCookies/setCookies` still exist for the Bot's OWN session only (keyed by the Bot, not by any tab).
 6. A grant ends on: Take back (banner in the owner's tab, IPC `takeBackTab`), the owner closing the tab, Stop (`haltAgent`), the turn ending (`turnDone`), the relay socket dropping, a Bot's own `give_tab`, or leaving the site. Main tells the server (`revoked` event); the server forgets the tab.
-7. While handed, the tab stays in the owner's strip with a "<Bot> is driving this tab" bar and Take back; its webview is `inert` (the owner's input pauses) until taken back. The Stage tab strip itself has no extra mark (the bar is in the tab).
+7. While handed, the tab stays in the owner's strip with a "<Bot> is driving this tab" bar and Take back. Its webview is not `inert`: the owner can click, type and scroll in it (see "Owner input" below). Only the input lock is gone; every check above is unchanged. The Stage tab strip itself has no extra mark (the bar is in the tab).
 8. Bot to owner: nothing flows. The owner's partition loads the Bot's URL fresh (after a card), the Bot's tab closes, no cookie moves.
 
 The approval gate: `take_owner_tab` and `give_tab` on a Bot tab are `destructive` with `_sensitive: 'takeover'`: never waived by a trusted site, Skip permissions, Act on its own or a tainted turn; they carry no task grant, no "Always allow" and fold into no other card.
+
+## Owner input: shared control
+
+No Bot tab and no handed tab is `inert` any more (parked, not-shown Bot pages still are, so an invisible page never catches clicks). Desktop main watches each such webContents' `input-event` (`botRelayShim.ts`). Chromium reports the Bot's own CDP `Input.dispatch*` through the same event, so the shim marks each dispatch it sends (kind, click position or key) and an event of that kind at that place or key, during the command and 150 ms after, is the Bot's. Only mouse-down, key-down and wheel count; moves and releases do not; page script (`element.click()`, `dispatchEvent`) never reaches the event.
+
+Real owner input is reported at most once per 500 ms per tab over the existing owner-only relay socket (`{ev:'owner-input'}`, no new route). The server takes a per-tab soft hold (`boathouse-browser/control.ts`): the Bot's acting calls on that tab are refused with one sentence, its reads (`read_page`, `find`, `get_text`, `screenshot`, `tabs_list`) still work, and `tab_switch` and `give_tab` (no page touched) pass. It drops 4 s after the last input (`OWNER_HOLD_MS`); taking and dropping it each bump the tab's epoch so older refs die. Nothing a Bot calls takes, shortens or extends it. Take over / Done and `handoff` are unchanged: no timeout, reads refused too.
+
+Known limit: an owner key identical to the Bot's key, or an owner wheel tick, landing inside the Bot's own dispatch of that same kind is read as the Bot's (the next event counts).
 
 ## Left open
 
@@ -40,4 +48,4 @@ The approval gate: `take_owner_tab` and `give_tab` on a Bot tab are `destructive
 
 - Server: `boathouse-browser/tabs.test.ts` (context content, caps, no leak; LRU cap; the hand-off gate; take/give; revoke paths; no-browser-open).
 - Desktop main: `main/botRelayOwner.test.ts` (grant check, per-Bot, site lock, bank refusal, method and script denylist, every revoke path) and `src/test/browserHandoff.test.ts`.
-- E2E: `e2e/pr/feat-bot-tabs-handoff.spec.ts`.
+- E2E: `e2e/pr/feat-bot-tabs-handoff.spec.ts`, `e2e/pr/feat-browser-co-drive.spec.ts` (shared control; also covers `control.test.ts`, `botRelayShim.test.ts`).
