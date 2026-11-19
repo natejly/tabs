@@ -47,8 +47,6 @@
 .ob-fav:hover, .ob-fav.sel { background: var(--surface-hover); }
 
 /* The Stage's own panels (Details, Computer, Context: StagePanels.tsx) fill its width. */
-/* ⌘\ hid the rail: the chat bar below no longer needs to clear the traffic lights beside it. */
-html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 
 .wb-item { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .wb-empty { margin: auto; max-width: 360px; padding: var(--s-6); text-align: center; color: var(--text-2); display: flex; flex-direction: column; gap: var(--s-2); align-items: center; }

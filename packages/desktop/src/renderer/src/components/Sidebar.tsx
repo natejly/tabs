@@ -1,6 +1,6 @@
 import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { prefetchChat } from '../lib/chatCache'
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
@@ -405,6 +405,7 @@ export function Sidebar() {
   }
 
   const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
+  useLayoutEffect(() => { document.documentElement.style.setProperty('--rail-live-w', `${rail.size}px`) }, [rail.size]) // the window row's top rail starts where the main panel does
   const wide = rail.size >= RAIL_SNAP
   // ⌘B: icons <-> hidden. The wide rail is reached by dragging the rail edge (or the divider past RAIL_SNAP), never by ⌘B.
   const railRef = useRef(rail)
@@ -449,7 +450,6 @@ export function Sidebar() {
   return (
     <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
       <Splitter pane={rail} edge="right" label="Resize sidebar" />
-      <div className="rail-drag" />
       {wide ? (
         <div className="rail-scroll rail-rows">
           {model.pinned.length > 0 && (
