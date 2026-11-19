@@ -180,7 +180,7 @@ export function NewTabCoding({ onStarted }: { onStarted(item: OpenItem): void })
   const bots = agents.filter((a) => a.kind === 'bot' && a.id !== home?.id)
   const lowMem = !!err && /start anyway/.test(err)
   return (
-    <div className="ncs" data-testid="ncs" onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
+    <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
       <Combobox label="Project" value={scratch ? SCRATCH : repo?.id ?? ''} placeholder={repos.length ? 'Pick a project…' : 'No project yet'} onChange={(v) => (v === ADD ? void addRepo() : set({ repoId: v }))} options={projects} />
       <div className="ncs-card">
         <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="What should it build or fix?" disabled={busy}

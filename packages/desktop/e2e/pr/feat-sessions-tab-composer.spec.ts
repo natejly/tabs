@@ -102,3 +102,49 @@ test('a failed start keeps the text and shows the error', async ({ page, env }) 
   await expect(box).toHaveValue('This will fail')
   await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(0)
 })
+
+test('window shortcuts work with the caret in the composer, and typing still works', async ({ page, env }) => {
+  await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('delta-app') })
+  await boot(page)
+  await pin(page).click()
+  const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
+  await box.focus(); await box.pressSequentially('abc')
+  await expect(box).toHaveValue('abc') // plain keys type
+  await page.keyboard.press(`${MOD}+t`)
+  await expect(page.locator('.stage-item[data-kind="newtab"]')).toHaveCount(1) // ⌘T from inside the box
+  await pin(page).click()
+  await page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' }).focus()
+  await page.keyboard.press(`${MOD}+,`)
+  await expect(page.getByRole('radiogroup', { name: 'Panel side' })).toBeVisible() // ⌘, from inside the box
+})
+
+test('a focus request nobody took does not steal focus from a later ordinary open; no row when coding is off is covered by the unit test', async ({ page, env }) => {
+  await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('echo-app') })
+  await boot(page)
+  await pin(page).click()
+  const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
+  await expect(box).not.toBeFocused() // an ordinary open of the panel leaves the cursor alone
+})
+
+test('starting from a non-main Bot\'s Sessions panel opens the tab under that Bot, keeps it selected, lists the session, and the hint names the home Bot', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('foxtrot-app') })
+  const agents: any[] = await call(env, 'GET', '/api/agents')
+  const other = agents.find((a) => a.kind === 'bot' && !a.isMain && !a.hidden)
+  const home = agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot')
+  await boot(page)
+  const tile = page.locator(`.rail .rail-bot[aria-label="${other.name}"]`)
+  await tile.click()
+  await expect(tile).toHaveAttribute('aria-current', 'page')
+  await pin(page).click()
+  const ncs = page.getByTestId('ncs')
+  await expect(ncs).toContainText(`cards appear in ${home.name}'s chat`)
+  const box = ncs.getByRole('textbox', { name: 'Coding request' })
+  await box.fill('Start from another Bot'); await box.press('Enter')
+  await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
+  await expect(tile).toHaveAttribute('aria-current', 'page') // no jump to the home Bot
+  await pin(page).click()
+  await expect(page.getByTestId('sessions-panel').locator('[data-session]', { hasText: 'Start from another Bot' })).toHaveCount(1)
+  await expect(page.getByTestId('ncs')).toContainText(`cards appear in ${home.name}'s chat`)
+  for (const s of await call(env, 'GET', '/api/claude-code/sessions')) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
+})

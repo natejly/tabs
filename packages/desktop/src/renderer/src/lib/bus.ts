@@ -1,3 +1,4 @@
+import { markComposeRequest } from './composeRequest'
 import { openPanel, type PanelName } from './stage'
 /** App-wide event bus. Events: 'open-box' (⌘T), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay) opens setup, at detail.step when given; 'setup-closed' follows finish. */
 export const bus = new EventTarget()
@@ -40,6 +41,5 @@ export function on(name: BusEvent, cb: (detail?: unknown) => void): () => void {
 /** Show a failed chat action (reaction, per-turn stop) in the chat's error banner instead of swallowing it. */
 export const reportChatError = (agentId: string, e: unknown): void => emit('chat-error', { agentId, message: e instanceof Error ? e.message : String(e) })
 /** ⌘T > "Start a coding task…": open the Bot's Sessions panel and put the cursor in its composer. Stored too, for a panel that is not mounted yet. */
-let composeWanted = false
-export const requestCodeComposer = (botId: string): void => { composeWanted = true; openPanel(botId, 'Sessions'); emit('code-compose') }
-export const consumeComposerFocus = (): boolean => { const w = composeWanted; composeWanted = false; return w }
+export const requestCodeComposer = (botId: string): void => { markComposeRequest(); openPanel(botId, 'Sessions'); emit('code-compose') }
+export { consumeComposerFocus } from './composeRequest'

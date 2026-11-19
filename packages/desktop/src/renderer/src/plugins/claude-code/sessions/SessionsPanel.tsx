@@ -68,7 +68,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s) }} />
   return (
     <div className="ss" data-testid="sessions-panel">
-      <CodingComposer onStarted={(item) => { openItem(item); void load() }} />
+      <CodingComposer onStarted={(item) => { openItem(itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} />
       <div className="ss-top">
         <input className="input" type="search" placeholder="Search sessions" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
         <Button variant="secondary" size="sm" icon="arrowIn" data-testid="sessions-import" onClick={() => setImporting(true)}>Import from Claude Code / Codex</Button>
