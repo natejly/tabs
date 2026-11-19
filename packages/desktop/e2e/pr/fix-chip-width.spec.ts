@@ -38,7 +38,10 @@ test('inactive chips show their full names while there is room, then shrink to t
   const widths = await rail.locator('.bs-tab:not(.on)').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(31.5)
   expect(Math.min(...widths)).toBeLessThan(80)
-  await expect(rail.getByRole('button', { name: 'All tabs' })).toHaveCount(0) // the tab-search dropdown was removed (#1034)
+  // 15 favicon-only chips (32px + 6px gaps = ~564px) overflow the ~530px strip: the overflow chevron (not the removed tab-search dropdown, #1034) lists every tab.
+  await rail.getByRole('button', { name: 'All tabs' }).click()
+  await expect(page.getByRole('menuitem').or(page.getByRole('menuitemcheckbox'))).toHaveCount(15)
+  await page.keyboard.press('Escape')
 })
 
 test('every tab kind keeps its label out of the × slot: new tab, file, subagent, code (job log), page', async ({ page, env, theme, size: vp }) => {
