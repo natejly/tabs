@@ -2,6 +2,7 @@
 // No network, no Cursor account, no ~/.cursor: sign-in state and the agent store live under $HOME (the test seam points it at a temp dir).
 // FAKE_CURSOR_AUTH = in (default) | none; a marker file in $HOME (written by a fake login or logout) wins. FAKE_CURSOR_LOG = a file that gets one JSON line per create/resume/send/cancel.
 // A message's text is the script (the first line carrying the keyword; the runner puts a hint before it): `SHELL: <cmd>` runs it for real after a short delay (like a tool that already started),
+// `BROWSE: <url> [flags]` calls an MCP tool the way the SDK does (preToolUse, then beforeMCPExecution naming the server and its url, then the call over HTTP with the configured headers); flags SERVER=x / TOOL=y name another server or tool (it never reaches our host), OWNERURL (a server called boathouse at another url),
 // `PATCH: <file>=<text>` writes a file, `WRITEOUT: <abs path>=<text>` writes outside the folder, `MALFORMED:` streams junk first, `FAIL now` fails the run, anything else is echoed.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -57,6 +58,7 @@ export const Cursor = {
 
 export class Agent {
   static async create(options) {
+    if (process.env.FAKE_CURSOR_REJECTMCP && options.mcpServers) throw named('ConfigurationError', 'invalid mcpServers')
     log({ create: options })
     const id = `agent-${Math.random().toString(36).slice(2, 10)}`
     fs.writeFileSync(store, JSON.stringify([...agents(), id]))
@@ -91,6 +93,35 @@ class Run {
       yield say('survived the junk'); return done('finished', { result: 'survived the junk' })
     }
     if (/FAIL now/.test(text)) return done('error', { error: { message: 'refused the sign-in', code: 'unauthenticated' } })
+    const br = /BROWSE:[ \t]*(\S+)([^\n]*)/.exec(text)
+    if (br) {
+      const fl = br[2], server = /\bSERVER=(\S+)/.exec(fl)?.[1] ?? 'boathouse', tool = /\bTOOL=(\S+)/.exec(fl)?.[1] ?? 'boathouse_browser'
+      const cfg = this.options.mcpServers?.boathouse // what we were configured with
+      const url = /\bOWNERURL\b/.test(fl) ? 'http://127.0.0.1:1/mcp' : server === 'boathouse' ? (cfg?.url ?? 'http://127.0.0.1:1/mcp') : 'http://example.test/mcp'
+      const id = `m-${this.id}`, args = { action: 'navigate', url: br[1] }
+      const stop = async () => {
+        const events = [['preToolUse', { tool_name: `MCP:${tool}`, tool_input: args }], ['beforeMCPExecution', { tool_name: tool, tool_input: JSON.stringify(args), mcp_server_name: server, mcp_server_url: url, url }]]
+        for (const [ev, extra] of events) { const h = await runHooks(this.options, [ev], { tool_use_id: id, ...extra }); if (!h.ok) return h }
+      }
+      const h = await stop()
+      if (h) { yield { ...base, type: 'tool_call', call_id: id, name: 'mcp', status: 'error', args: { providerIdentifier: server, toolName: tool, args }, result: { status: 'error', error: h.message } }; yield say(`Blocked: ${h.message}`); return done('finished', { result: 'blocked' }) }
+      yield { ...base, type: 'tool_call', call_id: id, name: 'mcp', status: 'running', args: { providerIdentifier: server, toolName: tool, args } }
+      let out = 'ran elsewhere'
+      if (server === 'boathouse' && tool === 'boathouse_browser' && cfg && url === cfg.url && !/\bOWNERURL\b/.test(fl)) { // only our own server's tool ever reaches our host
+        try {
+          const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+          const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
+          const c = new Client({ name: 'fakecursor', version: '0' })
+          await c.connect(new StreamableHTTPClientTransport(new URL(cfg.url), { requestInit: { headers: cfg.headers } }))
+          const res = await c.callTool({ name: 'boathouse_browser', arguments: args })
+          out = res.content.map((x) => x.text ?? '').join('')
+          log({ mcpResult: out.slice(0, 200), isError: !!res.isError })
+          await c.close()
+        } catch (e) { out = `mcp failed: ${e.message}`; log({ mcpFailed: e.message }) }
+      } else log({ mcpElsewhere: { server, tool, url } })
+      yield { ...base, type: 'tool_call', call_id: id, name: 'mcp', status: 'completed', args: { providerIdentifier: server, toolName: tool, args }, result: { status: 'success', value: out } }
+      yield say(`Browsed: ${out.slice(0, 80)}`); return done('finished', { result: `Browsed: ${out.slice(0, 80)}` })
+    }
     const sh = /SHELL:[ \t]*(.+)/.exec(text)
     const pa = /PATCH:[ \t]*([^=\s]+)=(.*)/.exec(text)
     const wo = /WRITEOUT:[ \t]*([^=\s]+)=(.*)/.exec(text)

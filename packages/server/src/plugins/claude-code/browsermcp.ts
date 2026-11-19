@@ -55,7 +55,7 @@ const DESCRIPTION = "A browser tab of your own inside the owner's Boathouse app:
 
 /** Sessions of a live host that must not have a browser: an engine that is not wired to hand the server over (see each engine's query.ts), and only a Bot that has the browser tool on. */
 export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
-  if ((engineFor(s) && !['codex', 'acp'].includes(s.engine!)) || hosts(ctx).has(s.id) || !botOf(ctx, s)) return
+  if ((engineFor(s) && !['codex', 'acp', 'cursor'].includes(s.engine!)) || hosts(ctx).has(s.id) || !botOf(ctx, s)) return
   if (s.parent?.agentId?.startsWith('outside:') || s.taintSources?.includes('outside-agent')) return // an outside agent's session is untrusted from its first word: no browser
   const m = await load()
   const h: Partial<Host> = { ac: new AbortController(), botId: s.agentId, tabs: new Set(), turn: { quiet: false, tainted: false, sources: new Set(), chat: new Set(), source: s.source } }
