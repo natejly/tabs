@@ -150,7 +150,7 @@ t('a Bot passes attachment ids only for files the owner attached here or its own
   assert.match(out, /with 1 attachment/)
   const c = x.fakes[0]!.pushed.at(-1)!.message.content as { type: string }[]
   assert.deepEqual(c.map((b) => b.type), ['text', 'image'])
-  const ev = (await (await x.http(`/sessions/${s.id}/events`)).json() as { from?: string; attachments?: unknown[] }[]).find((e) => e.from === 'bot')!
+  const ev = (await (await x.http(`/sessions/${s.id}/events`)).json() as { from?: string; attachments?: unknown[] }[]).find((e) => e.from === 'bot' && e.attachments)! // the first bot note is the start brief
   assert.equal(ev.attachments!.length, 1)
   for (const bad of ['/etc/passwd', '~/.ssh/id_rsa', '../x', 'att-not-mine']) await assert.rejects(def.run({ action: 'message', session: s.id, prompt: 'x', attachments: [bad] }, tc(x.agentId)), /No attachment|Not sent/, bad)
   const row = { id: 'att-theirs', agentId: x.other, name: 't.txt', mediaType: 'text/plain', text: 'theirs', createdAt: 1 }
