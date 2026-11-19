@@ -10,7 +10,9 @@ import { fixture } from './gitfix.js'
 import { newRec, setup } from './fakesdk.js'
 import { areaOf, DIFF_CAP, factsText, isTest, readNarrative, renameSources, reviewFacts, riskFlags, scriptsChanged } from './reviewguide.js'
 import { codeRoutes } from './routes.js'
+import { scrubDiff } from './routes.git.js'
 import { cooldown } from './routes.review.js'
+import { limitLines, scrubExtra } from './scrub.js'
 import { save } from './runner.js'
 import type { Rec } from './store.js'
 
@@ -255,4 +257,42 @@ h('an enormous diff is cut at the cap, and a second press inside the cooldown is
   const again = await x.call('owner', 'POST', R(s, '/guide'))
   assert.equal(again.status, 409); assert.match(again.j.error, /Wait a few seconds/)
   assert.equal(x.claude.reviews.length, 1)
+}, OK)
+
+test('a hostile 1 MB patch scrubs in well under 200 ms: long lines are omitted and the text is cut before any regex runs', () => {
+  const hostile = [
+    '+' + 'a.'.repeat(500_000), '+"' + 'a1B'.repeat(300_000), '+' + ('.' + 'a1'.repeat(20)).repeat(25_000), '+' + 'password is '.repeat(80_000), '+' + 'var a=b.c.d(e,"f"),g=h.i;'.repeat(40_000),
+    ...Array.from({ length: 2000 }, () => '+' + 'e.fo0.'.repeat(150)), // many just-under-the-limit lines
+  ]
+  const patch = `diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -0,0 +1 @@\n${hostile.join('\n')}\n`
+  assert.ok(patch.length > 1_000_000)
+  const t0 = performance.now()
+  const out = scrubDiff(patch)
+  const ms = performance.now() - t0
+  assert.ok(ms < 200, `${ms.toFixed(0)} ms`)
+  assert.ok(out.length <= 8_100 && /long line omitted/.test(out) && /\[cut\]$/.test(out))
+  const t1 = performance.now()
+  scrubExtra(limitLines(hostile.join('\n'), 4000))
+  assert.ok(performance.now() - t1 < 200)
+})
+
+test('limitLines keeps short lines whole, cuts at a line boundary, and omits long lines', () => {
+  assert.equal(limitLines('a\nb', 100), 'a\nb')
+  assert.equal(limitLines(`a\n${'x'.repeat(2000)}\nb`, 100), 'a\n[long line omitted]\nb')
+  assert.equal(limitLines('aaaa\nbbbb\ncccc', 11), 'aaaa\nbbbb\n[cut]')
+})
+
+test('a bare PASS name is secret-sounding in a diff, and URL credentials of any scheme are hidden', () => {
+  const out = scrubDiff('diff --git a/a.env.ts b/a.env.ts\n+PASS=hunter2value\n+const u = "amqp://svc:Zx9pass@mq.internal/v"\n')
+  assert.ok(!out.includes('hunter2value') && !out.includes('Zx9pass'), out)
+})
+
+h('an untracked FIFO or a symlink in the folders does not block or leak: only regular files are read', async (x) => {
+  const { execFileSync } = await import('node:child_process')
+  const s = x.task('p11', { 'src/a.ts': 'a\n' }, { after: (wt) => { execFileSync('mkfifo', [path.join(wt, 'pipe')]); fs.mkdirSync(path.join(wt, 'link-dir').replace('link-dir', 'real')); fs.symlinkSync(path.join(wt, 'real'), path.join(wt, 'linked')); fs.writeFileSync(path.join(wt, 'real', 'f.txt'), 'one\ntwo\n') } })
+  const t0 = Date.now()
+  const f = await reviewFacts(x.ctx, s)
+  assert.ok(Date.now() - t0 < 5000)
+  const u = Object.fromEntries(f.files.filter((y) => y.status === '?').map((y) => [y.path, y.add]))
+  assert.ok(!u['pipe'] && !u['linked']); assert.equal(u['real/f.txt'], 2)
 }, OK)

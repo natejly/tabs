@@ -12,7 +12,7 @@ import { env as gitEnv } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
 import { createAllowed, forgeOf } from './forge/index.js'
 import { SECRET } from './policy.js'
-import { scrubExtra } from './scrub.js'
+import { limitLines, scrubExtra } from './scrub.js'
 import { secretReason } from './worktreefiles.js'
 import { liveRec, note, save } from './runner.js'
 import { ownWorktree, resolveShip } from './ship.js'
@@ -216,11 +216,12 @@ subject: imperative mood, at most 72 characters, no trailing period. body: empty
 const SCHEMA = { type: 'object', properties: { subject: { type: 'string' }, body: { type: 'string' } }, required: ['subject', 'body'], additionalProperties: false }
 /** A plain message from the file list, when no model is available or it fails. */
 const plainMessage = (files: { path: string }[]): string => (files.length === 1 ? `Update ${files[0]!.path}`.slice(0, 72) : `Update ${files.length} files`)
-const NAME = /(KEY|SECRET|TOKEN|PASSW(OR)?D|PASSWD|CREDENTIAL|AUTH|PRIVATE|CERT)/i
+const NAME = /(KEY|SECRET|TOKEN|PASSW(OR)?D|PASSWD|PASS\b|CREDENTIAL|AUTH|PRIVATE|CERT)/i
 /** What may leave the machine as model input: whole-file sections of secret paths dropped, `NAME=value` lines whose name sounds secret blanked, token shapes redacted. */
-export function scrubDiff(patch: string, wanted?: Set<string>): string {
+export function scrubDiff(patch: string, wanted?: Set<string>, cap = 8_000): string {
   const parts = patch.split(/^(?=diff --git )/m)
-  return scrubExtra(parts.filter((p) => { const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(p); return !m || (!isSecretPath(m[1]!) && !isSecretPath(m[2]!) && (!wanted || wanted.has(m[2]!))) }).join('')
+  // Cut first (lines over 1000 characters omitted, text cut at a line boundary): every regex below then runs on a few KB, whatever the worker wrote.
+  return scrubExtra(limitLines(parts.filter((p) => { const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(p); return !m || (!isSecretPath(m[1]!) && !isSecretPath(m[2]!) && (!wanted || wanted.has(m[2]!))) }).join(''), cap)
     .replace(/^([+-]?\s*[\w.-]*)(=|:\s)(.*)$/gm, (l, k: string, sep: string) => (NAME.test(k) ? `${k}${sep}[redacted]` : l))
     .replace(/(["']?[\w.-]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D|CREDENTIAL)[\w.-]*["']?\s*[:=]\s*)(["'])[^"'\n]+\2/gi, '$1$2[redacted]$2'))
 }

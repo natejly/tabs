@@ -107,9 +107,12 @@ export async function measure(ctx: Ctx, s: Rec): Promise<{ facts: CodeReviewFact
     if (reads < MAX_UNTRACKED) {
       reads++
       try {
-        const abs = path.join(s.cwd, p)
-        const st = await fs.promises.lstat(abs)
-        if (st.isFile() && st.size < MAX_UNTRACKED_BYTES) { const b = await fs.promises.readFile(abs); if (!b.includes(0)) add = b.toString('utf8').split('\n').length - (b.at(-1) === 10 ? 1 : 0) }
+        // Open without following a symlink anywhere in the path (darwin's O_NOFOLLOW_ANY covers the folders too) and without blocking on a pipe; then trust only fstat of what was opened.
+        const fh = await fs.promises.open(path.join(s.cwd, p), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | (process.platform === 'darwin' ? 0x20000000 : fs.constants.O_NOFOLLOW))
+        try {
+          const st = await fh.stat()
+          if (st.isFile() && st.size < MAX_UNTRACKED_BYTES) { const b = Buffer.alloc(st.size); const { bytesRead } = await fh.read(b, 0, st.size, 0); const t = b.subarray(0, bytesRead); if (!t.includes(0)) add = t.toString('utf8').split('\n').length - (t.at(-1) === 10 ? 1 : 0) }
+        } finally { await fh.close() }
       } catch { /* unreadable: counts as 0 */ }
     }
     rows.set(p, { path: p, add, del: 0, status: '?' })
@@ -166,7 +169,7 @@ export function factsText(f: CodeReviewFacts, max = 3000): string {
  * The capped, scrubbed diff the model may read. Per file, asked for by its real name (literal: true, see git()), and kept only if git printed exactly one `diff --git` header naming that very path:
  * secret-looking and renamed-from-secret files, lockfiles, untracked files, binary or NUL-bearing patches are left out. `scrub` is routes.git's scrubDiff.
  */
-export async function diffForModel(s: Rec, f: CodeReviewFacts, raw: Raw, base: string, scrub: (patch: string, wanted?: Set<string>) => string): Promise<string> {
+export async function diffForModel(s: Rec, f: CodeReviewFacts, raw: Raw, base: string, scrub: (patch: string, wanted?: Set<string>, cap?: number) => string): Promise<string> {
   let mb: string
   try { mb = await mergeBase(s.cwd, base) } catch { return '' }
   let out = ''
@@ -177,7 +180,7 @@ export async function diffForModel(s: Rec, f: CodeReviewFacts, raw: Raw, base: s
     const p = await git(s.cwd, ['diff', '--no-ext-diff', '--no-textconv', mb, '--', r.path], { timeout: 15_000, maxBuffer: 1024 * 1024, literal: true }).catch(() => '')
     if (!p || p.includes('\0') || /^Binary files /m.test(p)) continue
     if ((p.match(/^diff --git /gm) ?? []).length !== 1 || p.split('\n', 1)[0] !== `diff --git a/${r.path} b/${r.path}`) continue
-    out += `${scrub(p).slice(0, 3000)}\n`
+    out += `${scrub(p, undefined, 3000)}\n`
   }
   return out.length > DIFF_CAP ? `${out.slice(0, DIFF_CAP)}\n[diff cut at ${DIFF_CAP} characters]` : out
 }
