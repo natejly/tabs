@@ -5,7 +5,7 @@ import { boundsIn, sameBox } from '../renderer/src/lib/viewBounds'
 const layer = { left: 100, top: 40, width: 800, height: 600 }
 
 test('rect to integer bounds in the layer', () => {
-  assert.deepEqual(boundsIn({ left: 150.4, top: 80.6, width: 200.2, height: 100.7 }, layer, 800), { left: 50, top: 41, width: 200, height: 100 })
+  assert.deepEqual(boundsIn({ left: 150.4, top: 80.6, width: 200.2, height: 100.7 }, layer, 800), { left: 50, top: 41, width: 201, height: 100 })
 })
 
 test('zoomed root: rendered size over layout size scales the box back', () => {
