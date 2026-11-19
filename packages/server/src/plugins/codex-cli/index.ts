@@ -22,11 +22,12 @@ registerEngine({
     if (ctx.plugins.isOff('codex-cli')) throw new HttpError(409, 'Codex is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
     if (!resolveCodex()) throw new HttpError(409, NOT_INSTALLED)
   },
-  status: async (ctx) => { const s = await codexStatus(ctx); return { ready: s.state === 'ready' && s.enabled, models: s.models.map((m) => ({ id: m.id, label: m.label })) } },
+  status: async (ctx) => { const s = await codexStatus(ctx); return { ready: s.state === 'ready' && s.enabled, ...(s.hint ? { hint: s.hint } : {}), models: s.models.map((m) => ({ id: m.id, label: m.label })) } },
   query: codexQuery,
   kill: killGroup, // an app-server that ignores SIGTERM must not outlive the restart that orphaned it
   isProcess: (pid) => { try { return /codex.*app-server/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' })) } catch { return false } },
 })
+
 
 const codex: PluginManifest = {
   id: 'codex-cli',
