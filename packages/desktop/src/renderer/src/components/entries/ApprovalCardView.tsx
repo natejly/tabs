@@ -279,7 +279,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const resolveRef = useRef(resolve)
   resolveRef.current = resolve
   useEffect(() => {
-    if (!pending || request) return
+    if (!pending || request || ref.current?.closest('.ct-ask')) return // a coding tab's card answers only to ⌘↵ while it has the focus: a stray press from the page body must not approve it
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.defaultPrevented) return
       const t = e.target as HTMLElement

@@ -26,7 +26,7 @@ function Form({ sessionId, q, onDone }: { sessionId: string; q: CodeQuestionCard
     try { await tabApi.answerQuestion(sessionId, { entryId: q.entryId, ...body }); onDone() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <section className="ct-question" data-testid="ct-question" aria-label="Question from the agent">
+    <section className="ct-question ct-askroot" data-testid="ct-question" aria-label="Question from the agent" tabIndex={-1}>
       <header className="ct-plan-head"><strong className="truncate">{visible(q.title)}</strong></header>
       {q.questions.map((x) => (
         <div key={x.id} className="ct-q">
