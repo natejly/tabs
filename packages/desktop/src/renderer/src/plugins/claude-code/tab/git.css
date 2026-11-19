@@ -25,3 +25,10 @@
 .gx-field { width: 100%; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); padding: var(--s-2) var(--s-3); resize: vertical; }
 .gx-field:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
 .gx-err { margin: 0; font-size: var(--t-12); color: var(--bad); }
+.gx-files li { align-items: center; }
+.gx-row { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.gx-flag { flex: none; font-size: var(--t-12); color: var(--warn); }
+.gx-warn { margin: 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--warn); border-radius: var(--radius-sm); font-size: var(--t-12); color: var(--text-2); display: flex; flex-direction: column; gap: var(--s-1); }
+.gx-warn p { margin: 0; }
+.gx-label { justify-content: space-between; }
+.gx-label { align-self: stretch; }
