@@ -33,7 +33,11 @@ export const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pe
 /** Folders under the home folder that hold credentials, keys or tokens: the folder, anything under it, and the owner's server data folder. */
 export const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone',
   // the coding agents' own sign-in and config folders: tokens, auth.json, .credentials.json, session transcripts
-  '.cursor', '.codex', '.claude', '.claude.json', '.config/opencode', '.local/share/opencode', '.gemini', '.t3']
+  '.cursor', '.codex', '.claude', '.claude.json', '.config/opencode', '.local/share/opencode', '.gemini', '.t3',
+  // Boathouse's own signing key and Electron userData (cookie stores), browsers' profiles and cookies, mail and messages, shell history, other tools' tokens
+  '.boathouse-signing', 'Library/Application Support/Boathouse', 'Library/Application Support/@grokbot', 'Library/Application Support/grokbot', 'Library/Application Support/Grok Bot',
+  'Library/Application Support/Google', 'Library/Application Support/BraveSoftware', 'Library/Application Support/Arc', 'Library/Application Support/Firefox', 'Library/Cookies', 'Library/Safari', 'Library/Messages', 'Library/Mail',
+  '.zsh_history', '.bash_history', '.supabase', '.config/github-copilot', 'Library/Application Support/com.vercel.cli', '.cache/huggingface', '.terraform.d', '.npmrc', '.pypirc', '.git-credentials']
 /** Parts of ~/.claude that are shared content, not sign-in: a session may read the skills, commands, agents and plugins it was given. */
 const OPEN_UNDER_CLAUDE = ['skills', 'commands', 'agents', 'plugins'].map((d) => path.join(os.homedir(), '.claude', d))
 const secretRoots = (i: PolicyInput): string[] => [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ...(i.dataRoot ? [i.dataRoot] : [])].flatMap((d) => [d, real(d)])

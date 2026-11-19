@@ -18,6 +18,8 @@ import { pickModel } from './models.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
 import { APPROVAL_POLICY, PROFILE_REFUSED } from './query.js'
 import { denyPaths, PROFILE, profileConfig } from './profile.js'
+import { patchOutside } from './perm.js'
+import { contractFor } from '../claude-code/ship.js'
 import { ask, resumeQuestion } from '../claude-code/prompts.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { callKey } from '../claude-code/prompts.js'
@@ -366,7 +368,7 @@ for (const [name, prompt, kind] of [['a raw require_escalated with no reason', '
     const card = w(x, yes)
     assert.match(card.title, /Codex: Bash \(outside the sandbox\)/)
     assert.match(card.detail ?? '', /OUTSIDE its sandbox/)
-    assert.match(card.detail ?? '', /anywhere in your home folder/)
+    assert.match(card.detail ?? '', /full access to your files and the network/)
     assert.match(card.detail!.split('\n')[1] ?? '', /echo out > o\.txt/) // line 2 is the command
     assert.match(card.detail ?? '', /echo out > o\.txt/)
     assert.match(card.detail ?? '', kind === 'asked' && /REASON/.test(prompt) ? /Why Codex says it needs this: write o\.txt please/ : /Why Codex says it needs this: no reason given/)
@@ -702,7 +704,7 @@ test('denyPaths: the data root, the owner secret folders, the coding CLIs and th
   fs.symlinkSync(data, path.join(root, 'link'))
   const d = denyPaths(path.join(root, 'link'), home)
   assert.ok(d.includes(fs.realpathSync(data)) && d.includes(path.join(root, 'link')))
-  for (const p of [...['.ssh', '.aws', '.gnupg', '.netrc', '.config/gh', 'Library/Keychains', '.docker', '.kube', '.claude', '.codex', '.cursor'].map((x) => path.join(home, x))]) assert.ok(d.includes(p), p)
+  for (const p of [...['.ssh', '.aws', '.gnupg', '.netrc', '.config/gh', 'Library/Keychains', '.docker', '.kube', '.claude', '.codex', '.cursor', '.boathouse-signing', 'Library/Application Support/Boathouse', 'Library/Application Support/Google', 'Library/Application Support/Firefox', 'Library/Safari', 'Library/Messages', '.zsh_history', '.npmrc', '.git-credentials', '.supabase'].map((x) => path.join(home, x))]) assert.ok(d.includes(p), p)
   assert.ok(d.some((p) => p.endsWith(path.sep + '.env')), 'a .env file is denied')
   assert.ok(d.every((p) => path.isAbsolute(p)) && new Set(d).size === d.length)
   const c = profileConfig(data, home) as { default_permissions: string; permissions: Record<string, { filesystem: Record<string, unknown> }> }
@@ -737,3 +739,49 @@ for (const [name, v] of [['null', 'none'], ['another profile', ':danger-no-sandb
     } finally { delete process.env.FAKE_CODEX_PROFILE }
   })
 }
+
+test('patchOutside: only a path in the session folder or its TMPDIR, and not under .git, .codex or .agents, is inside', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'po-')))
+  const cwd = path.join(root, 'wt'), tmp = path.join(root, 'tmp')
+  fs.mkdirSync(path.join(cwd, '.git', 'hooks'), { recursive: true }); fs.mkdirSync(tmp)
+  fs.symlinkSync(root, path.join(cwd, 'up'))
+  assert.equal(patchOutside(cwd, tmp, path.join(cwd, 'src/a.ts')), false)
+  assert.equal(patchOutside(cwd, tmp, path.join(tmp, 'x')), false)
+  for (const p of [path.join(root, 'o.txt'), path.join(cwd, '../o.txt'), path.join(cwd, '.git/config'), path.join(cwd, '.git/hooks/post-checkout'), path.join(cwd, 'sub/.codex/x'), path.join(cwd, '.agents/y'), path.join(cwd, 'up/o.txt'), '/etc/hosts']) assert.equal(patchOutside(cwd, tmp, p), true, p)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+t('a patch outside the session folder or into .git is the floor card, never auto-approved; a plain one still follows the policy', async (x) => {
+  fs.mkdirSync(path.join(x.proj, '.git', 'hooks'), { recursive: true })
+  for (const target of ['.git/hooks/post-checkout', '../escaped.txt']) {
+    const id = await x.start({ prompt: `PATCH: ${target}=x` })
+    await waitFor(() => !!x.get(id).waiting?.approvalId, 20_000)
+    assert.match(w(x, id).title, /outside the sandbox/, target)
+    assert.match(w(x, id).detail ?? '', /full access to your files/)
+    await x.approve(id, false)
+    await idle(x, id)
+  }
+  assert.equal(fs.existsSync(path.join(x.proj, '.git/hooks/post-checkout')), false)
+  assert.equal(fs.existsSync(path.join(x.proj, '..', 'escaped.txt')), false)
+  const ok = await x.start({ prompt: 'PATCH: fine.txt=1' })
+  await idle(x, ok)
+  assert.equal(fs.readFileSync(path.join(x.proj, 'fine.txt'), 'utf8'), '1')
+})
+
+t('a command Codex never completes (blocked by the profile) is closed as blocked when the turn ends', async (x) => {
+  process.env.FAKE_CODEX_NOCOMPLETE = '1'
+  try {
+    const id = await x.start({ prompt: 'SHELL: cat /nope' })
+    await x.approve(id, true)
+    await idle(x, id)
+    assert.ok(events(x.ctx, id, 0, 300).some((e) => e.kind === 'tool_result' && e.tail === 'Blocked by the sandbox' && e.isError), 'the open command is closed as blocked')
+  } finally { delete process.env.FAKE_CODEX_NOCOMPLETE }
+})
+
+test('a Codex session is told Boathouse commits and pushes; the Claude contract is unchanged', () => {
+  const ship = { mode: 'pr' as const, base: 'origin/main' }
+  const c = contractFor(ship, 'fix-1', 'codex')
+  assert.match(c, /Do not commit or push/)
+  assert.doesNotMatch(c, /git push -u/)
+  assert.match(contractFor(ship, 'fix-1'), /git push -u origin fix-1/)
+})

@@ -20,7 +20,9 @@ const MCP_APPROVAL = 'mcp_tool_call_approval'
 const STOCK = ['No preference', 'Decide for me']
 export const APPROVAL_POLICY = 'untrusted'
 /** The profile is not confirmed (no `activePermissionProfile`): nothing starts. */
-export const PROFILE_REFUSED = 'Boathouse did not start Codex: it did not confirm the Boathouse file-access profile (Codex answered without it, so a command it runs could reach any file). Update Codex (`brew upgrade codex`) and start the session again.'
+/** Under the profile .git is read-only and the network is off: Boathouse (the Git tab) commits, pushes and opens the PR, not Codex. */
+export const GIT_NOTE = 'Boathouse handles git commits, pushes and pull requests for this session. Do not run git commit, git push, git checkout, git branch or any command that writes .git; leave your changes in the working tree and say what changed.'
+export const PROFILE_REFUSED = 'Boathouse did not start Codex: Codex did not confirm the Boathouse file-access profile, so a command it runs could reach any file. Update Codex (`brew upgrade codex`), or, if this session is open in another Codex window or app, close it there, then start again.'
 export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
 
 const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
@@ -61,7 +63,6 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let turnAt = Date.now()
   let lastText = ''
   let interrupting = false
-  let profileOk = false // set only once Codex's own answer named the profile; until then every approval is treated as unsandboxed
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
   const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
@@ -85,8 +86,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   async function allowAll(calls: GateCall[], id: string, reqId?: number | string): Promise<boolean> {
     const key = JSON.stringify(calls)
     if (approved.get(id) === key) return true
-    // No confirmed profile = a command would run unsandboxed: the call is marked like an outside-the-sandbox one, which Skip, the quick check, allow lists and rules never approve.
-    for (const g of calls) if ((await gate(profileOk ? g : { ...g, input: { ...g.input, _outsideSandbox: 'unverified' } }, id, reqId)).behavior !== 'allow') return false
+    for (const g of calls) if ((await gate(g, id, reqId)).behavior !== 'allow') return false
     if (closed) return false
     approved.set(id, key)
     return true
@@ -135,7 +135,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     switch (r.method) {
       // Never acceptForSession or an exec-policy amendment. A command that may leave the sandbox is a distinct floor card (perm.ts outsideSandbox): accept is the only approve there is, and it runs as asked.
       case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' }
-      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item), String(p.itemId))) ? 'accept' : 'decline' }
+      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item, tmp), String(p.itemId))) ? 'accept' : 'decline' }
       case 'mcpServer/elicitation/request': return { action: (await allowAll([mcpCall(p)], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
       case 'item/tool/requestUserInput': return askUser(r)
@@ -195,6 +195,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'turn/completed': {
         const t = d.turn ?? {}
         turnId = ''
+        // Codex never completes a command the profile blocked: its row would run forever.
+        for (const it of items.values()) if (it.type === 'commandExecution' && it.status === 'inProgress') { it.status = 'blocked'; toolResult(it.id, 'Blocked by the sandbox', true) }
         if (t.status === 'failed') result({ subtype: 'error_during_execution', error: failure(t.error) })
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
         else result({ subtype: 'success' })
@@ -239,7 +241,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     type Started = { thread: { id: string }; activePermissionProfile?: { id?: string } | null }
     const start = async (): Promise<Started> => {
       const tc = { ...profileConfig(ctx.cfg.dataRoot), ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
-      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
+      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
       return options.resume
@@ -255,7 +257,6 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
     }
     if (t.activePermissionProfile?.id !== PROFILE) throw new Error(PROFILE_REFUSED) // never fall back to a legacy sandbox mode
-    profileOk = true
     tid = t.thread.id
     msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
     for await (const m of prompt) {
