@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { APP_CHORDS } from '../shared/appChords'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
+import { chromeGlobals, isGoogleSignInHost } from '../shared/chromeGlobals'
 import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
@@ -176,4 +177,18 @@ test('popup titles show where the page is; a Bot tab attach never allows popups'
   const owner: Record<string, unknown> = { src: 'https://a.com', allowpopups: 'true' }
   guardWebAttach({}, bot as never); guardWebAttach({}, owner as never)
   assert.equal(bot.allowpopups, undefined); assert.equal(owner.allowpopups, 'true')
+})
+
+test('googleSignin: only the sign-in host matches, and chromeGlobals fills window.chrome', () => {
+  assert.equal(isGoogleSignInHost('accounts.google.com'), true)
+  assert.equal(isGoogleSignInHost('ACCOUNTS.google.com'), true)
+  for (const h of ['google.com', 'docs.google.com', 'accounts.google.com.evil.test', 'evilaccounts.google.com']) assert.equal(isGoogleSignInHost(h), false)
+  const g = globalThis as unknown as { window?: unknown }
+  g.window = { chrome: {} }
+  chromeGlobals()
+  const c = (g.window as { chrome: { app: { isInstalled: boolean }; csi: () => object; loadTimes: () => object } }).chrome
+  assert.equal(c.app.isInstalled, false)
+  assert.equal(typeof c.csi(), 'object')
+  assert.equal(typeof c.loadTimes(), 'object')
+  delete g.window
 })

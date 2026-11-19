@@ -20,6 +20,7 @@ import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
+import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
 import { dropJobFiles, resume, steer, stop } from './runner.js'
@@ -128,7 +129,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
   app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map(pub)))
-  app.get('/api/claude-code/sessions/:id', (c) => c.json(pub(get(c.req.param('id')))))
+  app.get('/api/claude-code/sessions/:id', async (c) => {
+    const s = get(c.req.param('id'))
+    const owner = ((c as unknown as { get(k: string): unknown }).get('principal') as { kind?: string } | undefined)?.kind === 'owner'
+    const pages = c.req.query('pages') === '1' && owner && s.live ? await sessionPages(ctx, s.id) : [] // only the coding tab's own read asks (a browser lookup per fetch would slow every other caller); owner only: page titles and addresses are not for a paired device
+    return c.json(pages.length ? { ...pub(s), pages } : pub(s))
+  })
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Steer)
