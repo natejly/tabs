@@ -10,6 +10,7 @@ import { assertRoom, readBlob } from '../../uploads/blobs.js'
 import { attachments as chatAttachments } from '../files/attach.js'
 import { git } from './git.js'
 import { secretReason } from './worktreefiles.js'
+import { fitImage } from './imagefit.js'
 
 /**
  * Files a coding session's composer attaches, and the worktree files an @mention reads. Everything here is a trust boundary: a file is what its BYTES say (never its name or
@@ -158,7 +159,7 @@ export const dropAll = (ctx: Ctx, sid: string): void => void fs.rmSync(dirOf(ctx
  * Attachment ids a message names, resolved. An id is either a file attached to THIS session (by the owner or a phone) or one of the calling Bot's own chat uploads, which is copied in
  * (and checked again as it is). Never a path. A chat upload that came from the web (`source`) is untrusted page content and is not passed on.
  */
-export function resolve(ctx: Ctx, sid: string, ids: readonly string[], botId?: string): Loaded[] {
+export async function resolve(ctx: Ctx, sid: string, ids: readonly string[], botId?: string): Promise<Loaded[]> {
   if (new Set(ids).size > L.perMessage) throw new HttpError(400, `A message takes at most ${L.perMessage} attachments.`)
   const out: Loaded[] = []
   let total = 0
@@ -167,8 +168,10 @@ export function resolve(ctx: Ctx, sid: string, ids: readonly string[], botId?: s
     if (ID.test(id) && fs.existsSync(path.join(dirOf(ctx, sid), `${id}.json`))) { total += listMeta(ctx, sid).find((m) => m.id === id)?.size ?? 0; continue }
     const a = botId ? chatAttachments(ctx).get(id) : undefined
     if (!a || a.agentId !== botId || a.source) throw new HttpError(404, `No attachment ${id.slice(0, 40)} to send: use an id the owner attached to this session, or one of your own chat uploads.`)
-    const b = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : Buffer.from(a.text ?? '', 'utf8')
+    let b = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : Buffer.from(a.text ?? '', 'utf8')
     if (!b) throw new HttpError(404, 'That upload is gone.')
+    const kind = (() => { try { return sniff(b).kind } catch { return undefined } })()
+    if (kind === 'image') b = await fitImage(b) // chat pictures only had to fit the chat's 5 MB: shrink to what a message takes, as an upload would
     pre.set(id, b); total += b.length
   }
   if (total > L.messageBytes) throw new HttpError(413, `One message takes at most ${L.messageBytes / 1024 / 1024} MB of attachments.`)

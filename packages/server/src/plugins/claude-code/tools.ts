@@ -8,6 +8,7 @@ import { WRITES_SURFACE } from '../types.js'
 import { HttpError, errMsg } from '../../util.js'
 import { guardQuickFile } from './quickfile.js'
 import { assemble } from './attachmap.js'
+import { commandRefusal } from './goal.js'
 import { markSent, resolve } from './attach.js'
 import { matchRepo, resolveRepo } from './repos.js'
 import { engineFor, pickEngine } from './engines.js'
@@ -87,10 +88,11 @@ const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.b
 async function deliver(c: ToolCtx, s: Rec, text: string, attachmentIds: string[] = []): Promise<string> {
   await assertAttended(c.ctx, c.source, s)
   // A Bot sends words. A leading `/command` (`/goal`, `/compact`) is the owner's to give from the tab: it would act on the engine itself, not read as a request.
-  if (/^\s*\/[a-z][\w-]*(\s|$)/i.test(text)) throw new Error('Not sent: a message to a coding session is plain words, not a / command. Say what you want in a sentence; only the owner sets a goal.')
+  const cmd = commandRefusal(text)
+  if (cmd) throw new Error(`Not sent: ${cmd}`)
   mark(c, s)
   // Files go by id only: ones the owner attached to this session, or this Bot's own chat uploads (attach.ts resolve). Never a path.
-  const items = attachmentIds.length ? resolve(c.ctx, s.id, attachmentIds, c.t.agent.id) : []
+  const items = attachmentIds.length ? await resolve(c.ctx, s.id, attachmentIds, c.t.agent.id) : []
   const extra = assemble(s.engine, items, [], c.t.agent.name || 'A Bot')
   if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
     if (extra) throw new Error('Not sent: the session has closed and cannot take attachments. Send the words alone to wake it, then attach.')
@@ -164,6 +166,7 @@ export const codeTools: ToolDef[] = [
     // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR. Anything unclear is refused here, before a card.
     async prepare(i, c) {
       const act = actionOf(i)
+      if ((act === 'start' || act === 'message') && typeof i.prompt === 'string') { const cmd = commandRefusal(i.prompt); if (cmd) throw new Error(`Not ${act === 'start' ? 'started' : 'sent'}: ${cmd}`) } // before any card is raised
       const { _sensitive: _never, _takeover: _no, _holder: _nh, _agentDecides: _ad, ...clean } = i // the model never supplies the takeover class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
@@ -249,6 +252,8 @@ export const codeTools: ToolDef[] = [
       const resume = opt(i.resume)
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const prompt = str(i.prompt, 'prompt')
+      const cmd = commandRefusal(prompt) // also for a resume: the prompt is the first message the CLI reads
+      if (cmd) throw new Error(`Not started: ${cmd}`)
       const engine = opt(i.engine) as CodeEngineId | undefined // already mapped by prepare; a direct call (owner click, test) is read the same way
       const eff = engine ?? pickEngine(c.ctx, c.t.agent.id)
       if (engineFor({ engine: eff })?.enforcesAsk === false && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[eff])} Starting it needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, never a flag prepare set
