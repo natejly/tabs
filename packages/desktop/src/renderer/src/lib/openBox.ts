@@ -53,8 +53,8 @@ export interface BoxSource {
   pages: OPage[]
   files: LibFile[]
   computer?: BoxComputer
-  /** Unused since "Start a coding task…" opens the Sessions composer (was the repo named in the chat starter). */
-  repo?: string
+  /** False when coding is off or the open chat is not a Bot: no Sessions panel, so no "Start a coding task…" row. */
+  coding?: boolean
   engine?: SearchEngineId
   /** The file picker row ("Open a file…") was chosen: list files instead of the actions. */
   fileMode?: boolean
@@ -113,7 +113,7 @@ export function boxModel(query: string, src: BoxSource): BoxModel {
   if (!q) {
     const favorites = src.home.favorites.map((s, i) => siteRow(s, 'Favorites', i))
     const recent = src.home.recent.map((s, i) => siteRow(s, 'Recent', i))
-    const actions = [...ACTIONS, codeStarter()]
+    const actions = [...ACTIONS, ...(src.coding === false ? [] : [codeStarter()])]
     const computer = computerRows(src.computer, '', 6)
     return { actions, computer, favorites, recent, results: [], all: [...actions, ...computer, ...favorites, ...recent] }
   }
@@ -163,7 +163,7 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
     const libRows = lib.slice(0, 5).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
     const computer = computerRows(src.computer, '', 6)
-    if (src.computer) computer.push(codeStarter())
+    if (src.computer && src.coding !== false) computer.push(codeStarter())
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'tiles', rows: src.home.favorites.slice(0, 8).map((s, i) => siteRow(s, 'Favorites', i)) },
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
