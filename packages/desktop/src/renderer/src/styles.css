@@ -224,7 +224,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .main > .banner { position: relative; z-index: 1; }
 html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS swallows dragover inside drag regions */
 :where(button, a, input, select, textarea, summary, label, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='switch'], [role='checkbox'], [role='radio'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='slider'], [role='combobox'], [draggable='true'], [tabindex]:not([tabindex='-1']), [contenteditable]) { -webkit-app-region: no-drag; }
-.app { display: flex; height: 100%; background: var(--bg); }
+.app { display: flex; flex-direction: column; height: 100%; background: var(--bg); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .row { display: flex; align-items: center; }
 .stack { display: flex; flex-direction: column; }
@@ -529,9 +529,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* ===== sidebar rail (owned by shell agent) ===== */
 .rail { position: relative; z-index: 3; width: var(--rail-w); flex: none; border-right: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; align-items: center; min-height: 0; }
-.rail-drag { -webkit-app-region: drag; height: 30px; padding-left: var(--s-7); width: 100%; flex: none; }
-html[data-mac]:not([data-fs]) .rail-drag { height: 44px; } /* the traffic lights sit on the top rail's centreline now (main/frame.ts RAIL_HEADER); full screen has none */
-.rail-div { width: 32px; margin: var(--s-2) 0; flex: none; }
+html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; flex: none; }
 .rail-scroll { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: 0 0 var(--s-2); scrollbar-width: none; }
 .rail-scroll::-webkit-scrollbar { display: none; }
 .rail-scroll > .rail-div { margin: 0; }

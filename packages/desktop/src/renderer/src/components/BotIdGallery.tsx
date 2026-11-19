@@ -17,7 +17,6 @@ export function BotIdGallery() {
   return (
     <div className="botid-gallery">
       <nav className="rail" aria-label="Main">
-        <div className="rail-drag" />
         <div className="rail-scroll">
           {bots.map((a) => (
             <Tip key={a.id} side="right" label={<BotLabel agent={a} meta={agentStatusLabel(a.status)} />}>
