@@ -11,6 +11,9 @@ const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-code-tab'
 test('the card’s Open shows the session as a watch-only tab; Take over lets typing through, Done takes it back, Stop stops it', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only
+  await page.reload() // the page reads Dev mode at load
+  await page.locator('.rail').waitFor()
   await page.evaluate(({ agentId, sessionId }) => {
     window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never
     const w = window as unknown as { __sent: string[]; __stops: number }
@@ -41,7 +44,6 @@ test('the card’s Open shows the session as a watch-only tab; Take over lets ty
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await page.locator('.wg').filter({ hasText: 'refactor' }).getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.getByTestId('code-session')).toBeVisible()
-  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only
   await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
   const head = page.getByTestId('code-session')
   const tab = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')

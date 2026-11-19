@@ -14,7 +14,6 @@ async function boot(page: any, env: any, dev: boolean) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
   await page.addInitScript(({ agentId, sessionId, live, dev }: any) => {
-    try { if (dev) localStorage.setItem('boathouse.dev', '1') } catch { /* private */ }
     const orig = window.fetch.bind(window)
     const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { 'content-type': 'application/json' } })
     const now = Date.now()
@@ -31,6 +30,7 @@ async function boot(page: any, env: any, dev: boolean) {
       return orig(input, init)
     }
   }, { agentId: env.throwaway, sessionId, live: LIVE, dev })
+  if (dev) await page.evaluate(() => (window as any).desktop.setDevMode(true))
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
@@ -61,10 +61,6 @@ test('rendered only: owner row, separate replies, Idle chip, cost, no Terminal b
 
 test('Dev mode brings the Terminal button back', async ({ page, env }) => {
   test.setTimeout(90_000)
-  test.info().annotations.push({ type: 'allow-console-error', description: 'status of 404' })
-  const tab = await boot(page, env, false)
-  await expect(tab.getByRole('button', { name: 'Diff', exact: true })).toBeVisible({ timeout: 15_000 })
-  await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0)
-  await page.evaluate(() => (window as any).desktop.setDevMode(true))
+  const tab = await boot(page, env, true)
   await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toBeVisible({ timeout: 15_000 })
 })
