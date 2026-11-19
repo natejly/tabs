@@ -12,9 +12,10 @@ import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, outsideSandbox, parseSteps, segments, steps, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
-import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
+import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
+import { subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
@@ -88,14 +89,6 @@ const push = (ctx: Ctx, rec: Rec, title: string, message: string, click: string,
 
 type Qs = { question?: string; options?: { label?: string }[]; multiSelect?: boolean }[]
 const autoOn = (ctx: Ctx): boolean => config(ctx).permissions.agentDecides && ctx.settings.get().autonomy !== 'careful'
-/** High autonomy only: the main model answers when it is sure (>= 0.8) and every answer is an offered label. */
-async function autoAnswer(ctx: Ctx, rec: Rec, qs: Qs): Promise<{ answers: string[]; reason: string; confidence: number } | undefined> {
-  if (!autoOn(ctx) || ctx.settings.get().autonomy !== 'high') return
-  const a = await attempt(() => judgeAnswers(ctx, rec, qs))
-  const fits = (x: string, q: Qs[number]): boolean => { const ls = (q.options ?? []).map((o) => String(o.label ?? '')); return q.multiSelect ? x.split(', ').every((y) => ls.includes(y)) && !!x : ls.includes(x) }
-  return a && a.confidence >= 0.8 && a.answers.length === qs.length && qs.every((q, i) => fits(a.answers[i]!, q)) ? a : undefined
-}
-
 // ---- AskUserQuestion: a durable card, answered from chat, the session view, or iOS ----
 interface QData extends Questions { sessionId: string; resume?: { toolName: string; title: string; key?: string }; /** The Bot answered for the owner: the card stays so they can override (answer) or Keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
 type Reply = { answers: string[] } | { dismissed: true }
@@ -115,13 +108,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
     }
   } catch { return { behavior: 'deny', message: 'Boathouse could not show those questions. Ask the owner in plain text instead.' } }
   const fallback = `${data.title}: ${data.questions.map((q) => q.question).join(' / ')}`.slice(0, 600)
-  const auto = await autoAnswer(ctx, rec, qs)
-  if (auto) {
-    trackDecided(rec, ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data: { ...data, decided: { by: 'bot', answers: auto.answers, reason: auto.reason } }, fallback, state: 'active' }).entryId)
-    note(ctx, rec, `Answered by ${botName(ctx, rec)}: ${auto.answers.join(' / ')} — ${auto.reason}`.slice(0, 300))
-    audit(ctx, rec, 'AskUserQuestion', 'allow', 'bot', auto.reason, model({ by: 'model', decision: 'allow', ...auto }))
-    return { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(qs.map((q, i) => [String(q.question ?? ''), auto.answers[i]!])) } }
-  }
+  // Only the owner answers a question: the Bot's model never does, whatever its autonomy.
   const e = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback, state: 'active' })
   const w: CodeWaiting = { kind: 'question', entryId: e.entryId, title: data.title }
   wait(ctx, rec, w)
@@ -189,7 +176,7 @@ export function denyPendingHalted(ctx: Ctx): number {
  * list and config rules (never for dangerous calls); the Bot's autonomy (quick check, main model); then the owner's approval card.
  * Every decision is audited as `claude_code_decision`.
  */
-export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string } = {}): Promise<Verdict> {
+export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string; /** Set when a subagent raised this ask (its name when known). */ sub?: { name?: string } } = {}): Promise<Verdict> {
   const t = targetFor(ctx, rec)
   if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
   if (ctx.settings.get().halted) { // F1: Stop all denies everything, questions included, and creates no card
@@ -221,14 +208,14 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     save(ctx, rec)
     return allow('owner', 'approved on the resume card')
   }
-  if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
+  if (!plan && skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
   const level = ctx.settings.get().autonomy
   const never = risky || toolName.startsWith('mcp__') // MCP tools are unknown
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
     || (!!rec.tainted && outbound(pi)) || leak
-  if (!risky) {
+  if (!risky && !plan) { // a plan is only ever accepted by the owner: no allow list, edits mode or session rule applies
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
     // E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
     if (!noAuto && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
@@ -238,19 +225,10 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
   // E2: shell and network calls get the same classifier as Approvals before the agent may auto-allow them; unsure or no key = the owner's card.
-  const screened = autoOn(ctx) && (plan || !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
+  const screened = !plan && autoOn(ctx) && ( !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
   if (screened) {
     const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))
-    if (plan) {
-      const j = level === 'high' ? await attempt(() => judgePlan(ctx, rec, typeof input.plan === 'string' ? input.plan : '')) : undefined
-      if (j) (m = { by: 'model', ...j }, judgeIntent = j.intent)
-      if (j?.decision === 'allow' && j.confidence >= 0.9) {
-        const q = (typeof input.plan === 'string' ? input.plan : 'the plan').replace(/\s+/g, ' ').slice(0, 250)
-        const data: QData = { title: 'Claude Code: plan approved', sessionId: rec.id, questions: [{ id: 'plan', question: q, options: [{ id: 'keep', label: 'Looks good' }, { id: 'revise', label: 'Revise the plan' }], multi: false }], decided: { by: 'bot', answers: ['Plan approved'], reason: j.reason } }
-        trackDecided(rec, ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}: ${q}`.slice(0, 600), state: 'active' }).entryId)
-        return done('bot', j.reason, model(m!))
-      }
-    } else if (rule.r === 'allow' && !noAuto && !risky) return done('rule', rule.why)
+    if (rule.r === 'allow' && !noAuto && !risky && !plan) return done('rule', rule.why)
     else {
       const agent = ctx.agents.get(rec.agentId)
       const hit = !hard && agent ? ctx.gate.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${toolName}`, input, surfaceFor(toolName)) : undefined
@@ -269,7 +247,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     }
   }
   const label = o.displayName ?? toolName
-  const who = engineLabel(rec)
+  const who = o.sub ? `${engineLabel(rec)} (${subWords(o.sub)})` : engineLabel(rec)
   const heading = plan ? `${who}: approve plan` : `${who}: ${label}${risky ? (outside ? (outside === 'asked' ? ' (outside the sandbox)' : ' (sandbox unconfirmed)') : mergeHit(typeof input.command === 'string' ? input.command : '') ? ' (merge: the owner decides)' : repoDeleteHit(typeof input.command === 'string' ? input.command : '') ? ' (delete repository: the owner decides)' : ' (force-push/hard reset)') : ''}`
   let asked = false
   let mine: CodeWaiting | undefined
@@ -282,14 +260,15 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome), ...(outside ? { floor: 'force-push' as const } : {}), // floor: Skip, Auto and an always-allow surface never waive it (the gate reads only whether it is set)
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
-    chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
+    chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
+    ...(plan ? { skip: false } : {}), // the Bot's Skip never accepts a plan
     signal, source: rec.source,
     onAsk: (approvalId) => {
       asked = true
       pending.set(pid = approvalId, { rec, toolName, input })
       mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), command: scrub(rawCommand).slice(0, 1000), ...(rawCommand.length > 1000 ? { detailCut: true as const } : {}), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
-      note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
+      note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}${o.sub ? ` (${subWords(o.sub)})` : ''}`)
       push(ctx, rec, plan ? `${who} plan needs approval` : `${who} needs approval`, plan ? `${heading} needs your approval` : `${who}: ${given() ?? label} needs your approval`, `boathouse://chat/${rec.agentId}`, `approval:${approvalId}`)
     },
   })
@@ -307,10 +286,20 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   }
   if (g.ok && viaSkip) return { behavior: 'allow', updatedInput: g.input ?? input }
   if (g.ok) {
+    const edited = plan ? takeEdit(pid) : undefined // the owner's edited plan: the call runs with it, and the agent is told through it
+    const changed = edited !== undefined && edited !== (typeof input.plan === 'string' ? input.plan.replace(/\r\n/g, '\n').trim() : '')
     if (g.always && g.ownerAlways) (rec.allow = [...new Set([...(rec.allow ?? []), ...keys])], save(ctx, rec))
-    if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}${g.always && g.ownerAlways ? ' (always for this session)' : ''}`)
-    audit(ctx, rec, toolName, 'allow', 'owner', g.always && g.ownerAlways ? 'always for this session' : 'approved', m ? model(m) : {})
-    return { behavior: 'allow', updatedInput: g.input ?? input }
+    if (asked && rec.live) note(ctx, rec, plan ? (changed ? 'Plan edited and accepted' : 'Plan accepted') : `Approved: ${toolName}${g.always && g.ownerAlways ? ' (always for this session)' : ''}`)
+    audit(ctx, rec, toolName, 'allow', 'owner', g.always && g.ownerAlways ? 'always for this session' : 'approved', { ...(m ? model(m) : {}), ...(changed ? { editedPlan: true } : {}) })
+    return { behavior: 'allow', updatedInput: changed ? { ...input, plan: edited } : g.input ?? input }
+  }
+  takeEdit(pid)
+  const why = takeReason(pid)
+  if (plan && !g.steered) { // a plan nobody accepted leaves the agent in plan mode: it revises or asks, it never starts
+    const expired = g.reason === EXPIRED_REASON
+    note(ctx, rec, expired ? 'Plan not answered in time, so it was not accepted' : `Plan rejected${why ? `: ${why}` : ''}`.slice(0, 300))
+    audit(ctx, rec, toolName, 'deny', expired ? 'timeout' : 'owner', why ?? g.reason, m ? model(m) : {})
+    return { behavior: 'deny', message: expired ? 'The owner did not answer the plan in time. Stay in plan mode and do not start; say what you are waiting for.' : `The owner rejected the plan${why ? `: ${why}` : ''}. Stay in plan mode: revise the plan or ask what to change, and do not start implementing.` }
   }
   note(ctx, rec, `Denied: ${toolName}${g.steered ? ' (owner replied in chat)' : ''}`)
   audit(ctx, rec, toolName, 'deny', g.reason === EXPIRED_REASON ? 'timeout' : 'owner', g.reason, m ? model(m) : {})

@@ -87,6 +87,25 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     return true
   }
 
+  /**
+   * A question Codex puts to its user, asked through the same gate path as Claude's AskUserQuestion (a question card in chat and in the tab, the Bot's own
+   * answer only where its autonomy allows). Codex wants `{ answers: { [questionId]: { answers: string[] } } }`. A secret question is never drawn: it gets no answer.
+   * A question with fewer than two options (free text) gets two stock ones, because the card needs 2-4; the card's "Other" box takes the real answer.
+   */
+  async function askUser(p: Record<string, any>, id: string): Promise<unknown> {
+    const qs = (Array.isArray(p.questions) ? p.questions : []).slice(0, 4) as { id?: string; header?: string; question?: string; isSecret?: boolean; options?: { label?: string }[] | null }[]
+    if (!qs.length || qs.some((q) => q.isSecret)) return { answers: {} }
+    const questions = qs.map((q) => {
+      const options = (q.options ?? []).map((o) => ({ label: String(o.label ?? '').slice(0, 80) })).filter((o) => o.label).slice(0, 4)
+      while (options.length < 2) options.push({ label: options.length ? 'Decide for me' : 'No preference' })
+      return { header: String(q.header ?? '').slice(0, 24), question: String(q.question ?? '').slice(0, 300), options }
+    })
+    const g = await gate({ toolName: 'AskUserQuestion', input: { questions } }, `ask:${id}`)
+    if (g.behavior !== 'allow') return { answers: {} }
+    const given = ((g as { updatedInput?: { answers?: Record<string, string> } }).updatedInput?.answers ?? {})
+    return { answers: Object.fromEntries(qs.map((q, i) => [String(q.id ?? i), { answers: [String(given[questions[i]!.question] ?? '')].filter(Boolean) }])) }
+  }
+
   async function onRequest(r: ServerRequest): Promise<unknown> {
     const p = r.params
     const item = typeof p.itemId === 'string' ? items.get(p.itemId) : undefined
@@ -96,7 +115,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item), String(p.itemId))) ? 'accept' : 'decline' }
       case 'mcpServer/elicitation/request': return { action: (await allowAll([mcpCall(p)], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
       case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
-      case 'item/tool/requestUserInput': return { answers: {} } // a question for a person Boathouse does not show here
+      case 'item/tool/requestUserInput': return askUser(p, String(p.itemId ?? r.id))
       // The legacy (v1) approval requests fail closed.
       case 'execCommandApproval': case 'applyPatchApproval': return { decision: 'denied' }
       default: throw new RpcError(-32601, `Boathouse does not handle ${r.method}`)
@@ -120,11 +139,24 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         for (const t of toolUse(cwd, it)) assistant({ type: 'tool_use', ...t })
         break
       }
+      case 'turn/plan/updated': { // the checklist: the same TodoWrite row the other engines draw
+        const plan = (Array.isArray(d.plan) ? d.plan : []) as { step?: string; status?: string }[]
+        if (!plan.length) break
+        const id = `plan-${randomUUID()}`
+        assistant({ type: 'tool_use', id, name: 'TodoWrite', input: { todos: plan.map((e) => ({ content: String(e.step ?? ''), activeForm: String(e.step ?? ''), status: e.status === 'inProgress' ? 'in_progress' : e.status === 'completed' ? 'completed' : 'pending' })) } })
+        toolResult(id, 'Plan updated', false)
+        break
+      }
       case 'item/commandExecution/outputDelta': if (typeof d.delta === 'string') options.stderr?.(d.delta); break // streams into the session's terminal
       case 'item/completed': {
         const it = d.item as Record<string, any>
         items.set(it.id, it)
         if (it.type === 'agentMessage' && typeof it.text === 'string' && it.text.trim()) { lastText = it.text; assistant({ type: 'text', text: it.text }) }
+        else if (it.type === 'plan' && typeof it.text === 'string' && it.text.trim()) { // a proposed plan: the turn ends after it, so the tab's plan card answers with a message
+          const id = `plan-${it.id ?? randomUUID()}`
+          assistant({ type: 'tool_use', id, name: 'ExitPlanMode', input: { plan: it.text } })
+          toolResult(id, 'Plan proposed. Waiting for the owner.', false)
+        }
         else if (it.type === 'commandExecution') toolResult(it.id, String(it.aggregatedOutput ?? ''), it.status !== 'completed' || (typeof it.exitCode === 'number' && it.exitCode !== 0))
         else if (it.type === 'fileChange') toolUse(cwd, it).forEach((t) => toolResult(t.id, it.status === 'completed' ? 'Applied' : `Not applied (${it.status})`, it.status !== 'completed'))
         else if (it.type === 'mcpToolCall' || it.type === 'webSearch') toolResult(it.id, JSON.stringify(it.result ?? it.error ?? ''), !!it.error)

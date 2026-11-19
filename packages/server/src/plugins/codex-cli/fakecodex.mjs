@@ -38,6 +38,20 @@ async function runTurn(text) {
   const usage = () => note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: 30, inputTokens: 20, cachedInputTokens: 5, cacheWriteInputTokens: 0, outputTokens: 10, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } })
   const raw = (item) => rawOn && note('rawResponseItem/completed', { ...base, item })
   raw({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
+  if (/\bTODO\b/.test(text)) { note('turn/plan/updated', { ...base, explanation: null, plan: [{ step: 'read the code', status: 'completed' }, { step: 'write the fix', status: 'inProgress' }, { step: 'run the tests', status: 'pending' }] }) }
+  const pl = /\bPLAN:[ \t]*(.+)/.exec(text)
+  if (pl) { // a proposed plan item, then the turn ends (collaboration mode plan)
+    note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'plan', id: `plan-${t.id}`, text: '' } })
+    note('item/completed', { ...base, item: { type: 'plan', id: `plan-${t.id}`, text: pl[1].trim().replace(/\\n/g, '\n') } })
+    msg('m1', 'Here is the plan.'); usage(); return done('completed')
+  }
+  const au = /\bASKUSER:[ \t]*(.+)/.exec(text)
+  if (au) { // a question to the user, answered through the gate
+    const secret = /SECRET/.test(au[1])
+    const r = await ask('item/tool/requestUserInput', { ...base, itemId: `q-${t.id}`, questions: [{ id: 'db', header: 'Database', question: au[1].trim(), isOther: true, isSecret: secret, options: /FREE/.test(au[1]) ? null : [{ label: 'Postgres', description: 'big' }, { label: 'SQLite', description: 'small' }] }] })
+    log({ answers: r.answers })
+    msg('m1', `Got ${JSON.stringify(r.answers)}`); usage(); return done('completed')
+  }
   const sh = /(SHELL|ESCALATE):[ \t]*(.+)/.exec(text)
   const reason = /REASON:[ \t]*(.+)/.exec(text)?.[1].trim() ?? null
   const pa = /PATCH:[ \t]*([^=\s]+)=(.*)/.exec(text)
