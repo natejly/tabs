@@ -73,15 +73,21 @@ async function ownerClick(page: Page, env: Env, view: ReturnType<Page['locator']
 
 /** Click a field as the owner until the page says it is focused, then type: a keystroke sent before focus lands is lost. */
 async function ownerType(page: Page, env: Env, view: ReturnType<Page['locator']>, guest: number, sel: string, text: string) {
+  const q = JSON.stringify(sel)
+  let why = ''
   for (let i = 0; i < 6; i++) {
     await ownerClick(page, env, view, guest, sel)
     await view.evaluate((el) => (el as HTMLElement).focus()) // host focus on the webview as well as the page's own
     await sleep(700)
     await page.keyboard.type(text)
-    await sleep(300)
-    if ((await inGuest<string>(env, guest, `document.querySelector(${JSON.stringify(sel)}).value`)).includes(text)) return
-    await inGuest(env, guest, `document.querySelector(${JSON.stringify(sel)}).value=''`)
+    for (let k = 0; k < 15; k++) { // keystrokes cross two processes: give them a moment to land before judging
+      if ((await inGuest<string>(env, guest, `document.querySelector(${q}).value`)).includes(text)) return
+      await sleep(100)
+    }
+    why = JSON.stringify({ attempt: i, field: await inGuest(env, guest, `[document.activeElement&&document.activeElement.id, document.hasFocus(), document.querySelector(${q}).value]`), host: await page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.className]), wc: await env.app.evaluate(({ webContents }, g) => { const w = webContents.fromId(g as number)!; return [w.isFocused(), w.hostWebContents?.isFocused(), w.getZoomFactor()] }, guest), inert: await view.getAttribute('inert') })
+    await inGuest(env, guest, `document.querySelector(${q}).value=''`)
   }
+  throw new Error(`the owner's keystrokes never reached ${sel}: ${why}`)
 }
 
 test('Bot tab: the owner clicks, types and scrolls without Take over; the Bot never reads as the owner; acts pause for 4 s, reads do not', async ({ page, env, theme, size: vp }) => {
