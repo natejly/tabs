@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
-import { emit, on } from '../lib/bus'
+import { emit, on, requestCodeComposer } from '../lib/bus'
 import type { BoxAct, BoxMode } from '../lib/openBox'
 import { computerItem, itemId, openItem, openPanel, replaceItem, stageDispatch, stageGet, type OpenItem } from '../lib/stage'
 import type { TabViewProps } from '../lib/tabKinds'
@@ -33,6 +33,7 @@ export function NewTabTab({ tab, close }: TabViewProps) {
       return b ? into(computerItem(b)) : undefined
     }
     if (act.do === 'library') { openPanel(bot, 'Library', { beside: mode === 'beside' }); if (mode === 'open') close(); return }
+    if (act.do === 'compose') { requestCodeComposer(bot); if (mode === 'open') close(); return }
     if (act.do === 'prefill') { // the chat's composer gets the starter and focus; nothing is sent
       if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
       if (selected?.id !== bot) select(bot)
