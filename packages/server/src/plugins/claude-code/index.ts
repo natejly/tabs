@@ -15,7 +15,7 @@ import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { importWidget } from './importcard.js'
-import { ensureSearch } from './search.js'
+import { dropFromIndex, ensureSearch } from './search.js'
 import { codeContext } from './repos.js'
 import { termUpgrades } from './termroutes.js'
 import { needsHuman } from './afterthefact.js'
@@ -131,6 +131,7 @@ const plugin: PluginManifest = {
       if (repo && ownWorktree(s, repo.path)) await prune(repo.path, s.id) // from the repo, even when the folder is already gone
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
+      dropFromIndex(ctx, s.id)
     }
   },
   inbox: {
