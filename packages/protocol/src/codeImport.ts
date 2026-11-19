@@ -16,6 +16,8 @@ export interface NativeSession {
   messages: number
   approx?: true
   bytes: number
+  /** Written to within the last two minutes: it may still be running in a terminal. */
+  recent?: true
   /** The Boathouse session that already resumes it. */
   adopted?: string
 }

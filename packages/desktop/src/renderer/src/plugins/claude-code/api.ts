@@ -38,6 +38,6 @@ export const codeApi = {
   /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
   nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
-  adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
+  adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
 }
 export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path: string; reason: string }[]; conflicts?: { path: string; reason: string }[]; notes: string[] }

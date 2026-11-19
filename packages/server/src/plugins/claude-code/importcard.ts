@@ -33,7 +33,7 @@ export const importWidget: WidgetType = {
         const item = d.items.find((x) => x.engine === i.engine && x.id === i.id)
         if (!item) throw new HttpError(400, 'That session is not on this card')
         const r = await adopt(ctx, { engine: item.engine, id: item.id, repo: d.repo, agentId: w.agentId })
-        return { data: { ...d, adopted: { ...d.adopted, [key(item.engine, item.id)]: r.session.id } }, note: r.already ? 'Already imported' : 'Imported' }
+        return { data: { ...d, adopted: { ...d.adopted, [key(item.engine, item.id)]: r.session.id } }, note: r.already ? 'Already imported' : r.warning ? 'Imported. It was active a moment ago: it continues as a copy' : 'Imported' }
       },
     },
     dismiss: { run: async (_c, w) => ({ data: { ...(w.body.data as ImportData), dismissed: true }, state: 'done', note: 'Not now' }) },

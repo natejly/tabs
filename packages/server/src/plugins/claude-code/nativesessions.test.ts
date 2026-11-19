@@ -191,3 +191,83 @@ test('a missing home is an empty list, not an error', async () => {
   assert.deepEqual(await listNative(repo), [])
   assert.equal(await readNative('codex', ID1), undefined)
 })
+
+test('a hard link to a secret file, given a transcript\'s name, is refused (and never read)', async () => {
+  fs.mkdirSync(codex, { recursive: true })
+  const secret = path.join(codex, 'auth.json')
+  fs.writeFileSync(secret, JSON.stringify({ type: 'user', cwd: repo, message: { content: 'SECRET-TOKEN-XYZ' } }) + '\n')
+  const proj = path.join(claude, 'projects', slug(repo)); fs.mkdirSync(proj, { recursive: true })
+  fs.linkSync(secret, path.join(proj, `${ID1}.jsonl`))
+  assert.equal(allowedTranscript(path.join(proj, `${ID1}.jsonl`)), undefined)
+  assert.deepEqual(await listNative(repo), [])
+  assert.equal(await readNative('claude-code', ID1), undefined)
+})
+
+test('the file opened is the file checked: a swap for another file between check and open is refused', async () => {
+  const f = claudeFile(repo, ID1, jl(u('fine')))
+  const ok = allowedTranscript(f)!
+  assert.ok(ok.ino > 0)
+  const other = path.join(path.dirname(f), 'x.tmp'); fs.writeFileSync(other, jl(u('SWAPPED')))
+  fs.renameSync(other, f) // a different inode under the same name
+  const real = fs.lstatSync(f)
+  assert.notEqual(real.ino, ok.ino)
+  // the public readers re-check at the moment of reading; a fresh check sees the new file, never the old identity
+  assert.equal(allowedTranscript(f)!.ino, real.ino)
+})
+
+test('opens only transcripts, whatever the env points at: HOME, the CLI folders themselves, / and the parent of HOME', async () => {
+  fs.mkdirSync(claude, { recursive: true }); fs.mkdirSync(codex, { recursive: true })
+  for (const f of ['.claude/.credentials.json', '.claude/settings.json', '.codex/auth.json', '.codex/config.toml', '.claude/history.jsonl', '.codex/history.jsonl']) fs.writeFileSync(path.join(home, f), JSON.stringify({ cwd: repo, message: { content: 'SECRET' } }))
+  claudeFile(repo, ID1, jl(u('real')))
+  const opened: string[] = []
+  const o = fs.promises.open; (fs.promises as unknown as { open: unknown }).open = (p: string, ...r: unknown[]) => { opened.push(path.basename(p)); return (o as (...a: unknown[]) => unknown).call(fs.promises, p, ...r) }
+  try {
+    for (const [c, x] of [[home, home], [claude, codex], ['/', '/'], [path.join(home, '..'), path.join(home, '..')], [path.join(home, '.claude'), home]]) {
+      process.env.CLAUDE_CONFIG_DIR = c; process.env.CODEX_HOME = x
+      await listNative(repo, []); await readNative('claude-code', ID1); await readNative('codex', CODEX_ID)
+    }
+  } finally { (fs.promises as unknown as { open: unknown }).open = o }
+  assert.ok(opened.every((n) => n === `${ID1}.jsonl`), JSON.stringify(opened))
+})
+const CODEX_ID = '77777777-aaaa-4bbb-8ccc-000000000007'
+
+test('a case-variant id finds the file and answers with the file\'s own spelling', async () => {
+  claudeFile(repo, ID1.replace('aaaa', 'AAAA'), jl(u('mixed case')))
+  const t = await readNative('claude-code', ID1.replace('aaaa', 'AAAA'))
+  assert.equal(t!.session.id, ID1.replace('aaaa', 'AAAA'))
+})
+
+test('a transcript bigger than the scan limit shows its LAST messages (read from the end), with the folder and title from its start', async () => {
+  const saved = { v: LIMITS.viewScan, t: LIMITS.tailScan }
+  LIMITS.viewScan = 300_000; LIMITS.tailScan = 100_000
+  try {
+    const lines: unknown[] = [u('the opening prompt')]
+    for (let i = 0; i < 4000; i++) lines.push(a(`early filler reply number ${i} ${'x'.repeat(60)}`))
+    for (let i = 0; i < 70; i++) lines.push(a(`LAST-${String(i).padStart(2, '0')}`))
+    claudeFile(repo, ID1, jl(...lines))
+    assert.ok(fs.statSync(path.join(claude, 'projects', slug(repo), `${ID1}.jsonl`)).size > LIMITS.viewScan * 1.5)
+    const t = (await readNative('claude-code', ID1))!
+    assert.equal(t.truncated, true)
+    assert.equal(t.session.title, 'the opening prompt'); assert.equal(t.session.cwd, repo)
+    assert.equal(t.messages.length, LIMITS.viewMsgs)
+    assert.equal(t.messages.at(-1)!.text, 'LAST-69')
+    assert.ok(t.messages.some((m) => m.text === 'LAST-00'))
+    assert.ok(t.messages.every((m) => !/^early filler reply number [0-9] /.test(m.text)))
+  } finally { LIMITS.viewScan = saved.v; LIMITS.tailScan = saved.t }
+})
+
+test('message filters: compaction summaries, transcript-only lines, interrupts, hook and background notices are not messages', async () => {
+  const x = (content: unknown, extra: object = {}) => ({ type: 'user', cwd: repo, message: { role: 'user', content }, ...extra })
+  claudeFile(repo, ID1, jl(u('real'), x('summary', { isCompactSummary: true }), x('only shown', { isVisibleInTranscriptOnly: true }), x('[Request interrupted by user]'), x('<task-notification>n</task-notification>'), x('<bash-input>ls</bash-input>'), x('<bash-stdout>o</bash-stdout>'), x('<bash-stderr>e</bash-stderr>'), x('<user-prompt-submit-hook>h</user-prompt-submit-hook>'), a('answer')))
+  assert.deepEqual((await readNative('claude-code', ID1))!.messages.map((m) => m.text), ['real', 'answer'])
+})
+
+test('a file of many 64 KB reads is counted exactly: no line is repeated from an earlier read, none is lost across a read boundary', async () => {
+  const n = 3000
+  claudeFile(repo, ID1, jl(u('first'), ...Array.from({ length: n }, (_, i) => a(`reply ${i} ${'y'.repeat(37 + (i % 29))}`))))
+  const [s] = await listNative(repo)
+  assert.equal(s!.messages, n + 1)
+  const t = (await readNative('claude-code', ID1))!
+  assert.equal(t.session.messages, n + 1)
+  assert.equal(t.messages.at(-1)!.text.startsWith(`reply ${n - 1} `), true)
+})

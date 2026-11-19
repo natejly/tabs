@@ -18,6 +18,8 @@ export const LIMITS = {
   listScan: 4 * 1024 * 1024,
   /** Bytes read per file for one transcript view. */
   viewScan: 32 * 1024 * 1024,
+  /** A transcript bigger than viewScan is read at its start (folder, title) and its END (the last messages, which are what a resume continues from). */
+  tailScan: 8 * 1024 * 1024,
   /** A single JSON line longer than this is skipped, never held in memory. */
   line: 1024 * 1024,
   /** Codex: only the first line (session_meta) is read to learn the folder. */
@@ -30,7 +32,8 @@ export const LIMITS = {
   title: 90,
 }
 
-const real = (p: string): string | undefined => { try { return fs.realpathSync(p) } catch { return undefined } }
+/** The on-disk spelling (a case-insensitive disk answers with the real case), so an id is always the file's own. */
+const real = (p: string): string | undefined => { try { return fs.realpathSync.native(p) } catch { return undefined } }
 
 /** Test seam: the clock is not used; the roots come from the environment every call so a test can point them at a fake HOME. */
 export function roots(): { claude?: string; codex: string[] } {
@@ -72,11 +75,11 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/
 export const validId = (id: unknown): id is string => typeof id === 'string' && ID.test(id)
 
 /** The id and engine of a file that may be read, or undefined. `file` is absolute; nothing is opened here. */
-export function allowedTranscript(file: unknown): { engine: NativeEngine; id: string; file: string } | undefined {
+export function allowedTranscript(file: unknown): { engine: NativeEngine; id: string; file: string; dev: number; ino: number } | undefined {
   if (typeof file !== 'string' || file.includes('\0') || !path.isAbsolute(file)) return undefined
   let st: fs.Stats
   try { st = fs.lstatSync(file) } catch { return undefined }
-  if (!st.isFile()) return undefined // a symlink, a folder, a device: never
+  if (!st.isFile() || st.nlink > 1) return undefined // a symlink, a folder, a device: never; and never a hard link (a secret file given a transcript's name)
   const rp = real(file)
   if (!rp) return undefined
   const base = path.basename(rp)
@@ -87,12 +90,12 @@ export function allowedTranscript(file: unknown): { engine: NativeEngine; id: st
   }
   if (r.claude) {
     const parts = inside(r.claude)
-    if (parts && parts.length === 2 && CLAUDE_FILE.test(base) && parts[0] !== '.' && !parts[0]!.startsWith('..')) return { engine: 'claude-code', id: base.slice(0, -'.jsonl'.length), file: rp }
+    if (parts && parts.length === 2 && CLAUDE_FILE.test(base) && parts[0] !== '.' && !parts[0]!.startsWith('..')) return { engine: 'claude-code', id: base.slice(0, -'.jsonl'.length), file: rp, dev: st.dev, ino: st.ino }
   }
   for (const root of r.codex) {
     const parts = inside(root)
     const m = CODEX_FILE.exec(base)
-    if (parts && m && parts.length >= 1 && parts.length <= 4) return { engine: 'codex', id: m[1]!.toLowerCase(), file: rp }
+    if (parts && m && parts.length >= 1 && parts.length <= 4) return { engine: 'codex', id: m[1]!.toLowerCase(), file: rp, dev: st.dev, ino: st.ino }
   }
   return undefined
 }
@@ -100,28 +103,32 @@ export function allowedTranscript(file: unknown): { engine: NativeEngine; id: st
 // ---- reading -------------------------------------------------------------------
 
 /** Read a transcript's lines, never holding more than one line (capped) and at most `maxBytes`. `on` returns false to stop. */
-async function scan(file: string, maxBytes: number, on: (line: string) => boolean | void): Promise<{ truncated: boolean; bytes: number }> {
+/** `start` > 0 reads from that offset (the partial first line is dropped). */
+async function scan(file: string, maxBytes: number, on: (line: string) => boolean | void, start = 0): Promise<{ truncated: boolean; bytes: number }> {
   const ok = allowedTranscript(file)
   if (!ok) throw new Error('Not a transcript file')
-  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
-  const fh = await fs.promises.open(ok.file, flags)
+  // O_NOFOLLOW_ANY (macOS) refuses a link anywhere in the path, not only at the end; an OS that does not know the flag says EINVAL and the plain one is used.
+  const base = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)
+  const fh = await (process.platform === 'darwin' ? fs.promises.open(ok.file, base | 0x20000000).catch((e: NodeJS.ErrnoException) => (e.code === 'EINVAL' ? fs.promises.open(ok.file, base) : Promise.reject(e))) : fs.promises.open(ok.file, base))
   try {
     const st = await fh.stat()
-    if (!st.isFile()) throw new Error('Not a transcript file')
+    if (!st.isFile() || st.dev !== ok.dev || st.ino !== ok.ino || st.nlink > 1) throw new Error('Not a transcript file') // swapped between the check and the open
     const buf = Buffer.allocUnsafe(64 * 1024)
-    let pos = 0, carry: Buffer[] = [], carried = 0, skipping = false, stopped = false
-    while (pos < maxBytes && !stopped) {
-      const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, maxBytes - pos), pos)
+    let pos = start, carry: Buffer[] = [], carried = 0, skipping = start > 0, stopped = false
+    const end = Math.min(st.size, start + maxBytes)
+    while (pos < end && !stopped) {
+      const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, end - pos), pos)
       if (!bytesRead) return { truncated: false, bytes: st.size }
       pos += bytesRead
+      const chunk = buf.subarray(0, bytesRead) // only what this read returned: the rest of the buffer is the previous chunk
       let from = 0
       for (;;) {
-        const nl = buf.indexOf(10, from)
-        const end = nl === -1 ? bytesRead : nl
+        const nl = chunk.indexOf(10, from)
+        const to = nl === -1 ? chunk.length : nl
         if (!skipping) {
-          carried += end - from
+          carried += to - from
           if (carried > LIMITS.line) { skipping = true; carry = []; carried = 0 }
-          else carry.push(Buffer.from(buf.subarray(from, end)))
+          else carry.push(Buffer.from(chunk.subarray(from, to)))
         }
         if (nl === -1) break
         if (!skipping && carried > 0) { if (on(Buffer.concat(carry).toString('utf8')) === false) { stopped = true; break } }
@@ -137,7 +144,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined)
 
 /** Text the CLI itself injected as a "user" turn (slash-command echoes, reminders, the context Codex prepends): not something the owner typed. */
-const INJECTED = /^\s*(?:<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|system-reminder|environment_context|user_instructions|user_action|turn_aborted|ide_[a-z_]+)\b|Caveat: The messages below|# AGENTS\.md instructions for)/i
+const INJECTED = /^\s*(?:<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|system-reminder|task-notification|bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook|environment_context|user_instructions|user_action|turn_aborted|ide_[a-z_]+)\b|\[Request interrupted by user|Caveat: The messages below|# AGENTS\.md instructions for)/i
 
 interface Acc { cwd?: string; branch?: string; first?: number; last?: number; custom?: string; ai?: string; summary?: string; messages: NativeMessage[]; count: number }
 
@@ -164,7 +171,7 @@ function claudeLine(o: Record<string, unknown>, a: Acc, keep: number): void {
     case 'ai-title': if (str(o.aiTitle)) a.ai = o.aiTitle as string; return
     case 'summary': if (str(o.summary)) a.summary = o.summary as string; return
     case 'user': case 'assistant': {
-      if (o.isSidechain === true || o.isMeta === true) return
+      if (o.isSidechain === true || o.isMeta === true || o.isCompactSummary === true || o.isVisibleInTranscriptOnly === true) return // a compaction summary is the CLI's own text, not something anyone typed
       const m = obj(o.message)
       if (!m) return
       push(a, o.type, textOf(m.content, ['text']), at, keep)
@@ -196,7 +203,7 @@ function codexLine(o: Record<string, unknown>, a: Acc, keep: number): void {
 }
 
 /** Parse one file. `keep` = how many of the last messages to retain (0: only the first prompt, for a title). */
-async function parse(file: string, engine: NativeEngine, maxBytes: number, keep: number, headOnly = false): Promise<{ a: Acc; truncated: boolean; bytes: number }> {
+async function parse(file: string, engine: NativeEngine, maxBytes: number, keep: number, headOnly = false, start = 0): Promise<{ a: Acc; truncated: boolean; bytes: number }> {
   const a: Acc = { messages: [], count: 0 }
   let n = 0
   const res = await scan(file, headOnly ? LIMITS.head : maxBytes, (line) => {
@@ -207,7 +214,7 @@ async function parse(file: string, engine: NativeEngine, maxBytes: number, keep:
     if (!r) return
     if (engine === 'claude-code') claudeLine(r, a, keep); else codexLine(r, a, keep)
     if (headOnly && a.cwd) return false
-  })
+  }, start)
   void n
   return { a, truncated: res.truncated, bytes: res.bytes }
 }
@@ -306,7 +313,7 @@ export function findTranscript(engine: NativeEngine, id: string): string | undef
   if (engine === 'claude-code') {
     const root = roots().claude
     if (!root) return undefined
-    for (const d of subdirs(root)) { const f = path.join(root, d.name, `${id}.jsonl`); if (allowedTranscript(f)?.id === id) return allowedTranscript(f)!.file }
+    for (const d of subdirs(root)) { const f = path.join(root, d.name, `${id}.jsonl`); { const ok = allowedTranscript(f); if (ok && ok.id.toLowerCase() === id.toLowerCase()) return ok.file } }
     return undefined
   }
   const want = id.toLowerCase()
@@ -314,15 +321,25 @@ export function findTranscript(engine: NativeEngine, id: string): string | undef
   return undefined
 }
 
-/** One session's summary plus its last messages, as plain data (never markup, never instructions). */
+/** One session's summary plus its last messages, as plain data (never markup, never instructions). A very large file is read at the start for its folder and title, and at the end for its last messages. */
 export async function readNative(engine: NativeEngine, id: string): Promise<NativeTranscript | undefined> {
   const file = findTranscript(engine, id)
-  if (!file) return undefined
+  const ok = file ? allowedTranscript(file) : undefined
+  if (!file || !ok) return undefined
   const st = fs.lstatSync(file)
-  const { a, truncated, bytes } = await parse(file, engine, LIMITS.viewScan, LIMITS.viewMsgs)
+  let a: Acc, truncated: boolean, bytes: number, first: string | undefined
+  if (st.size <= LIMITS.viewScan) ({ a, truncated, bytes } = await parse(file, engine, LIMITS.viewScan, LIMITS.viewMsgs))
+  else {
+    const head = await parse(file, engine, LIMITS.head, 0)
+    const tail = await parse(file, engine, LIMITS.tailScan, LIMITS.viewMsgs, false, st.size - LIMITS.tailScan)
+    a = tail.a; bytes = tail.bytes; truncated = true
+    a.cwd = head.a.cwd ?? a.cwd; a.first = head.a.first ?? a.first; a.branch ??= head.a.branch
+    a.custom ??= head.a.custom; a.ai ??= head.a.ai; a.summary ??= head.a.summary
+    first = head.a.messages[0]?.text
+  }
   if (!a.cwd) return undefined
   const session: NativeSession = {
-    engine, id: engine === 'codex' ? id.toLowerCase() : id, title: titleOf(a, a.messages.find((m) => m.role === 'user')?.text), cwd: clean(a.cwd, 500), ...(a.branch ? { branch: clean(a.branch, 120) } : {}),
+    engine, id: ok.id, title: titleOf(a, a.messages.find((m) => m.role === 'user')?.text ?? first), cwd: clean(a.cwd, 500), ...(a.branch ? { branch: clean(a.branch, 120) } : {}),
     ...(a.first ? { startedAt: a.first } : {}), updatedAt: Math.round(st.mtimeMs), messages: a.count, ...(truncated ? { approx: true as const } : {}), bytes,
   }
   return { session, messages: a.messages, hidden: Math.max(0, a.count - a.messages.length), ...(truncated ? { truncated: true as const } : {}) }

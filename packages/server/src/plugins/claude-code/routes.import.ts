@@ -4,8 +4,8 @@ import { pub } from './store.js'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { adopt, isNativeEngine, listFor } from './import.js'
-import { findTranscript, readNative, validId } from './nativesessions.js'
+import { adopt, isNativeEngine, listFor, previewFor } from './import.js'
+import { validId } from './nativesessions.js'
 import { searchSessions } from './search.js'
 import { setFlag } from './flags.js'
 
@@ -25,17 +25,14 @@ export function importRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const engine = c.req.query('engine'), id = c.req.query('id')
     if (!isNativeEngine(engine) || !validId(id)) throw new HttpError(400, 'Not a session id')
-    if (!findTranscript(engine, id)) throw new HttpError(404, 'That session is not in the CLI\'s transcript folder.')
-    const t = await readNative(engine, id)
-    if (!t) throw new HttpError(404, 'That transcript could not be read.')
-    return c.json(t)
+    return c.json(await previewFor(ctx, engine, id))
   })
   app.post(`${B}/import/adopt`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Adopt.safeParse(await c.req.json().catch(() => null))
     if (!p.success || !isNativeEngine(p.data.engine)) throw new HttpError(400, 'Say the engine, session, repo and Bot')
     const r = await adopt(ctx, { engine: p.data.engine, id: p.data.id, repo: p.data.repo, agentId: p.data.botId })
-    return c.json({ session: pub(r.session), already: r.already })
+    return c.json({ session: pub(r.session), already: r.already, ...(r.warning ? { warning: r.warning } : {}) })
   })
   app.get(`${B}/search`, (c) => {
     const no = denyNonOwner(c); if (no) return no
