@@ -15,6 +15,7 @@ import { getSites } from '../web/gate.js'
 import { brief, classify, judgeTool, localCheck, outbound, policyEnv, taintedAllows, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
+import { isBrowserCall } from './browsermcp.js'
 import { modeLevel, ownerWords, skipBlocked } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
@@ -190,6 +191,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
   }
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
+  if (isBrowserCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the browser handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: browsermcp's handler runs the real gate on this call (only while this session's own host is up)
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'
   const outside = outsideSandbox(input) // Codex may run this outside its sandbox: a floor, like a force push
@@ -409,4 +411,13 @@ export function restoreWaiting(ctx: Ctx, rec: Rec): void {
     const e = ctx.tx.add(a.id, a.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}. Approve to continue, or deny.`.slice(0, 600), state: 'active' })
     rec.waiting = { kind: 'resume', entryId: e.entryId, title: w.title, toolName: w.toolName }
   } catch { /* the card is a courtesy: boot must not fail */ }
+}
+
+// ---- a card another module of this plugin raises for a session (browsermcp.ts) ----
+/** The session shows it as its waiting approval (the tab and the chat card answer it, Stop and a restart settle it), like an engine ask. Returns the cleanup to run when the gate answers. */
+export function trackSessionCard(ctx: Ctx, rec: Rec, w: { approvalId: string; title: string; toolName: string; detail: string }): (aborted: boolean) => void {
+  const mine: CodeWaiting = { kind: 'approval', approvalId: w.approvalId, title: w.title, toolName: w.toolName, detail: w.detail.slice(0, 1000), command: w.detail.slice(0, 1000), key: callKey(w.toolName, { approvalId: w.approvalId }) }
+  wait(ctx, rec, mine)
+  note(ctx, rec, `Waiting for approval: ${w.toolName}`)
+  return (aborted) => unwait(ctx, rec, mine, aborted)
 }
