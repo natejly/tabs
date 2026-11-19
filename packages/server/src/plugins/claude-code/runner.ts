@@ -29,7 +29,7 @@ import { capEventInput, trackSub } from './plan.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { clashOf, ownerActive, ownerTyping, reserve } from './control.js'
+import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
@@ -1101,6 +1101,8 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   const ask = admit(ctx, confirm)
   if (ask) return ask
+  const why = resumeProblem(ctx, s) // after admit (plugin off, cap, memory) so those answers stay as they were
+  if (why) throw new HttpError(409, `Not resumed: ${why}.`)
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
 }
 
