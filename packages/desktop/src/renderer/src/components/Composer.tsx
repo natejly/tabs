@@ -7,6 +7,7 @@ import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@b
 import { isModeCycleKey, modeOf, modePatch, nextMode, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
+import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
 import { interceptSend } from '../lib/composerHooks'
@@ -226,7 +227,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         },
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
-        setModel: (m) => api.updateAgent(agentId, { model: m }),
+        setModel: (m) => setChatPrefs(agentId, { model: m || null }), // this chat only; the Bot keeps its own model
         models: async () => asChoices(modelOptions(await api.providers())),
       })
     } catch (e) { setError(errText(e)); setText(text) }
@@ -459,7 +460,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           </div>
         )}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
-        <div className="composer-row">
+        <div className={`composer-row${isCrew ? '' : ' has-foot'}`}>
           <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className="btn ghost icon" aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
             onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
@@ -491,6 +492,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           {attachMenu && <ContextMenu x={attachMenu.x} y={attachMenu.y} onClose={() => setAttachMenu(null)} items={attachItems} />}
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+          {!isCrew && (
+            <div className={`composer-meta${plan ? ' mode-plan' : ''}`} role="group" aria-label="Model and mode">
+              <ComposerModel agentId={agentId} />
+              <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
+              {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+            </div>
+          )}
           {voiceOn && !isCrew && (
             <Tip label={push ? 'Push to talk: hold the mic or fn' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
@@ -510,20 +518,16 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               <Icon name="wave" />
             </button></Tip>
           ) : (
-          <Tip label={busy ? (devMode ? 'Enter steers. Alt+Enter queues.' : 'Send (Enter)') : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
+          <>
+          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><button type="button" className="btn ghost queue-btn" disabled={sending || halted || uploading || failed || !hasContent} onClick={() => send(true)}>Queue</button></Tip>}
+          <Tip label={busy ? (devMode ? 'Steer the running turn (Enter)' : 'Send (Enter)') : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
+          </>
           )}
         </div>
       </form>
-      {!isCrew && (
-        <div className={`composer-meta${plan ? ' mode-plan' : ''}`} role="group" aria-label="Model and mode">
-          <ComposerModel agentId={agentId} />
-          <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
-          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
-        </div>
-      )}
     </div>
   )
 }
