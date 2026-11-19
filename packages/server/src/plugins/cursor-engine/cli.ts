@@ -113,10 +113,10 @@ export function parseLine(l: string): Record<string, any> | undefined {
 }
 
 /** Run a one-shot worker mode (status, logout) and return its first event; SIGKILL on the deadline. */
-export function once(mode: 'status' | 'logout', ms = 25_000): Promise<Record<string, any>> {
+export function once(mode: 'status' | 'logout', ms = 25_000, home?: string): Promise<Record<string, any>> {
   return new Promise((resolve, reject) => {
     let w: Worker
-    try { w = startWorker(mode, os.tmpdir(), process.env, { onOverflow: () => { clearTimeout(t); reject(new Error('Cursor sent an oversized answer and was stopped.')) } }) } catch (e) { return reject(e) }
+    try { w = startWorker(mode, os.tmpdir(), process.env, { home, onOverflow: () => { clearTimeout(t); reject(new Error('Cursor sent an oversized answer and was stopped.')) } }) } catch (e) { return reject(e) }
     const t: ReturnType<typeof setTimeout> = setTimeout(() => { w.kill(); reject(new Error('Cursor did not answer in time')) }, ms)
     w.onLine((l) => { const m = parseLine(l); if (m?.ev) { clearTimeout(t); w.kill(); resolve(m) } })
     void w.exited.then(() => { clearTimeout(t); reject(new Error('Cursor stopped before it answered')) })
