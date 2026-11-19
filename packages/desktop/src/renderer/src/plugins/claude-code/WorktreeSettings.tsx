@@ -78,7 +78,7 @@ function GlobalSetup() {
   }
   return (
     <>
-      <SettingRow setting="coding.global-setup" label="Use my global Claude Code setup" desc="Off: coding sessions use only the project's own Claude Code setup. On: they also load your user-level settings, MCP servers, plugins and CLAUDE.md, and re-apply your user-level permission rules and hooks. Your Claude login works either way.">
+      <SettingRow setting="coding.global-setup" label="Use my global Claude Code setup" desc="Off: coding sessions use only the project's own Claude Code setup (project MCP servers are not loaded either). On: they also load your user-level settings, MCP servers, plugins and CLAUDE.md, and re-apply your user-level permission rules and hooks. Your Claude login works either way.">
         <Switch checked={on} label="Use my global Claude Code setup" onChange={(v) => void set(v)} />
       </SettingRow>
       {err && <Banner kind="error">{err}</Banner>}

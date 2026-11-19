@@ -369,3 +369,14 @@ test('steps: a quoted <<EOF is not a here-doc and hides nothing; when unsure the
   }
   assert.doesNotMatch(cardDetail('/w', 'Bash', { command: 'echo $(id); ls' }), /Steps:/)
 })
+
+test('steps: a here-doc tag split by quotes or a backslash is complex, never a hidden command', () => {
+  for (const c of ['cat <<E"OF"\nhello\nEOF\necho HIDDEN-RAN\nE\ngit status', "cat <<E'OF'\nhello\nEOF\necho HIDDEN-RAN\nE\ngit status", 'cat <<E\\OF\nhello\nEOF\necho HIDDEN-RAN\nE\ngit status']) {
+    const r = parseSteps(c)
+    assert.equal(r.complex, true, c)
+    assert.deepEqual(r.steps, [c])
+  }
+  assert.equal(parseSteps("echo 'see <<EOF'\necho HIDDEN-RAN\nEOF\ngit status").steps.includes('echo HIDDEN-RAN'), true)
+  assert.equal(parseSteps('cat <<EOF >out\nx\nEOF\nls').complex, false)
+  assert.equal(parseSteps('cat <<EOF|wc\nx\nEOF').complex, false)
+})

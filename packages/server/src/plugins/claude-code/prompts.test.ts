@@ -726,17 +726,23 @@ t('ship: a secret read or printf -v chained with the push gets the card, tainted
   }
 }, { rec: SHIP })
 
-t('ship: the Approved-at-start note is redacted', async (x) => {
-  const command = "gh pr create --base main --head fix-ab12 --title x --body 'AKIAIOSFODNN7EXAMPLE ghp_0123456789abcdefghijklmnopqrstuvwxyzAB'"
-  assert.equal((await x.ask('Bash', { command })).behavior, 'allow')
-  const notes = events(x.ctx, x.rec.id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
-  assert.ok(notes.some((n) => n.startsWith('Approved at start')))
-  assert.ok(!notes.join('\n').includes('AKIAIOSFODNN7EXAMPLE') && !notes.join('\n').includes('ghp_0123'), notes.join(' | '))
-}, { rec: SHIP })
-
 t('ship: a tainted session gets no chained pre-approval', async (x) => {
   const p = x.ask('Bash', { command: 'git status && git push -u origin fix-ab12' })
   await waitFor(() => !!x.rec.waiting?.approvalId, 3000)
   x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
   assert.equal((await p).behavior, 'deny')
 }, { rec: { ...SHIP, tainted: true } })
+
+t('ship: a tainted session, or a command carrying a token, gets the card even for one single authorised command', async (x) => {
+  const p = x.ask('Bash', { command: 'git push -u origin fix-ab12' })
+  await waitFor(() => !!x.rec.waiting?.approvalId, 3000)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+}, { rec: { ...SHIP, tainted: true } })
+
+t('ship: a single gh pr create with a token in the body gets the card', async (x) => {
+  const p = x.ask('Bash', { command: "gh pr create --base main --head fix-ab12 --title x --body 'ghp_0123456789abcdefghijklmnopqrstuvwxyzAB'" })
+  await waitFor(() => !!x.rec.waiting?.approvalId, 3000)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+}, { rec: SHIP })
