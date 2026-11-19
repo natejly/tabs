@@ -33,6 +33,15 @@ export function clashOf(ctx: Ctx, botId: string | undefined, cwd: string | undef
   return `${what} already has a running session "${hit.title}" (${hit.id}); use message to talk to it, never a second worker`
 }
 
+/** Why this ended session must not start a worker again, or undefined: it was continued on another engine (the newer session owns the worktree now), or another session is live or queued in the same folder, or a start or switch holds it. Every way back to life (a Bot's message, the owner's Resume, the owner typing in the old tab, the card) goes through resume(), which asks this once. */
+export function resumeProblem(ctx: Ctx, s: Rec): string | undefined {
+  if (s.continuedOn) return `"${s.title}" was continued on ${CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']} (session ${s.continuedOn.sessionId}); use that session. Two workers in one worktree would overwrite each other.`
+  const want = real(s.cwd)
+  if (reserved.has(want)) return 'another start or switch on that worktree is in progress'
+  const o = sessions(ctx).list().find((x) => x.id !== s.id && !x.discardedAt && real(x.cwd) === want && (x.live || x.state === 'queued'))
+  return o ? `"${o.title}" (${o.id}) is running in that worktree; only one session runs per worktree, so this one cannot be resumed now` : undefined
+}
+
 /** The Bots taking part in a session (the field, else the starting Bot). */
 export const botsOf = (s: Rec): string[] => codeBotsOf(s)
 const flat = (x: string, n: number): string => x.replace(/\s+/g, ' ').trim().slice(0, n)

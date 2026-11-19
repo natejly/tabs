@@ -19,22 +19,23 @@ import { commandRefusal, markGoal, pinnedGoal, syncGoal } from './goal.js'
 import { engineFor, pickEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
-import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { save, saveWith } from './save.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
 import { capEventInput, trackSub } from './plan.js'
-import type { CodeWaiting } from '@boathouse/protocol'
+import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { clashOf, ownerActive, ownerTyping, reserve } from './control.js'
-import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, useGlobalSetup, type Rec } from './store.js'
+import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
+import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
 import { canCheckpoint, endTurn, takeUndoNote, undoGuard } from './checkpoint.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
@@ -50,7 +51,7 @@ export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: strin
 
 /** E19: Stop all also covers Claude Code. Start, resume and steer refuse while halted; stop, status and logs stay open. */
 export const HALTED = 'Boathouse is stopped. Resume in Settings.'
-const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
+export const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
 
 export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
@@ -331,7 +332,7 @@ const gone = (): string => `Git: couldn't be read (the folder is gone), so there
 export function evidenceOf(s: Rec): string {
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!execFileSync('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
+  try { dirty = !!execFileSync('git', [...NO_EXEC, '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
   return gitLine(dirty, commitsSince(s.cwd, s.startedAt ?? s.createdAt))
 }
 
@@ -339,7 +340,7 @@ export function evidenceOf(s: Rec): string {
 export async function evidenceOfAsync(s: Rec): Promise<string> {
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!(await promisify(execFile)('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
+  try { dirty = !!(await promisify(execFile)('git', [...NO_EXEC, '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
   return gitLine(dirty, await commitsSinceAsync(s.cwd, s.startedAt ?? s.createdAt))
 }
 
@@ -390,7 +391,7 @@ const quote = (m: string): string => m.replace(/^/gm, '> ')
 export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   const r = s.result
   const branch = s.branch ?? r?.branch
-  const where = `${repoOf(ctx, s.repoId)?.label ?? s.repoId}${branch ? ` \u00b7 ${branch}` : ''}`
+  const where = `${repoLabel(ctx, s)}${branch && !s.scratch ? ` \u00b7 ${branch}` : ''}`
   const failed = /^failed/.test(what)
   const cut = /^was interrupted by a server restart/.test(what)
   const flat = (x: string, n = 500): string => x.replace(/\s+/g, ' ').trim().slice(0, n) // one line: a title or reason cannot add lines of its own to the notice
@@ -601,7 +602,7 @@ export function repoShipsRules(dir: string): boolean {
   })
 }
 /** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
-function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
+export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
   const cap = config(ctx).maxSessions ?? MAX_SESSIONS
   if (livesOf(ctx).size >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions (Settings > Coding). Stop or wait for one to finish.`)
@@ -643,7 +644,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (!eng) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let text = beginTurn(s, first)
   const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
-  if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
+  if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!, s.engine)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
@@ -889,10 +890,10 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
 }
 
 /** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
-export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
+export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.prompt, by?: By): Promise<void> => { // `first`: what the first turn is told when it is not the brief itself (a handoff digest)
   rec.phase ??= 'running'
   sessions(ctx).put(rec)
-  try { spawn(ctx, rec, rec.prompt) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+  try { spawn(ctx, rec, first, undefined, by) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
 }
 
 /** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
@@ -907,7 +908,7 @@ export const defaultBranch = (title: string, prefix = ''): string => {
 }
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
@@ -916,18 +917,24 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
   const prof = o.profile && o.profile !== 'default' ? getProfile(ctx, engine, o.profile) : undefined
   if (o.profile && o.profile !== 'default' && !prof) throw new HttpError(400, `No such ${CODE_ENGINE_LABELS[engine]} account`)
-  const repo = repoOf(ctx, o.repoId)
-  if (!repo) throw new HttpError(404, `No such repo "${o.repoId}"`)
+  const repo = o.scratch ? undefined : repoOf(ctx, o.repoId)
+  if (!repo && !o.scratch) throw new HttpError(404, `No such repo "${o.repoId}"`)
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
   const title = (o.title?.trim() || o.prompt.trim().split('\n')[0]!.slice(0, 60) || 'Resumed session').slice(0, 200)
   const wt = o.worktree || (o.resume ? 'none' : 'new')
-  let cwd = repo.path
+  const id = uid()
+  let cwd = repo?.path ?? ''
   let branch: string | undefined
   let madeWt: string | undefined
   let ship: CodeShip
   try {
-    if (wt === 'new') {
+    if (o.scratch) {
+      await assertRoom(ctx)
+      const made = await makeScratch(ctx, id)
+      cwd = made.cwd; branch = SCRATCH_BRANCH; madeWt = made.cwd
+      ship = { mode: 'branch', why: SCRATCH_WHY, baseSha: made.baseSha }
+    } else if (repo && wt === 'new') {
       // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
       const rb = await resolveBase(repo.path, repo.base)
       const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false)
@@ -935,25 +942,25 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
       branch = made.branch
       madeWt = made.path
       ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised, cwd, forge: repo.forge })
-    } else {
+    } else if (repo) {
       const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
       const hit = (await worktrees(repo.path)).find((w) => real(w.path) === real(wt === 'none' ? repo.path : wt))
       if (!hit) throw new HttpError(400, 'That folder is not a worktree of this repo')
       cwd = hit.path
       branch = hit.branch
       ship = await resolveShip({ freshBranch: false, hasOrigin: false })
-    }
+    } else throw new HttpError(400, 'No repo')
   } catch (e) {
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id: uid(), agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), repoId: repo.id, cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
-    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(o.scratch ? { scratch: true as const } : {}), cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
   if (why) throw new HttpError(409, `Not started: ${why}.`)
   const release = reserve(cwd)
-  try { await startSession(ctx, rec) } finally { release() }
+  try { await startSession(ctx, rec) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); throw e } finally { release() } // a refused start leaves no empty scratch folder
   note(ctx, rec, shipNote(ship))
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   return sessions(ctx).get(rec.id) ?? rec
@@ -1096,6 +1103,8 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   const ask = admit(ctx, confirm)
   if (ask) return ask
+  const why = resumeProblem(ctx, s) // after admit (plugin off, cap, memory) so those answers stay as they were
+  if (why) throw new HttpError(409, `Not resumed: ${why}.`)
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
 }
 
