@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { PopOutProvider, type CanvasMsg } from '../context'
 import { dismissLayer, isCloseKey } from '../lib/closeKey'
+import { useForwardedKeys } from '../lib/forwardedKeys'
 import { popRefetch, type PopItem } from '../lib/popout'
 import { useEvents } from '../useEvents'
 import { Viewer } from './Viewer'
@@ -11,6 +12,7 @@ export function PopOut({ item }: { item: PopItem }) {
   const subs = useRef(new Set<(m: CanvasMsg) => void>())
   const subscribeCanvas = useCallback((cb: (m: CanvasMsg) => void) => { subs.current.add(cb); return () => { subs.current.delete(cb) } }, [])
   const opened = useRef(false)
+  useForwardedKeys() // ⌘W from a frame in the window (main/appKeys.ts sends only that chord here)
   // The menu no longer owns Cmd+W (Close Window is Cmd+Shift+W): here it dismisses an open menu or dialog, else closes this window.
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
