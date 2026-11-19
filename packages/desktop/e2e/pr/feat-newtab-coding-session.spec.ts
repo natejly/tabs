@@ -70,18 +70,17 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await card.getByRole('option', { name: 'Sonnet' }).click()
   await expect(chip).toContainText('Sonnet')
 
-  // project is a searchable select, never free text, with an add item
-  const project = ncs.getByRole('combobox', { name: 'Project', exact: true })
-  await project.click()
-  await expect(page.getByRole('option', { name: 'Add a repo…' })).toBeVisible()
-  await project.fill('beta')
-  await expect(page.getByRole('option')).toHaveCount(1)
-  await page.getByRole('option', { name: 'beta-api' }).click()
-  await expect(project).toHaveValue('beta-api')
+  // project is a menu, never free text, with an add item
+  await ncs.getByRole('button', { name: /^Project:/ }).click()
+  await expect(page.getByRole('menuitem', { name: 'Add a project…' })).toBeVisible()
+  await page.getByRole('menuitemcheckbox', { name: 'beta-api' }).click()
+  await expect(ncs.getByRole('button', { name: 'Project: beta-api' })).toBeVisible()
   await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
   await page.getByRole('menuitemcheckbox', { name: /Auto \(review/ }).click()
   await expect(ncs.getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
-  await expect(ncs.getByRole('button', { name: 'With: nobody' })).toBeVisible() // owner-only unless a Bot is picked
+  await ncs.getByRole('button', { name: 'Add context or options' }).click() // owner-only unless a Bot is picked in the + menu
+  await expect(page.getByRole('menuitemcheckbox', { name: 'With: nobody' })).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible()
   await shot('3-chosen')
 
@@ -119,7 +118,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
   await openComposer(page)
-  await expect(page.getByTestId('ncs').getByRole('combobox', { name: 'Project', exact: true })).toHaveValue('beta-api')
+  await expect(page.getByTestId('ncs').getByRole('button', { name: 'Project: beta-api' })).toBeVisible()
   await expect(page.getByTestId('ncs').getByRole('button', { name: /^Engine and model/ })).toContainText('Sonnet')
   await expect(page.getByTestId('ncs').getByRole('button', { name: 'Mode: Auto' })).toBeVisible()
   await page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' }).focus()
@@ -197,12 +196,11 @@ test('an engine that decides shows why, warns on the current checkout, and the c
   await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click()
   await expect(ncs.getByTestId('ncs-warn')).toContainText("decides what it asks")
   await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
-  await expect(ncs).not.toContainText('Approvals follow the mode you picked') // no mode was picked for an agent that decides
   await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
   await ncs.getByRole('button', { name: /^Engine and model/ }).click()
   await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: 'Claude Code', exact: true }).click()
   await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('option', { name: 'Sonnet' }).click()
-  await expect(ncs).toContainText("Approvals follow the mode you picked; cards appear in") // a Claude Code session has one
+  await expect(ncs.getByRole('button', { name: /^Mode:/ }).first()).toBeVisible() // a Claude Code session has one
 })
 
 test('Scratch in the project select starts a scratch session (no repo), with the picked mode', async ({ page, env, theme, size }) => {
@@ -218,10 +216,9 @@ test('Scratch in the project select starts a scratch session (no repo), with the
   await page.locator('.rail .rail-bot').nth(1).click()
   await openComposer(page)
   const ncs = page.getByTestId('ncs')
-  const project = ncs.getByRole('combobox', { name: 'Project', exact: true })
-  await project.click()
-  await page.getByRole('option', { name: 'Scratch (no project)' }).click()
-  await expect(ncs.getByRole('button', { name: /^Workspace:/ })).toHaveCount(0) // a scratch folder is its own workspace
+  await ncs.getByRole('button', { name: /^Project:/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'No Repo' }).click()
+  await expect(ncs.getByRole('button', { name: 'Workspace: Scratch folder' })).toBeVisible() // a scratch folder is its own workspace
   await page.screenshot({ path: `${SHOTS}/8-scratch-${tag}.png` })
   const box = ncs.getByRole('textbox', { name: 'Coding request' })
   await box.fill('Try out a small idea'); await box.press('Enter')
@@ -262,12 +259,11 @@ test('With: another Bot starts the session with that Bot and is not remembered; 
   expect((await stored()).mode).toBeUndefined() // never written down
 
   // With: another Bot
-  const withChip = ncs.getByRole('button', { name: 'With: nobody' })
-  await withChip.click()
+  await ncs.getByRole('button', { name: 'Add context or options' }).click()
   const opts = page.getByRole('menuitemcheckbox')
   expect(await opts.count()).toBeGreaterThan(1)
   await opts.nth(1).click()
-  await expect(ncs.getByRole('button', { name: 'With: nobody' })).toHaveCount(0)
+  await expect(ncs.getByTestId('ncs-with')).toBeVisible()
   const box = ncs.getByRole('textbox', { name: 'Coding request' })
   await box.fill('Pair on this'); await box.press('Enter')
   await expect(page.locator('.stage-item[data-kind="code"]')).toHaveCount(1)
@@ -283,7 +279,7 @@ test('With: another Bot starts the session with that Bot and is not remembered; 
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
   await openComposer(page)
-  await expect(page.getByTestId('ncs').getByRole('button', { name: 'With: nobody' })).toBeVisible()
+  await expect(page.getByTestId('ncs').getByTestId('ncs-with')).toHaveCount(0)
   expect((await stored()).mode).toBeUndefined()
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })

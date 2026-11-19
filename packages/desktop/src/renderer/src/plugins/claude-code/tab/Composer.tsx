@@ -1,40 +1,45 @@
-import { ACT_ON_OWN_CONFIRMATION_COPY, needsActConfirmation, parseGoal, slashFor, type CodeSendExtras, type CodeSession, type PermissionStep } from '@boathouse/protocol'
+import { codeCommands, filterCommands, parseGoal, planPrompt, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { LEVEL_ITEMS, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
-import { askConfirm, Button, Menu, Tip, type MenuEntry } from '../../../ui'
+import { requestCodeComposer } from '../../../lib/bus'
+import { confirmCodeMode } from '../../../lib/codeMode'
+import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
+import { primeStartBox } from '../../../components/NewTabCoding'
+import { Button, Menu, Tip } from '../../../ui'
+import { codeApi } from '../api'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
 import { tabApi } from './api'
+import { ContinueDialog, openSession } from './Handoff'
 import { enforcesAsk } from './model'
+import { useEngineCommands } from './useCommands'
 
-/** Permission chip: the owning Bot's own three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. */
-function PermissionChip({ s }: { s: CodeSession }) {
+/** Permission chip: the session's own mode when the owner started it with one (then Skip permissions is offered too), else the owning Bot's three steps (the gate reads the Bot's autonomy). An engine that cannot enforce Ask shows who decides instead. `open` is held by the composer so `/mode` can open it. */
+function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; setOpen(v: boolean): void }) {
   const { agents, settings, refreshAgents } = useApp()
-  const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
-  const [picked, setPicked] = useState<PermissionStep | undefined>() // the answer to our own change, until the session read catches up
+  const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
   if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Boathouse cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
   const me = agents.find((a) => a.id === s.agentId)
   const own = picked ?? s.startMode // an owner-started session carries the mode picked on the New tab: the chip is about this session, not the home Bot
   const mode: ComposerMode = own ?? modeOf(me, settings.autonomy)
   const label = MODE_LABEL[mode] // the chat composer's words (Ask first / Auto / Act on its own), on both chips
-  const pick = async (m: PermissionStep) => {
+  const pick = async (m: ComposerMode) => {
     if (m === mode) return
-    if (needsActConfirmation(mode === 'skip' ? 'act' : mode, m) && !(await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' }))) return
+    if (!(await confirmCodeMode(mode, m))) return
     try {
       if (own) setPicked((await tabApi.setMode(s.id, m)).startMode)
       else { await api.updateAgent(s.agentId, modePatch(m)); await refreshAgents() }
       setErr(null)
     } catch (e) { setErr(errText(e)) }
   }
-  const items: MenuEntry[] = LEVEL_ITEMS.map((p): MenuEntry => ({ label: p.label, desc: p.desc, checked: mode === p.id, onSelect: () => void pick(p.id) }))
+  const items = codeModeEntries(mode, (m) => void pick(m), !!own) // a session that follows its Bot has no Skip of its own: that switch is the Bot's
   return (
     <>
-      <Button ref={btn} variant="ghost" size="sm" className="ct-perm" aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}</Button>
+      <Button ref={btn} variant="ghost" size="sm" className={`ct-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</Button>
       {err && <span className="error-text ct-err truncate">{err}</span>}
       {open && <Menu anchor={btn} side="top" align="start" label="Permission" items={items} onClose={() => setOpen(false)} />}
     </>
@@ -52,20 +57,24 @@ export function CodeComposer({ s, queued, onSend, onGoal, busy }: {
   const [files, setFiles] = useState<string[] | null>(null)
   const [pick, setPick] = useState(0)
   const [hush, setHush] = useState(false)
+  const [modeOpen, setModeOpen] = useState(false)
+  const [continueOpen, setContinueOpen] = useState(false)
   const att = useAttach(s)
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
+  const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
+  const all = codeCommands(s.engine, 'session', found)
   const at = hush ? undefined : mentionAt(text, caret)
-  const slash = hush || at ? undefined : /^\/(\w*)$/.exec(text)
-  const cmds = slash ? slashFor(s.engine).filter((c) => c.name.startsWith(slash[1]!.toLowerCase())) : []
+  const slashQ = hush || at ? undefined : slashQuery(text)
+  const cmds = slashQ !== undefined ? filterCommands(all, slashQ) : []
   useEffect(() => { // the @ list: the worktree's files (secrets are never in it), re-asked as the word changes
     if (!at) { setFiles(null); return }
     let dead = false
     const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setPick(0) } }).catch(() => { if (!dead) setFiles([]) }), 120)
     return () => { dead = true; clearTimeout(t) }
   }, [at?.query, !!at, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `at` is derived from the two it names
-  const rows: Row[] = at && files ? files.map((f) => ({ key: f, label: f })) : slash ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
-  const open = !!(at && files) || !!(slash && cmds.length)
+  const rows: Row[] = at && files ? files.map((f) => ({ key: f, label: f })) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
+  const open = !!(at && files) || (slashQ !== undefined && !!cmds.length)
   const choose = (i: number) => {
     const r = rows[i]
     if (!r) return
@@ -74,7 +83,31 @@ export function CodeComposer({ s, queued, onSend, onGoal, busy }: {
       setText(next); setRefs((a) => (a.includes(r.key) ? a : [...a, r.key])); setFiles(null)
       const c = at.start + r.key.length + 2
       requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
-    } else { setText(`/${r.key} `); setCaret(r.key.length + 2); requestAnimationFrame(() => area.current?.focus()) }
+    } else {
+      const c = cmds[i]!
+      if (!c.arg) { setText(''); void run(c, '', `/${c.name}`); return } // nothing to add after it: choosing it runs it
+      setText(`/${r.key} `); setCaret(r.key.length + 2); requestAnimationFrame(() => area.current?.focus())
+    }
+  }
+  /** Start a fresh session with this one's repo, engine, model and mode: with words after /clear it starts at once; bare, it opens the start box set up the same way to type into. */
+  const fresh = async (prompt: string): Promise<boolean> => {
+    const engine = s.engine ?? 'claude-code'
+    if (!prompt) { primeStartBox({ repoId: s.scratch ? 'scratch' : s.repoId, engine, ...(s.model ? { model: s.model } : {}), ...(s.startMode && s.startMode !== 'skip' ? { mode: s.startMode } : {}) }); requestCodeComposer(s.agentId); return true }
+    try {
+      const r = await codeApi.start({ repoId: s.scratch ? 'scratch' : s.repoId, ...(s.scratch ? { scratch: true } : {}), engine, ...(s.model ? { model: s.model } : {}), ...(s.startMode ? { mode: s.startMode } : {}), ...(s.scratch ? {} : { workspace: 'new' as const }), prompt })
+      openSession(r.id, r.agentId, r.title)
+      return true
+    } catch (e) { att.setNotice(errText(e)); return false }
+  }
+  /** One command, from the menu or typed whole: Boathouse's own act here, the engine's (and skills) go to it as the message exactly as typed. */
+  const run = async (c: CodeCommand, arg: string, typed: string): Promise<boolean> => {
+    if (c.action === 'model') { setContinueOpen(true); return true }
+    if (c.action === 'mode') { setModeOpen(true); return true }
+    if (c.action === 'clear') return fresh(arg)
+    if (c.action === 'plan') return onSend(planPrompt(arg), false)
+    if (c.action === 'review') return onSend(reviewPrompt(arg), false)
+    if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return onGoal ? onGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) : false }
+    return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const go = async (steer: boolean) => {
@@ -82,7 +115,8 @@ export function CodeComposer({ s, queued, onSend, onGoal, busy }: {
     if ((!t && !att.ids.length) || busy || att.busy) return
     const g = parseGoal(t)
     if (g && onGoal) { if (await onGoal(g.text)) setText(''); return }
-    if (t === '/goal') return att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.')
+    const cmd = resolveCommand(t, all)
+    if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}) })) { setText(''); setRefs([]); att.clear(); att.setNotice(null) }
   }
@@ -108,10 +142,11 @@ export function CodeComposer({ s, queued, onSend, onGoal, busy }: {
           if (open && e.key === 'Escape') { e.preventDefault(); setHush(true); return }
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(e.metaKey || e.ctrlKey) } }}
       />
+      {continueOpen && <ContinueDialog s={s} onClose={() => setContinueOpen(false)} onDone={(_e, id) => { setContinueOpen(false); if (id) openSession(id, s.agentId, s.title) }} />}
       <input ref={pickFile} type="file" multiple hidden data-testid="ct-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
       <div className="ct-bar">
         <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button size="sm" variant="ghost" icon="attach" aria-label="Attach files" disabled={!s.live} onClick={() => pickFile.current?.click()} /></Tip>
-        <PermissionChip s={s} />
+        <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
