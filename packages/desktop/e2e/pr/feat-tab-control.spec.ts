@@ -59,26 +59,8 @@ test('tab control: Take over prompt, Held bar on that tab only, Done hand back',
     await expect(page.locator('.bw-view')).toHaveCount(2)
     await start('tc drive')
     await expect(page.getByTestId('act-edge')).toBeVisible({ timeout: 30_000 })
-    const stage = page.locator('.bt-stage')
-    const sb = (await stage.boundingBox())!
-    const prompt = page.getByTestId('take-over-prompt')
-
-    // A click on the driven page asks first; Esc and Keep watching dismiss it.
-    await expect(prompt).toHaveCount(0)
-    await page.mouse.click(sb.x + 200, sb.y + 150)
-    await expect(prompt).toBeVisible()
-    await expect(prompt).toContainText('Bot 05 is driving.')
-    await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1600' : '900'}-take-over-prompt-${theme}.png` })
-    await page.keyboard.press('Escape')
-    await expect(prompt).toHaveCount(0)
-    await page.mouse.click(sb.x + 200, sb.y + 150)
-    await prompt.getByRole('button', { name: 'Keep watching' }).click()
-    await expect(prompt).toHaveCount(0)
-    await expect(page.getByTestId('held-bar')).toHaveCount(0)
-
-    // Take over: this tab only is held. The Held bar offers Done, hand back.
-    await page.mouse.click(sb.x + 200, sb.y + 150)
-    await prompt.getByRole('button', { name: 'Take over' }).click()
+    // Take over: this tab only is held (the page already takes your clicks; Take over is the hold that pauses reads too). The Held bar offers Done, hand back.
+    await page.locator('.bt-ctl:visible').getByRole('button', { name: 'Take over' }).click()
     const bar = page.locator('[data-testid="held-bar"]:visible') // a tab you are not on stays mounted, hidden
     await expect(bar).toBeVisible({ timeout: 15_000 })
     await expect(bar).toContainText('Your turn. Bot 05 is waiting.')

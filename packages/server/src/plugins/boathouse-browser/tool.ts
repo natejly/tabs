@@ -6,7 +6,7 @@ import { guard } from './guard.js'
 import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
 import { label as chromeLabel, nameOf, presentBrowser } from './present.js'
 import { push } from '../notify/push.js'
-import { blocks, botActed, claim, epochOf, handoffPending, noteHandoffTab, release, tabKey, controlFor } from './control.js'
+import { blocks, botActed, claim, epochOf, handoffPending, noteHandoffTab, release, softHeld, tabKey, controlFor } from './control.js'
 import { stepsFor } from './steps.js'
 import { viewing } from './view.js'
 import { stepText } from './browsing.js'
@@ -126,6 +126,14 @@ const targetOf = (ctx: Ctx, id: string, act: string, input: Record<string, unkno
   act === 'tab_new' || act === 'tabs_list' || act === 'take_owner_tab' ? undefined : typeof input.tabId === 'string' ? input.tabId : B.browsersOf(ctx).sessions.get(id)?.current
 
 const HELD = 'The owner is using the browser right now. Stop and wait; call read_page before you act again.'
+const SOFT = 'The owner is using this tab right now, so nothing was done. Wait a few seconds, then call read_page again before you act. Reading it is fine meanwhile.'
+/** Why this call must not run now, else undefined. Take over and handoff hold the tab outright (reads too); the owner just using it pauses acts only. Giving a tab back and switching tabs touch no page. */
+const paused = (ctx: Ctx, id: string, act: string, input: Record<string, unknown>): string | undefined => {
+  const on = targetOf(ctx, id, act, input)
+  if (act !== 'handoff' && blocks(ctx, id, on)) return HELD
+  if (!READ_ONLY.has(act) && act !== 'handoff' && act !== 'give_tab' && act !== 'tab_switch' && softHeld(ctx, id, on)) return SOFT
+  return undefined
+}
 async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
   const ctl = controlFor(ctx)
   if (handoffPending(ctx, id, s.current)) return 'The owner has already been asked. Wait for them.'
@@ -201,7 +209,8 @@ export const browserTool: ToolDef = {
   async run(input, c) {
     const id = c.t.agent.id
     const act = input.action as string
-    if (act !== 'handoff' && blocks(c.ctx, id, targetOf(c.ctx, id, act, input))) return HELD // a held call is no step
+    const why = paused(c.ctx, id, act, input)
+    if (why) return why // a held call is no step
     const refName = typeof input.ref === 'string' ? B.browsersOf(c.ctx).sessions.get(id)?.snap?.refs.get(input.ref)?.name : undefined
     const end = stepsFor(c.ctx).begin(id, stepText(act, { url: input._url, _site: input._site, _target: refName }))
     try { const r = await withRelayRecovery(c.ctx, id, () => runAction(input, c), READ_ONLY.has(act)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
@@ -235,7 +244,8 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
     const { ctx } = c, id = c.t.agent.id
     const ctl = controlFor(ctx)
     const site = typeof _site === 'string' ? _site : ''
-    if (act !== 'handoff' && blocks(ctx, id, targetOf(ctx, id, act, input))) return HELD
+    const why = paused(ctx, id, act, input)
+    if (why) return why
     const b = B.browsersOf(ctx)
     const s = await b.get(ctx, id)
     s.busy++

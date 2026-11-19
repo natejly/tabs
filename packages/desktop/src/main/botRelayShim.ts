@@ -46,9 +46,23 @@ export interface ShimHost {
   openOwner?(agentId: string, url: string): void
   /** A tab was handed to a Bot (agentId) or taken back (null): the renderer marks it. */
   handed?(wc: BotWc, agentId: string | null): void
+  /** Listen for input Chromium reports on this tab (Electron `input-event`: it fires for the Bot's CDP dispatches too, which the shim tells apart). Returns the undo. */
+  watchInput?(wc: BotWc, cb: (e: { type: string; x?: number; y?: number; key?: string }) => void): () => void
+  /** Real owner input in a tab this Bot works in, at most once per OWNER_REPORT_MS per tab. */
+  ownerInput?(agentId: string, wc: BotWc): void
   /** A grant ended on its own (not by the Bot's own give): tell the server. */
   revoked?(agentId: string, targetId: string, reason: string): void
 }
+
+/** An input event the Bot's own CDP dispatch is about to cause (or just caused). */
+interface Mark { kind: 'mouseDown' | 'mouseWheel' | 'key'; x?: number; y?: number; keys: string[]; until: number }
+interface Watch { off(): void; last: number; marks: Mark[] }
+/** At most one owner-input report per tab in this span. */
+export const OWNER_REPORT_MS = 500
+/** A Bot dispatch keeps vouching for its event this long after the command returned (Chromium may report it just after the ack). */
+const MARK_TAIL_MS = 150
+/** The kinds of input that count as the owner driving. Moves and releases do not: crossing a tab with the mouse must not pause the Bot. */
+const kindOf = (type: string): Mark['kind'] | null => (type === 'mouseDown' ? 'mouseDown' : type === 'mouseWheel' ? 'mouseWheel' : type === 'keyDown' || type === 'rawKeyDown' || type === 'char' ? 'key' : null)
 
 interface Target { agentId: string; wc: BotWc; rect?: Rect; /** A tab of the owner's own session, driven under a grant. */ owner?: true }
 /** One owner tab handed to one Bot. The site is the registrable domain the tab was on at hand-over; every command and every navigation is held to it. */
@@ -64,6 +78,39 @@ export class BotShim {
   constructor(private host: ShimHost) {}
 
   private grants = new Map<string, Grant>()
+  private watches = new Map<BotWc, Watch>()
+  now = () => Date.now()
+
+  /**
+   * Owner input vs the Bot's own. Chromium reports both through the same `input-event`, so the shim marks every Input.dispatch* it sends (kind, and where or which key) and an
+   * event of that kind at that place or key during the dispatch is the Bot's. Page script (`element.click()`, `dispatchEvent`) never reaches this event at all.
+   */
+  private watch(agentId: string, wc: BotWc): void {
+    if (!this.host.watchInput || !this.host.ownerInput || this.watches.has(wc)) return
+    const w: Watch = { off: () => {}, last: -Infinity, marks: [] }
+    w.off = this.host.watchInput(wc, (e) => {
+      const kind = kindOf(e.type)
+      if (!kind) return
+      const t = this.now()
+      w.marks = w.marks.filter((m) => m.until > t)
+      if (w.marks.some((m) => m.kind === kind && (kind === 'mouseWheel' || (kind === 'key' ? e.key !== undefined && m.keys.some((k) => k.toLowerCase() === e.key!.toLowerCase()) : Math.abs((m.x ?? NaN) - (e.x ?? NaN)) <= 1 && Math.abs((m.y ?? NaN) - (e.y ?? NaN)) <= 1)))) return
+      if (t - w.last < OWNER_REPORT_MS) return
+      w.last = t
+      this.host.ownerInput!(agentId, wc)
+    })
+    this.watches.set(wc, w)
+  }
+  private unwatch(wc: BotWc): void { try { this.watches.get(wc)?.off() } catch { /* destroyed */ } this.watches.delete(wc) }
+  /** Vouch for the event this CDP input command will cause. Returns the release (kept a moment past the ack). */
+  private mark(wc: BotWc, method: string, p: Record<string, unknown>): () => void {
+    const w = this.watches.get(wc)
+    const kind = method === 'Input.dispatchMouseEvent' ? (p.type === 'mousePressed' ? 'mouseDown' : p.type === 'mouseWheel' ? 'mouseWheel' : null) : method === 'Input.dispatchKeyEvent' ? 'key' : null
+    if (!w || !kind) return () => {}
+    const m: Mark = { kind, x: Number(p.x), y: Number(p.y), keys: [p.key, p.text].filter((k): k is string => typeof k === 'string'), until: Infinity }
+    w.marks = w.marks.filter((x) => x.until > this.now())
+    w.marks.push(m)
+    return () => { m.until = this.now() + MARK_TAIL_MS }
+  }
 
   private partitionOk(agentId: string, wc: BotWc): boolean { return !wc.isDestroyed() && wc.session === this.host.sessionOf(agentId) }
 
@@ -98,6 +145,7 @@ export class BotShim {
       const unlock = this.host.lockNav?.(wc, (u) => !u || u === 'about:blank' || lockOf(u) === site) ?? (() => {})
       this.grants.set(targetId, { agentId, targetId, wc, site, unlock })
       this.targets.set(targetId, { agentId, wc, owner: true })
+      this.watch(agentId, wc)
       this.host.note?.('take', agentId)
       this.host.handed?.(wc, agentId)
     }
@@ -111,6 +159,7 @@ export class BotShim {
     this.grants.delete(targetId)
     try { g.unlock() } catch { /* the guest is gone */ }
     this.targets.delete(targetId)
+    this.unwatch(g.wc)
     for (const [sid, s] of this.sids) if (s.targetId === targetId) this.sids.delete(sid)
     if (!g.wc.isDestroyed()) {
       try { if (g.wc.debugger.isAttached()) g.wc.debugger.detach?.() } catch { /* already detached */ }
@@ -146,6 +195,7 @@ export class BotShim {
   /** The owner closed a Bot tab (or the guest died): forget it and every session on it. */
   forget(wc: BotWc): void {
     this.revokeWc(wc, 'closed')
+    this.unwatch(wc)
     for (const [id, t] of this.targets) if (t.wc === wc) { this.targets.delete(id); for (const [sid, s] of this.sids) if (s.targetId === id) this.sids.delete(sid) }
   }
   /** Drops everything of one Bot (its tabs are closed by the caller). */
@@ -165,6 +215,7 @@ export class BotShim {
         if (!this.partitionOk(agentId, wc)) { try { this.host.closeTab(agentId, wc) } catch { /* gone */ } throw new Error('The tab opened in the wrong session and was closed') }
         const targetId = `t${wc.id}`
         this.targets.set(targetId, { agentId, wc })
+        this.watch(agentId, wc)
         this.host.note?.('create', agentId)
         return { targetId }
       }
@@ -231,7 +282,9 @@ export class BotShim {
     }
     if (method === 'Page.bringToFront') return {}
     if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3') // the debugger detached (DevTools, a crash): re-attach, never fail silently
-    const out = await t.wc.debugger.sendCommand(method, p)
+    const done = this.mark(t.wc, method, p)
+    let out: unknown
+    try { out = await t.wc.debugger.sendCommand(method, p) } finally { done() }
     await this.noteAct(agentId, t, method, p, out)
     return out
   }

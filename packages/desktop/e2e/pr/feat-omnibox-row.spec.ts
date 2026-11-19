@@ -92,7 +92,7 @@ test('omnibox row: type a URL, type words, Esc, ⌘L, the agent menu and takeove
   const drive = item.locator('.wtb-drive')
   await expect(drive).toContainText(`${mine} is driving`) // the slot now shows the driving state
   await expect(agent).toHaveCount(0)
-  await expect(item.locator('.web-view')).toHaveAttribute('inert', '')
+  await expect(item.locator('.web-view')).not.toHaveAttribute('inert', '') // shared: the owner can use it while the Bot drives
   await shot('driving')
   const g2 = await geo()
   expect(g2.w).toBeLessThanOrEqual(2); expect(g2.h).toBeLessThanOrEqual(2)
