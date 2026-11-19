@@ -64,6 +64,22 @@ export function outsideSnippet(client: OutsideClient, url: string, token: string
   return JSON.stringify({ mcpServers: { [name]: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)
 }
 
+// ---- switch engine and fork (docs/t3-parity.md rows 7 and 15) ----
+
+/** A link between two sessions: the one a session was continued on, came from, or forked from. Stored on the record, so it survives a restart. */
+export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number }
+
+/** One engine as the "Continue on..." menu lists it: only engines that are installed, turned on and signed in. `models` is the engine's own list (empty = it picks its own). */
+export interface CodeEngineOption { id: CodeEngineId; label: string; models: { id: string; label: string }[]; /** The agent decides what it asks (no enforced Ask first): the tab says so. */ enforcesAsk: boolean }
+export interface CodeEnginesRes { engines: CodeEngineOption[] }
+
+/** POST /api/claude-code/sessions/:id/continue: end this session and start a new one in the same worktree on another engine, seeded with a handoff digest. `prompt` is what to tell it first (default: carry on). */
+export interface CodeContinueReq { engine: CodeEngineId; model?: string; /** An account of that engine (engineProfiles.ts id). Omitted: the same account when the engine is unchanged, else that engine's Default. */ profile?: string; prompt?: string }
+/** POST /api/claude-code/sessions/:id/fork: a new worktree from this session's HEAD (or the end of `turn`, a checkpoint), seeded the same way. The original keeps running. `engine` defaults to the original's. */
+export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: string; profile?: string; prompt?: string }
+/** Both answer the new session's id (the tab opens it). */
+export interface CodeHandoffRes { sessionId: string; session: CodeSession }
+
 /** Review guide (docs/t3-parity.md row 23). The facts are measured by the server from git; the narrative is a model's, written only when the owner presses "Write guide". */
 export const CODE_REVIEW_FLAGS = ['auth', 'policy', 'migration', 'secrets', 'ci', 'lockfile', 'scripts'] as const
 export type CodeReviewFlag = (typeof CODE_REVIEW_FLAGS)[number]

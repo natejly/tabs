@@ -847,6 +847,7 @@ t('budget: hardStop off or under the limit starts normally', [[init(), done()], 
   overspend(x) // over
   x.ctx.settings.put({ budget: { hardStop: false } }, 'owner')
   await stop(x.ctx, a)
+  await stop(x.ctx, b) // one live session per worktree: these two share the folder
   await resume(x.ctx, a)
   assert.equal(x.fakes.length, 3)
   assert.equal(budgetRefusals(x).length, 0)

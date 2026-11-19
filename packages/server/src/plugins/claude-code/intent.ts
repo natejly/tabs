@@ -103,6 +103,18 @@ export function pickSession(ctx: Ctx, agentId: string, words: string | undefined
 }
 const engineLabel = (s: Rec): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 
+/** "continue this on codex", "switch it to cursor with gpt-5.5", "carry on in claude opus": the engine and model words of a switch, for readIntent. undefined when the words are not a switch to a known engine. */
+export function switchPhrase(text: string): { engine: string; model?: string } | undefined {
+  const w = text.toLowerCase().replace(/\s+/g, ' ').trim() // not norm(): a model id keeps its dots and dashes
+  const m = /\b(?:continue|carry on|pick (?:this|it) up|switch|move|hand ?off|hand over|go|run)\b(?: (?:this|it|that|the session|the work|over|again))* (?:on|to|in|onto|with|using) (.+)$/.exec(w)
+  if (!m) return undefined
+  const [eng, ...tail] = m[1]!.split(/ (?:with|using|and use|model) /)
+  const engine = eng!.trim()
+  if (!readIntent({ engine }, 'claude-code').engine) return undefined
+  const model = tail.join(' ').trim()
+  return { engine, ...(model ? { model } : {}) }
+}
+
 /** "Try this in a scratch folder": the owner wants a throwaway folder with no project. True when `repo` is the word itself (scratch, a scratch folder, no project, throwaway), or when no repo was named and the brief says so in as many words. A named repo, a resume or an explicit worktree always wins: the words never turn a real repo into scratch. */
 const SCRATCH_REPO_WORD = /^(a |the |my )?(new )?(scratch|throwaway|temp|temporary)( (folder|dir|directory|space|session|project|repo))?$|^no project$|^without a project$/
 const SCRATCH_PHRASE = /\b(in|into|use|using|start|open|make|create)( a| an| the| my)?( new| fresh)? (scratch|throwaway) (folder|dir|directory|space|session|project)\b|\bscratch (folder|dir|directory|space|session)\b[^.\n]{0,20}\bno project\b|\b(with|using|in) no project\b|\bwithout a project\b/
