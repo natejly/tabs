@@ -15,7 +15,7 @@ import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
-import { markGoal, pinnedGoal, syncGoal } from './goal.js'
+import { commandRefusal, markGoal, pinnedGoal, syncGoal } from './goal.js'
 import { engineFor, pickEngine } from './engines.js'
 import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
@@ -880,6 +880,8 @@ export const defaultBranch = (title: string, prefix = ''): string => {
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
 export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
+  const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
+  if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
   const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available

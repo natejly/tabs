@@ -130,6 +130,11 @@ async function handle(m) {
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
       if ((p.input ?? []).some((x) => x.type !== 'text')) log({ input: (p.input ?? []).map((x) => ({ type: x.type, url: typeof x.url === 'string' ? x.url.slice(0, 40) : undefined })) })
+      if (/\bINSTANT\b/.test(text)) { // the reply and the whole turn in ONE write, as a loaded machine can deliver them
+        const id = `turn-${Date.now().toString(36)}`
+        process.stdout.write([{ id: m.id, result: { turn: { id, status: 'inProgress', items: [], error: null } } }, { method: 'turn/started', params: { threadId: thread, turn: { id, status: 'inProgress', items: [], error: null } } }, { method: 'turn/completed', params: { threadId: thread, turn: { id, status: 'completed', items: [], error: null } } }].map((o) => JSON.stringify(o)).join('\n') + '\n')
+        return
+      }
       turn = { id: `turn-${Date.now().toString(36)}`, interrupted: false }
       log({ turn: text })
       reply({ turn: { id: turn.id, status: 'inProgress', items: [], error: null } })
