@@ -15,6 +15,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { createRouter } from '../../providers/router.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { rig } from '../claude-plan/rig.js'
+import { runWidgetAction } from '../core/widgets.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
@@ -1028,8 +1029,10 @@ ti('interactive: PreToolUse answers AskUserQuestion with updatedInput, forces th
   const id = await x.start()
   const pre = (tool_name: string, tool_input: Record<string, unknown>) => hookDecision(x.ctx, id, { hook_event_name: 'PreToolUse', tool_name, tool_input }) as Promise<{ hookSpecificOutput: Record<string, unknown> } | undefined>
   const qs = { questions: [{ question: 'Which database?', header: 'DB', multiSelect: false, options: [{ label: 'Postgres' }, { label: 'SQLite' }] }] }
-  ;x.claude.reviewer = () => ({ answers: ['SQLite'], reason: 'embedded', confidence: 0.9 })
-  const a = (await pre('AskUserQuestion', qs))!.hookSpecificOutput
+  const asked = pre('AskUserQuestion', qs) // only the owner answers: a card waits
+  await waitFor(() => sessions(x.ctx).get(id)?.waiting?.kind === 'question')
+  await runWidgetAction(x.ctx, sessions(x.ctx).get(id)!.waiting!.entryId!, 'answer', { answers: JSON.stringify({ q1: { options: ['o2'] } }) })
+  const a = (await asked)!.hookSpecificOutput
   assert.deepEqual([a.hookEventName, a.permissionDecision], ['PreToolUse', 'allow'])
   assert.deepEqual(a.updatedInput, { ...qs, answers: { 'Which database?': 'SQLite' } })
   const d = (await pre('Bash', { command: 'rm -rf ~' }))!.hookSpecificOutput
@@ -1040,7 +1043,7 @@ ti('interactive: PreToolUse answers AskUserQuestion with updatedInput, forces th
   assert.equal(await pre('Bash', { command: 'pnpm test' }), undefined) // allow: Claude Code's own rules
   assert.equal(await pre('Bash', { command: 'python3 gen.py' }), undefined) // gray: passthrough, no model here
   assert.equal(await hookDecision(x.ctx, id, { hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: qs }), undefined) // PreToolUse already answered it
-  assert.equal(x.claude.reviews.length, 1)
+  assert.equal(x.claude.reviews.length, 0) // the Bot's model answered nothing
   void pty
 })
 
