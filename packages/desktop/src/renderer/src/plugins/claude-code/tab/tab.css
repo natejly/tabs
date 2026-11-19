@@ -35,6 +35,7 @@
 /* Owner messages: the only filled shapes */
 .ct-owner { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .ct-bubble { max-width: 80%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--radius-bubble); background: var(--surface-2); color: var(--text); font-size: var(--t-13); line-height: var(--lh-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ct-imported .ct-bubble { opacity: .8; }
 .ct-owner-meta { font-size: var(--t-11); color: var(--text-3); padding-right: var(--s-1); }
 
 /* Work-log rows: flat, one line, no border or fill */
@@ -66,7 +67,8 @@
 /* Composer: card, text area, footer row of ghost chips and the send cluster */
 .ct-composer { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-1) auto var(--s-3); border: 1px solid var(--control-border); border-radius: var(--radius-lg); background: var(--surface); display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; }
 .ct-composer textarea { width: 100%; box-sizing: border-box; min-height: 52px; max-height: 180px; resize: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); padding: 14px var(--s-4) var(--s-2); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-.ct-composer textarea:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.ct-composer:focus-within { border-color: var(--info); } /* the box's focus is its border, not a ring on the field */
+.ct-composer textarea:focus-visible { outline: none; }
 .ct-composer textarea:disabled { color: var(--text-3); }
 .ct-bar { display: flex; align-items: center; gap: var(--s-1); flex-wrap: wrap; min-width: 0; padding: 0 var(--s-2) var(--s-2); }
 .ct-bar .btn, .ct-bar .ui-btn { font-size: var(--t-12); }
@@ -80,3 +82,16 @@
 /* Text that reached the TUI some way Boathouse did not send it: neutral, never an owner bubble. */
 .ct-typed { margin: 0; padding: 2px var(--s-1); font-size: var(--t-12); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, monospace); }
 .ct-typed-meta { margin-right: var(--s-2); color: var(--text-3); font-family: inherit; }
+
+/* Keyboard shortcuts popover */
+.ct-keys { min-width: 300px; max-width: min(420px, calc(100vw - 2 * var(--s-4))); }
+.ct-keys-h { margin: 0 0 var(--s-2); padding: 0 var(--s-1); font-size: var(--t-13); font-weight: 600; }
+.ct-keys-l { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.ct-keys-l > div { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); padding: 3px var(--s-1); font-size: var(--t-12); }
+.ct-keys-l dt { color: var(--text-2); min-width: 0; }
+.ct-keys-l dd { margin: 0; flex: none; display: flex; gap: var(--s-1); }
+.ct-keys-l kbd { font: var(--t-12)/1 var(--mono); padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); white-space: nowrap; }
+/* The card that a key answers: its focus is the border, not a ring */
+.ct-ask .approval:focus-visible { outline: none; border-color: var(--info); }
+
+.ct-askroot:focus { outline: none; border-color: var(--info); } /* the card the keys answer: its focus is the border */
