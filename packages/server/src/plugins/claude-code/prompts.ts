@@ -272,17 +272,19 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   let asked = false
   let mine: CodeWaiting | undefined
   let pid = ''
+  const fullDetail = plan && typeof input.plan === 'string' ? input.plan : cardDetail(rec.cwd, toolName, input)
+  const detailCut = fullDetail.length > 4096 // the gate's cap below keeps head and tail; this flag, not the text, tells the card
   const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
     input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome),
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
-    card: { folded: true, ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
+    card: { folded: true, ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
     signal, source: rec.source,
     onAsk: (approvalId) => {
       asked = true
       pending.set(pid = approvalId, { rec, toolName, input })
-      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
+      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: scrub(cardDetail(rec.cwd, toolName, input)).slice(0, 1000), ...(cardDetail(rec.cwd, toolName, input).length > 1000 ? { detailCut: true as const } : {}), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
       push(ctx, rec, plan ? `${who} plan needs approval` : `${who} needs approval`, plan ? `${heading} needs your approval` : `${who}: ${given() ?? label} needs your approval`, `boathouse://chat/${rec.agentId}`, `approval:${approvalId}`)
