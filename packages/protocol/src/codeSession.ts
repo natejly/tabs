@@ -25,3 +25,15 @@ export interface CodeControlRefusal { error: string; control: CodeControl }
 
 /** SSE/bus event: the holder changed. `by` is who caused it. */
 export interface CodeControlChanged { sessionId: string; control: CodeControl; previous: CodeControl; by: 'owner' | 'bot' | 'system'; state?: CodeSessionState }
+
+/**
+ * A command may be approved from a card (chat card, phone, any client) only when the whole of it is on that card: at most 240 characters and 4 lines, not cut by the server,
+ * and printable ASCII plus tab and newline. Anything else (a homoglyph like a Cyrillic i, a combining mark, a variation selector, U+034F, U+180E, U+2800, NEL, a C0 control)
+ * can look like something else, so it is read in the session tab first. The server enforces the same rule on the widget's approve action.
+ */
+export const wholeCommandShown = (w: { detail?: string; detailCut?: boolean }): boolean => {
+  const d = w.detail ?? ''
+  return !w.detailCut && d.length <= 240 && d.split('\n').length <= 4 && /^[\t\n\x20-\x7E]*$/.test(d)
+}
+/** What the server answers when the rule above fails. */
+export const OPEN_SESSION_TO_APPROVE = 'Open the session to approve this command'
