@@ -92,7 +92,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
-    if (popup) return // a popup is not a tab: no visit history, favicon or key forwarding
+    if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
     if (!isBotSession(wc.session)) { // a Bot's visits and favicons never feed the owner's autocomplete
       wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
@@ -105,11 +105,11 @@ export function installWebGuard(appUrls: () => string[]): void {
         const z = zoomedLevel(input.key, wc.getZoomLevel()) // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app
         if (z !== null) { e.preventDefault(); wc.setZoomLevel(z); return }
       }
-      if (!forwardsKey(input, process.platform === 'darwin')) return
+      if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
       e.preventDefault()
-      host.send('web:key', { key: input.key, code: input.code, shift: input.shift, meta: input.meta, control: input.control })
+      host.send('web:key', { key: input.key, code: input.code, shift: input.shift, meta: input.meta, control: input.control, alt: input.alt })
     })
   })
 }

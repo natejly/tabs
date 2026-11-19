@@ -33,6 +33,7 @@ import { createWindow, lockDownSession } from './window'
 import { installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
 import { installWebGuard } from './web'
+import { installAppKeys } from './appKeys'
 import { startBotRelay } from './botRelay'
 
 /** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
@@ -202,6 +203,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     lockDownSession()
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
+    installAppKeys()
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
