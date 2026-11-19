@@ -250,3 +250,29 @@ test('owner input: a tab is watched only while the Bot works in it (created Bot 
   shim.revokeGuest(900, 'taken-back')
   assert.deepEqual(offs, [900, 900])
 })
+
+test('owner input: a command a page keeps pending vouches for its mark for 2 s at most, so the owner\'s same key still registers', async () => {
+  const t = mkWatch(); const tab = await t.open()
+  t.setDuring(() => { throw new Error('unused') })
+  const w = (t.shim as unknown as { watches: Map<unknown, unknown> }).watches
+  assert.equal(w.size, 1)
+  // a dispatch that never answers: the page blocks it
+  const wcs = [...w.keys()][0] as FakeWc
+  wcs.debugger.sendCommand = () => new Promise(() => {})
+  void tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', text: 'a' })
+  await new Promise((r) => setImmediate(r))
+  t.fire({ type: 'keyDown', key: 'a' }); assert.equal(t.reports.length, 0, 'inside the cap it is the Bot\'s')
+  t.tick(2001)
+  t.fire({ type: 'keyDown', key: 'a' }); assert.equal(t.reports.length, 1, 'past the cap the owner counts')
+})
+
+test('owner input: a trailing report follows a rate-limited event, so the hold counts from the last input', async () => {
+  const t = mkWatch(); await t.open()
+  t.fire({ type: 'mouseDown', x: 1, y: 1 }); assert.equal(t.reports.length, 1)
+  t.tick(100); t.fire({ type: 'keyDown', key: 'a' })
+  assert.equal(t.reports.length, 1, 'not sent yet')
+  await new Promise((r) => setTimeout(r, 550))
+  assert.equal(t.reports.length, 2, 'the last input is reported once the window ends')
+  await new Promise((r) => setTimeout(r, 550))
+  assert.equal(t.reports.length, 2, 'and only once')
+})
