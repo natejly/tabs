@@ -55,7 +55,7 @@ function blocks(rows: Row[]): Block[] {
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, hairline turn dividers. `hideTools` folds tool rows into one count. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ events, hideTools, botName, session, waitingPlan, onPlanDone, sessionId }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** For the thumbnails of files sent with a message. */ sessionId?: string }) {
+export function Transcript({ events, hideTools, botName, session, waitingPlan, onPlanDone, sessionId, forkTurns, onForkTurn }: { events: CodeEvent[]; hideTools: boolean; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** For the thumbnails of files sent with a message. */ sessionId?: string ; /** Turns that have a checkpoint to fork from, and what the row's Fork does. */ forkTurns?: Set<number>; onForkTurn?(n: number): void }) {
   const rows = useMemo(() => buildRows(events, { engine: session.engine }), [events, session.engine])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
@@ -69,6 +69,7 @@ export function Transcript({ events, hideTools, botName, session, waitingPlan, o
   const tools = rows.length - rows.filter((r) => r.kind !== 'tool').length
   const files = editedFiles(rows)
   const lastGroup = list.findLastIndex((b) => b.kind === 'group')
+  const turnNo = useMemo(() => new Map(rows.filter((r) => r.kind === 'turn').map((r, i) => [r.seq, i + 1])), [rows]) // the nth turn row is checkpoint turn n
   return (
     <div className="ct-scroll" ref={box} onScroll={() => { const b = box.current!; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 48 }}>
       <div className="ct-lane">
@@ -83,7 +84,7 @@ export function Transcript({ events, hideTools, botName, session, waitingPlan, o
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
-          : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span></div>
+          : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span>{onForkTurn && forkTurns?.has(turnNo.get(b.seq) ?? 0) && <Button size="sm" variant="ghost" className="ct-fork" onClick={() => onForkTurn(turnNo.get(b.seq)!)}>Fork from this turn</Button>}</div>
           : <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>)}
         <div ref={end} />
       </div>

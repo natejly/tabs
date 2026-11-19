@@ -23,6 +23,7 @@ registerEngine({
     if (ctx.plugins.isOff('cursor-engine')) throw new HttpError(409, 'Cursor is off. Turn it on from Settings > Connections > Apps, or change the coding engine.')
     if (!resolveSdk()) throw new HttpError(409, NOT_INSTALLED)
   },
+  status: async (ctx) => { const s = await cursorStatus(ctx); return { ready: s.state === 'ready' && s.enabled, models: s.models.map((m) => ({ id: m.id, label: m.label })) } },
   query: cursorQuery,
   kill: killGroup, // a worker that ignores SIGTERM must not outlive the restart that orphaned it
   isProcess: (pid) => { try { return WORKER_CMD.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }).trim()) } catch { return false } },
