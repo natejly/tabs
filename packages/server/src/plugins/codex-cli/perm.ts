@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { sanitizeText } from '../../present.js'
 
@@ -10,8 +11,8 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const abs = (cwd: string, p: string): string => path.resolve(cwd, p)
 
 /**
- * What Codex's app-server can tell us about whether an approval would run the command OUTSIDE the file sandbox. The protocol has no flag for it and no in-sandbox
- * "approve": `accept` runs the command exactly as the model asked, and the model can ask for `sandbox_permissions: require_escalated`, with or without a reason
+ * What Codex's app-server can tell us about whether an approval would run the command OUTSIDE the `boathouse` permission profile (profile.ts). An accepted ordinary command stays inside it
+ * (verified live: `seatbelt`, denied folders and writes outside the session fail), but the protocol has no flag for the exception: `accept` runs the command exactly as the model asked, and the model can ask for `sandbox_permissions: require_escalated`, with or without a reason
  * (verified live, qa-live/BASELINE.md). The only field that can say so is the experimental `additionalPermissions`. So: a `reason` or non-empty `additionalPermissions` on the request, or a raw model tool call that names an escalation earlier in the same turn, is "asked";
  * a turn we saw no raw model calls for (a resumed thread cannot opt in to them) is "unverified", because it could be either.
  */
@@ -46,11 +47,21 @@ export function commandCall(cwd: string, p: Params, item?: Item, outside?: Outsi
 }
 
 /** `item/fileChange/requestApproval`: one gate call per file the patch touches (added = Write, edited = Edit, deleted = a shell `rm`, since Claude has no delete tool). */
-export function patchCalls(cwd: string, p: Params, item?: Item): GateCall[] {
+/** realpath with the on-disk case (`.GIT` -> `.git`) for the part that exists; the rest keeps its spelling and is compared lowercased. */
+const native = (p: string): string => { try { return fs.realpathSync.native(p) } catch { const d = path.dirname(p); return d === p ? p : path.join(native(d), path.basename(p)) } }
+const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
+/** A patch Codex applies once accepted is not held to the profile's write limits: outside the session folder and its $TMPDIR, or under .git, .codex or .agents (hooks, git config: code that later runs unsandboxed), it is marked like a command that leaves the sandbox. */
+export function patchOutside(cwd: string, tmp: string, file: string): boolean {
+  const f = native(file), root = native(cwd)
+  if (!under(f, root) && !(tmp && under(f, native(tmp)))) return true
+  return path.relative(root, f).split(path.sep).some((s) => ['.git', '.codex', '.agents'].includes(s.toLowerCase())) // APFS serves .GIT as .git
+}
+export function patchCalls(cwd: string, p: Params, item?: Item, tmp?: string): GateCall[] {
   const changes = (Array.isArray(item?.changes) ? item!.changes : []) as { path?: string; kind?: { type?: string; move_path?: string | null }; diff?: string }[]
   const seen = new Set<string>()
   const out: GateCall[] = []
-  const add = (c: GateCall): void => { const k = JSON.stringify(c); if (!seen.has(k)) { seen.add(k); out.push(c) } }
+  const mark = (c: GateCall): GateCall => (tmp !== undefined && patchOutside(cwd, tmp, str(c.input.file_path) || str(c.input.command).replace(/^rm /, '')) ? { ...c, input: { ...c.input, _outsideSandbox: 'asked' } } : c)
+  const add = (c0: GateCall): void => { const c = mark(c0); const k = JSON.stringify(c); if (!seen.has(k)) { seen.add(k); out.push(c) } }
   for (const c of changes) {
     const file = abs(cwd, str(c.path))
     const kind = c.kind?.type
