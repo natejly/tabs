@@ -5,6 +5,7 @@ import path from 'node:path'
 import type { Hono } from 'hono'
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { profileEnv } from './profiles.js'
 import { apiReadOnly, isDestructive, parse } from '../../destructive.js'
 import { sub2 } from './forge/cli.js'
 import { errMsg } from '../../util.js'
@@ -52,6 +53,7 @@ const secretBelow = (i: PolicyInput, abs: string, rl: string): boolean => secret
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
 export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string): boolean => {
+  if (namesProfileVar(input)) return true // $CODEX_HOME / $CLAUDE_CONFIG_DIR: the account folder, even when it is not spelled out
   const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
   // A session with a private HOME (Cursor): that folder holds its hook config and startup files, so naming it, `~` or $HOME is owner data too.
   return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))
@@ -175,13 +177,64 @@ function globLeak(dir: string, rest: string[], own: string, budget = { n: 4000 }
     if (budget.n-- <= 0) return false // ponytail: a huge folder is only sampled
     if (!segMatches(seg, e.name)) continue
     const p = path.join(dir, e.name)
+    if (more.length === 0 && SECRET.test(p)) return true // the last segment matches a real secret file (`.?nv`, `?d_rsa`, `*_rsa`, `*.p?m`): exact, so a plain `*` still passes
     if (e.isSymbolicLink()) { const r = real(p); if (!under(r, own) || (more.length && globLeak(r, more, own, budget))) return true } else if (e.isDirectory() && more.length && globLeak(p, more, own, budget)) return true
   }
   return false
 }
+/**
+ * Bash brace expansion of one word (`{a,b}x`, nested), capped. The path rules judge each word the shell would really run with: `cat {x,~/.ssh/id_ed25519}` reads a secret.
+ * `undefined` from `ask` = fine; a reason = the whole command asks. A `${...}` is not a brace group. Groups that look like JSON or prose (a quote, colon or space inside) are left alone.
+ */
+const BRACE_CAP = 64
+class TooMany extends Error {}
+function expWord(w: string, n = { left: BRACE_CAP }): string[] {
+  for (let i = 0; i < w.length; i++) {
+    if (w[i] !== '{' || w[i - 1] === '$' || w[i - 1] === '\\') continue
+    let d = 0, j = i, last = i + 1
+    const parts: string[] = []
+    for (; j < w.length; j++) {
+      const c = w[j]
+      if (c === '{') d++
+      else if (c === '}') { if (--d === 0) break }
+      else if (c === ',' && d === 1) { parts.push(w.slice(last, j)); last = j + 1 }
+    }
+    if (j >= w.length || !parts.length) continue // unbalanced, or no comma: literal text
+    parts.push(w.slice(last, j))
+    const pre = w.slice(0, i), post = w.slice(j + 1), out: string[] = []
+    for (const p of parts) for (const x of expWord(pre + p + post, n)) { if (--n.left < 0) throw new TooMany(); out.push(x) }
+    return out
+  }
+  return [w]
+}
+const PATHY_BRACE = /\{[^{}"':\s]*(\/|~|\.\.)[^{}"':\s]*\}/
+/** One plain comma group with only names inside, text around it (`{src,lib}/a.ts`): the only brace form that is not asked about when a path appears after the `{`. */
+const SIMPLE_BRACE = /^[^{},]*\{[^{}\/~,]+(,[^{}\/~,]+)+\}[^{},]*$/ // every alternative non-empty: `{x,}` may be a substitution that was lifted out
+export function expandArgv(argv: string[]): { argv: string[]; ask?: string } {
+  const out: string[] = []
+  let ask: string | undefined
+  for (const w of argv) {
+    if (!w.includes('{') || w.startsWith('{') && w === '{}') { out.push(w); continue }
+    // The parser has already removed quotes and backslashes, so `{x\},/data/server.json}` reads like `{x}` plus a path while bash makes two words: any `{` with a comma and a path-like part after it asks, however the braces balance.
+    const bare = w.replace(/\$\{[^}]*\}/g, ''), k = bare.indexOf('{')
+    if (k >= 0 && ((bare.includes(',', k) && /(\/|~|\.\.)/.test(bare.slice(k)) && !SIMPLE_BRACE.test(bare)) || /\{[^{}]*\.\.[^{}]*\}/.test(bare))) ask ??= 'a brace group that names a path (it expands into several files)'
+    try { out.push(...expWord(w)) } catch (e) { if (!(e instanceof TooMany)) throw e; ask ??= 'a brace expansion with too many words to judge'; out.push(w) }
+  }
+  return { argv: out, ...(ask ? { ask } : {}) }
+}
+/** Names a glob could match that are secrets: a segment with at least this literal hint that also matches the sample name asks (`.env*`, `.en[v]`, `*.pem`), while `*`, `*.json` and `src/*.ts` do not. */
+const SECRET_SAMPLES: [string, string][] = [['.env', '.e'], ['.env.local', '.e'], ['.env.production', '.e'], ['k.pem', '.pem'], ['k.key', '.key'], ['k.p12', '.p12'], ['k.pfx', '.pfx'], ['id_rsa', 'id_'], ['id_ed25519', 'id_'], ['id_ecdsa', 'id_'], ['.netrc', '.n'], ['.npmrc', '.n'], ['.pgpass', '.p'], ['credentials', 'cred'], ['credentials.json', 'cred'], ['server.json', 'server']]
+function secretGlob(g: string): boolean {
+  return g.split('/').some((seg) => {
+    if (!/[*?[{]/.test(seg)) return false
+    const lit = seg.replace(/[*?[\]{}!^]/g, '')
+    return SECRET_SAMPLES.some(([name, hint]) => lit.includes(hint) && segMatches(seg, name))
+  })
+}
 /** One operand through the path rule. A glob is judged by where it can reach: a secret folder its segments could match, or a symlink out of the worktree among its matches; `deep` for a tree walk; `follow` for a walk that enters links. */
 function opRule(i: PolicyInput, x: string, write: boolean, deep: boolean, follow = false): R {
   const e = expand(x, i.home) // ${HOME} before the brace of a glob is looked for
+  if (/[$`]/.test(e)) return Q('path uses a shell variable or substitution') // `${CODEX_HOME}/auth.json` would otherwise read as a brace glob rooted at `.`
   const glob = /[*?[{]/.test(e)
   if (!glob) {
     const r = pathRule(i, e, write, deep)
@@ -189,13 +242,14 @@ function opRule(i: PolicyInput, x: string, write: boolean, deep: boolean, follow
     const own = real(path.resolve(i.cwd)), dir = real(path.resolve(i.from ?? i.cwd, e)) // a following walk enters links already in the worktree
     return under(dir, own) && linkLeaves(dir, own, 3) ? Q('a symlink in the worktree leads out of it') : r
   }
+  if (secretGlob(e)) return Q('a pattern that can match a secret or credentials file')
   const base = globBase(e) || '.'
   const r = pathRule(i, base, write, false)
   if (r.r === 'ask') return r
   const from = i.from ?? i.cwd, baseAbs = path.resolve(from, base), rest = path.relative(baseAbs, path.resolve(from, e)).split(path.sep).filter(Boolean)
   if (globReaches(i, baseAbs, rest, deep)) return Q('a pattern that can match a folder of secrets or credentials')
   const own = real(path.resolve(i.cwd)), dir = real(baseAbs)
-  return under(dir, own) && globLeak(dir, rest, own) ? Q('a symlink in the worktree leads out of it') : r
+  return under(dir, own) && globLeak(dir, rest, own) ? Q('a pattern that matches a secret file here, or a symlink in the worktree that leads out of it') : r
 }
 /** Rules for every file operand of a command that reads or copies files. */
 function operandRules(i: PolicyInput, name: string, args: string[]): R[] {
@@ -347,7 +401,7 @@ const STD_SHELL = /^\/(bin|usr\/bin)\/(zsh|bash|sh)$/
 /** `<shell> -c <script>`, `-lc`, `-ic`: only letter flags, then the one literal script word, nothing after it. */
 const shellScript = (a: string[]): string | undefined => { const k = a.findIndex((x, n) => n > 0 && !/^-[a-zA-Z]+$/.test(x)); return k === a.length - 1 && k >= 2 && !!a[k] && /^-[a-zA-Z]*c$/.test(a[k - 1]!) && !/^[$`]|\$\(/.test(a[k]!) ? a[k] : undefined }
 /** Does this script run a shell of its own (`sh -c`, `env bash`)? One level of unwrapping is all a path-run shell gets. */
-const nestsShell = (script: string): boolean => parse(flatten(script)).some((argv) => SHELLS.has(path.basename(progOf(argv) ?? '')))
+const nestsShell = (script: string): boolean => parse(flatten(script)).some((argv) => SHELLS.has(path.basename(progOf(expandArgv(argv).argv) ?? '')))
 /** One simple command. A program reached by a path (`./glab`, `/tmp/x/git`, `./node_modules/.bin/vitest`) is not the program its bare name suggests: it never takes an allow rule, so it asks. Rules that ask or deny still apply by name. The exception is a standard shell run as `-c <literal script>`, one level deep: the script's own commands were judged (all of them) to get here. */
 function argvRule(i: PolicyInput, argv: string[]): R {
   const r = argvRuleByName(i, argv), { a, wraps } = unwrap(argv), prog = a[0]
@@ -362,8 +416,10 @@ function argvRule(i: PolicyInput, argv: string[]): R {
 }
 function argvRuleByName(i: PolicyInput, argv: string[]): R {
   const a = [...argv], envs: string[] = []
+  let sawEnv = false
   while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) envs.push(a.shift()!)
   for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
+    if (w === 'env') sawEnv = true
     a.shift()
     while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) {
       const x = a.shift()!
@@ -375,7 +431,7 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   if (envs.some((x) => /\$\(|`|\$\{/.test(x))) return Q('an environment variable value that runs a command or expands a variable')
   if (SHELLS.has(path.basename(a[0] ?? '')) && envs.some((x) => !SAFE_SHELL_ENV.test(x))) return Q('a variable in front of a shell can change what the shell runs (PS4, SHELLOPTS, FPATH, ...)')
   if (a.some((x) => ZSH_QUALIFIER.test(x))) return Q('a zsh glob qualifier ((e:...:) or (+fn)) runs code')
-  if (!a.length) return A('no command')
+  if (!a.length) return sawEnv ? G('prints the environment, which can hold secrets') : A('no command') // a bare `env`, or `env NAME=value` alone, prints it
   if (name0(a) === 'export' || ((name0(a) === 'declare' || name0(a) === 'typeset') && a.slice(1).some((x) => /^-[a-zA-Z]*x/.test(x)))) { // `export PATH=.`, `declare -x GH_HOST=x`: the same variables, set for the rest of the shell
     if (a.slice(1).some((x) => !x.startsWith('-') && BAD_ENV.test(`${x.split('=')[0]}=`))) return Q('exports an environment variable that can run code or redirect a CLI')
   }
@@ -487,7 +543,10 @@ function commandRules(i: PolicyInput, cmd: string): R[] {
   if (ZSH_QUALIFIER.test(flat)) out.push(Q('a zsh glob qualifier ((e:...:) or (+fn)) runs code')) // the shell parser splits `*(e:'id':)` at the paren, so the raw text is checked too
   let away = false // a cd left the worktree: later relative paths no longer resolve against cwd
   let dir: string | undefined = i.cwd // where relative paths resolve now; undefined = a cd we cannot follow
-  for (const argv of parse(flat)) {
+  for (const argv0 of parse(flat)) {
+    const ex = expandArgv(argv0)
+    if (ex.ask) out.push(Q(ex.ask))
+    const argv = ex.argv
     const clean: string[] = []
     const ii: PolicyInput = dir === i.cwd ? i : { ...i, from: dir ?? i.cwd }
     for (let k = 0; k < argv.length; k++) {
@@ -532,7 +591,10 @@ export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
   if (TOKEN.test(cmd) || /`|\$\(|[<>]\(/.test(cmd)) return undefined
   let res: 'read' | 'local' = 'read', away = false
   let dir: string | undefined = i.cwd
-  for (const argv of parse(flatten(cmd))) {
+  for (const argv0 of parse(flatten(cmd))) {
+    const ex = expandArgv(argv0)
+    if (ex.ask) return undefined
+    const argv = ex.argv
     if (away || dir === undefined) return undefined // after a cd out of the worktree (or one we cannot follow) nothing is judged without a person or the model
     const ii: PolicyInput = dir === i.cwd ? i : { ...i, from: dir }
     const clean: string[] = []
@@ -582,8 +644,18 @@ export function classify(i: PolicyInput): R {
     case 'Read': case 'Glob': case 'Grep': case 'LS': {
       // a Glob pattern or Grep glob can itself name a folder (`~/.ssh/**`): its fixed prefix is judged like a path
       const extraP = i.toolName === 'Glob' ? s(i.toolInput.pattern) : i.toolName === 'Grep' ? s(i.toolInput.glob) : ''
-      const ps = [p, extraP ? globBase(expand(extraP, i.home)) || '.' : ''].filter(Boolean) // a relative pattern can run through a symlink in the worktree too
-      return ps.length ? worst(ps.map((x) => pathRule(i, x, false, i.toolName === 'Glob' || i.toolName === 'Grep'))) : A('read-only search in the worktree')
+      const walk = i.toolName === 'Glob' || i.toolName === 'Grep'
+      let pats: string[] = []
+      if (extraP) { // braces are alternatives the matcher walks: each is judged as its own pattern (`{x,<profile folder>}/*`)
+        if (PATHY_BRACE.test(extraP)) return Q('a brace group that names a path (it expands into several folders)')
+        try { pats = expWord(expand(extraP, i.home)) } catch { return Q('a brace expansion with too many alternatives to judge') }
+      }
+      const rs = [...(p ? [pathRule(i, p, false, walk)] : []), ...pats.flatMap((x): R[] => { // a relative pattern can run through a symlink in the worktree too
+        const base = globBase(x) || '.', baseAbs = path.resolve(i.from ?? i.cwd, base)
+        const rest = path.relative(baseAbs, path.resolve(i.from ?? i.cwd, x)).split(path.sep).filter(Boolean)
+        return [pathRule(i, base, false, walk), ...(secretGlob(x) ? [Q('a pattern that can match a secret or credentials file')] : []), ...(globReaches(i, baseAbs, rest, true) ? [Q('a pattern that can match a folder of secrets or credentials')] : [])]
+      })]
+      return rs.length ? worst(rs) : A('read-only search in the worktree')
     }
     case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit': return p ? pathRule(i, p, true) : Q('edit without a path')
     case 'WebFetch': case 'WebSearch': return A('read-only web lookup')
@@ -641,7 +713,19 @@ export const dropHookSecret = (id: string): void => void secrets.delete(id)
 
 export const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
 
-export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}), ...(rec.privateHome ? { home: rec.privateHome } : {}) })
+/** The two variables a session's CLI is given for its account folder. A command that names them is judged by the folder they hold (inside the data root: a secret folder), whatever the quoting or `${VAR:-x}` form. */
+const PROFILE_VARS = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'] as const
+const VAR_USE = new RegExp(`\\$(?:\\{(${PROFILE_VARS.join('|')})(?::?[-=+?][^}]*)?\\}|(${PROFILE_VARS.join('|')})\\b)`, 'g')
+export function withProfileVars(ctx: Ctx, rec: Pick<Rec, 'profile' | 'engine'>, input: Record<string, unknown>): Record<string, unknown> {
+  let vals: Record<string, string | undefined> = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME }
+  try { vals = { ...vals, ...profileEnv(ctx, rec) } } catch { /* a removed account: the names are still judged below */ }
+  const out: Record<string, unknown> = { ...input }
+  for (const [k, v] of Object.entries(input)) if (typeof v === 'string' && v.includes('$')) out[k] = v.replace(VAR_USE, (m, a, b) => vals[a ?? b] ?? m)
+  return out
+}
+/** The call names one of those variables (so the session's account folder), by name. */
+export const namesProfileVar = (input: Record<string, unknown>): boolean => Object.values(input).some((v) => typeof v === 'string' && new RegExp(`\\b(${PROFILE_VARS.join('|')})\\b`).test(v)) // the name anywhere, `$` or not: ${CODEX_HOME%/}, ${!v}, $(printenv CODEX_HOME)
+export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput: withProfileVars(ctx, rec, toolInput), cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}), ...(rec.privateHome ? { home: rec.privateHome } : {}) })
 const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
 
 /**
