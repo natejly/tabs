@@ -743,6 +743,20 @@ t('a failed run ends with its message and the sign-in step', async (x) => {
   assert.match(x.get(id).error ?? '', /refused the sign-in.*Sign in with Cursor/)
 })
 
+test('the worker keeps Node\'s ExperimentalWarning (the SDK\'s SQLite import) off its stderr, which is what an owner-facing error quotes; real errors still reach it', async () => {
+  const run = async (warn: boolean): Promise<string> => {
+    let err = ''
+    process.env.FAKE_CURSOR_WARN = warn ? '1' : ''
+    try {
+      const w = startWorker('status', os.tmpdir(), process.env, { onStderr: (d) => { err += d } })
+      w.onLine(() => {}); await w.exited; await sleep(50)
+    } finally { delete process.env.FAKE_CURSOR_WARN }
+    return err
+  }
+  assert.doesNotMatch(await run(true), /ExperimentalWarning|experimental feature/i)
+  assert.equal(await run(false), '')
+})
+
 t('not signed in: the session fails with the plain sign-in step and nothing runs', async (x) => {
   process.env.FAKE_CURSOR_AUTH = 'none'
   try {
