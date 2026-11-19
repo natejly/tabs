@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { engineLabel, type CodeWaiting } from '@boathouse/protocol'
+import { engineLabel, type Autonomy, type CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, mergeHit, ownerTexts, repoDeleteHit, skipFloor } from '../../gateapi.js'
 import { FORGE_VALUE_FLAGS } from '../../destructive.js'
@@ -15,6 +15,7 @@ import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
+import { modeLevel } from './startmode.js'
 import { shipAllowed } from './ship.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
@@ -87,10 +88,12 @@ const push = (ctx: Ctx, rec: Rec, title: string, message: string, click: string,
   }).catch(() => {})
 
 type Qs = { question?: string; options?: { label?: string }[]; multiSelect?: boolean }[]
-const autoOn = (ctx: Ctx): boolean => config(ctx).permissions.agentDecides && ctx.settings.get().autonomy !== 'careful'
+/** The level a session runs at: the mode the owner picked when they started it (New tab), else the global one. */
+const levelOf = (ctx: Ctx, rec: Rec): Autonomy => modeLevel(rec) ?? ctx.settings.get().autonomy
+const autoOn = (ctx: Ctx, level: Autonomy = ctx.settings.get().autonomy): boolean => config(ctx).permissions.agentDecides && level !== 'careful'
 /** High autonomy only: the main model answers when it is sure (>= 0.8) and every answer is an offered label. */
 async function autoAnswer(ctx: Ctx, rec: Rec, qs: Qs): Promise<{ answers: string[]; reason: string; confidence: number } | undefined> {
-  if (!autoOn(ctx) || ctx.settings.get().autonomy !== 'high') return
+  if (!autoOn(ctx, levelOf(ctx, rec)) || levelOf(ctx, rec) !== 'high') return
   const a = await attempt(() => judgeAnswers(ctx, rec, qs))
   const fits = (x: string, q: Qs[number]): boolean => { const ls = (q.options ?? []).map((o) => String(o.label ?? '')); return q.multiSelect ? x.split(', ').every((y) => ls.includes(y)) && !!x : ls.includes(x) }
   return a && a.confidence >= 0.8 && a.answers.length === qs.length && qs.every((q, i) => fits(a.answers[i]!, q)) ? a : undefined
@@ -224,7 +227,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
-  const level = ctx.settings.get().autonomy
+  const level = levelOf(ctx, rec)
   const never = risky || toolName.startsWith('mcp__') // MCP tools are unknown
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
     || (!!rec.tainted && outbound(pi)) || leak
@@ -238,7 +241,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
   // E2: shell and network calls get the same classifier as Approvals before the agent may auto-allow them; unsure or no key = the owner's card.
-  const screened = autoOn(ctx) && (plan || !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
+  const screened = autoOn(ctx, level) && (plan || !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
   if (screened) {
     const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))
     if (plan) {

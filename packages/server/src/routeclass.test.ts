@@ -68,6 +68,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/chromeimport/web-take': 'owner',
   'PUT /api/claude-code/config': 'owner',
   'POST /api/claude-code/repos': 'owner',
+  'POST /api/claude-code/sessions': 'owner',
   'POST /api/claude-code/sessions/:id/discard': 'owner',
   'POST /api/claude-code/sessions/:id/refresh': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',

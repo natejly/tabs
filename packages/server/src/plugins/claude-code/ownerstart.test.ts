@@ -1,0 +1,138 @@
+// The owner's own start (New tab > Coding session): owner only, validated against what is ready and approved, no start card, same runtime rules as a Bot start.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { controlOf } from '@boathouse/protocol'
+import { Hono } from 'hono'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import { storeKey } from '../../providers/keys.js'
+import { HttpError } from '../../util.js'
+import { registerEngine, setEngineStatus } from './engines.js'
+import { FakeQuery, Gate, init, installFake } from './fakesdk.js'
+import { mem } from './memory.js'
+import { engineViews, ownerStartRoutes, setClaudeCliState } from './ownerstart.js'
+import { modeLevel } from './startmode.js'
+import { stop } from './runner.js'
+import { DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
+
+let gitOk = true
+try { execFileSync('git', ['--version']) } catch { gitOk = false }
+const opts = { skip: !gitOk }
+const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' })
+
+type Ctx = ReturnType<typeof makeCtx>['ctx']
+async function world(fn: (w: { ctx: Ctx; repo: string; fakes: ReturnType<typeof installFake>['fakes']; as(kind: string | undefined): Hono; post(app: Hono, body: unknown): Response | Promise<Response> }) => Promise<void>, auth: 'apiKey' | 'cli' = 'apiKey'): Promise<void> {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-os-')))
+  g(repo, 'init', '-q', '-b', 'main'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
+  const fake = installFake([[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]])
+  // The real engine plugins register status probes that would run the owner's own CLIs: replace every one so no test spawns one.
+  for (const id of ['codex', 'cursor', 'opencode', 'acp'] as const) setEngineStatus(id, async () => ({ ready: false, hint: `${id} is not set up here`, models: [] }))
+  setClaudeCliState(async () => false)
+  const orig = mem.level
+  mem.level = () => 50
+  try {
+    saveConfig(ctx, { ...DEFAULT_CONFIG, auth, repos: [{ id: 'r1', label: 'r1', path: repo, base: 'main' }] })
+    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
+    const as = (kind: string | undefined): Hono => {
+      const app = new Hono()
+      app.onError((e, c) => c.json({ error: e.message }, ((e as HttpError).status ?? 500) as 400))
+      app.use('*', async (c, next) => { if (kind) (c as unknown as { set(k: string, v: unknown): void }).set('principal', { kind }); await next() })
+      ownerStartRoutes(app, ctx)
+      return app
+    }
+    const post = (app: Hono, body: unknown) => app.request('/api/claude-code/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    await fn({ ctx, repo, fakes: fake.fakes, as, post })
+  } finally {
+    for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {})
+    fake.restore(); mem.level = orig; cleanup(); fs.rmSync(repo, { recursive: true, force: true })
+  }
+}
+const body = (over: Record<string, unknown> = {}) => ({ repoId: 'r1', engine: 'claude-code', prompt: 'add a health route', ...over })
+
+test('owner only: a paired device, a guest and an unauthenticated call are refused and nothing starts', opts, () => world(async (w) => {
+  for (const kind of ['device', 'guest', 'webhook', undefined]) assert.equal((await w.post(w.as(kind), body())).status, 403)
+  assert.equal((await w.as('device').request('/api/claude-code/engines')).status, 403)
+  assert.equal(sessions(w.ctx).list().length, 0)
+}))
+
+test('refuses an unapproved repo, a not-ready engine, an unknown model and an empty prompt', opts, () => world(async (w) => {
+  const app = w.as('owner')
+  const err = async (b: unknown) => { const r = await w.post(app, b); return [r.status, ((await r.json()) as { error: string }).error] as const }
+  assert.deepEqual((await err(body({ repoId: 'nope' })))[0], 400)
+  assert.match((await err(body({ repoId: '/etc' })))[1], /approved repo/)
+  const codex = await err(body({ engine: 'codex' }))
+  assert.equal(codex[0], 409) // not registered here: the engine is not available
+  assert.equal((await err(body({ model: 'gpt-nothing' })))[0], 400)
+  assert.equal((await err(body({ prompt: '   ' })))[0], 400)
+  assert.equal((await err(body({ engine: 'nonsense' })))[0], 400)
+  assert.equal(sessions(w.ctx).list().length, 0)
+}))
+
+test('Claude Code on its own login is not ready until that sign-in says so', opts, () => world(async (w) => {
+  const cc = (await engineViews(w.ctx)).find((e) => e.id === 'claude-code')!
+  assert.equal(cc.ready, false) // 'cli' auth with no sign-in probe wired in this test
+  assert.match(cc.hint ?? '', /Settings/)
+  assert.equal((await w.post(w.as('owner'), body())).status, 409)
+  assert.equal(sessions(w.ctx).list().length, 0)
+}, 'cli'))
+
+test('a start: source user, no start card, a new worktree, the prompt is the owner message, the mode rides the record', opts, () => world(async (w) => {
+  const r = await w.post(w.as('owner'), body({ model: 'opus', mode: 'ask' }))
+  assert.equal(r.status, 200)
+  const { id } = (await r.json()) as { id: string }
+  const s = sessions(w.ctx).get(id)!
+  assert.equal(s.source, 'user'); assert.equal(s.origin, 'user'); assert.equal(s.parent?.agentId, 'owner')
+  assert.equal(w.fakes[0]!.options.model, 'opus')
+  assert.equal(modeLevel(s), 'careful')
+  assert.equal(controlOf(s).holder, 'owner') // the owner drives it from the start
+  assert.ok(s.madeWt && s.madeWt === s.cwd && s.cwd !== w.repo, 'its own worktree, made by Boathouse')
+  assert.ok(s.branch)
+  assert.equal(s.agentId, w.ctx.agents.ensureMain().id) // hosted by the main Bot, not a participant
+  const ev = w.ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=?').all(id).map((x) => String((x as { data: string }).data))
+  assert.ok(ev.some((d) => d.includes('"from":"owner"') && d.includes('Owner: add a health route')), 'first prompt shows as the owner message')
+  const cards = w.ctx.tx.page(w.ctx.agents.ensureMain().id).filter((e) => e.body.kind === 'approval' || e.body.kind === 'widget')
+  assert.equal(cards.filter((e) => e.body.kind === 'approval').length, 0, 'the owner starting it is the approval: no start card')
+  assert.deepEqual(cards.map((e) => (e.body as { type?: string }).type), ['claude-code.session']) // only the session's own status card, as for any session
+}))
+
+test('current checkout runs in the repo itself, and a second worker on it is refused', opts, () => world(async (w) => {
+  const app = w.as('owner')
+  const a = await w.post(app, body({ workspace: 'current' }))
+  assert.equal(a.status, 200)
+  const s = sessions(w.ctx).get(((await a.json()) as { id: string }).id)!
+  assert.equal(s.cwd, w.repo); assert.equal(s.madeWt, '')
+  assert.equal((await w.post(app, body({ workspace: 'current', prompt: 'another' }))).status, 409)
+  assert.equal(sessions(w.ctx).list().length, 1)
+}))
+
+test('engine readiness: a not-ready engine is not offered; an engine that decides takes no mode', opts, () => world(async (w) => {
+  const seen: (string | undefined)[] = []
+  const fakeEngine = (id: 'opencode' | 'cursor', enforcesAsk: boolean) => registerEngine({
+    id, enforcesAsk, hint: 'h', admit: () => {}, isProcess: () => false,
+    query: (_c, _r, o) => (seen.push(o.options.model), new FakeQuery(o.prompt, o.options, [init('sdk-x'), { wait: new Gate().promise }]).asQuery()) as never,
+  })
+  fakeEngine('opencode', true); fakeEngine('cursor', false)
+  setEngineStatus('opencode', async () => ({ ready: true, models: [{ id: 'opencode:a/b', label: 'A B', isDefault: true }] }))
+  setEngineStatus('cursor', async () => ({ ready: false, hint: 'Sign in to Cursor in Settings.', models: [{ id: 'm', label: 'M' }] }))
+  const v = await engineViews(w.ctx)
+  const by = Object.fromEntries(v.map((e) => [e.id, e]))
+  assert.equal(by['claude-code']!.ready, true)
+  assert.deepEqual(by['claude-code']!.models.map((m) => m.id), ['default', 'opus', 'sonnet', 'haiku'])
+  assert.equal(by['opencode']!.ready, true); assert.equal(by['opencode']!.decides, false)
+  assert.equal(by['cursor']!.ready, false); assert.deepEqual(by['cursor']!.models, []); assert.equal(by['cursor']!.preview, true); assert.equal(by['cursor']!.decides, true)
+  assert.equal(by['codex']!.ready, false) // never registered here
+  assert.equal((await w.post(w.as('owner'), body({ engine: 'cursor' }))).status, 409)
+  const ok = await w.post(w.as('owner'), body({ engine: 'opencode', model: 'opencode:a/b', mode: 'act' }))
+  assert.equal(ok.status, 200)
+  const s = sessions(w.ctx).get(((await ok.json()) as { id: string }).id)!
+  assert.equal(s.engine, 'opencode'); assert.deepEqual(seen, ['opencode:a/b']); assert.equal(modeLevel(s), 'high')
+  setEngineStatus('cursor', async () => ({ ready: true, models: [] }))
+  const dec = await w.post(w.as('owner'), body({ engine: 'cursor', mode: 'act', workspace: 'new' }))
+  assert.equal(dec.status, 200)
+  assert.equal(modeLevel(sessions(w.ctx).get(((await dec.json()) as { id: string }).id)!), undefined) // the agent decides: a mode would promise what Boathouse cannot enforce
+  assert.equal((await w.post(w.as('owner'), body({ engine: 'opencode', model: 'opencode:z/z' }))).status, 400)
+}))
