@@ -16,7 +16,7 @@
 .ct-ask .ct-plan-body.full { max-height: min(560px, 55vh); overflow-y: auto; }
 .ct-ask .ct-plan-edit { max-height: min(360px, 40vh); }
 .ct-q { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
-.ct-q-head { font-size: var(--t-11); color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.ct-q-head { font-size: var(--t-12); color: var(--text-3); }
 .ct-q-text { font-size: var(--t-13); font-weight: 500; overflow-wrap: anywhere; }
 
 /* Todo line above the composer */
