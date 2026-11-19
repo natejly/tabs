@@ -35,7 +35,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   outbound: 'Send or share something outside Boathouse',
   writes: 'Use a connected app',
   computer: "Operate the Bot's screen",
-  browser: 'Act in your Chrome',
+  browser: 'Use the Boathouse browser',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
@@ -1877,6 +1877,8 @@ export interface DesktopApi {
     onAct(cb: (e: { key: string; kind: 'click' | 'type'; /** A short generic label ("Clicking", "Typing"): never page text. */ caption: string; rect: { x: number; y: number; w: number; h: number } }) => void): () => void
     /** The relay socket to the server closed: every cursor, edge and Driving mark drops. */
     onRelayClosed(cb: () => void): () => void
+    /** The owner clicked, typed or scrolled in this tab (a Bot's tab, or one handed to a Bot): main saw real input there, never the Bot's own. */
+    onOwnerInput(cb: (e: { guestId: number }) => void): () => void
     ready(key: string, guestId: number): Promise<void>
     closed(key: string): Promise<void>
     /** The owner hands THIS tab (an owner webview, by its guest id) to a Bot: the Bot drives that very tab, on its site only. Main refuses banks and anything but a website tab. */
