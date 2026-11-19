@@ -32,7 +32,7 @@ Codex sends a **server request** and waits. Every one goes to `options.canUseToo
 | `item/fileChange/requestApproval` | one call per file in the announced patch: `Write` (add), `Edit` (update), `Bash rm` (delete); an unannounced patch asks about `grantRoot` or `/` so it never reads as "inside the folder" | `accept` / `decline` (every file must be allowed; the first denial stops the asking) |
 | `mcpServer/elicitation/request` (an MCP tool call) | `mcp__<server>__<tool>`, never auto-allowed | `accept` / `decline` |
 | `item/permissions/requestApproval` (extra network or filesystem access) | not asked | granted nothing |
-| `item/tool/requestUserInput` | not asked | empty answers |
+| `item/tool/requestUserInput` | a question card (`AskUserQuestion` through the gate); a secret question is never drawn | the owner's answers by question id (empty for a secret one) |
 | `execCommandApproval`, `applyPatchApproval` (v1) and any unknown request | not asked | denied / JSON-RPC error |
 
 Boathouse never answers `acceptForSession`, an exec-policy amendment or a network-policy amendment, so Codex never learns an "always" rule. A deny is `decline`: the turn goes on and the model sees the refusal (Codex has no field for our reason text; OpenCode's reply does).
