@@ -5,6 +5,7 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
+import { codexServer, SERVER as BROWSER_SERVER } from '../claude-code/browsermcp.js'
 import { goalFromCodex, goalOf } from '../claude-code/goal.js'
 import { save } from '../claude-code/save.js'
 import { toCodexInput } from '../claude-code/attachmap.js'
@@ -256,8 +257,12 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
     }
     type Started = { thread: { id: string }; activePermissionProfile?: { id?: string } | null }
+    let browser = true // dropped for the session when the owner's own Codex config has a stdio server named `boathouse` (Codex cannot unset its command, so ours would be refused)
     const start = async (): Promise<Started> => {
-      const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(off.length ? { mcp_servers: Object.fromEntries(off.map((n) => [n, { enabled: false }])) } : {}) }
+      // Boathouse's own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
+      const bh = browser ? codexServer(ctx, rec.id) : undefined
+      const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
+      const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
       const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
@@ -269,6 +274,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     for (let n = 0; !t; n++) {
       try { t = await start() } catch (e) {
         const bad = /mcp_servers\.([\w.-]+)/.exec(errMsg(e))?.[1]
+        if (bad === BROWSER_SERVER && browser && n < 5) { browser = false; continue }
         if (n >= 5 || !bad || !off.includes(bad)) throw e
         off = off.filter((x) => x !== bad)
       }
