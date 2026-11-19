@@ -1925,8 +1925,8 @@ export interface DesktopApi {
   openWidgetUrl(url: string): Promise<void>
   /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
   saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
-  /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. */
-  exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string): Promise<boolean>
+  /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. `assets` (md only): images written beside the .md at their relative paths. */
+  exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string, assets?: { path: string; data: ArrayBuffer }[]): Promise<boolean>
   /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
   canvasPage(js: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */

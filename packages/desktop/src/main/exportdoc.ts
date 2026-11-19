@@ -12,3 +12,13 @@ export function parseExport(name: unknown, format: unknown, payload: unknown): {
   const ext = format as ExportFormat
   return { file: `${stem}.${ext}`, ext, label: FORMATS[ext], payload: redactSecrets(payload) } // secret shapes only: `redact` would rewrite /Users paths in the user's document
 }
+
+/** Images that go beside an exported .md: relative paths only (no `..`, no drive or leading `/`), bytes as given. Anything else is dropped. */
+export function parseAssets(a: unknown): { path: string; data: Buffer }[] {
+  if (!Array.isArray(a)) return []
+  return a.flatMap((x) => {
+    const p = typeof x?.path === 'string' ? x.path.replace(/^(\.\/)+/, '') : ''
+    const ok = p && !p.startsWith('/') && !/^[a-z]:/i.test(p) && !p.includes('\\') && !p.includes('\0') && !p.split('/').some((s: string) => s === '..' || s === '.' || !s)
+    return ok && (x.data instanceof ArrayBuffer || ArrayBuffer.isView(x.data)) ? [{ path: p as string, data: Buffer.from(x.data as ArrayBuffer) }] : []
+  })
+}

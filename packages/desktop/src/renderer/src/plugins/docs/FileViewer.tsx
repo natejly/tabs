@@ -10,6 +10,7 @@ import type { ViewerProps } from '../../components/Viewer'
 import { escClose, ViewerHeader } from '../../components/viewer/ViewerHeader'
 import { ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
 import { FileBody } from './FileBody'
+import { docDir } from '../../lib/embeds'
 
 const PdfView = lazy(() => import('./PdfView'))
 const SheetView = lazy(() => import('./SheetView'))
@@ -17,7 +18,7 @@ const ImageView = lazy(() => import('./ImageView'))
 const SlidesView = lazy(() => import('../deck/SlidesView'))
 const DocxView = lazy(() => import('./DocxView'))
 
-interface Loaded { name: string; kind: UploadKind | BotFile['kind']; size: number; version?: number; agentId?: string; updatedAt?: number; author?: string; ownerKind?: BotFile['ownerKind']; pages?: number; text: string; blob?: string; base: string; grid: string; mediaType?: string; sheets?: string[] }
+interface Loaded { name: string; kind: UploadKind | BotFile['kind']; size: number; version?: number; agentId?: string; updatedAt?: number; author?: string; ownerKind?: BotFile['ownerKind']; path?: string; pages?: number; text: string; blob?: string; base: string; grid: string; mediaType?: string; sheets?: string[] }
 
 /** Read-only view of an uploaded original (Bot file or composer attachment). Rendering is bundled: PDF to canvas, sheets as text cells, images as <img>. */
 export default function FileViewer({ item, ...host }: ViewerProps) {
@@ -35,7 +36,7 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
       setF({ name, kind, size, text, blob: hasBlob ? `${base}/blob` : undefined, base, grid: `${base}/grid`, ...extra })
     return (isAtt
       ? api.attachment(item.id).then((a) => done(a.name, a.kind, a.size, a.text, !!a.blobId, { pages: a.pages, mediaType: a.mediaType, sheets: a.sheets }))
-      : api.file(item.id).then((x) => done(x.name, x.kind, x.size ?? 0, x.text, !!x.blobId, { pages: x.pages, mediaType: x.mediaType, sheets: x.sheets, version: x.version, agentId: x.agentId, updatedAt: x.updatedAt, author: x.author, ownerKind: x.ownerKind }))
+      : api.file(item.id).then((x) => done(x.name, x.kind, x.size ?? 0, x.text, !!x.blobId, { pages: x.pages, mediaType: x.mediaType, sheets: x.sheets, version: x.version, agentId: x.agentId, updatedAt: x.updatedAt, author: x.author, ownerKind: x.ownerKind, path: x.path }))
     ).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isAtt, item.id])
   const { subscribeCanvas } = useApp()
@@ -77,7 +78,7 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
     : view === 'docx' ? <DocxView path={`${f.base}/docx`} text={f.text} />
     : view === 'image' ? <ImageView load={loadBlob} mediaType={f.mediaType ?? 'image/png'} name={displayName(f.name)} />
     : f.kind === 'other' ? <p className="hint pad">No preview for this kind of file. Use Download to save it.</p>
-    : <FileBody text={f.text} markdown={f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name))} />
+    : <FileBody text={f.text} markdown={f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name))} embeds={f.agentId && !isAtt ? { agentId: f.agentId, ownerKind: f.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(f) } : undefined} />
 
   return (
     <div className="viewer" onKeyDown={escClose(host)}>
