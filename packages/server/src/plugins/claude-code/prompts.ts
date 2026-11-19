@@ -9,7 +9,7 @@ import type { Target } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
 import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
-import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, outsideSandbox, segments, surfaceFor, targetFor, words } from './perms.js'
+import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, outsideSandbox, parseSteps, segments, steps, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
@@ -206,14 +206,14 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
   let judgeIntent: string | undefined
   const given = (): string | undefined => (typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : judgeIntent)
-  const intentOf = (): string => given() ?? deterministicIntent(toolName, input)
+  const intentOf = (): string => given() ?? (typeof input.command === 'string' ? (parseSteps(input.command).complex ? 'Run a complex command' : deterministicIntent(toolName, { ...input, command: steps(input.command).join(' && ') })) : deterministicIntent(toolName, input))
   const said = (): string => `${intentOf()} (${brief(rec.cwd, toolName, input)})`
   const allow = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (audit(ctx, rec, toolName, 'allow', by, reason, extra), { behavior: 'allow', updatedInput: input })
   if (rule.r === 'deny') { // a rule deny is final: no escalation, no model
     note(ctx, rec, `Auto-denied: ${said()} — ${rule.why}`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', rule.why), { behavior: 'deny', message: `Auto-denied: ${rule.why}` })
   }
-  if (!risky && shipAllowed(rec, toolName, input)) return (note(ctx, rec, `Approved at start: ${said()}`), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
+  if (!risky && !rec.tainted && (rule.r === 'allow' || !!rule.out) && (typeof input.command !== 'string' || redactSecrets(input.command) === input.command) && shipAllowed(rec, toolName, input, (part) => classify(policyInput(ctx, rec, toolName, { command: part })).r)) return (note(ctx, rec, redactSecrets(`Approved at start: ${intentOf()} (${brief(rec.cwd, toolName, { ...input, command: redactSecrets(String(input.command ?? '')) })})`)), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
   const { _outsideSandbox: _m, ...unmarked } = input
   const ck = callKey(toolName, unmarked) // the sandbox marker is not part of the key: a resumed thread re-asks the same command with a different one
   if (!outside && rec.once?.includes(ck)) { // a marked call never rides an earlier approval: it is asked every time // the owner approved this exact call on the post-restart resume card
@@ -296,6 +296,11 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (ctx.settings.get().halted) { // F1: Stop all hit while the card waited (denied by it, or an owner click raced it): never allow, say why
     note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
+  }
+  if (!g.ok && !g.steered && signal.aborted) { // the CLI withdrew the request (the owner steered or interrupted the turn): nothing was denied
+    note(ctx, rec, `Cancelled: ${toolName} (superseded before you answered)`)
+    audit(ctx, rec, toolName, 'deny', 'rule', 'superseded: the turn was interrupted before an answer')
+    return { behavior: 'deny', message: 'Cancelled' }
   }
   if (g.ok && viaSkip) return { behavior: 'allow', updatedInput: g.input ?? input }
   if (g.ok) {
