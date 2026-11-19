@@ -10,7 +10,7 @@ export class FileRefused extends Error { constructor(readonly status: 400 | 403 
 export const MAX_ENTRIES = 2000
 export const MAX_PREVIEW = 256 * 1024
 /** Matched on the folded name (see `fold`): lower case, NFKC. A case-insensitive disk (APFS) serves `.ENV` as `.env`. */
-const NAME_SECRET = /(^|\/)\.env($|\.(?!(example|sample|template)$)[^/]*$)|\.env$|(^|\/)\.envrc$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.npmrc|\.pgpass|credentials(\.json)?|server\.json|secrets\.json|\.dev\.vars|\.git-credentials|\.pypirc)$|(^|\/)\.netrc(\.[^/]*)?$|\.tfvars(\.json)?$/
+const NAME_SECRET = /(^|\/)\.env($|\.(?!(example|sample|template)$)[^/]*$)|\.env$|(^|\/)\.envrc$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.npmrc|\.pgpass|credentials(\.json)?|server\.json|secrets\.json|\.dev\.vars|\.git-credentials|\.pypirc)$|(^|\/)\.netrc(\.[^/]*)?$|\.tfvars(\.json)?$|(^|\/)service-account[^/]*\.json$|(^|\/)secrets\.ya?ml$|\.pem\.[^/]*$/
 const DIR_SECRET = new Set(['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.password-store', '.boathouse', '.grokbot-clone'])
 const GH_DIR = /(^|\/)\.config\/(gh|glab-cli|tea)(\/|$)/
 /** Folders under the home folder that hold credentials, and the server's data folder: nothing under them is served even by a link (policy.ts keeps the same list for tools). */
