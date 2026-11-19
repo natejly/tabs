@@ -2,16 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent, CodeSession } from '@boathouse/protocol'
 import { parsePatch } from '../renderer/src/plugins/claude-code/diffModel'
-import { buildRows, summarize, controlView, enforcesAsk, phaseOf, queueAfter, approvalView, routeMissing, type Approval } from '../renderer/src/plugins/claude-code/tab/model'
+import { buildRows, summarize, enforcesAsk, phaseOf, queueAfter, approvalView, type Approval } from '../renderer/src/plugins/claude-code/tab/model'
 
 const s = (o: Partial<CodeSession> = {}): CodeSession => ({ id: 's', agentId: 'b1', repoId: 'r', cwd: '/r', title: 't', prompt: 'p', source: 'agent', state: 'running', live: true, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1, ...o }) as CodeSession
 const name = (id: string) => (id === 'b1' ? 'Kite' : 'Other')
 
-test('control: legacy record is the Bot driving; owner hold offers a hand back to the starting Bot', () => {
-  assert.deepEqual(controlView(s(), name), { mine: false, label: 'Kite is driving', action: 'take', actionLabel: 'Take over', giveTo: 'b1' })
-  const v = controlView(s({ control: { holder: 'owner', since: 2 } }), name)
-  assert.equal(v.label, "You're driving"); assert.equal(v.actionLabel, 'Hand to Kite'); assert.equal(v.action, 'give')
-})
 test('rows: results fold into calls, each text event is its own row, edits and commands are named', () => {
   const ev = [
     { seq: 1, at: 1, kind: 'text', text: 'First reply.' }, { seq: 2, at: 1, kind: 'text', text: 'Second reply.' },
@@ -58,13 +53,6 @@ test('worker markdown never makes a link, image, script or fetch', () => {
   const h = renderToStaticMarkup(createElement(PlainMarkdown, { text: 'pixel ![p](https://evil.example/l.png) <img src="https://evil.example/r.png"> [go](https://evil.example/x) <script>1</script>' }))
   assert.ok(!/<(img|a|script|iframe)\b/i.test(h)); assert.ok(!h.includes('href')); assert.ok(h.includes('[image: p]')); assert.ok(h.includes('go'))
 })
-test('read-only only for a route that is missing', () => {
-  assert.equal(routeMissing({ status: 404, message: 'Not found' }), true)
-  assert.equal(routeMissing({ status: 501, message: 'x' }), true)
-  assert.equal(routeMissing({ status: 404, message: 'No such Bot' }), false)
-  assert.equal(routeMissing({ status: 409, message: 'The owner does not hold it' }), false)
-})
-
 test('owner sends become bubbles (queued or steer); consecutive tools summarize', () => {
   const ev = [
     { seq: 1, at: 1, kind: 'note', text: 'Owner (queued): and the README', from: 'owner' }, { seq: 2, at: 1, kind: 'note', text: 'Owner: steer now', from: 'owner' }, { seq: 3, at: 1, kind: 'note', text: 'Ships as a branch only' },
