@@ -27,7 +27,7 @@ import { capEventInput, trackSub } from './plan.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { clashOf, ownerActive, reserve } from './control.js'
+import { clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
@@ -103,7 +103,8 @@ interface Live {
   /** Fallback timer after such a result: no assistant message came within `timing.steerGraceMs` (the CLI folded the steer into the turn that just ended), so that turn really was the end. */
   steerEnd?: NodeJS.Timeout
   /** Owner messages sent at priority `next` while a turn ran, held here and sent as a user message of their own once that turn ends (see `flushQueued`). */
-  queuedNext?: string[]
+  /** Held messages, in the order sent by either side; `from` labels them when the senders are mixed. */
+  queuedNext?: { text: string; from: 'owner' | 'bot' | 'system'; botId?: string }[]
   /** Step text without the " · 12s" progress suffix. */
   base?: string
   /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
@@ -478,9 +479,13 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
   const q = l.queuedNext?.splice(0)
   const s = l.rec
   if (!q?.length || l.done || s.state !== 'idle') return false
+  const mixed = new Set(q.map((m) => (m.from === 'bot' ? `bot:${m.botId}` : m.from))).size > 1 // both sides spoke: say who said each piece
+  const who = (m: (typeof q)[number]): string => (m.from === 'owner' ? 'Owner' : m.from === 'bot' ? `Bot ${ctx.agents.get(m.botId ?? '')?.name ?? ''}`.trim() : 'Relay')
+  const joined = q.map((m) => (mixed ? `[${who(m)}] ${m.text}` : m.text)).join('\n\n')
   l.seq = (l.seq ?? 0) + 1
-  l.input.push(userMsg(beginTurn(s, q.join('\n\n'))))
-  s.lastBrief = q.join('\n\n')
+  if (l.pty) { const p = l.pty; void (async () => { p.write(joined); await new Promise((r) => setTimeout(r, timing.submitMs)); p.write('\r') })() } // a held Bot message is typed only now, at idle
+  else l.input.push(userMsg(beginTurn(s, joined)))
+  s.lastBrief = joined
   delete l.idleAt
   l.activeAt = clock.now()
   s.step = 'Thinking'
@@ -665,7 +670,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
     seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
     // the owner typing into the pty counts as input for a Bot's stop card (the route is owner-only)
-    ...(live.pty ? { write: (d: string) => { s.ownerInputAt = clock.now(); live.pty!.write(d) }, resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
+    ...(live.pty ? { write: (d: string) => { if (!isTermReply(d)) s.ownerInputAt = clock.now(); live.pty!.write(d) }, resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })
   s.live = true
   if (withContract) s.contractSent = true
@@ -903,7 +908,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     id: uid(), agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), repoId: repo.id, cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
-  const why = clashOf(ctx, cwd, o.resume) // no await between this check, the claim and the record being stored
+  const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
   if (why) throw new HttpError(409, `Not started: ${why}.`)
   const release = reserve(cwd)
   try { await startSession(ctx, rec) } finally { release() }
@@ -919,6 +924,8 @@ const need = (ctx: Ctx, id: string): Rec => {
 }
 
 /** The word before a logged message: who sent it (the structured `from` on the event is what the UI trusts). */
+/** Bytes a terminal emulator sends by itself (focus and mouse reports, query replies): not the owner typing. */
+const isTermReply = (d: string): boolean => /^(?:\x1b\[(?:[IO]|<[\d;]*[Mm]|M[\s\S]{3}|[?>]?[\d;]*[cRnt])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/.test(d)
 const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay' } as const
 
 export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: { from: 'owner' | 'bot' | 'system'; botId?: string } = { from: 'owner' }): Promise<void> {
@@ -935,6 +942,13 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     throw new HttpError(400, 'Nothing to send')
   }
   if (l.pty) {
+    if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
+      if (ownerTyping(s) && s.state === 'idle') throw new HttpError(409, 'The owner is typing in this session\'s terminal. Try again in a moment.')
+      if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
+        (l.queuedNext ??= []).push({ text, from: by.from, botId: by.botId })
+        return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by)
+      }
+    }
     l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')
@@ -943,7 +957,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const wake = s.state === 'idle'
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
-    (l.queuedNext ??= []).push(text)
+    (l.queuedNext ??= []).push({ text, from: by.from, botId: by.botId })
     return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by)
   }
   l.seq = (l.seq ?? 0) + 1
@@ -965,6 +979,7 @@ export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: bo
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
   s.ownerInputAt = clock.now()
   if (!livesOf(ctx).has(id)) {
+    save(ctx, s, true) // resume() reads a fresh copy: the clock must be stored first, or a closed session loses the owner's input (stop card, stay-open)
     const r = await resume(ctx, id, text)
     if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Send again once memory is free.`)
     return { queued: false }

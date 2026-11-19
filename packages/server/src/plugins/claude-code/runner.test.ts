@@ -19,6 +19,7 @@ import { runWidgetAction } from '../core/widgets.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
+import { termEntry } from './term.js'
 import { evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
@@ -339,7 +340,7 @@ t('co-input: messages queued by the owner and the Bot while a turn runs go out i
   assert.equal(x.fakes[0]!.pushed.length, before, 'held by Boathouse while the tool ran')
   gateBoth.open()
   await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
-  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /owner one\n\nbot one\n\nowner two$/)
+  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /\[Owner\] owner one\n\n\[Bot [^\]]*\] bot one\n\n\[Owner\] owner two$/) // mixed senders: each piece says who sent it
   const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /\(queued\)/.test(e.text)) as { text: string; from?: string; botId?: string }[]
   assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Owner (queued): owner one', 'owner', undefined], ['Bot (queued): bot one', 'bot', x.agentId], ['Owner (queued): owner two', 'owner', undefined]])
 })
@@ -1625,4 +1626,50 @@ t('steer now then a real error_during_execution and nothing after: the failure i
     assert.equal(x.get(id).state, 'idle')
     assert.match(x.get(id).error ?? '', /the model call failed/)
   } finally { timing.steerGraceMs = old }
+})
+
+const gateOnly = new Gate()
+t('co-input: queued messages from ONE side stay plain, unlabelled', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateOnly.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  const before = x.fakes[0]!.pushed.length
+  await steer(x.ctx, id, 'one', 'next'); await steer(x.ctx, id, 'two', 'next')
+  gateOnly.open()
+  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
+  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /one\n\ntwo$/)
+  assert.doesNotMatch(String(x.fakes[0]!.pushed[before]!.message.content), /\[Owner\]/)
+})
+
+ti('co-input (pty): a Bot message is held while a turn runs and typed only at idle; never into a line the owner is typing', async (x, pty) => {
+  const id = await x.start({ origin: 'user' })
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  const bot = { from: 'bot' as const, botId: x.agentId }
+  await steer(x.ctx, id, 'bot while running', 'now', undefined, undefined, bot)
+  assert.deepEqual(pty().writes, [], 'a running turn: held, nothing typed')
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
+  await waitFor(() => pty().writes.includes('bot while running'))
+  await waitFor(() => pty().writes.at(-1) === '\r')
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done again' }) // the held message ran as the next turn; it ends too
+  await idle(x, id)
+  // idle, owner typed a moment ago: refused, nothing typed
+  liveRec(x.ctx, id)!.ownerInputAt = x.h.now
+  const n = pty().writes.length
+  await assert.rejects(steer(x.ctx, id, 'bot over the owner', 'now', undefined, undefined, bot), /owner is typing/)
+  assert.equal(pty().writes.length, n)
+  x.h.now += 60_000 // the owner stopped typing: now it goes straight in
+  await steer(x.ctx, id, 'bot at idle', 'now', undefined, undefined, bot)
+  assert.deepEqual(pty().writes.slice(n), ['bot at idle', '\r'])
+})
+
+ti('co-input (pty): terminal auto-replies (focus, mouse, query answers) are not owner input; real keys and pastes are', async (x) => {
+  const id = await x.start({ origin: 'user' })
+  const w = termEntry(x.ctx, id)!.write!
+  for (const reply of ['\x1b[I', '\x1b[O', '\x1b[<0;10;5M', '\x1b[<0;10;5m', '\x1b[?62;4c', '\x1b[24;80R', '\x1b]10;rgb:ffff/ffff/ffff\x07', '\x1b[I\x1b[O']) w(reply)
+  assert.equal(liveRec(x.ctx, id)!.ownerInputAt, undefined, 'none of those is the owner typing')
+  w('\x1b[A') // an arrow key is
+  assert.equal(liveRec(x.ctx, id)!.ownerInputAt, x.h.now)
+  liveRec(x.ctx, id)!.ownerInputAt = undefined
+  w('hello')
+  assert.equal(liveRec(x.ctx, id)!.ownerInputAt, x.h.now)
 })
