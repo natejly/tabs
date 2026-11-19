@@ -4,6 +4,7 @@ import type { PageContext } from './pageContext'
 import { setPageContext } from './pageContext'
 import { webUrlOf } from './webTab'
 import { stageGet, type StageState } from './stage'
+import type { PickedElement } from '../../../shared/pickElement'
 
 /**
  * Attach an open Browser tab (or a Bot's browser tab) to any chat as a page chip. The title, address and selection always travel; the page text
@@ -66,9 +67,9 @@ export async function pageFromTab(tabId: string, includeText = true): Promise<Pa
 }
 
 /** Put a tab's page on `botId`'s composer. Resolves false when there was nothing to attach. */
-export async function attachPage(botId: string, tabId: string): Promise<boolean> {
+export async function attachPage(botId: string, tabId: string, element?: PickedElement): Promise<boolean> {
   const c = await pageFromTab(tabId)
   if (!c) return false
-  setPageContext(botId, c)
+  setPageContext(botId, element ? { ...c, element } : c)
   return true
 }

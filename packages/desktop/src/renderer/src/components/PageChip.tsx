@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Button, Popover } from '../ui'
 import { Favicon } from './Favicon'
 import { hostOf, pageCharsText, type PageContext } from '../lib/pageContext'
+import { pickedLine } from '../../../shared/pickElement'
 
 /** The compact "Page attached" chip: icon, label, site, and an optional x. One look for the composer (a button that opens its options) and the sent bubble (a link back to the page). */
 export function PageChip({ url, onClick, onRemove, expanded, title }: { url: string; onClick?: () => void; onRemove?: () => void; expanded?: boolean; title?: string }) {
@@ -23,8 +24,14 @@ export function ComposerPageChip({ ctx, onChange, onRemove }: { ctx: PageContext
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
   return (
-    <span className="page-chip-wrap" ref={box} role="status">
+    <span className={`page-chip-wrap${ctx.element ? ' has-el' : ''}`} ref={box} role="status">
       <PageChip url={ctx.url} expanded={open} onClick={() => setOpen((v) => !v)} onRemove={onRemove} title={ctx.title || ctx.url} />
+      {ctx.element && (
+        <span className="page-chip-el" title={ctx.element.selector}>
+          <span className="page-chip-el-t truncate">{pickedLine(ctx.element)}</span>
+          <Button variant="ghost" size="sm" icon="x" className="page-chip-x" aria-label="Remove element" onClick={() => onChange({ ...ctx, element: undefined })} />
+        </span>
+      )}
       {open && (
         <Popover anchor={box} onClose={() => setOpen(false)} side="top" align="start" offset={6} role="dialog" label="Attached page" className="page-chip-card">
           <div className="page-chip-title" title={ctx.url}>{ctx.title || 'Untitled'}</div>
