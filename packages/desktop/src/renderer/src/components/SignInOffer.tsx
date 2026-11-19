@@ -5,7 +5,7 @@ import { Button } from '../ui'
 
 /**
  * The strip over a page that shows a sign-in form (WebTab): fill a saved login, or bring this one site's sign-in from Chrome. It only offers; nothing is filled or read until a click.
- * It knows a site and a username, never a password (main fills, main/chromeOwner.ts). Google refuses sign-in inside apps, so its sign-in goes to Chrome, and the same per-site import brings it back (we do not try to get past Google's check).
+ * It knows a site and a username, never a password (main fills, main/chromeOwner.ts). Google can refuse sign-in inside apps; a preload stub normally lets it happen directly, and the Chrome offer stays as the fallback, brought back by the same per-site import.
  */
 export function SignInOffer({ host, saved, google, guestId, onFill, onChrome, onBrought, onClose }: {
   host: string; saved: OwnerLoginInfo[]; google?: GoogleSignIn | null; guestId(): number | null
