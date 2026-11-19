@@ -282,11 +282,11 @@ h('code start from on an engine whose agent decides asks for the owner card and 
   assert.equal(liveRec(x.ctx, x.src.id)?.live, true)
 })
 
-test('the code tool stays inside the strict optional-parameter budget: 12 optional parameters with from', () => {
+test('the code tool stays inside the strict optional-parameter budget: 13 optional parameters with from', () => {
   const d = codeTools.find((t) => t.name === 'code')!
   const props = Object.keys(d.properties)
   assert.ok(props.includes('from'))
-  assert.equal(props.filter((k) => !(d.required ?? []).includes(k)).length, 12)
+  assert.equal(props.filter((k) => !(d.required ?? []).includes(k)).length, 13)
 })
 
 h('red team: another Bot cannot move or fork a session it cannot see; a worker cannot make its own text look like an owner message', async (x) => {
