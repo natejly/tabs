@@ -19,6 +19,7 @@ import { runWidgetAction } from '../core/widgets.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
+import { termEntry } from './term.js'
 import { evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
@@ -219,7 +220,7 @@ t('start posts a card, follows the script, collects files and cost', (root) => [
   assert.deepEqual(s.tokens, { input: 1000, output: 200, cacheRead: 50, cacheWrite: 10 })
   assert.equal(s.lastText, 'Hello there')
   assert.equal(s.step, undefined)
-  assert.deepEqual(x.kinds(id), ['status', 'text', 'tool_use', 'tool_result', 'tool_use', 'tool_use', 'result', 'status'])
+  assert.deepEqual(x.kinds(id), ['note', 'status', 'text', 'tool_use', 'tool_result', 'tool_use', 'tool_use', 'result', 'status'])
   assert.deepEqual(s.files, ['src/a.ts', 'src/b.ts', 'src/c.ts']) // Read does not count
   assert.equal((x.ctx.tx.get(card!)!.body as unknown as { data: { costUsd: number } }).data.costUsd, 0.5)
   const rows = x.ctx.db.prepare("SELECT agent_id, model, input, output, cache_read, cache_write FROM usage WHERE source='claude-code'").all()
@@ -327,6 +328,40 @@ t('a queued (next) steer is not sent into the running turn: it goes out as a pla
   assert.deepEqual(x.reports, [], 'no finished report while a queued message is about to run')
 })
 
+const gateBoth = new Gate()
+t('co-input: messages queued by the owner and the Bot while a turn runs go out in the order sent, as one plain message after the turn, each logged with who sent it', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateBoth.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  const before = x.fakes[0]!.pushed.length
+  await steer(x.ctx, id, 'owner one', 'next')
+  await steer(x.ctx, id, 'bot one', 'next', undefined, undefined, { from: 'bot', botId: x.agentId })
+  await steer(x.ctx, id, 'owner two', 'next')
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(x.fakes[0]!.pushed.length, before, 'held by Boathouse while the tool ran')
+  gateBoth.open()
+  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
+  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /\[Owner\] owner one\n\n\[Bot [^\]]*\] bot one\n\n\[Owner\] owner two$/) // mixed senders: each piece says who sent it
+  const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /\(queued\)/.test(e.text)) as { text: string; from?: string; botId?: string }[]
+  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Owner (queued): owner one', 'owner', undefined], ['Bot (queued): bot one', 'bot', x.agentId], ['Owner (queued): owner two', 'owner', undefined]])
+})
+
+t('co-input: steers from both sides interleave in order and each interrupts; only the owner counts as owner input', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await idle(x, id)
+  const p = x.fakes[0]!.pushed
+  const n0 = p.length
+  await steer(x.ctx, id, 'owner left') // idle: starts the turn
+  assert.equal(x.get(id).ownerInputAt, x.h.now, 'the owner message is recorded')
+  x.h.now += 1000
+  await steer(x.ctx, id, 'bot right', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
+  assert.equal(x.get(id).ownerInputAt, x.h.now - 1000, 'a Bot message does not move the owner clock')
+  await steer(x.ctx, id, 'owner up')
+  await steer(x.ctx, id, 'bot down', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
+  assert.deepEqual(p.slice(n0).map((m) => [m.priority, String(m.message.content).replace(/^[\s\S]*\n\n/, '')]), [['now', 'owner left'], ['now', 'bot right'], ['now', 'owner up'], ['now', 'bot down']])
+  const notes = (events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot): /.test(e.text)) as { text: string; from?: string }[]).slice(-4) // the first brief is logged too
+  assert.deepEqual(notes.map((n) => [n.text, n.from]), [['Owner: owner left', 'owner'], ['Bot: bot right', 'bot'], ['Owner: owner up', 'owner'], ['Bot: bot down', 'bot']])
+})
+
 t('a queued (next) message to an IDLE session starts a turn at once; nothing is held when no turn is running', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'user' })
   await idle(x, id)
@@ -358,13 +393,22 @@ t('a session that ends with messages still queued says so (they are not silently
 })
 
 const gateO = new Gate()
-t('an owner who took over an agent-started session keeps it open between turns', [[init(), { wait: gateO.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+t('an agent-started session stays open between turns while the owner sent it input in the last 10 minutes, and closes again after', [[init(), { wait: gateO.promise }, done(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'agent' })
-  liveRec(x.ctx, id)!.control = { holder: 'owner', since: 1 }
+  liveRec(x.ctx, id)!.ownerInputAt = x.h.now
   gateO.open() // the turn ends now
   await idle(x, id)
   assert.equal(x.get(id).live, true)
   assert.equal(x.get(id).state, 'idle')
+})
+
+const gateOld = new Gate()
+t('an agent-started session closes at the end of a turn when the owner last typed more than 10 minutes ago', [[init(), { wait: gateOld.promise }, done()]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  liveRec(x.ctx, id)!.ownerInputAt = x.h.now - 11 * 60_000
+  gateOld.open()
+  await waitFor(() => x.reports.length === 1)
+  assert.match(x.reports[0]!.what, /^finished and was closed/)
 })
 
 t('the logged message says who sent it: the owner by default, a Bot or the system relay only when they did', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
@@ -374,7 +418,7 @@ t('the logged message says who sent it: the owner by default, a Bot or the syste
   await steer(x.ctx, id, 'from a bot', 'now', undefined, undefined, { from: 'bot', botId: 'b1' })
   await steer(x.ctx, id, 'from the relay', 'now', undefined, undefined, { from: 'system' })
   const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /^(Owner|Bot|Relay)/.test(e.text)) as Extract<ReturnType<typeof events>[number], { kind: 'note' }>[]
-  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Owner: from the owner', 'owner', undefined], ['Bot: from a bot', 'bot', 'b1'], ['Relay: from the relay', 'system', undefined]])
+  assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Bot: do it', 'bot', x.agentId], ['Owner: from the owner', 'owner', undefined], ['Bot: from a bot', 'bot', 'b1'], ['Relay: from the relay', 'system', undefined]])
 })
 
 t('steer pushes a user message with priority; steering an idle session runs it again', [[init(), done(), { wait: new Gate().promise }]], async (x) => {
@@ -443,7 +487,7 @@ t('resume passes the sdk session id and the same cwd; the first message is Conti
   assert.equal(x.get(id).live, true)
   assert.equal(x.get(id).state, 'running')
   await stop(x.ctx, id)
-  await resume(x.ctx, id, 'carry on with tests')
+  await resume(x.ctx, id, 'carry on with tests', undefined, undefined, { from: 'owner' })
   await waitFor(() => x.fakes[2]!.pushed.length === 1)
   assert.equal(x.fakes[2]!.pushed[0]!.message.content, 'carry on with tests')
   assert.equal(x.fakes[0]!.options.resume, undefined)
@@ -838,7 +882,7 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   // E17: deny rules ride in the --settings file; a denied tool cannot be re-allowed by repo settings
   const deny = (cfg as unknown as { permissions: { deny: string[] } }).permissions.deny
   for (const need of ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']) assert.ok(deny.includes(need), need)
-  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure'])
+  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure'])
   assert.equal(x.get(id).step, 'Starting')
   p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
   await waitFor(() => x.get(id).step === 'Thinking')
@@ -1446,7 +1490,7 @@ t('steer now during a tool: the CLI abort result is not the end of the turn; the
 ]], async (x) => {
   const id = await x.start({ origin: 'agent' })
   await waitFor(() => x.get(id).step === 'Running sleep 30')
-  await steer(x.ctx, id, 'also add a comment') // default priority: now
+  await steer(x.ctx, id, 'also add a comment', 'now', undefined, undefined, { from: 'bot', botId: x.agentId }) // a Bot steer (an owner steer would keep the session open, see the co-input tests)
   steerGate.a.open()
   await waitFor(() => x.kinds(id).includes('result'))
   assert.equal(x.get(id).live, true, 'not closed')
@@ -1467,7 +1511,7 @@ t('steer now: an abort result with nothing after it still ends the turn once the
   try {
     const id = await x.start({ origin: 'agent' })
     await waitFor(() => x.get(id).step === 'Running sleep 30')
-    await steer(x.ctx, id, 'x')
+    await steer(x.ctx, id, 'x', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
     graceGate.open()
     await waitFor(() => x.reports.length === 1)
     assert.match(x.reports[0]!.what, /^finished and was closed/)
@@ -1515,7 +1559,7 @@ t('stop() then resume at once: the late measure merges its facts and cannot writ
   const id = await x.start()
   await idle(x, id)
   void stop(x.ctx, id) // starts the unawaited measure, which reads the record before its git await
-  assert.equal(await resume(x.ctx, id, 'more'), undefined)
+  assert.equal(await resume(x.ctx, id, 'more', undefined, undefined, { from: 'owner' }), undefined)
   await settled(id)
   assert.equal(x.get(id).state, 'running', 'the late measure must not write the stopped copy back')
   assert.equal(x.get(id).live, true)
@@ -1582,4 +1626,205 @@ t('steer now then a real error_during_execution and nothing after: the failure i
     assert.equal(x.get(id).state, 'idle')
     assert.match(x.get(id).error ?? '', /the model call failed/)
   } finally { timing.steerGraceMs = old }
+})
+
+const gateOnly = new Gate()
+t('co-input: queued messages from ONE side stay plain, unlabelled', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateOnly.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  const before = x.fakes[0]!.pushed.length
+  await steer(x.ctx, id, 'one', 'next'); await steer(x.ctx, id, 'two', 'next')
+  gateOnly.open()
+  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
+  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /one\n\ntwo$/)
+  assert.doesNotMatch(String(x.fakes[0]!.pushed[before]!.message.content), /\[Owner\]/)
+})
+
+ti('co-input (pty): a Bot message is held while a turn runs and typed only at idle; never into a line the owner is typing', async (x, pty) => {
+  const id = await x.start({ origin: 'user' })
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  const bot = { from: 'bot' as const, botId: x.agentId }
+  await steer(x.ctx, id, 'bot while running', 'now', undefined, undefined, bot)
+  assert.deepEqual(pty().writes, [], 'a running turn: held, nothing typed')
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
+  await waitFor(() => pty().writes.includes('bot while running'))
+  await waitFor(() => pty().writes.at(-1) === '\r')
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done again' }) // the held message ran as the next turn; it ends too
+  await idle(x, id)
+  // idle, owner typed a moment ago: queued (never refused, so a Bot is not made to retry), nothing typed yet
+  liveRec(x.ctx, id)!.ownerInputAt = x.h.now
+  const n = pty().writes.length
+  await steer(x.ctx, id, 'bot over the owner', 'now', undefined, undefined, bot)
+  assert.equal(pty().writes.length, n)
+  tick(x.ctx)
+  assert.equal(pty().writes.length, n, 'the owner is still typing: tick holds it')
+  x.h.now += 60_000 // the owner stopped typing: the next tick types it
+  tick(x.ctx)
+  await waitFor(() => pty().writes.slice(n).join('|') === 'bot over the owner|\r')
+  // idle and the owner quiet: straight in
+  await steer(x.ctx, id, 'bot at idle', 'now', undefined, undefined, bot)
+})
+
+ti('co-input (pty): terminal auto-replies (focus, mouse, query answers) are not owner input; real keys and pastes are', async (x) => {
+  const id = await x.start({ origin: 'user' })
+  const w = termEntry(x.ctx, id)!.write!
+  for (const reply of ['\x1b[I', '\x1b[O', '\x1b[<0;10;5M', '\x1b[<0;10;5m', '\x1b[?62;4c', '\x1b[24;80R', '\x1b]10;rgb:ffff/ffff/ffff\x07', '\x1b[I\x1b[O']) w(reply)
+  assert.equal(liveRec(x.ctx, id)!.ownerInputAt, undefined, 'none of those is the owner typing')
+  w('\x1b[A') // an arrow key is
+  assert.equal(liveRec(x.ctx, id)!.ownerInputAt, x.h.now)
+  liveRec(x.ctx, id)!.ownerInputAt = undefined
+  w('hello')
+  assert.equal(liveRec(x.ctx, id)!.ownerInputAt, x.h.now)
+})
+
+ti('co-input (pty): a held Bot message is NOT flushed at turn end while the owner is mid-line; it goes in once they stop', async (x, pty) => {
+  const id = await x.start({ origin: 'user' })
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  await steer(x.ctx, id, 'BOT-HELD', 'now', undefined, undefined, { from: 'bot', botId: x.agentId })
+  termEntry(x.ctx, id)!.write!('owner half li') // the owner drafts the next message while the turn runs
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
+  await idle(x, id)
+  await new Promise((r) => setTimeout(r, 150))
+  assert.deepEqual(pty().writes, ['owner half li'], 'the Bot text is not typed into the owner\'s draft')
+  assert.equal(x.reports.length >= 1, true, 'the turn is reported finished')
+  x.h.now += 60_000
+  tick(x.ctx)
+  await waitFor(() => pty().writes.includes('BOT-HELD'))
+  await waitFor(() => pty().writes.at(-1) === '\r')
+})
+
+// ---- tab sync: structured by default, interactive sessions keep the rendered record in step ----
+test('the default mode is structured (no pty); Live CLI is an explicit choice, and a pre-change saved value is not one', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    assert.equal(config(ctx).interactive, false)
+    ctx.store<Record<string, unknown>>('claude_code_config').put({ id: 'main', repos: [], interactive: true }) // saved while Live was the default
+    assert.equal(config(ctx).interactive, false)
+    saveConfig(ctx, { ...config(ctx), interactive: true })
+    assert.equal(config(ctx).interactive, true)
+  } finally { cleanup() }
+})
+
+t('structured: the first prompt is the owner row, init moves Starting to Thinking, cost comes from the result', [[init(), say('Hi.'), done({ cost: 0.12 })]], async (x) => {
+  const id = await x.start({ prompt: 'say hi' })
+  await idle(x, id)
+  const ev = events(x.ctx, id, 0, 100)
+  const first = ev.find((e) => e.kind === 'note')!
+  assert.deepEqual([first.kind === 'note' && first.text, first.kind === 'note' && first.from], ['Owner: say hi', 'owner'])
+  assert.equal(x.get(id).costUsd, 0.12)
+  assert.ok(ev.some((e) => e.kind === 'text' && e.text === 'Hi.'))
+})
+
+const rowsOf = (x: H, id: string) => events(x.ctx, id, 0, 200).flatMap((e) => (e.kind === 'note' && e.from ? [`${e.from}${e.botId ? `:${e.botId}` : ''}|${e.text}`] : []))
+const settle = () => new Promise((r) => setTimeout(r, 80))
+
+ti('interactive: only an exact match of what Boathouse typed keeps its sender; anything else is "Typed in terminal", never the owner', async (x, pty) => {
+  const id = await x.start({ prompt: 'first brief', origin: 'agent' })
+  const p = pty()
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'first brief' }) // Boathouse's own argv prompt
+  liveRec(x.ctx, id)!.ownerInputAt = x.h.now // the owner is around, so the agent session stays open between turns
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'x' }) // idle: a Bot's text is typed straight in (while a turn runs it is held, see the co-input pty tests)
+  await idle(x, id)
+  x.h.now += 60_000 // and has stopped typing
+  await steer(x.ctx, id, 'from the tab and more words', 'now', undefined, undefined, { from: 'bot', botId: 'b1' })
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'from the tab' }) // a prefix of it: typed in the TUI, not that send
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: '   ' }) // empty matches nothing
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'from  the tab and more\nwords' }) // whitespace-normalised equality is the one match
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'hello' })
+  await waitFor(() => rowsOf(x, id).length >= 4)
+  await settle()
+  assert.deepEqual(rowsOf(x, id), ['bot:' + x.agentId + '|Bot: first brief', 'bot:b1|Bot: from the tab and more words', 'terminal|Terminal: from the tab', 'terminal|Terminal: hello'])
+})
+
+ti('interactive: queued sends that the TUI joins into one prompt keep their senders; Stop drops what never arrived', async (x, pty) => {
+  const id = await x.start({ prompt: 'brief', origin: 'user' })
+  const p = pty()
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'brief' })
+  await steer(x.ctx, id, 'one')
+  await steer(x.ctx, id, 'two')
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'one\ntwo' })
+  await steer(x.ctx, id, 'lost')
+  x.h.now += 10
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
+  await idle(x, id)
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'lost' }) // sent during the turn, submitted after it ended: still ours
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'lost' }) // a second one is not
+  await waitFor(() => rowsOf(x, id).some((r) => r.startsWith('terminal')))
+  assert.deepEqual(rowsOf(x, id).filter((r) => r.startsWith('terminal')), ['terminal|Terminal: lost'])
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'again' })
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).turns === 2)
+  x.h.now += 10
+  await steer(x.ctx, id, 'stale') // typed before the next turn began and never arrived
+  x.h.now += 10
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'new turn' })
+  x.h.now += 10
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'done' })
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'stale' })
+  await waitFor(() => rowsOf(x, id).filter((r) => r.startsWith('terminal')).length === 3)
+  assert.deepEqual(rowsOf(x, id).filter((r) => r.startsWith('terminal')).slice(1), ['terminal|Terminal: new turn', 'terminal|Terminal: stale'])
+})
+
+ti('interactive: the first prompt of a resume is labelled by who resumed it, not by the session', async (x) => {
+  const id = await x.start({ prompt: 'brief' })
+  const s = x.get(id)
+  s.sdkSessionId = 'sdk-1'
+  for (const [by, want] of [[{ from: 'bot', botId: 'bot-B' }, `bot:bot-B|Bot: from B`], [{ from: 'owner' }, 'owner|Owner: from owner'], [{ from: 'system' }, 'system|Relay: relayed']] as const) {
+    await stop(x.ctx, id)
+    await resume(x.ctx, id, want.split(': ')[1]!, undefined, undefined, by)
+    assert.equal(rowsOf(x, id).at(-1), want)
+  }
+  const n = rowsOf(x, id).length
+  await stop(x.ctx, id)
+  await resume(x.ctx, id) // the card's Resume: the stored brief again, no row
+  assert.equal(rowsOf(x, id).length, n)
+})
+
+ti('interactive: a status line is not progress; tool rows show output, not JSON, and no file contents; Stop ends open rows; failures are errors', async (x, pty) => {
+  const id = await x.start()
+  const p = pty()
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  const at = x.h.now
+  x.h.now += 5000
+  p.hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 0.2 } } })
+  await waitFor(() => x.get(id).costUsd === 0.2)
+  assert.equal((x.get(id) as { stderrTail?: string }).stderrTail ?? '', '') // nothing else moved
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'b', tool_input: { command: 'ls' } })
+  p.hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'b', tool_response: { stdout: 'a.txt', stderr: 'warn', interrupted: false } })
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_use_id: 'w', tool_input: { file_path: 'x.ts', content: 'SECRET BODY' } })
+  p.hook({ hook_event_name: 'PostToolUseFailure', tool_name: 'Write', tool_use_id: 'w', error: 'denied' })
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'z', tool_input: { command: 'rm x' } })
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'ok' })
+  await idle(x, id)
+  const ev = events(x.ctx, id, 0, 200)
+  assert.ok(at < x.h.now)
+  const res = (u: string) => ev.find((e) => e.kind === 'tool_result' && e.toolUseId === u) as Extract<(typeof ev)[number], { kind: 'tool_result' }>
+  assert.deepEqual([res('b').tail, res('b').isError], ['a.txt\nwarn', false])
+  assert.equal(res('w').isError, true)
+  assert.deepEqual([res('z').tail, res('z').isError], ['Did not finish', true])
+  assert.ok(!JSON.stringify(ev).includes('SECRET BODY'))
+})
+
+ti('interactive: the status line feeds the cost; Stop texts are separate events; tools get rows', async (x, pty) => {
+  const id = await x.start()
+  const p = pty()
+  const cfg = JSON.parse(fs.readFileSync(p.argv[p.argv.indexOf('--settings') + 1]!, 'utf8')) as { statusLine?: { type: string; command: string } }
+  assert.equal(cfg.statusLine?.type, 'command')
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  p.hook({ hook_event_name: 'StatusLine', status: { cost: { total_cost_usd: 0.37 } } })
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'tu1', tool_input: { command: 'ls' } })
+  p.hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'tu1', tool_response: { stdout: 'a', is_error: false } })
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'One.' })
+  await idle(x, id)
+  p.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'again' })
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'Two.' })
+  await waitFor(() => events(x.ctx, id, 0, 100).filter((e) => e.kind === 'text').length === 2)
+  assert.equal(x.get(id).costUsd, 0.37)
+  const ev = events(x.ctx, id, 0, 100)
+  assert.deepEqual(ev.flatMap((e) => (e.kind === 'text' ? [e.text] : [])), ['One.', 'Two.'])
+  assert.ok(ev.some((e) => e.kind === 'tool_use' && e.id === 'tu1') && ev.some((e) => e.kind === 'tool_result' && e.toolUseId === 'tu1'))
 })
