@@ -2,6 +2,7 @@ import type { Hono, MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
 import { sessionRoutes } from './routes.sessions.js'
+import { ownerStartRoutes } from './ownerstart.js'
 import { termRoutes } from './termroutes.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
@@ -9,6 +10,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   app.use('/api/claude-code', guard)
   app.use('/api/claude-code/*', guard)
   sessionRoutes(app, ctx)
+  ownerStartRoutes(app, ctx)
   checkpointRoutes(app, ctx)
   termRoutes(app, ctx)
 }

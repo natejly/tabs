@@ -5,7 +5,7 @@ import { denyNonOwner } from '../../auth.js'
 import { setProviderClient } from '../../providers/cliclient.js'
 import { setOpenCodeProvider } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
-import { registerEngine, setDefaultEngineReader } from '../claude-code/engines.js'
+import { registerEngine, setDefaultEngineReader, setEngineStatus } from '../claude-code/engines.js'
 import type { PluginManifest } from '../types.js'
 import { createOpenCodeClient } from './client.js'
 import { killGroup, NOT_INSTALLED, resolveOpenCode } from './cli.js'
@@ -26,6 +26,7 @@ registerEngine({
   isProcess: (pid) => { try { return /opencode/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' })) } catch { return false } },
 })
 setDefaultEngineReader(defaultEngine)
+setEngineStatus('opencode', async (ctx) => { const s = await openCodeStatus(ctx); return { ready: s.state === 'ready', ...(s.hint ? { hint: s.hint } : {}), models: s.models } })
 
 /** The model backend: a Bot's own chat turns on `opencode:` models, through the owner's OpenCode sign-in. Off until switched on in Settings > Models. */
 let client: ReturnType<typeof createOpenCodeClient> | undefined
