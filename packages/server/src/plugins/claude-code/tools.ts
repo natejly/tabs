@@ -61,7 +61,7 @@ type Preview = { mode?: string; base?: string; why?: string; forge?: CodeForge }
 /** What approving the start card authorises, in plain words (empty when the repo is not known yet). */
 const shipSentence = (i: Record<string, unknown>): string => {
   const p = i.shipPreview as Preview | undefined
-  if (i.scratch === true) return ' It works in a fresh scratch folder with no project and pushes nothing; the owner can turn the folder into a project later.'
+  if (i.scratch === true) return ' It works in a fresh scratch folder with no project and no remote. Boathouse\'s buttons never push from it, and the agent\'s own push would ask the owner; the owner can turn the folder into a project later.'
   return !p ? '' : p.mode === 'pr' ? ` It may push its own task branch (${String(i.branch)}) and open ${p.forge && p.forge !== 'github' ? `a ${forgeOf(p.forge).noun} on ${forgeOf(p.forge).label} (${forgeOf(p.forge).cli})` : 'a pull request'} into ${p.base}. Nothing else is pushed.` : ` It works on its own task branch (${String(i.branch)}) and pushes nothing: ${p.why}.`
 }
 /** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
@@ -247,7 +247,7 @@ export const codeTools: ToolDef[] = [
       if (scratchAsked(c.ctx, i)) {
         const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: SCRATCH_REPO, scratch: true, prompt, title: brief.title, model: brief.model, effort: brief.effort, engine, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
         if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-        return `Started session ${s.id} (${s.state}) in ${s.cwd}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Nothing is pushed; only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
+        return `Started session ${s.id} (${s.state}) in ${s.cwd}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Boathouse's buttons never push from it (an agent's own push asks the owner); only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
       }
       const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
       if ('ask' in r) return `Not started: ${r.ask}`
