@@ -36,6 +36,8 @@ const SHAPES: Pat[][] = [
   ['diff', '--name-status', '--no-renames', '-z', ref],
   ['diff', '--numstat', '-z', '-M', ref], ['diff', '--name-status', '-z', '-M', ref], // the result's per-file status: A, M, D, R (facts.ts)
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
+  ['diff', '--no-ext-diff', '--no-textconv', ref, '--', pathArg], // one file's patch with no configured diff driver or textconv program (the review guide)
+  ['diff', '--no-ext-diff', '--no-textconv', '-U99999', ref, '--', pathArg], // the whole file in one patch: the review guide compares package.json scripts before and after
   ['ls-files', '--others', '--exclude-standard', '-z'],
   ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
   // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
@@ -77,9 +79,9 @@ export const gitHasAttrSource = (): Promise<boolean> => (attrSource ??= env.exec
 const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object'
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
-export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024 }: { timeout?: number; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
+export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024, literal }: { timeout?: number; /** The paths named after `--` are file names, never pathspec magic or globs (a worker's file can be called `:!x` or `c*`). Off by default: the checkpoint code names directories. */ literal?: boolean; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, env: safeEnv({ ...extra, ...(snapshotArgs(args) ? { GIT_ATTR_SOURCE: NO_ATTRS } : {}) }) })).stdout)
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...(snapshotArgs(args) ? { GIT_ATTR_SOURCE: NO_ATTRS } : {}) }) })).stdout)
 }
 /** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
 export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
