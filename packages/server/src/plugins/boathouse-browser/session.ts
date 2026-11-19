@@ -269,13 +269,102 @@ export async function factsOf(s: Session, targetId: string, backend?: number): P
 }
 
 const quadCenter = (q: number[]): [number, number] => [(q[0]! + q[2]! + q[4]! + q[6]!) / 4, (q[1]! + q[3]! + q[5]! + q[7]!) / 4]
-export async function click(s: Session, targetId: string, backend: number): Promise<void> {
-  const sid = await sidOf(s, targetId)
+/** Scrolls the element into view and returns the middle of its box. */
+async function centerOf(s: Session, sid: string, backend: number): Promise<[number, number]> {
   await s.cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: backend }, sid).catch(() => undefined)
   const r = await s.cdp.send('DOM.getContentQuads', { backendNodeId: backend }, sid) as { quads?: number[][] }
   if (!r.quads?.[0]) throw new Error('That element is not visible. Scroll, then call read_page again.')
-  const [x, y] = quadCenter(r.quads[0])
+  return quadCenter(r.quads[0])
+}
+export async function click(s: Session, targetId: string, backend: number): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const [x, y] = await centerOf(s, sid, backend)
   for (const [type, extra] of [['mouseMoved', {}], ['mousePressed', { button: 'left', clickCount: 1 }], ['mouseReleased', { button: 'left', clickCount: 1 }]] as const) await s.cdp.send('Input.dispatchMouseEvent', { type, x, y, ...extra }, sid)
+}
+
+/** Moves the pointer onto the element (menus, tooltips and :hover styles react). A move is not owner input, so it needs no mark in main. */
+export async function hover(s: Session, targetId: string, backend: number): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const [x, y] = await centerOf(s, sid, backend)
+  await s.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sid)
+}
+
+/** Press on `from`, move in a few steps, release on `to`. Mouse events only: it drives sliders, sorting lists and canvases, not the browser's native drag-and-drop of draggable items. */
+export async function drag(s: Session, targetId: string, from: number, to: number): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const [x0, y0] = await centerOf(s, sid, from)
+  const [x1, y1] = await centerOf(s, sid, to)
+  const at = (type: string, x: number, y: number, buttons: number) => s.cdp.send('Input.dispatchMouseEvent', { type, x, y, buttons, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) }, sid)
+  await s.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0 }, sid)
+  await at('mousePressed', x0, y0, 1)
+  for (let i = 1; i <= 5; i++) await at('mouseMoved', x0 + ((x1 - x0) * i) / 5, y0 + ((y1 - y0) * i) / 5, 1)
+  await at('mouseReleased', x1, y1, 0)
+}
+
+/** Runs `fn` with the element as `this` and `arg`, and returns its value. */
+async function callOn<T>(s: Session, sid: string, backend: number, fn: string, arg?: unknown): Promise<T> {
+  const o = await s.cdp.send('DOM.resolveNode', { backendNodeId: backend }, sid) as { object?: { objectId?: string } }
+  if (!o.object?.objectId) throw new Error('That element is gone. Call read_page again.')
+  const r = await s.cdp.send('Runtime.callFunctionOn', { objectId: o.object.objectId, functionDeclaration: fn, arguments: [{ value: arg }], returnByValue: true }, sid) as { result?: { value?: T }; exceptionDetails?: unknown }
+  if (r.exceptionDetails) throw new Error('The page did not answer')
+  return r.result?.value as T
+}
+const PICK = `function(w){if(this.tagName!=='SELECT')return {error:'That is not a native select. Click it open, then click the option.'};
+const o=[...this.options],t=(x)=>x.textContent.trim().toLowerCase(),v=String(w).trim().toLowerCase(),hit=o.find((x)=>x.value===w)||o.find((x)=>t(x)===v)||o.find((x)=>x.value.toLowerCase()===v);
+if(!hit)return {error:'No option "'+String(w).slice(0,60)+'". Options: '+o.slice(0,20).map((x)=>JSON.stringify(x.textContent.trim().slice(0,40))).join(', ')};
+if(hit.disabled)return {error:'That option is disabled.'};
+this.value=hit.value;this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));return {label:hit.textContent.trim().slice(0,80)}}`
+/** Chooses an option of a native select by value or label and fires input and change, as picking it would. No mouse input: it also works on a tab handed to a Bot. */
+export async function selectOption(s: Session, targetId: string, backend: number, want: string): Promise<string> {
+  const r = await callOn<{ label?: string; error?: string }>(s, await sidOf(s, targetId), backend, PICK, want)
+  if (r?.error) throw new Error(r.error)
+  return r?.label ?? want
+}
+
+/** Puts a staged file into an `<input type=file>` (the caller staged it and the owner approved). */
+export async function setFile(s: Session, targetId: string, backend: number, file: string): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  if (!(await callOn<boolean>(s, sid, backend, `function(){return this.tagName==='INPUT'&&this.type==='file'}`))) throw new Error('That element is not a file input. Read the page again and pick the file field.')
+  await s.cdp.send('DOM.setFileInputFiles', { files: [file], backendNodeId: backend }, sid)
+}
+
+/** Whether an interactive element matching `query` (role or name) is on the page now. */
+export async function hasElement(s: Session, targetId: string, query: string): Promise<boolean> {
+  const sid = await sidOf(s, targetId)
+  await s.cdp.send('Accessibility.enable', {}, sid).catch(() => undefined)
+  const tree = await s.cdp.send('Accessibility.getFullAXTree', {}, sid) as { nodes?: AxNode[] }
+  return elementsOf(tree.nodes ?? [], query).length > 0
+}
+
+const PRESETS: Record<string, [number, number]> = { phone: [390, 844], tablet: [820, 1180], desktop: [1440, 900] }
+/** `fill`, a preset, or `WIDTHxHEIGHT` in CSS pixels (100 to 4000). */
+export function parseSize(text: string): 'fill' | [number, number] {
+  const t = text.trim().toLowerCase()
+  if (t === 'fill') return 'fill'
+  if (PRESETS[t]) return PRESETS[t]
+  const m = /^(\d{2,4})\s*[x×]\s*(\d{2,4})$/.exec(t)
+  if (!m || +m[1]! < 100 || +m[2]! < 100 || +m[1]! > 4000 || +m[2]! > 4000) throw new Error('Size must be fill, phone, tablet, desktop or WIDTHxHEIGHT (100 to 4000), like 800x600.')
+  return [+m[1]!, +m[2]!]
+}
+/** Emulates a viewport (CSS size only, not the user agent), or restores the tab's own with `fill`. */
+export async function resize(s: Session, targetId: string, size: 'fill' | [number, number]): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  if (size === 'fill') await s.cdp.send('Emulation.clearDeviceMetricsOverride', {}, sid)
+  else await s.cdp.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 0, mobile: false }, sid)
+}
+/** light, dark, or system (the tab follows the app again). */
+export async function setAppearance(s: Session, targetId: string, mode: string): Promise<void> {
+  if (!['light', 'dark', 'system'].includes(mode)) throw new Error('Appearance must be light, dark or system.')
+  await s.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode === 'system' ? '' : mode }] }, await sidOf(s, targetId))
+}
+/** What desktop main knows without asking the page (so it works while an alert() blocks it): loading, and the JS dialog the tab is blocked on. The hidden browser reports neither a dialog nor loading. */
+export const pageState = async (s: Session, targetId: string): Promise<{ loading: boolean; dialog?: { type: string; message: string } }> =>
+  s.l.desktop ? await s.cdp.send('Boathouse.status', { targetId }) as { loading: boolean; dialog?: { type: string; message: string } } : { loading: (await evalIn<string>(s, targetId, 'document.readyState').catch(() => 'complete')) !== 'complete' }
+/** Viewport as the page sees it, in CSS pixels. */
+export async function viewport(s: Session, targetId: string): Promise<string> {
+  const m = await s.cdp.send('Page.getLayoutMetrics', {}, await sidOf(s, targetId)) as { cssVisualViewport?: { clientWidth?: number; clientHeight?: number } }
+  const v = m.cssVisualViewport
+  return v?.clientWidth && v.clientHeight ? `${Math.round(v.clientWidth)}x${Math.round(v.clientHeight)}` : 'unknown'
 }
 
 /** Replaces the field's text unless `append`. Returns nothing about the text. */
@@ -291,19 +380,29 @@ export async function typeInto(s: Session, targetId: string, backend: number, te
 
 const VK: Record<string, number> = { enter: 13, tab: 9, escape: 27, esc: 27, backspace: 8, delete: 46, space: 32, arrowleft: 37, arrowup: 38, arrowright: 39, arrowdown: 40, home: 36, end: 35, pageup: 33, pagedown: 34 }
 const KEYNAME: Record<string, string> = { enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape', backspace: 'Backspace', delete: 'Delete', space: ' ', arrowleft: 'ArrowLeft', arrowup: 'ArrowUp', arrowright: 'ArrowRight', arrowdown: 'ArrowDown', home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown' }
-/** One key combination such as "Enter" or "ctrl+a". */
-export async function pressKey(s: Session, targetId: string, combo: string): Promise<void> {
-  const sid = await sidOf(s, targetId)
+/** What shift types on a US layout for the keys that change. */
+const SHIFTED: Record<string, string> = { '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^', '7': '&', '8': '*', '9': '(', '0': ')', '-': '_', '=': '+', '[': '{', ']': '}', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?', '`': '~', '\\': '|' }
+/** Edit chords the page does not run from a bare key event (Chromium runs them as commands). Never paste, copy or cut: paste reads the owner's system clipboard with no permission check, and copy and cut let a page-chosen text onto it. Desktop main refuses those commands too (protocol KEY_COMMANDS). */
+const EDIT: Record<string, string> = { a: 'selectAll', z: 'undo' }
+/** The CDP key event(s) for a combination such as "Enter", "shift+a" or "ctrl+a". Exported for tests. */
+export function keyEvent(combo: string): { key: string; code?: string; modifiers: number; windowsVirtualKeyCode: number; text?: string; commands?: string[] } {
   const parts = combo.trim().split('+').map((p) => p.trim()).filter(Boolean)
   const main = (parts.pop() ?? '').toLowerCase()
   if (!main) throw new Error('"keys" must name a key such as Enter or ctrl+a')
   const mods = parts.reduce((m, p) => m | ({ alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, shift: 8 }[p.toLowerCase()] ?? 0), 0)
-  const key = KEYNAME[main] ?? (main.length === 1 ? main : undefined)
-  if (!key) throw new Error(`Unknown key "${main}". Use names like Enter, Tab, Escape, ArrowDown or ctrl+a.`)
-  const vk = VK[main] ?? main.toUpperCase().charCodeAt(0)
-  const text = !(mods & 6) && (key.length === 1 || key === 'Enter') ? (key === 'Enter' ? '\r' : key) : undefined
-  await s.cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, modifiers: mods, windowsVirtualKeyCode: vk, ...(text ? { text } : {}) }, sid)
-  await s.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers: mods, windowsVirtualKeyCode: vk }, sid)
+  const named = KEYNAME[main]
+  if (!named && main.length !== 1) throw new Error(`Unknown key "${main}". Use names like Enter, Tab, Escape, ArrowDown or ctrl+a.`)
+  const key = named ?? (mods & 8 ? SHIFTED[main] ?? main.toUpperCase() : main) // shift+a is "A", shift+1 is "!"
+  const code = !named && /^[a-z]$/.test(main) ? `Key${main.toUpperCase()}` : !named && /^\d$/.test(main) ? `Digit${main}` : undefined
+  const text = !(mods & 7) && (key.length === 1 || key === 'Enter') ? (key === 'Enter' ? '\r' : key) : undefined // alt, ctrl and meta make a shortcut, not a character
+  const edit = mods & 6 && EDIT[main] ? [mods & 8 && main === 'z' ? 'redo' : EDIT[main]!] : undefined
+  return { key, ...(code ? { code } : {}), modifiers: mods, windowsVirtualKeyCode: VK[main] ?? main.toUpperCase().charCodeAt(0), ...(text ? { text } : {}), ...(edit ? { commands: edit } : {}) }
+}
+export async function pressKey(s: Session, targetId: string, combo: string): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const { text, commands, ...e } = keyEvent(combo)
+  await s.cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...e, ...(text ? { text } : {}), ...(commands ? { commands } : {}) }, sid)
+  await s.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...e }, sid)
 }
 
 export async function scroll(s: Session, targetId: string, dir: string, amount: number): Promise<void> {

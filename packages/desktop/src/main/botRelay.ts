@@ -5,13 +5,18 @@ import WebSocket from 'ws'
 import { botPartition, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
-import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie } from './botRelayShim'
+import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie, type PageLog } from './botRelayShim'
 import type { IpcHandle } from './ipc'
+import { join } from 'node:path'
+import { dataRoot } from './paths'
 import { serverToken, serverUrl } from './server'
 import { lifecycle } from './state'
 
 const OPEN_MS = 15_000
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** An address without its query or fragment: tokens ride there, and the log goes back to a model. */
+const bare = (u: unknown): string => { try { const x = new URL(String(u)); return x.origin + x.pathname } catch { return '' } }
+const LEVELS = ['verbose', 'info', 'warning', 'error']
 
 /**
  * Dials the server's owner-only relay and answers its CDP calls against Bot tabs (Electron <webview>s in the main window, each in the Bot's own
@@ -25,6 +30,15 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   const ses = (agentId: string) => session.fromPartition(botPartition(agentId))
   const win = (): BrowserWindow => { const w = deps.getWindow(); if (!w || w.isDestroyed()) throw new Error('Boathouse is not open'); return w }
 
+  // Failed loads: one listener pair per Bot session (a webRequest slot holds one), routed to the tab that made the request.
+  const failTo = new Map<number, (e: PageLog) => void>()
+  const failWatched = new WeakSet<Electron.Session>()
+  const watchFails = (s: Electron.Session) => {
+    if (failWatched.has(s)) return
+    failWatched.add(s)
+    s.webRequest.onErrorOccurred((d) => { if (d.error !== 'net::ERR_ABORTED') failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} failed: ${d.error}` }) })
+    s.webRequest.onCompleted((d) => { if (d.statusCode >= 400) failTo.get(d.webContentsId ?? -1)?.({ kind: 'fail', text: `${d.method} ${bare(d.url)} returned ${d.statusCode}` }) })
+  }
   let sendEv: ((m: RelayReply) => void) | null = null // the open relay socket's writer, for events main raises itself
   const ownerSes = () => session.fromPartition(WEB_PARTITION)
   /** Webviews of the main window in the owner's session: the only guests a grant can ever name. */
@@ -50,6 +64,21 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       const h = (_ev: Electron.Event, i: Electron.InputEvent) => { const m = i as { x?: number; y?: number; key?: string }; const z = e.getZoomFactor() || 1; cb({ type: i.type, x: m.x === undefined ? undefined : m.x / z, y: m.y === undefined ? undefined : m.y / z, key: m.key }) } // the event is in widget px (CSS px x zoom, measured at 125% and 80%), the Bot's dispatch in CSS px; `key` is on the event at runtime though the typings omit it
       e.on('input-event', h)
       return () => { try { e.removeListener('input-event', h) } catch { /* destroyed */ } }
+    },
+    uploadsDir: (agentId) => join(dataRoot(), 'boathouse-browser', 'uploads', agentId),
+    watchPage(wc, cb) {
+      const e = wc as unknown as Electron.WebContents
+      // Electron 45 passes one event carrying level, message, lineNumber and sourceId; older ones passed them as arguments.
+      const h = (ev: unknown, ...a: unknown[]) => {
+        const d = (ev && typeof (ev as { message?: unknown }).message === 'string' ? ev : { level: a[0], message: a[1], lineNumber: a[2], sourceId: a[3] }) as { level?: unknown; message?: unknown; lineNumber?: unknown; sourceId?: unknown }
+        const src = bare(d.sourceId)
+        cb({ kind: 'console', level: typeof d.level === 'number' ? LEVELS[d.level] ?? 'log' : String(d.level ?? 'log'), text: String(d.message ?? ''), ...(src ? { src: `${src}${typeof d.lineNumber === 'number' ? `:${d.lineNumber}` : ''}` } : {}) })
+      }
+      e.on('console-message', h as never)
+      watchFails(e.session)
+      const id = e.id
+      failTo.set(id, cb)
+      return () => { try { e.removeListener('console-message', h as never) } catch { /* destroyed */ } failTo.delete(id) }
     },
     ownerInput(agentId, wc) {
       sendEv?.({ ev: 'owner-input', agentId, targetId: `t${wc.id}` })

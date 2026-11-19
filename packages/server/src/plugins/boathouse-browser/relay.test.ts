@@ -70,6 +70,19 @@ test('calls carry the Bot id; a reply resolves; the method allowlist and bad ids
   d.ws.close()
 })
 
+test('the new methods cross the relay (file input, dialog, emulation, console, status); near-misses and look-alikes do not', async () => {
+  const t = await mk()
+  const d = await t.dial() as { ws: WebSocket; seen: RelayRequest[] }
+  await settle()
+  const relay = relayOf(t.ctx)
+  const ok = ['DOM.setFileInputFiles', 'Page.handleJavaScriptDialog', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia', 'Boathouse.console', 'Boathouse.status']
+  for (const m of ok) await relay.call(t.bot.id, m, {})
+  assert.deepEqual(d.seen.map((r) => r.method), ok)
+  for (const m of ['Emulation.setGeolocationOverride', 'Emulation.setUserAgentOverride', 'Emulation.setTouchEmulationEnabled', 'Page.setInterceptFileChooserDialog', 'DOM.setFileInputFile', 'Page.handleJavaScriptDialogs', 'Boathouse.eval']) await assert.rejects(relay.call(t.bot.id, m), /not available/, m)
+  assert.equal(d.seen.length, ok.length)
+  d.ws.close()
+})
+
 test('SSRF parity: a private, loopback or metadata address is refused at the relay before it is sent', async () => {
   const t = await mk()
   const d = await t.dial() as { ws: WebSocket; seen: RelayRequest[] }

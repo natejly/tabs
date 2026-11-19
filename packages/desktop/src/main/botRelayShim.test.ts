@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { botPartition } from '@boathouse/protocol'
 import { botRequestBlocked, isBlockedIp } from '../shared/netGuard'
-import { BotShim, fromCdpCookie, quadRect, toCdpCookie, type ActEvent, type BotWc, type ShimHost } from './botRelayShim'
+import { BotShim, fromCdpCookie, quadRect, toCdpCookie, type ActEvent, type BotWc, type PageLog, type ShimHost } from './botRelayShim'
 
 const sessions = new Map<string, object>()
 const sess = (id: string) => sessions.get(id) ?? sessions.set(id, { id }).get(id)!
@@ -275,4 +278,143 @@ test('owner input: a trailing report follows a rate-limited event, so the hold c
   assert.equal(t.reports.length, 2, 'the last input is reported once the window ends')
   await new Promise((r) => setTimeout(r, 550))
   assert.equal(t.reports.length, 2, 'and only once')
+})
+
+test('owner input: hover, drag, select and shifted or shortcut keys from the Bot never report as the owner', async () => {
+  const t = mkWatch(); const tab = await t.open()
+  t.setDuring((m, p) => { const e = eventOf(m, p); if (e) t.fire(e) })
+  for (let i = 0; i < 200; i++) {
+    t.tick(1)
+    const x = 10 + (i % 90), y = 20 + (i % 50)
+    await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }) // hover
+    await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }) // drag: move, press, steps, release
+    await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, buttons: 1, button: 'left', clickCount: 1 })
+    for (let k = 1; k <= 5; k++) await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 20 * k, y: y + 10 * k, buttons: 1 })
+    await tab.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 100, y: y + 50, buttons: 0, button: 'left', clickCount: 1 })
+    for (const p of [{ type: 'keyDown', key: 'A', text: 'A', modifiers: 8 }, { type: 'rawKeyDown', key: 'a', modifiers: 2, commands: ['selectAll'] }, { type: 'keyDown', key: '!', text: '!', modifiers: 8 }]) { await tab.send('Input.dispatchKeyEvent', p); await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key: p.key }) }
+    for (const m of ['Runtime.callFunctionOn', 'DOM.resolveNode']) await tab.send(m, {}) // select
+  }
+  assert.deepEqual(t.reports, [])
+})
+
+type Pw = BotWc & { sent: [string, object | undefined][]; emit(method: string, params?: Record<string, unknown>): void; loading: boolean }
+function logTab() {
+  const logs: { cb: (e: PageLog) => void; off: number } = { cb: () => {}, off: 0 }
+  const w = {
+    id: 77, session: sess(A), loading: false, sent: [] as [string, object | undefined][], isDestroyed: () => false, getURL: () => 'http://fixture.test/', getTitle: () => 'F', isLoading: () => w.loading,
+    debugger: { isAttached: () => true, attach() {}, async sendCommand(m: string, p?: object) { w.sent.push([m, p]); return {} }, on(_e: 'message', cb: (e: unknown, m: string, p?: Record<string, unknown>) => void) { w.emit = (m, p) => cb({}, m, p) } },
+    emit() {},
+  } as unknown as Pw
+  const shim = new BotShim({ sessionOf: sess, async openTab() { return w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} }, uploadsDir: (a) => path.join(UP, a), watchPage: (_w, cb) => { logs.cb = cb; return () => { logs.off++ } } })
+  return { shim, w, logs }
+}
+const UP = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-uploads-'))
+const mkTab = async (t: ReturnType<typeof logTab>) => {
+  const { targetId } = await t.shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+  const { sessionId } = await t.shim.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
+  return { targetId, sessionId, send: (method: string, params: Record<string, unknown> = {}) => t.shim.handle({ agentId: A, method, sessionId, params }) }
+}
+
+test('console: bounded to 200 entries of at most 400 characters, drained by Boathouse.console, per tab and per Bot, dropped with the tab', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  t.logs.cb({ kind: 'console', level: 'error', text: 'boom', src: 'http://fixture.test/app.js:3' })
+  t.logs.cb({ kind: 'fail', text: 'GET http://fixture.test/api failed: net::ERR_CONNECTION_REFUSED' })
+  t.logs.cb({ kind: 'console', level: 'log', text: 'x'.repeat(5000) })
+  const first = await t.shim.handle({ agentId: A, method: 'Boathouse.console', params: { targetId: tab.targetId } }) as { entries: string[]; dropped: number }
+  assert.deepEqual(first.entries.slice(0, 2), ['[error] boom (http://fixture.test/app.js:3)', '[network] GET http://fixture.test/api failed: net::ERR_CONNECTION_REFUSED'])
+  assert.ok(first.entries[2]!.length <= 400 + 'x[log] '.length)
+  assert.equal(first.dropped, 0)
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.console', params: { targetId: tab.targetId } }), { entries: [], dropped: 0 }, 'drained')
+  for (let i = 0; i < 250; i++) t.logs.cb({ kind: 'console', level: 'log', text: `m${i}` })
+  const many = await t.shim.handle({ agentId: A, method: 'Boathouse.console', params: { targetId: tab.targetId } }) as { entries: string[]; dropped: number }
+  assert.equal(many.entries.length, 200); assert.equal(many.dropped, 50); assert.equal(many.entries.at(-1), '[log] m249')
+  await assert.rejects(t.shim.handle({ agentId: 'agentB', method: 'Boathouse.console', params: { targetId: tab.targetId } }), /No such tab/)
+  await t.shim.handle({ agentId: A, method: 'Target.closeTarget', params: { targetId: tab.targetId } })
+  assert.equal(t.logs.off, 1, 'the watch ended with the tab')
+  await assert.rejects(t.shim.handle({ agentId: A, method: 'Boathouse.console', params: { targetId: tab.targetId } }), /No such tab/)
+})
+
+test('status and dialog: a pending JS dialog shows in Boathouse.status without asking the page; dialog answers only the open one, never accepts a leave-page prompt, and sends nothing else', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  assert.ok(t.w.sent.some(([m]) => m === 'Page.enable'), 'dialog events are on')
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.status', params: { targetId: tab.targetId } }), { loading: false })
+  await assert.rejects(tab.send('Page.handleJavaScriptDialog', { accept: true }), /No dialog is open/)
+  t.w.loading = true
+  t.w.emit('Page.javascriptDialogOpening', { type: 'prompt', message: 'Name?\n  now', defaultPrompt: 'x', url: 'http://secret/?token=1' })
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Boathouse.status', params: { targetId: tab.targetId } }), { loading: true, dialog: { type: 'prompt', message: 'Name? now', defaultPrompt: 'x' } })
+  const n = t.w.sent.length
+  await tab.send('Page.handleJavaScriptDialog', { accept: true, promptText: 'Ada', extra: 'dropped', url: 'file:///etc/passwd' })
+  assert.deepEqual(t.w.sent.at(-1), ['Page.handleJavaScriptDialog', { accept: true, promptText: 'Ada' }])
+  assert.equal(t.w.sent.length, n + 1)
+  t.w.emit('Page.javascriptDialogClosed')
+  assert.equal(((await t.shim.handle({ agentId: A, method: 'Boathouse.status', params: { targetId: tab.targetId } })) as { dialog?: unknown }).dialog, undefined)
+  // a leave-page prompt is the owner's to accept
+  t.w.emit('Page.javascriptDialogOpening', { type: 'beforeunload', message: '' })
+  const m = t.w.sent.length
+  await assert.rejects(tab.send('Page.handleJavaScriptDialog', { accept: true }), /owner's to answer/)
+  assert.equal(t.w.sent.length, m, 'nothing reached the page')
+  await tab.send('Page.handleJavaScriptDialog', { accept: false })
+  assert.deepEqual(t.w.sent.at(-1), ['Page.handleJavaScriptDialog', { accept: false }])
+})
+
+test('the new CDP methods run on a Bot tab', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const f = path.join(UP, A, 'r1', 'a.txt'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x')
+  for (const [m, p] of [['DOM.setFileInputFiles', { files: [f], backendNodeId: 1 }], ['Emulation.setDeviceMetricsOverride', {}], ['Emulation.clearDeviceMetricsOverride', {}], ['Emulation.setEmulatedMedia', {}]] as const) await tab.send(m, p)
+  assert.deepEqual(t.w.sent.slice(-4).map(([m]) => m), ['DOM.setFileInputFiles', 'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setEmulatedMedia'])
+})
+
+test('DOM.setFileInputFiles takes only files the browser staged for this Bot: no other path, no .., no link, no other Bot\'s copy', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const mine = path.join(UP, A, 'r2', 'ok.txt'), theirs = path.join(UP, 'agentB', 'r2', 'no.txt')
+  for (const f of [mine, theirs]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x') }
+  fs.symlinkSync('/etc/hosts', path.join(UP, A, 'r2', 'link.txt'))
+  const n = t.w.sent.length
+  const bad: unknown[] = [['/etc/hosts'], [path.join(UP, A, '..', '..', '..', '..', '..', 'etc', 'hosts')], [path.join(UP, A, 'r2', '..', '..', 'agentB', 'r2', 'no.txt')], [theirs], [path.join(UP, A, 'r2', 'link.txt')], [path.join(UP, A, 'r2')], ['a.txt'], [mine, '/etc/hosts'], [path.join(UP, A, 'r2', 'missing.txt')], [], 'x', undefined, [7]]
+  for (const files of bad) await assert.rejects(tab.send('DOM.setFileInputFiles', { files, backendNodeId: 1 }), /not one the browser staged/, JSON.stringify(files))
+  assert.equal(t.w.sent.length, n, 'nothing reached the page')
+  await tab.send('DOM.setFileInputFiles', { files: [mine], backendNodeId: 1 })
+  assert.deepEqual(t.w.sent.at(-1), ['DOM.setFileInputFiles', { files: [fs.realpathSync(mine)], backendNodeId: 1 }])
+  // a host that does not say where uploads live takes none
+  const bare = new BotShim({ sessionOf: sess, async openTab() { return t.w }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} } })
+  const { targetId } = await bare.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+  const { sessionId } = await bare.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
+  await assert.rejects(bare.handle({ agentId: A, method: 'DOM.setFileInputFiles', sessionId, params: { files: [mine] } }), /not one the browser staged/)
+})
+
+test('a key event never carries a clipboard command, on any tab; selectAll, undo and redo pass', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const n = t.w.sent.length
+  for (const commands of [['paste'], ['copy'], ['cut'], ['selectAll', 'paste'], ['pasteAndMatchStyle'], 'paste', [1], [['paste']]]) await assert.rejects(tab.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'v', modifiers: 4, commands }), /never pastes, copies or cuts/, JSON.stringify(commands))
+  assert.equal(t.w.sent.length, n)
+  for (const commands of [['selectAll'], ['undo'], ['redo'], undefined]) await tab.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', modifiers: 4, ...(commands ? { commands } : {}) })
+  assert.equal(t.w.sent.length, n + 4)
+})
+
+test('resize and appearance are undone when the owner takes the tab and when the run ends; only for tabs the Bot changed, only by its own Bot', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  const clears = () => t.w.sent.filter(([m]) => m === 'Emulation.clearDeviceMetricsOverride').length
+  await t.shim.handle({ agentId: A, method: 'Boathouse.resetView', params: { targetId: tab.targetId } })
+  assert.equal(clears(), 0, 'nothing was changed, nothing is sent')
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 0, mobile: false })
+  await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
+  await assert.rejects(t.shim.handle({ agentId: 'agentB', method: 'Boathouse.resetView', params: { targetId: tab.targetId } }), /No such tab/)
+  await t.shim.handle({ agentId: A, method: 'Boathouse.resetView', params: { targetId: tab.targetId } })
+  assert.equal(clears(), 1)
+  assert.deepEqual(t.w.sent.at(-1), ['Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] }])
+  await t.shim.handle({ agentId: A, method: 'Boathouse.resetView', params: { targetId: tab.targetId } })
+  assert.equal(clears(), 1, 'once')
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 500, height: 400, deviceScaleFactor: 0, mobile: false })
+  await t.shim.handle({ agentId: A, method: 'Boathouse.releaseAll' }) // the run ended
+  assert.equal(clears(), 2)
+})
+
+test('releaseAll revokes the grants at once even when a tab never answers the view reset', async () => {
+  const t = logTab(); const tab = await mkTab(t)
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 0, mobile: false })
+  ;(t.w as any).debugger.sendCommand = () => new Promise(() => {}) // a hung renderer
+  let revoked = false
+  ;(t.shim as any).revokeAgent = () => { revoked = true; return 2 }
+  const r = await Promise.race([t.shim.handle({ agentId: A, method: 'Boathouse.releaseAll' }), new Promise((res) => setTimeout(() => res('hung'), 1000))])
+  assert.deepEqual(r, { released: 2 }); assert.equal(revoked, true)
 })

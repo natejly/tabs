@@ -13,6 +13,7 @@ import { disposePeek, peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
 import { askPermission, PermissionBody } from './permission.js'
 import { tabContext } from './tabcontext.js'
+import { pruneUploads, sweepUploads } from './upload.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
@@ -41,8 +42,10 @@ const boathouseBrowser: PluginManifest = {
   // One short line per turn: the Bot's own tabs and the owner's open tabs (titles and hosts only).
   context: (ctx, agent) => tabContext(ctx, agent.id),
   // A turn ending ends every tab the owner handed over for it; a tab taken back, closed or moved off the site is forgotten by the session.
-  turnDone: (ctx, e) => { if (relayOf(ctx).connected()) void relayOf(ctx).call(e.agentId, 'Boathouse.releaseAll').catch(() => {}) },
+  // It also puts the Bot's tabs back to the owner's own size and colour scheme (main), and drops its upload copies older than an hour (a fresh one may still wait for a form submit).
+  turnDone: (ctx, e) => { pruneUploads(ctx.cfg.dataRoot, e.agentId); if (relayOf(ctx).connected()) void relayOf(ctx).call(e.agentId, 'Boathouse.releaseAll').catch(() => {}) },
   start(ctx) {
+    sweepUploads(ctx.cfg.dataRoot) // copies staged before a restart
     relayOf(ctx).onOwnerInput = (agentId, targetId) => {
       ownerInput(ctx, agentId, targetId)
       const s = B.browsersOf(ctx).sessions.get(agentId)
@@ -61,10 +64,11 @@ const boathouseBrowser: PluginManifest = {
   halt: (ctx) => { clearGrants(); return B.browsersOf(ctx).closeAll() },
   // Stop on a Bot ends its run, not the pages: in the app they are tabs the owner sees and may take over (Stop leaves the tab yours). A headless Chromium has nothing to show, so it still closes.
   haltAgent: (ctx, id) => {
+    sweepUploads(ctx.cfg.dataRoot, id)
     if (relayOf(ctx).connected()) void relayOf(ctx).call(id, 'Boathouse.releaseAll').catch(() => {}) // Stop also ends any tab the owner handed over
     return B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0
   },
-  onAgentDelete: (ctx, id) => { releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
+  onAgentDelete: (ctx, id) => { sweepUploads(ctx.cfg.dataRoot, id); releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
   inbox: {
     async act(ctx, item, action) {
       const id = item.agentId
@@ -87,7 +91,12 @@ const boathouseBrowser: PluginManifest = {
       const { on, note, tab } = z.object({ on: z.boolean(), note: z.string().max(500).optional(), tab: z.string().max(64).optional() }).parse(await c.req.json())
       const s = live(id)
       const at = tab ?? s.current // the tab the owner means; a hold with none known is Bot-wide
-      if (on) { take(ctx, id, at); await B.bringToFront(s, (await B.tabOf(s, at)).targetId) } else handBack(ctx, id, note, at)
+      if (on) {
+        take(ctx, id, at)
+        const tab = (await B.tabOf(s, at)).targetId
+        if (s.l.desktop) void relayOf(ctx).call(id, 'Boathouse.resetView', { targetId: tab }).catch(() => undefined) // the owner takes it at its own size and colours, not the Bot's resize
+        await B.bringToFront(s, tab)
+      } else handBack(ctx, id, note, at)
       ctx.audit.log('browser_control', id, { agentId: id, on })
       pokeAll(ctx)
       return c.json({ held: holds(ctx, id, at) })
