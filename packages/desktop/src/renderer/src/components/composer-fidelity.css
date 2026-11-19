@@ -28,7 +28,7 @@
 .composer-meta.composer-meta .composer-chip svg { color: var(--text-3); }
 .composer-meta.composer-meta .composer-chip:hover:not(:disabled), .composer-meta.composer-meta .composer-chip.on { background: var(--surface-hover); color: var(--text); }
 .composer-meta.composer-meta .composer-chip:hover:not(:disabled) svg, .composer-meta.composer-meta .composer-chip.on svg { color: var(--text-2); }
-.composer-meta.composer-meta .composer-chip:focus-visible { outline: 1px solid var(--text-3); outline-offset: -1px; } /* subtle, not the 2px indigo ring */
+.composer-meta.composer-meta .composer-chip:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ui-focus, var(--info)) 45%, transparent); } /* T3's inset ring: inside the chip, soft, not a border and not the 2px outside ring */
 @media (prefers-reduced-motion: no-preference) { .composer-meta.composer-meta .composer-chip { transition: background-color .12s, color .12s, transform .08s; } .composer-meta.composer-meta .composer-chip:active:not(:disabled):not([aria-haspopup='dialog'][aria-expanded='true']) { transform: scale(.97); } }
 .composer-meta .mp { flex: 0 1 auto; min-width: 0; }
 .composer-meta .mp-name { min-width: 0; }
