@@ -213,7 +213,7 @@ export interface Seed { engine: CodeEngineId; model?: string; /** An account id 
 
 const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
 const need = (ctx: Ctx, id: string): Rec => { const s = liveRec(ctx, id) ?? sessions(ctx).get(id); if (!s) throw new HttpError(404, 'No such session'); return s }
-const liveCount = (ctx: Ctx): number => sessions(ctx).list().filter((s) => s.live).length
+const liveCount = (ctx: Ctx): number => sessions(ctx).list().filter((s) => s.live && (s.state === 'running' || s.state === 'waiting')).length
 const link = (s: Rec, engine?: CodeEngineId): NonNullable<CodeSession['continuedOn']> => ({ sessionId: s.id, engine: engine ?? s.engine ?? 'claude-code', title: s.title.slice(0, 120), at: clock.now() })
 
 /** Why this engine cannot take the session, or undefined. Checked before anything is stopped or created. */
@@ -267,7 +267,7 @@ export async function continueOn(ctx: Ctx, srcId: string, to: Seed, by: By): Pro
     if (mem.level() < LOW_MEMORY_PCT) throw new HttpError(409, `Only ${Math.round(mem.level())}% of memory is free, so the new session might not start. Nothing was stopped; free some memory and try again.`) // checked before the old session ends
     const profile = profileFor(ctx, src, to) // a removed account is refused here, before anything stops
     const cap = config(ctx).maxSessions ?? MAX_SESSIONS
-    if (liveCount(ctx) - (src.live ? 1 : 0) >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions. Stop or wait for one to finish.`)
+    if (liveCount(ctx) - (src.live && (src.state === 'running' || src.state === 'waiting') ? 1 : 0) >= cap) throw new HttpError(429, `${cap} sessions are already running. Stop one or wait for it to finish.`)
     const other = sessions(ctx).list().find((o) => o.id !== src.id && !o.discardedAt && real(o.cwd) === key && (o.live || o.state === 'queued'))
     if (other) throw new HttpError(409, `Another session ("${other.title}", ${other.id}) is running in this worktree; only one runs per worktree. Stop it first.`)
     release = reserve(src.cwd)

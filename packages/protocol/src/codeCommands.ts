@@ -21,7 +21,13 @@ export const PR_PROMPT = 'Push this branch and open a pull request into its base
 const withArg = (base: string, arg: string): string => (arg.trim() ? `${base}\n\n${arg.trim()}` : base)
 export const reviewPrompt = (arg = ''): string => withArg(REVIEW_PROMPT.replace(/\.$/, '') + (arg.trim() ? `, focusing on: ${arg.trim()}.` : '.'), '')
 /** `/commit` and `/pr`: the instruction, plus anything the owner added after the command. */
-export const promptFor = (c: CodeCommand, arg = ''): string => withArg(c.prompt ?? '', arg)
+export const promptFor = (c: CodeCommand, arg = ''): string => {
+  const a = arg.trim()
+  // `/commit fix typo` means that message, `/pr Add login` that title: said exactly, not appended as an extra instruction.
+  if (a && c.prompt === COMMIT_PROMPT) return `Commit the changes made in this session with exactly this commit message: "${a}". Stage only the files that belong to this work. Do not push.`
+  if (a && c.prompt === PR_PROMPT) return `Push this branch and open a pull request into its base branch with exactly this title: "${a}", and a clear description. Tell me the link when it is open.`
+  return withArg(c.prompt ?? '', arg)
+}
 export const planPrompt = (arg = ''): string => withArg(PLAN_PROMPT, arg)
 
 /** The "/" menu: Boathouse's own commands that mean something here, then the engine's native ones, then its skills and command files (a name already taken above is not listed twice). */

@@ -3,7 +3,11 @@ import { test } from 'node:test'
 import type { CodeShip } from '@boathouse/protocol'
 import { classify } from './policy.js'
 import { dangerous } from './perms.js'
-import { contractFor, shipAllowed } from './ship.js'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { contractFor, NO_FORGE_WHY, resolveShip, shipAllowed } from './ship.js'
 
 const ship: CodeShip = { mode: 'pr', base: 'origin/main', authorised: true }
 const rec = (o: Partial<{ cwd: string; branch: string; ship: CodeShip | undefined }> = {}) => ({ cwd: '/r/.claude/worktrees/fix-ab12', branch: 'fix-ab12', ship, ...o })
@@ -111,4 +115,16 @@ test('chained pre-approval: the kept shapes still pass, only when the normal rul
   assert.equal(cardless(`${PUSH} && ${PR}`, t), false)
   assert.equal(cardless(`/bin/zsh -lc '${PUSH}; ${PR.replace(/'/g, '"')}'`, t), false)
   assert.equal(cardless(PUSH, t), true, 'a single authorised command is unchanged')
+})
+
+test('I: a local-folder origin is "no forge": push only, plain words, never the gh sign-in advice; a forge override keeps the old path', async () => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-ship-')))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: d })
+    execFileSync('git', ['remote', 'add', 'origin', '/some/bare/repo.git'], { cwd: d })
+    const r = await resolveShip({ freshBranch: true, hasOrigin: true, base: 'origin/main', cwd: d })
+    assert.deepEqual({ mode: r.mode, why: r.why, noForge: r.noForge }, { mode: 'branch', why: NO_FORGE_WHY, noForge: true })
+    assert.doesNotMatch(r.why ?? '', /gh auth/)
+    assert.notEqual((await resolveShip({ freshBranch: true, hasOrigin: true, base: 'origin/main', cwd: d, forge: 'github' })).noForge, true)
+  } finally { fs.rmSync(d, { recursive: true, force: true }) }
 })

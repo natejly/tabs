@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { engineShipsItself, COMMIT_PROMPT, PR_PROMPT, promptFor, codeCommands, defaultCodeMode, filterCommands, modeNeedsConfirm, planPrompt, resolveCommand, reviewPrompt, slashQuery, startModeFor, stepOfMode, type EngineCommand } from './index.js'
+import { carriedMode, engineShipsItself, COMMIT_PROMPT, PR_PROMPT, promptFor, codeCommands, defaultCodeMode, filterCommands, modeNeedsConfirm, planPrompt, resolveCommand, reviewPrompt, slashQuery, startModeFor, stepOfMode, type EngineCommand } from './index.js'
 
 test('Skip runs at the Act level; the three steps map to themselves', () => {
   assert.deepEqual((['ask', 'review', 'act', 'skip'] as const).map(stepOfMode), ['ask', 'review', 'act', 'act'])
@@ -48,7 +48,8 @@ test('/commit and /pr: Boathouse does the git where the worker cannot (Codex), t
   assert.equal(act('codex', 'commit').action, 'gitCommit'); assert.equal(act('codex', 'pr').action, 'gitPr')
   assert.match(act('codex', 'commit').desc, /Boathouse does the git/); assert.match(act('claude-code', 'commit').desc, /Ask the agent/)
   assert.equal(engineShipsItself('codex'), false); assert.equal(engineShipsItself('claude-code'), true)
-  assert.equal(promptFor(act('claude-code', 'commit'), 'fix typo'), `${COMMIT_PROMPT}\n\nfix typo`)
+  assert.equal(promptFor(act('claude-code', 'commit'), 'fix typo'), 'Commit the changes made in this session with exactly this commit message: "fix typo". Stage only the files that belong to this work. Do not push.')
+  assert.match(promptFor(act('claude-code', 'pr'), 'Add login'), /exactly this title: "Add login"/)
   assert.equal(resolveCommand('/commit fix typo', codeCommands('codex', 'session'))?.arg, 'fix typo')
 })
 
@@ -81,7 +82,7 @@ test('the buttons are gone, so every one is a command: /stop /diff /files act, /
   const act = (n: string) => resolveCommand(`/${n}`, l)?.cmd.action
   assert.deepEqual(['stop', 'diff', 'files', 'help', 'clear', 'model', 'mode', 'plan', 'review', 'goal', 'compact'].map(act), ['stop', 'diff', 'files', 'help', 'clear', 'model', 'mode', 'plan', 'review', 'goal', 'send'])
   const commit = resolveCommand('/commit only the parser', l)!
-  assert.equal(commit.cmd.action, 'prompt'); assert.equal(promptFor(commit.cmd, commit.arg), `${COMMIT_PROMPT}\n\nonly the parser`)
+  assert.equal(commit.cmd.action, 'prompt'); assert.match(promptFor(commit.cmd, commit.arg), /exactly this commit message: "only the parser"/)
   assert.equal(promptFor(resolveCommand('/pr', l)!.cmd), PR_PROMPT); assert.match(PR_PROMPT, /pull request/)
   assert.ok(l.every((c) => c.desc.trim()), 'one-line description each')
   const start = codeCommands('claude-code', 'start', found).map((c) => c.name)
@@ -98,4 +99,8 @@ test('command list: /project and /discard only in a scratch session', () => {
   assert.ok(codeCommands('codex', 'session', [], { scratch: true }).some((c) => c.name === 'discard'))
   assert.equal(resolveCommand('/project my-app', codeCommands('claude-code', 'session', [], { scratch: true }))?.arg, 'my-app')
   assert.equal(resolveCommand('/project my-app', codeCommands('claude-code', 'session')), undefined)
+})
+
+test('H: a new session never inherits Skip permissions', () => {
+  assert.equal(carriedMode('skip'), 'act'); assert.equal(carriedMode('ask'), 'ask'); assert.equal(carriedMode(undefined), undefined)
 })
