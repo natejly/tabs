@@ -13,7 +13,7 @@ import { addrParts, allowChip, typedUrl } from '../../lib/browserTab'
 import { foldSteps, isHeldTab, wantsFromStep } from '../../lib/browserTabs'
 import { useBrowserFeed } from '../../lib/browserFeed'
 import { useOwnerDriving } from '../../lib/ownerDriving'
-import { botWebCtl, claimBotWebSlot, setBotWebHeld, useBotWeb } from '../../lib/botWeb'
+import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebPicking, useBotWeb } from '../../lib/botWeb'
 import { LayerPortal } from '../../components/BotWebHost'
 import { AddressBar } from '../../components/AddressBar'
 import { openAppNext } from '../../lib/tour'
@@ -140,7 +140,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const stage = useRef<HTMLDivElement>(null)
   // In the desktop app the Bot's page is a real webview (BotWebHost) in its own session, drawn over a slot: this page's stage is that slot, so the owner sees the live page here
   // (no screencast: the webview is the page). View-only (inert) until Take over.
-  const { entries, pages } = useBotWeb()
+  const { entries, pages, picking } = useBotWeb()
   const mine = entries.filter((e) => e.agentId === agentId)
   // The page follows the tab the Bot last acted on, except while you are using the page shown: a Bot read or tab switch elsewhere must not park it mid-typing.
   const shownWc = useRef<number | undefined>(undefined)
@@ -234,6 +234,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const u = typedUrl(addr ?? ''); if (!u) { toast('That is not a web address'); return } send({ t: 'nav', op: 'go', url: u }); setAddr(null) } else if (e.key === 'Escape') { setAddr(null); e.currentTarget.blur() } }} />
         {onTakeBack && <Tip label="Open this page in your own browser again, with your logins"><button type="button" className="bt-btn quiet" onClick={() => onTakeBack(url)}>Back to my browser</button></Tip>}
         {/* One prompt per waiting page: while the draft bar (Edit / Send) is showing it is the prompt, and Take over and Stop move into the ⓘ popover. */}
+        {state?.desktop && pageKey && <Button variant={picking[pageKey] ? 'secondary' : 'ghost'} icon="pick" aria-label="Point at an element" aria-pressed={!!picking[pageKey]} tip={picking[pageKey] ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || entry?.wc === undefined} onClick={() => setBotWebPicking(pageKey, !picking[pageKey])} />}
         {!drafting && <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label="Control">
           {held ? <>
             <span className="bt-ctl-t">You have control</span>

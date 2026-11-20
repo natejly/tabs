@@ -20,3 +20,6 @@
 .bw-layer:has(> .bw-pop) { z-index: 6; } /* an open menu rides above the Stage dividers (z 5): the layer is one stacking context, so the menu cannot outrank them from inside it */
 .bw-pop { position: absolute; z-index: 3; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .bw-ring { animation: none; } }
+
+/* "Point at" over a Bot page or Preview: in the layer above the webview, opted back in to the pointer (the layer itself is click-through). */
+.bw-pick { position: absolute; z-index: 2; pointer-events: auto; overflow: hidden; }
