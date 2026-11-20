@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_PROMPT, PR_PROMPT, promptFor, codeCommands, defaultCodeMode, filterCommands, modeNeedsConfirm, planPrompt, resolveCommand, reviewPrompt, slashQuery, startModeFor, stepOfMode, type EngineCommand } from './index.js'
+import { engineShipsItself, COMMIT_PROMPT, PR_PROMPT, promptFor, codeCommands, defaultCodeMode, filterCommands, modeNeedsConfirm, planPrompt, resolveCommand, reviewPrompt, slashQuery, startModeFor, stepOfMode, type EngineCommand } from './index.js'
 
 test('Skip runs at the Act level; the three steps map to themselves', () => {
   assert.deepEqual((['ask', 'review', 'act', 'skip'] as const).map(stepOfMode), ['ask', 'review', 'act', 'act'])
@@ -40,6 +40,16 @@ test('command list: built-ins by place, engine skills only for Claude Code, a ta
   assert.deepEqual(sess, ['goal', 'compact', 'clear', 'stop', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help', 'ship-it', 'deploy'])
   assert.deepEqual(codeCommands('claude-code', 'start', found).map((c) => c.name), ['model', 'mode', 'plan', 'review', 'help', 'ship-it', 'deploy'])
   assert.deepEqual(codeCommands('codex', 'session', found).map((c) => c.name), ['goal', 'clear', 'stop', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help']) // no /compact, no Claude skills
+})
+
+test('/commit and /pr: Boathouse does the git where the worker cannot (Codex), the agent is asked elsewhere; the argument rides along', () => {
+  const act = (e: Parameters<typeof codeCommands>[0], n: string) => codeCommands(e, 'session').find((c) => c.name === n)!
+  for (const e of ['claude-code', 'opencode', 'cursor', 'acp', undefined] as const) { assert.equal(act(e, 'commit').action, 'prompt', String(e)); assert.equal(act(e, 'pr').action, 'prompt', String(e)) }
+  assert.equal(act('codex', 'commit').action, 'gitCommit'); assert.equal(act('codex', 'pr').action, 'gitPr')
+  assert.match(act('codex', 'commit').desc, /Boathouse does the git/); assert.match(act('claude-code', 'commit').desc, /Ask the agent/)
+  assert.equal(engineShipsItself('codex'), false); assert.equal(engineShipsItself('claude-code'), true)
+  assert.equal(promptFor(act('claude-code', 'commit'), 'fix typo'), `${COMMIT_PROMPT}\n\nfix typo`)
+  assert.equal(resolveCommand('/commit fix typo', codeCommands('codex', 'session'))?.arg, 'fix typo')
 })
 
 test('filter: prefix first, then contains; /permissions finds mode', () => {
