@@ -1,0 +1,136 @@
+import { EventEmitter } from 'node:events'
+import { z } from 'zod'
+import { kvGet, kvSet } from '../../db.js'
+import { log } from '../../log.js';
+import { redactSecrets } from '../../redact.js'
+import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
+import { codeEventText, termAppend, termIsPty } from './term.js'
+import type { SettingsSchema } from '@boathouse/protocol'
+import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+
+/** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */
+export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; pendingNotes?: string[]; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean; /** When the current turn began (watchdog cap). */ turnAt?: number; /** The pty's pid, so a restart can reap an orphan. */ pid?: number }
+/** Every session event, for claude_code_wait: (sessionId, event). */
+export const codeBus = new EventEmitter().setMaxListeners(0)
+export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')
+export const merges = (ctx: Ctx) => ctx.store<CodeMergeJob>('claude_code_merges')
+const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_code_config')
+/** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
+export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
+/** lastText is kept to 16 KB for the Bot (claude_code_status); the UI keeps its 2 KB. */
+export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}) })
+
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
+/** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
+export const MAX_SESSIONS = 3
+/** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
+export const SCALAR = {
+  maxBudgetUsd: z.number().positive().max(1000),
+  idleCloseMin: z.number().int().min(1).max(1440), stallMin: z.number().int().min(1).max(1440).optional(), turnCapMin: z.number().int().min(1).max(1440).optional(), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
+  maxSessions: z.number().int().min(1).max(20).optional(),
+}
+type Key = keyof typeof SCALAR
+const TEXT: Key[] = ['model', 'cliPath', 'defaultAgentId']
+const OPT_NUM = { stallMin: DEFAULT_CONFIG.stallMin!, turnCapMin: DEFAULT_CONFIG.turnCapMin!, maxSessions: MAX_SESSIONS } as Partial<Record<Key, number>>
+/** Non-safety scalars only. repos, permissions (approval modes) and interactive (turns off approval gating) stay in the claude_code_config collection. Desktop keeps its bespoke ReposSettings page, so no generic form renders this. */
+export const CODE_SETTINGS: SettingsSchema = { fields: [
+  // The route accepts any positive budget (e.g. 0.5), so the min is the smallest positive number.
+  { key: 'maxBudgetUsd', kind: 'number', label: 'Budget per session (USD)', min: Number.MIN_VALUE, max: 1000, default: DEFAULT_CONFIG.maxBudgetUsd },
+  { key: 'idleCloseMin', kind: 'number', label: 'Close idle sessions after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.idleCloseMin },
+  { key: 'stallMin', kind: 'number', label: 'Stop a silent session after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.stallMin! },
+  { key: 'turnCapMin', kind: 'number', label: 'Max minutes per turn', min: 1, max: 1440, default: DEFAULT_CONFIG.turnCapMin! },
+  { key: 'maxSessions', kind: 'number', label: 'Max concurrent sessions', min: 1, max: 20, default: MAX_SESSIONS },
+  { key: 'auth', kind: 'select', label: 'Sign in with', options: [{ value: 'cli', label: 'Your Claude login (subscription)' }, { value: 'apiKey', label: 'Anthropic API key (optional)' }], default: 'cli' },
+  { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
+  { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
+  { key: 'defaultAgentId', kind: 'text', label: 'Default Bot', desc: 'Empty means none.', default: '' },
+] }
+
+const SYNCED = 'claude_code.config_synced'
+/** Stored plugins values that pass the route's checks; '' (text "unset") and anything invalid is dropped. */
+const valid = (raw: unknown): Record<string, unknown> => {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+    const p = k in SCALAR ? SCALAR[k as Key].safeParse(v) : undefined
+    if (p?.success && p.data !== undefined && p.data !== '') out[k] = p.data
+  }
+  return out
+}
+export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
+  const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
+  return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
+}
+/** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
+const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
+  const have = ctx.settings.get().plugins?.['claude-code'] ?? {}
+  const m: Record<string, unknown> = {}
+  for (const k of Object.keys(SCALAR) as Key[]) {
+    const v = c[k] ?? (TEXT.includes(k) ? '' : k in have ? OPT_NUM[k] : undefined)
+    if (v !== undefined && (v === '' || valid({ [k]: v })[k] !== undefined)) m[k] = v
+  }
+  return m
+}
+export const saveConfig = (ctx: Ctx, c: CodeConfig): void => {
+  configs(ctx).put({ ...c, id: 'main' }) // the collection stays authoritative for rollback builds
+  ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } })
+  kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
+}
+/** Boot: the collection differs from the last copy (first run, or an older build wrote it after a rollback) -> copy its valid keys into settings.plugins['claude-code']. Idempotent; never deletes the collection record. */
+export function syncCodeConfig(ctx: Ctx): void {
+  const rec = configs(ctx).get('main')
+  if (!rec) return
+  const raw = JSON.stringify(rec)
+  if (raw === kvGet(ctx.db, SYNCED)) return
+  const m = mirror(ctx, rec)
+  if (Object.keys(m).length) ctx.settings.put({ plugins: { 'claude-code': m } })
+  kvSet(ctx.db, SYNCED, raw)
+}
+export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => config(ctx).repos.find((r) => r.id === idOrLabel || r.label === idOrLabel)
+
+/** Test seam: the clock. */
+export const env = { now: () => Date.now() }
+
+export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
+  sessionId: s.id, title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
+  ...(s.step ? { step: s.step } : {}),
+  files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
+  ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), ...(s.merge ? { merge: s.merge } : {}),
+})
+export const fallback = (s: Rec): string =>
+  `Coding "${s.title}" · ${s.state} · ${s.step ?? '-'} · ${s.files.length} files · ${s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : `$${s.costUsd.toFixed(2)}`}`.slice(0, 600)
+
+/** Post the card on first sync, update it in place afterwards. Never throws: a missing card must not break a session. */
+export function syncCard(ctx: Ctx, s: Rec): void {
+  try {
+    const body = {
+      data: cardData(s, repoOf(ctx, s.repoId)?.label ?? s.repoId), fallback: fallback(s),
+      state: s.state === 'failed' ? ('failed' as const) : s.state === 'queued' || s.live ? ('active' as const) : ('done' as const),
+    }
+    if (s.cardId && ctx.tx.update(s.cardId, body)) return
+    const a = ctx.agents.get(s.agentId)
+    if (!a) return
+    const e = ctx.tx.add(a.id, a.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', ...body })
+    sessions(ctx).put({ ...s, cardId: e.entryId })
+    s.cardId = e.entryId
+  } catch (e) {
+    log.error('claude-code', '[claude-code] card failed:', { extra: e instanceof Error ? e.message : e })
+  }
+}
+
+export type EventBody = CodeEvent extends infer E ? (E extends unknown ? Omit<E, 'seq' | 'at'> : never) : never
+const KEEP = 5000
+
+export function addEvent(ctx: Ctx, sessionId: string, ev: EventBody): CodeEvent {
+  const seq = ((ctx.db.prepare('SELECT MAX(seq) m FROM claude_code_events WHERE session_id=?').get(sessionId) as { m: number | null }).m ?? 0) + 1
+  const full = { ...ev, seq, at: env.now() } as CodeEvent
+  const json = redactSecrets(ctx.vault?.scrubAll?.(JSON.stringify(full)) ?? JSON.stringify(full)) // token shapes too, not only vault values: output can cat a .env
+  ctx.db.prepare('INSERT INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)').run(sessionId, seq, json)
+  if (seq > KEEP) ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=? AND seq<=?').run(sessionId, seq - KEEP)
+  const safe = JSON.parse(json) as CodeEvent
+  if (!termIsPty(ctx, sessionId)) termAppend(ctx, sessionId, codeEventText(safe))
+  codeBus.emit('event', sessionId, safe)
+  return safe
+}
+export const events = (ctx: Ctx, sessionId: string, after = 0, limit = 200): CodeEvent[] =>
+  (ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?').all(sessionId, after, limit) as { data: string }[]).map((r) => JSON.parse(r.data))
