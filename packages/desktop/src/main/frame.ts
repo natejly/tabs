@@ -31,3 +31,6 @@ export function darwinFrame(platform: string) {
     trafficLightPosition: { x: TRAFFIC_INSET, y: TRAFFIC_Y },
   }
 }
+
+/** Native vibrancy material per appearance. 'sidebar' is already a bright wash in light, so the light frame tint over it read as opaque; 'popover' lets the desktop through there (measured over a striped backdrop). Dark keeps 'sidebar'. */
+export const vibrancyMaterial = (dark: boolean) => (dark ? 'sidebar' : 'popover') as 'sidebar' | 'popover'
