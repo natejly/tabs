@@ -358,7 +358,6 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     case 'notice': {
       const nb = noticeBlock(b.text)
       if (nb) return <div className="notice-block"><div>{nb.head}</div><details className="quiet-more" open><summary>Full report</summary><div className="notice-body"><Markdown text={nb.body} /></div></details></div>
-      if (b.fresh) return <div className="notice fresh-divider" role="separator" data-testid="fresh-divider"><span>{b.text}</span></div>
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
     }
     case 'error': {
