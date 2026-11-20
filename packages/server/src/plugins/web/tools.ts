@@ -94,7 +94,7 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
     const resolve = o.resolve ?? ((h) => dns.promises.lookup(h, { all: true }))
     const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await Promise.race([resolve(host), new Promise<never>((_, no) => { if (sig.aborted) no(stopped()); else sig.addEventListener('abort', () => no(stopped()), { once: true }) })])
     if (!addrs.length) throw new Error(`Could not resolve ${host}`)
-    if (addrs.some((a) => isBlockedIp(a.address)) && !(o.allowPrivateForTest && hop === 0)) throw new Error('Blocked: that address is private or local')
+    if (addrs.some((a) => isBlockedIp(a.address)) && !(o.allowPrivateForTest && hop === 0)) throw new Error(`Blocked: ${host} resolves to a private or local address on this network (campus or VPN DNS can do this), so web_fetch will not read it. You have not read this page: do not describe its contents. If the owner has it open in a tab, read that tab instead, or ask them to paste or attach it.`)
     const pinned = addrs[0]!
     const res = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer; cut: boolean }>((resolveP, reject) => {
       const lib = u.protocol === 'https:' ? https : http
