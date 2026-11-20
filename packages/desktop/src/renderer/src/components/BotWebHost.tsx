@@ -1,4 +1,4 @@
-import { createElement, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { botPartition } from '@boathouse/protocol'
 import { agentPartition } from '../../../shared/previewUrl'
@@ -6,8 +6,12 @@ import { webLabel } from '../../../shared/webUrl'
 import { api } from '../api'
 import { useApp } from '../context'
 import { Avatar, Button } from '../ui'
+import { PickOverlay } from './PickOverlay'
+import { setPageContext } from '../lib/pageContext'
+import { emit } from '../lib/bus'
+import type { PickedElement } from '../../../shared/pickElement'
 import { sameBox, type Box } from '../lib/viewBounds'
-import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { addBotWeb, botWebLayer, clearBotWebPresence, botWebSlot, hasBotWeb, inLayer, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, setBotWebPicking, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { botStyleOf } from '../lib/botColor'
 import { feedSend, useBrowserFeed } from '../lib/browserFeed'
 import { presentTense } from '../lib/browserTabs'
@@ -22,7 +26,8 @@ const OFF = { left: 0, top: 0, width: 1280, height: 800, opacity: 0 } // not sho
 /** One Bot page. Mounted while its tab exists; moved over its pane when shown, parked full-size and invisible otherwise. */
 function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null }) {
   const wv = useRef<Webview | null>(null)
-  const { held } = useBotWeb()
+  const { held, picking, pages } = useBotWeb()
+  const { select } = useApp()
   const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
   const id = itemId('botweb', e.key)
   useEffect(() => {
@@ -59,6 +64,19 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     return () => cancelAnimationFrame(raf)
   }, [e.key, layer])
   const mine = !!held[e.key]
+  // "Point at" on a Bot page or Preview (the owner looking at it): the layer catches the owner's pointer in the app window, so the page (and the Bot driving it) never sees the picking click. The result goes only to this Bot's composer, as a chip the owner sends or removes.
+  const pickOn = !!picking[e.key] && !!box && e.wc !== undefined
+  const at = pages[e.key]?.url
+  const last = useRef(at)
+  useEffect(() => { if (last.current !== at) { last.current = at; setBotWebPicking(e.key, false) } }, [at, e.key]) // a navigation ends it
+  useEffect(() => { if (!box) setBotWebPicking(e.key, false) }, [!box, e.key]) // eslint-disable-line react-hooks/exhaustive-deps -- parked or closed pane
+  const stopPick = useCallback(() => setBotWebPicking(e.key, false), [e.key])
+  const picked = (el: PickedElement) => {
+    setBotWebPicking(e.key, false)
+    setPageContext(e.agentId, { title: el.title || webLabel(el.url), url: el.url, element: el, note: 'Only the element you pointed at is attached.' })
+    if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
+    select(e.agentId); emit('focus-composer', { at: Date.now() })
+  }
   return <>
     {createElement('webview', {
       ref: wv, partition: e.preview ? agentPartition(e.agentId) : botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
@@ -67,6 +85,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
       ...(box ? {} : { inert: '' }),
     })}
     {box && <Overlay e={e} box={box} />}
+    {pickOn && box && e.wc !== undefined && <div className="bw-pick" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}><PickOverlay guestId={e.wc} onPick={picked} onCancel={stopPick} /></div>}
   </>
 }
 
