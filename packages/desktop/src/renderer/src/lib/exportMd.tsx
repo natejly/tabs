@@ -16,8 +16,6 @@ const pageCss = async () => (await Promise.all([...document.styleSheets].map(asy
   try { css = [...s.cssRules].map((r) => r.cssText).join('\n') } catch { return '' }
   return inlineCssUrls(css, s.href ?? document.baseURI, fetchDataUri)
 }))).join('\n')
-// Exports are always light, whatever the app theme (mermaid still draws in the live theme).
-const htmlAttrs = () => [...document.documentElement.attributes].filter((a) => a.name !== 'data-theme').map((a) => `${a.name}="${a.value.replace(/"/g, '&quot;')}"`).concat('data-theme="light"').join(' ')
 
 /** Html of each embed the doc names, by name; tsx canvases become a page with the kit runtime inlined (none if the kit is not built). */
 async function embedHtml(text: string, agentId?: string, ownerKind?: 'crew'): Promise<Record<string, string>> {
@@ -70,7 +68,7 @@ export async function markdownToHtml(title: string, text: string, agentId?: stri
       else if (isAppUrl(img.src)) { const s = document.createElement('span'); s.className = 'hint'; s.textContent = img.alt; img.replaceWith(s) }
     }))
     host.querySelectorAll('.codeblock-head button, .md-table-actions, .md-embed-open').forEach((e) => e.remove())
-    return standaloneHtml(title, host.innerHTML, await pageCss(), htmlAttrs())
+    return standaloneHtml(title, host.innerHTML, await pageCss())
   } finally { root.unmount(); host.remove() }
 }
 
