@@ -132,10 +132,17 @@ export function ChatStage() {
     // A hover-opened chat folds shortly after the pointer leaves the tab and the chat (a menu or popover of the chat counts as inside; a page, being a separate process, sends pointerout with no target).
     let grace: ReturnType<typeof setTimeout> | undefined
     const inside = (n: EventTarget | null) => !!(n as Element | null)?.closest?.(keep)
-    const over = (e: Event) => { if (inside(e.target)) { clearTimeout(grace); grace = undefined } }
-    const out = (e: Event) => { if (inside(e.target) && !inside((e as PointerEvent).relatedTarget) && foldsOnLeave(openBy.current, D.current.expanded)) { clearTimeout(grace); grace = setTimeout(() => { if (foldsOnLeave(openBy.current, D.current.expanded) && !modalOpen()) setDrawer(false) }, HOVER_GRACE_MS) } }
+    const arm = () => { if (grace === undefined) grace = setTimeout(() => { grace = undefined; if (foldsOnLeave(openBy.current, D.current.expanded) && !modalOpen()) setDrawer(false) }, HOVER_GRACE_MS) }
+    const disarm = () => { clearTimeout(grace); grace = undefined }
+    const over = (e: Event) => { if (inside(e.target)) disarm() }
+    const out = (e: Event) => { if (inside(e.target) && !inside((e as PointerEvent).relatedTarget) && foldsOnLeave(openBy.current, D.current.expanded)) { disarm(); arm() } }
+    // The page is another process: the pointer going onto it may reach this document as nothing at all. So a hover-opened chat also checks :hover on a short timer (the browser clears it when the pointer leaves this document), and a pointer leaving the document folds it too.
+    const hoverSel = keep.split(', ').map((k) => `${k}:hover`).join(', ')
+    const poll = setInterval(() => { if (!foldsOnLeave(openBy.current, D.current.expanded)) return disarm(); if (document.querySelector(hoverSel)) disarm(); else arm() }, 100)
+    const gone = () => { if (foldsOnLeave(openBy.current, D.current.expanded)) arm() }
+    document.documentElement.addEventListener('mouseleave', gone)
     document.addEventListener('pointerover', over, true); document.addEventListener('pointerout', out, true)
-    return () => { clearTimeout(grace); document.removeEventListener('pointerover', over, true); document.removeEventListener('pointerout', out, true); window.removeEventListener('blur', blur); evs.forEach((n) => document.removeEventListener(n, touch, true)) }
+    return () => { clearTimeout(grace); clearInterval(poll); document.documentElement.removeEventListener('mouseleave', gone); document.removeEventListener('pointerover', over, true); document.removeEventListener('pointerout', out, true); window.removeEventListener('blur', blur); evs.forEach((n) => document.removeEventListener(n, touch, true)) }
   }, [strip, drawer])
 
   const shownAt = useRef(0)
