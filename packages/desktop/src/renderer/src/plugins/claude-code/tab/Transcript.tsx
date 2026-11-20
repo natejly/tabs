@@ -1,5 +1,5 @@
 import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
-import { nextFollow, wheelUp } from '../../../lib/followScroll'
+import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { PreviewCard } from '../../../components/PreviewCard'
@@ -65,6 +65,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const lastTop = useRef(0)
+  const touchY = useRef(0)
   useEffect(() => { if (stick.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [rows.length])
   // A plan the session is waiting on is the ask at the foot of the tab, not a row here.
   const all: Row[] = drawable(rows, waitingPlan)
@@ -74,7 +75,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   // A dev server prints its address over and over, and its pages link to each other: one "Open preview" per server (origin), the first address seen, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
   const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   return (
-    <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; stick.current = nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: b.scrollHeight - b.scrollTop - b.clientHeight, slack: 48 }); lastTop.current = b.scrollTop }}>
+    <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; stick.current = nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: b.scrollHeight - b.scrollTop - b.clientHeight, slack: 48 }); lastTop.current = b.scrollTop }}>
       <div className="ct-lane">
         {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
         {all.length > shown.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - shown.length)} earlier ({(all.length - shown.length).toLocaleString('en-US')} not shown)</Button></div>}

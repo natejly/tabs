@@ -14,13 +14,14 @@ let hidden: boolean | null = null
 const subs = new Set<() => void>()
 export const railHidden = (): boolean => (hidden ??= loadRailHidden())
 
+function pulseRailAnim(): void { const el = document.documentElement; el.setAttribute('data-rail-anim', ''); setTimeout(() => el.removeAttribute('data-rail-anim'), 160) }
 /** `animate`: pointer-triggered (button, menu, palette) collapses over 120ms; the keyboard path is instant (CSS skips it under reduced motion). */
 export function setRailHidden(v: boolean, animate = false): void {
   if (v === railHidden()) return
   hidden = v
   saveRailHidden(v)
   const el = document.documentElement
-  if (animate) { el.setAttribute('data-rail-anim', ''); setTimeout(() => el.removeAttribute('data-rail-anim'), 160) }
+  if (animate) pulseRailAnim()
   el.toggleAttribute('data-rail-hidden', v)
   subs.forEach((f) => f())
 }
@@ -31,12 +32,14 @@ const fullOn = (): boolean => document.documentElement.hasAttribute('data-stage-
 export function setStageFull(on: boolean): void {
   const el = document.documentElement
   if (on === fullOn()) return
+  pulseRailAnim()
   el.toggleAttribute('data-stage-full', on)
   el.removeAttribute('data-rail-peek')
   subs.forEach((f) => f())
 }
 export function toggleRail(animate = false): void {
   if (!fullOn()) return setRailHidden(!railHidden(), animate)
+  pulseRailAnim()
   document.documentElement.toggleAttribute('data-rail-peek')
   subs.forEach((f) => f())
 }
