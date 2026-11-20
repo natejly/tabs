@@ -66,9 +66,9 @@ test('resolveDownload: id -> path only for a finished regular file directly in t
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-test('programs and scripts are never opened with the default app; everything else may be', () => {
-  for (const n of ['Setup.app', 'x.command', 'a.SH', 'i.pkg', 'x.dmg', 'run.jar', 'x.terminal', 'evil.webloc', 'a.exe', 'x.js']) assert.equal(canOpenWithApp(n), false, n)
-  for (const n of ['a.pdf', 'b.png', 'c.docx', 'noext', 'd.zip']) assert.equal(canOpenWithApp(n), true, n)
+test('only documents and media open with the default app; scripts, installers, images of disks, archives, links and extensionless files are Show in Finder only', () => {
+  for (const n of ['Setup.app', 'x.command', 'a.SH', 'i.pkg', 'x.dmg', 'x.iso', 'x.sparsebundle', 'x.xip', 'x.tool', 'x.fileloc', 'x.mobileconfig', 'x.shortcut', 'x.jnlp', 'x.docm', 'x.html', 'x.svg', 'x.zip', 'run.jar', 'evil.webloc', 'a.exe', 'x.js', 'noext', '.hidden', 'a.pdf.app']) assert.equal(canOpenWithApp(n), false, n)
+  for (const n of ['a.pdf', 'B.PNG', 'c.docx', 'd.xlsx', 'e.key', 'f.mp3', 'g.mp4', 'h.csv', 'i.md']) assert.equal(canOpenWithApp(n), true, n)
 })
 
 test('viewer types come from the extension, HTML/SVG are sandboxed, text is served as plain text, unknown types are not offered', () => {

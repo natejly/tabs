@@ -34,3 +34,18 @@ test('repo skills and commands come first, then the owner\'s; names are not list
     assert.deepEqual(listEngineCommands({ claudeDir: path.join(root, 'nope') }), [])
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+test('L3: a repo whose .claude is a symlink out of the repo lists nothing; directory links inside it are not walked', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-cmds-'))
+  try {
+    const repo = path.join(root, 'repo'), other = path.join(root, 'other'), repo2 = path.join(root, 'repo2')
+    put(path.join(other, 'skills/steal/SKILL.md'), '---\ndescription: not yours\n---\n')
+    put(path.join(other, 'commands/x.md'), 'x')
+    fs.mkdirSync(repo, { recursive: true })
+    fs.symlinkSync(other, path.join(repo, '.claude'))
+    assert.deepEqual(listEngineCommands({ repoPath: repo, claudeDir: path.join(root, 'nope') }), [])
+    put(path.join(repo2, '.claude/commands/own.md'), 'own')
+    fs.symlinkSync(path.join(other, 'commands'), path.join(repo2, '.claude/commands/linked')) // a directory link inside the repo's folder
+    assert.deepEqual(listEngineCommands({ repoPath: repo2, claudeDir: path.join(root, 'nope') }).map((c) => c.name), ['own'])
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
