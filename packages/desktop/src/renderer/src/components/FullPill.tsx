@@ -1,14 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 import { useApp } from '../context'
 import { usePendingApprovals } from '../lib/botApprovals'
 import { useLastReply } from '../lib/lastReply'
 import { pillLine } from '../lib/fullPill'
 import { HOVER_OPEN_MS } from '../lib/dockChat'
 import { botStyleOf } from '../lib/botColor'
-import { Avatar, Button, CrewAvatar } from '../ui'
+import { Avatar, Button, CrewAvatar, Tooltip } from '../ui'
 
-/** Full screen: the chat collapses to this tab on the Stage's right edge: the selected Bot (or crew), a waiting count and its status line. Hover (after 120ms), click or ⌘J open the real chat as a floating window beside it (Stage.tsx / stage.css `.cs-chat.strip`). */
-export function FullPill({ open, onOpen, onClick }: { open: boolean; onOpen(by: 'hover'): void; onClick(): void }) {
+/** Full screen: the chat collapses to this tab on the Stage's right edge: the selected Bot (or crew) with a waiting count or a status dot; the full status is its label and tooltip. Hover (after 120ms), click or ⌘J open the real chat as a floating window beside it (Stage.tsx / stage.css `.cs-chat.strip`). */
+export function FullPill({ open, onOpen, onClick, style }: { style?: CSSProperties; open: boolean; onOpen(by: 'hover'): void; onClick(): void }) {
   const { selected: agent, selectedCrew: crew, agents, activity } = useApp()
   const members = crew ? agents.filter((a) => crew.memberIds.includes(a.id)) : agent ? [agent] : []
   const ids = members.map((a) => a.id)
@@ -34,15 +34,14 @@ export function FullPill({ open, onOpen, onClick }: { open: boolean; onOpen(by: 
   const line = pillLine({ status: crew ? lead.status : agent?.status, activity: activity[lead.id], reply: reply?.text, pending })
   const waiting = pending > 0 || lead.status === 'waiting'
   return (
-    <nav className="fd" aria-label="Chat" data-testid="full-dock">
-      <Button ref={root} variant="ghost" className={`fd-tile bot-scope${open ? ' on' : ''}`} style={botStyleOf(lead)} data-testid="full-pill" aria-label={`${name}: ${line.text}. ${open ? 'Close' : 'Open'} chat`} aria-expanded={open}
+    <nav className="fd" aria-label="Chat" style={style} data-testid="full-dock">
+      <Tooltip label={`${name}: ${line.text}`} side="left" delay={open ? 3_600_000 : 400}><Button ref={root} variant="ghost" className={`fd-tile bot-scope${open ? ' on' : ''}`} style={botStyleOf(lead)} data-testid="full-pill" aria-label={`${name}: ${line.text}. ${open ? 'Close' : 'Open'} chat`} aria-expanded={open}
         onPointerDown={() => { clearTimeout(wait.current); wait.current = undefined }}
         onClick={() => { clearTimeout(wait.current); wait.current = undefined; onClick() }}
         onPointerOver={(e) => { if (wait.current === undefined && e.pointerType === 'mouse' && e.buttons === 0 && !open && armed.current) wait.current = setTimeout(() => { wait.current = undefined; onOpen('hover') }, HOVER_OPEN_MS) }}
         onPointerOut={(e) => { if (!root.current?.contains(e.relatedTarget as Node | null)) { armed.current = true; clearTimeout(wait.current); wait.current = undefined } }}>
-        <span className="fd-face">{crew ? <CrewAvatar members={members} size={32} /> : <Avatar agent={lead} size={32} />}{waiting && <span className="fd-count" data-testid="full-pill-count">{pending || 1}</span>}</span>
-        <span className={`fd-line truncate${line.shimmer ? ' shimmer' : ''}`} title={`${name}: ${line.text}`}>{line.text}</span>
-      </Button>
+        <span className="fd-face">{crew ? <CrewAvatar members={members} size={32} /> : <Avatar agent={lead} size={32} />}{waiting ? <span className="fd-count" data-testid="full-pill-count">{pending || 1}</span> : <span className={`dot fd-dot ${lead.status}`} data-testid="full-pill-dot" />}</span>
+      </Button></Tooltip>
     </nav>
   )
 }
