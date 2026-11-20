@@ -161,7 +161,7 @@ async function handle(m) {
       cwd = p.cwd ?? cwd
       mcp = p.config?.mcp_servers?.boathouse
       rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
-      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, permissions: p.permissions, model: p.model, cwd, rawEvents: rawOn, config: p.config, disabled, tmpdir: process.env.TMPDIR } })
+      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, permissions: p.permissions, model: p.model, cwd, rawEvents: rawOn, config: p.config, developerInstructions: p.developerInstructions, disabled, tmpdir: process.env.TMPDIR } })
       reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' }, activePermissionProfile: process.env.FAKE_CODEX_PROFILE === 'none' ? null : { id: process.env.FAKE_CODEX_PROFILE ?? p.permissions ?? ':workspace', extends: null } })
       return note('thread/started', { thread: { id: thread } })
     case 'turn/start': {

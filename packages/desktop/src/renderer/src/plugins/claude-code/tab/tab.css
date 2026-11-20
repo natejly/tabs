@@ -99,6 +99,8 @@
 .ct-pick-row[aria-selected='true'], .ct-pick-row:hover { background: var(--surface-2); }
 .ct-pick-label { min-width: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--t-12); }
 .ct-pick-desc { margin-left: auto; min-width: 0; font-size: var(--t-12); color: var(--text-3); }
+.ct-pick-group { padding: var(--s-2) var(--s-2) 2px; font-size: var(--t-11, 11px); color: var(--text-3); }
+.ct-pick-group:not(:first-child) { margin-top: var(--s-1); border-top: 1px solid var(--border); }
 .ct-pick-none { padding: 5px var(--s-2); font-size: var(--t-12); color: var(--text-3); }
 .ct-goal { flex-wrap: nowrap; min-width: 0; font-size: var(--t-12); color: var(--text-2); }
 .ct-goal-k { flex: none; color: var(--text-3); font-size: var(--t-12); }
@@ -125,3 +127,16 @@
 .ct-head > .ct-row:first-child > .hint { flex: 0 1 auto; min-width: 0; }
 .ct-head > .ct-row:first-child > .wg-chip { flex: none; }
 .ct-perm.skip, .ct-perm.skip:hover { color: var(--bad); }
+
+/* Scratch sessions: the dialogs behind /project and /discard (ScratchActions.tsx). Restored from the old Git actions styles. */
+.gx-body { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.gx-lead { margin: 0; font-size: var(--t-13); color: var(--text-2); }
+.gx-lead strong { color: var(--text); font-weight: 500; }
+.gx-label { align-self: stretch; text-align: left; font-size: var(--t-12); color: var(--text-2); display: flex; gap: var(--s-2); align-items: center; justify-content: space-between; margin-top: var(--s-1); }
+.gx-field { width: 100%; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); padding: var(--s-2) var(--s-3); resize: vertical; }
+.gx-field:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
+.gx-err { margin: 0; font-size: var(--t-12); color: var(--bad); }
+.gx-warn { margin: 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--warn); border-radius: var(--radius-sm); font-size: var(--t-12); color: var(--text-2); display: flex; flex-direction: column; gap: var(--s-1); }
+.gx-pick { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.gx-path { min-width: 0; flex: 1; font-family: var(--mono, ui-monospace, monospace); font-size: var(--t-12); color: var(--text-2); }
+.gx-hint { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; }
