@@ -42,7 +42,6 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   // Shared: the header names the Bot and there is no switch; the composer is live from the start.
   await expect(tab.locator('.ct-title')).toHaveText('Add farewell')
   await expect(tab).toContainText('Claude Code')
-  await expect(tab.getByTestId('ct-shared')).toContainText('Shared with Throwaway')
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
   await expect(tab.getByRole('button', { name: /Take over|^Hand to Throwaway/ })).toHaveCount(0)
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
@@ -91,38 +90,18 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   await expect(tab).toBeVisible()
   await shot('diff-split')
 
-  // Hand to a second Bot (owner action, no card): the select lists Bots not yet in it; the participant list follows the server; Remove takes it out.
-  const second = await call(env, 'POST', '/api/agents', { name: 'Second Mate' })
-  await page.reload(); await page.locator('.rail').waitFor()
-  await expect(tab.getByTestId('ct-shared')).toContainText('Shared with Throwaway')
-  await tab.getByRole('combobox', { name: 'Hand to a Bot' }).click()
-  await page.getByRole('option', { name: 'Second Mate' }).click()
-  await expect(tab.getByTestId('ct-shared')).toContainText('Shared with Throwaway, Second Mate')
-  expect(await bots()).toEqual([env.throwaway, second.id])
-  await shot('handed')
-  await tab.getByRole('button', { name: 'Remove Second Mate' }).click()
-  await expect(tab.getByTestId('ct-shared')).not.toContainText('Second Mate')
-  expect(await bots()).toEqual([env.throwaway])
+  // The header: the title, one meta line, and only Diff and Files. No participants line, no Hand to select, no More actions.
+  await expect(tab.getByTestId('ct-shared')).toHaveCount(0)
+  await expect(tab.getByRole('combobox', { name: 'Hand to a Bot' })).toHaveCount(0)
+  await expect(tab.getByRole('button', { name: /^(Stop|Handoff|Commit|Review guide|Open in editor|Hide tool calls|Keyboard shortcuts|More actions)$/ })).toHaveCount(0)
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
-
-  // One actions row, wide: every header action (Diff, Files, Git, Stop, Hide tool calls) on one line.
   const rowY = async (names: string[]) => { const ys = await Promise.all(names.map(async (n) => (await tab.getByRole('button', { name: n, exact: true }).boundingBox())!.y)); return Math.max(...ys) - Math.min(...ys) }
   await tab.evaluate((el) => { el.style.width = '720px'; el.style.flex = 'none' }) // the Diff split left the tab narrow: give it room
-  expect(await rowY(['Diff', 'Files', 'Stop', 'Hide tool calls'])).toBeLessThan(4)
+  expect(await rowY(['Diff', 'Files'])).toBeLessThan(4)
   const overflow = () => tab.evaluate((el) => { const bad: string[] = []; el.querySelectorAll('*').forEach((n) => { const e = n as HTMLElement; if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'visible' && e.clientWidth > 0) bad.push(`${e.className}:${e.scrollWidth}>${e.clientWidth}`) }); return { root: el.scrollWidth - el.clientWidth, bad } })
   expect((await overflow()).root).toBeLessThanOrEqual(0)
   await tab.evaluate((el) => { el.style.width = '320px'; el.style.flex = 'none' })
-  // Narrow: Git and Stop stay, the rest fold into "More actions"; still one row.
-  expect(await rowY(['Stop', 'More actions', 'More git actions'])).toBeLessThan(4)
-  await tab.getByRole('button', { name: 'More actions', exact: true }).click()
-  for (const n of ['Diff', 'Files', 'Hide tool calls', 'Keyboard shortcuts']) await expect(page.getByRole('menu', { name: 'More actions' }).getByText(n, { exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
-  // Keyboard shortcuts from the menu: Escape puts focus back on the More button.
-  await tab.getByRole('button', { name: 'More actions', exact: true }).click()
-  await page.getByRole('menu', { name: 'More actions' }).getByText('Keyboard shortcuts', { exact: true }).click()
-  await expect(page.getByTestId('ct-keys')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(tab.getByRole('button', { name: 'More actions', exact: true })).toBeFocused()
+  expect(await rowY(['Diff', 'Files'])).toBeLessThan(4) // narrow: still one row
   const o = await overflow()
   expect(o.root).toBeLessThanOrEqual(0)
   expect(o.bad).toEqual([])

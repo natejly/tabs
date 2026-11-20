@@ -8,7 +8,7 @@
 .ncs-with { font-size: var(--t-12); color: var(--text-3); }
 .ncs-card { position: relative; min-height: 48px; padding: 8px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); display: flex; flex-direction: column; gap: 0; }
 .ncs-card:focus-within { border-color: var(--control-border); }
-.ncs-card textarea:not(#x) { width: 100%; box-sizing: border-box; min-height: 48px; max-height: 200px; resize: none; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: var(--t-14, 14px); line-height: 22px; padding: 4px 6px; box-shadow: none; outline: none; }
+.ncs-card textarea:not(#x) { width: 100%; box-sizing: border-box; min-height: 48px; max-height: 200px; resize: none; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-3); line-height: var(--lh-3); padding: 4px 6px; box-shadow: none; outline: none; }
 .ncs-card textarea::placeholder { color: var(--text-3); }
 .ncs-card textarea:focus-visible { outline: none; box-shadow: none; }
 .ncs-card .ct-pick { bottom: calc(100% + 8px); }
@@ -37,12 +37,6 @@
 .ncs-voice:hover:not(:disabled) { filter: brightness(.92); }
 @container (max-width: 560px) { .ncs-bar .mode-text { display: none; } .ncs-bar .composer-chip { padding: 0 6px; } }
 @container (max-width: 420px) { .ncs-bar .mode-chip, .ncs-bar .ncs-decides { display: none; } .ncs-bar .mode-more { display: inline-flex; } }
-/* pills under the card */
-.ncs-pills { display: flex; flex-wrap: wrap; gap: var(--s-2); padding-inline: 2px; }
-.ncs-pill:not(#x) { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: transparent; font-size: var(--t-13); font-weight: 400; color: var(--text-2); }
-.ncs-pill:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
-.ncs-pill.on:not(#x) { background: var(--surface-hover); border-color: var(--control-border); color: var(--text); }
-.ncs-key { margin-left: 4px; color: var(--text-3); }
 .ncs-effort { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-1) 0; border-top: 1px solid var(--border); margin-top: var(--s-2); }
 .ncs-effort-k { font-size: var(--t-12); color: var(--text-3); margin-right: var(--s-1); }
 .ncs-effort-b.on:not(#x) { background: var(--surface-hover); color: var(--text); }

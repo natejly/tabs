@@ -1,4 +1,4 @@
-import { codeCommands, filterCommands, parseGoal, planPrompt, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { codeCommands, filterCommands, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -47,9 +47,10 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
 }
 
 /** Send or steer, any time: the starting Bot may be sending too. Enter sends (queues while a turn runs), ⌘Enter steers. */
-export function CodeComposer({ s, queued, onSend, onGoal, busy }: {
+export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }: {
   s: CodeSession; queued: number
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
+  /** `/stop`: stop the running turn. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onView?(v: 'diff' | 'files'): void
 }) {
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
@@ -104,6 +105,10 @@ export function CodeComposer({ s, queued, onSend, onGoal, busy }: {
     if (c.action === 'model') { setContinueOpen(true); return true }
     if (c.action === 'mode') { setModeOpen(true); return true }
     if (c.action === 'clear') return fresh(arg)
+    if (c.action === 'stop') { if (!s.live) { att.setNotice('Nothing is running.'); return false } att.setNotice(null); onStop?.(); return true }
+    if (c.action === 'diff' || c.action === 'files') { onView?.(c.action); return true }
+    if (c.action === 'prompt') return onSend(promptFor(c, arg), false) // /commit, /pr: said to the agent in words
+    if (c.action === 'help') { setText('/'); setCaret(1); requestAnimationFrame(() => area.current?.focus()); return false } // the menu is the list: every command with its line
     if (c.action === 'plan') return onSend(planPrompt(arg), false)
     if (c.action === 'review') return onSend(reviewPrompt(arg), false)
     if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return onGoal ? onGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) : false }

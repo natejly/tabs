@@ -4,7 +4,7 @@ import { isTypingTarget, type KeyLike } from '../../../lib/keynav'
  * Keys of the coding session tab. "Mod" is ⌘ on the Mac and Ctrl elsewhere. Every chord has Shift or Alt on top of Mod, or is a bare `/`, so none of them is a key the app already
  * uses (⌘T ⌘W ⌘B ⌘I ⌘L ⌘N ⌘D ⌘J ⌘F ⌘. ⌘[ ⌘] ⌘\ ⌘⇧T ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧B ⌘⇧\ ⌘⌥B ⌘⌥↑ ⌘⌥↓ ⌘⌥⇧. Ctrl+Tab). Approving is not here: it is ⌘↵ on the focused card itself.
  */
-export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | 'terminal' | 'files' | 'tools' | 'help'
+export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | 'terminal' | 'files'
 
 export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: string }[] = [
   { id: 'composer', keys: () => '/', label: 'Focus the message box' },
@@ -15,8 +15,6 @@ export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: st
   { id: 'diff', keys: (m) => (m ? '⌘⇧D' : 'Ctrl+Shift+D'), label: 'Open the diff' },
   { id: 'terminal', keys: (m) => (m ? '⌘⇧J' : 'Ctrl+Shift+J'), label: 'Open the terminal' },
   { id: 'files', keys: (m) => (m ? '⌘⇧O' : 'Ctrl+Shift+O'), label: 'Open the files' },
-  { id: 'tools', keys: (m) => (m ? '⌘⇧H' : 'Ctrl+Shift+H'), label: 'Show or hide tool calls' },
-  { id: 'help', keys: (m) => (m ? '⌘/' : 'Ctrl+/'), label: 'This list' },
 ]
 /** Held back for the card itself (not a tab key): the focused request answers to these. */
 export const CARD_KEYS = (mac: boolean): { keys: string; label: string }[] => [
@@ -37,8 +35,8 @@ export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; rep
     return null
   }
   if (e.altKey) return e.shiftKey ? null : c === 'ArrowRight' ? 'next' : c === 'ArrowLeft' ? 'prev' : null
-  if (!e.shiftKey) return c === 'Slash' ? 'help' : null
-  return c === 'KeyA' ? 'ask' : c === 'Period' ? 'stop' : c === 'KeyD' ? 'diff' : c === 'KeyJ' ? 'terminal' : c === 'KeyO' ? 'files' : c === 'KeyH' ? 'tools' : null
+  if (!e.shiftKey) return null
+  return c === 'KeyA' ? 'ask' : c === 'Period' ? 'stop' : c === 'KeyD' ? 'diff' : c === 'KeyJ' ? 'terminal' : c === 'KeyO' ? 'files' : null
 }
 
 /** The id of the session tab `dir` steps from `cur` among the open session tabs (wrapping), or null when there is nowhere to go. */

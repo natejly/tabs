@@ -42,7 +42,8 @@ test('the card’s Open shows the session as a tab the owner can type into at on
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await page.locator('.wg').filter({ hasText: 'refactor' }).getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.getByTestId('code-session')).toBeVisible()
-  await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
+  await page.getByTestId('code-session').getByLabel('Message to the session').focus()
+  await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the terminal is the session tab's Terminal view (Dev mode): its key, no header button
   const head = page.getByTestId('code-session')
   const tab = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')
   const sent = () => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))
@@ -50,11 +51,7 @@ test('the card’s Open shows the session as a tab the owner can type into at on
   await expect(tab.getByRole('button', { name: 'Take over' })).toHaveCount(0)
   await expect.poll(() => tab.locator('.xterm-rows').innerText()).toContain('refactor the paging code')
   await expect(head.getByRole('button', { name: /Take over|^Hand to / })).toHaveCount(0)
-  await expect(head.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
-  // The terminal split leaves the tab narrow, so Open in editor sits in the "More actions" menu.
-  await head.getByRole('button', { name: 'More actions', exact: true }).click()
-  await expect(page.getByRole('menu', { name: 'More actions' }).getByText('Open in editor', { exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
+  for (const n of ['Stop', 'Open in editor', 'More actions']) await expect(head.getByRole('button', { name: n, exact: true })).toHaveCount(0) // no button slop: /stop is the way
 
   // No take over first: the owner's keys reach the session straight away.
   await tab.getByTestId('code-term').click()
@@ -63,6 +60,8 @@ test('the card’s Open shows the session as a tab the owner can type into at on
   await mkdirSync(SHOTS, { recursive: true })
   await page.screenshot({ path: `${SHOTS}/code-tab-typing.png` })
 
-  await head.getByRole('button', { name: 'Stop', exact: true }).click()
+  await head.getByLabel('Message to the session').fill('/stop')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter') // the menu is open on /stop: the first Enter runs it, a second finds nothing left to do
   await expect.poll(() => page.evaluate(() => (window as unknown as { __stops: number }).__stops)).toBe(1)
 })

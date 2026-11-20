@@ -136,7 +136,7 @@ test('keys: focus the composer, next and previous session, diff, terminal, tool 
   const tab = page.getByTestId('code-session')
   await expect(frontTitle(page)).toHaveText(`${tag}bravo`, { timeout: 20_000 })
   const press = async (k: string) => { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press(k) } // from nowhere: the front tab takes it
-  const chord = async (k: string) => { await tab.getByRole('button', { name: /^(Keyboard shortcuts|More actions)$/ }).focus(); await page.keyboard.press(k) } // from inside the tab (a view opened beside may hold the Stage's focus)
+  const chord = async (k: string) => { await tab.getByLabel('Message to the session').focus(); await page.keyboard.press(k) } // from inside the tab (a view opened beside may hold the Stage's focus)
   if (await tab.getByRole('button', { name: 'Take over' }).count()) await tab.getByRole('button', { name: 'Take over' }).click() // the composer is the owner's only while they drive
 
   // `/` focuses the message box (from nowhere), never while typing in it.
@@ -154,23 +154,12 @@ test('keys: focus the composer, next and previous session, diff, terminal, tool 
   await press('ControlOrMeta+Alt+ArrowRight')
   await expect(frontTitle(page)).toHaveText(`${tag}bravo`, { timeout: 10_000 })
 
-  // Tool rows.
-  const tools = tab.getByRole('button', { name: 'Hide tool calls' })
-  await expect(tools).toHaveAttribute('aria-pressed', 'false')
+  // The tool-call toggle and the shortcuts sheet are gone: their chords do nothing, and /help lists the commands instead.
+  await expect(tab.getByRole('button', { name: /^(Hide tool calls|Keyboard shortcuts)$/ })).toHaveCount(0)
   await chord('ControlOrMeta+Shift+KeyH')
-  await expect(tools).toHaveAttribute('aria-pressed', 'true')
-  await chord('ControlOrMeta+Shift+KeyH')
-  await expect(tools).toHaveAttribute('aria-pressed', 'false')
-
-  // The help list.
   await chord('ControlOrMeta+Slash')
-  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
-  await expect(help).toBeVisible()
-  await expect(help.getByTestId('ct-keys')).toContainText('Focus the pending request')
-  await expect(help.getByTestId('ct-keys')).toContainText('Approve once')
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0)
   await shot('help')
-  await page.keyboard.press('Escape')
-  await expect(help).toHaveCount(0)
 
   // An ask: pressing ⌘↵ from nowhere or from the message box does not approve; the card must be focused (⌘⇧A), then ⌘↵ approves.
   await steer(env, b.id, 'this needs approval')
