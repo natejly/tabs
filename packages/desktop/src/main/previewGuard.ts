@@ -6,6 +6,12 @@ export const previewPartition = (requested?: string): string => (requested && /^
 
 /** The Bot whose agent partition this is, else undefined (an owner Preview partition, or anything else). */
 export const agentOfPartition = (partition?: string): string | undefined => /^agentpreview:([A-Za-z0-9_-]{1,64})$/.exec(partition ?? '')?.[1]
+/**
+ * Chromium resolves the name in `<link rel="dns-prefetch">` (markup, injected by script, or a `Link:` response header) itself, whatever proxy a session is on: measured, a page could put data in a DNS name.
+ * Neither the proxy nor webRequest sees it. The one switch that stops it is this Blink setting, which is per process: it is applied to the whole app (owner tabs lose only a speed hint, the address still resolves on navigation).
+ * Measured with it on: 0 lookups for the three forms. It does NOT stop a WebRTC TURN/STUN host name being resolved (see docs/bot-tabs-handoff.md), which is why Codex still gets no previews.
+ */
+export const BLINK_SETTINGS = 'dnsPrefetchingEnabled=false'
 /** Whether a request from a preview session is cancelled: the Boathouse server always, and for an agent partition anything outside the approved localhost ports. An owner Preview (`agent` undefined) is never filtered further. */
 export const requestCancelled = (agent: string | undefined, url: string, appUrls: string[]): boolean => isAppRequest(url, appUrls) || isAppLoopbackPort(url, appUrls) || (!!agent && !agentPreviews.allows(agent, url))
 /** What a preview webContents does with a navigation: an agent's page only goes to approved ports and is never handed to the default browser; an owner's page leaves for the default browser when it is not loopback. */

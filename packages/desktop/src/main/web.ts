@@ -7,6 +7,7 @@ import { isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, zoomedLevel } from './webGuard'
 import { permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
+import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
@@ -25,6 +26,8 @@ const webSession = (): Session => session.fromPartition(WEB_PARTITION)
 /** Bot tab sessions seen at attach time (`persist:bot-<id>`). The session object does not carry its partition name. */
 const botSessions = new WeakSet<Session>()
 export const isBotSession = (s: Session): boolean => botSessions.has(s)
+/** Sessions of the previews a Bot opened (`agentpreview:<id>`), added by main/preview.ts when it locks one. */
+export const agentPreviewSessions = new WeakSet<Session>()
 export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
 
 /** popup child window -> the owner's tab (webview guest) that opened it, so a link in the popup opens as a Browser tab beside that tab. */
@@ -171,16 +174,19 @@ const ISOLATED_WORLD = 1011 // any id other than 0 (the page's own world) and El
 
 /**
  * "Point at": the owner's pointer is caught by an overlay in the APP window (WebTab), never by the page, so no page script sees or can swallow the click and nothing is added to the page.
- * The overlay sends a point here; the element under it is read in the isolated world and bounded (shared/pickElement.ts). Owner tabs only, and only an app-window sender gets here (ipc.ts):
+ * The overlay sends a point here; the element under it is read in the isolated world and bounded (shared/pickElement.ts). Owner Browser tabs, Bot web tabs and Bot Previews (the owner looking at them), and only an app-window sender gets here (ipc.ts):
  * a Bot's relay input goes straight to the page and never passes the overlay, so it cannot complete a pick.
  */
-const ownerGuest = (guestId: number, x: number, y: number): WebContents | null => {
+const pickGuest = (guestId: number, x: number, y: number): WebContents | null => {
   const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
   const ok = [x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 20000)
-  return wc && ok && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() && isWebUrl(wc.getURL()) ? wc : null
+  if (!wc || !ok || wc.isDestroyed() || wc.getType() !== 'webview') return null
+  // Three kinds of page, each judged by its own session and address rule: the owner's Browser tab, a Bot's web tab (its own session), a Bot's Preview (loopback only). Nothing here sends to the page or the Bot, it only reads for the owner.
+  const url = wc.getURL()
+  return ((wc.session === webSession() || isBotSession(wc.session)) && isWebUrl(url)) || (agentPreviewSessions.has(wc.session) && isPreviewOrigin(url)) ? wc : null
 }
 export async function webPick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: PickBox }; element?: PickedElement } | { ok: false }> {
-  const wc = ownerGuest(guestId, x, y)
+  const wc = pickGuest(guestId, x, y)
   if (!wc) return { ok: false }
   const zoom = Math.min(5, Math.max(0.25, wc.getZoomFactor() || 1))
   try {
@@ -194,7 +200,7 @@ export async function webPick(guestId: number, x: number, y: number, commit: boo
 }
 /** The wheel over the overlay scrolls the page under it (the overlay would otherwise swallow it). */
 export function webPickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void {
-  const wc = ownerGuest(guestId, x, y)
+  const wc = pickGuest(guestId, x, y)
   if (wc && [dx, dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -dx, deltaY: -dy })
 }
 
