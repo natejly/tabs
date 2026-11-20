@@ -1,8 +1,8 @@
-// boathouse-wake: local "Hey Boathouse" spotter. Audio never leaves this process.
+// boathouse-wake: local "Hey Tabby" spotter. Audio never leaves this process.
 // On-device SFSpeechRecognizer, started only while the mic level is up, so idle is an audio tap.
 // stderr: ARMED, WAKE, NEED_MIC, NEED_SPEECH, NEED_ONDEVICE, STATS cpu=<pct> rss=<bytes>, ERR <sentence>.
 // Swap the keyword: train an openWakeWord ONNX model (https://github.com/dscripka/openWakeWord) or a Porcupine .ppn
-// and replace the heard() check below. A custom Hey Boathouse ONNX file is not bundled; this recognizer is the local stand-in.
+// and replace the heard() check below. A custom Hey Tabby ONNX file is not bundled; this recognizer is the local stand-in.
 import Foundation
 import Speech
 import AVFoundation
@@ -15,7 +15,7 @@ func heard(_ text: String) -> Bool {
   let allowed = CharacterSet.lowercaseLetters.union(.whitespaces)
   let n = String(folded.unicodeScalars.map { allowed.contains($0) ? Character($0) : " " })
     .split(separator: " ").joined(separator: " ")
-  return n.contains("hey boathouse") || n.contains("hey boat house")
+  return n.contains("hey tabby") || n.contains("hey boathouse") || n.contains("hey boat house") // legacy Boathouse alias; mirrors src/main/wake.ts
 }
 
 // die-with-parent:begin

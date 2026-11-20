@@ -125,7 +125,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('voice.sidebar-key', 'Hide the sidebar', 'voice', { g: 'voice', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
   e('voice.voice', 'Voice', 'voice', { g: 'voice', scope: 'mac', key: 'voice.openaiVoice', kw: ['speech', 'sample', 'say'] }),
   e('voice.speed', 'Speaking speed', 'voice', { g: 'voice', scope: 'mac', key: 'voice.speechWpm', kw: ['wpm', 'rate', 'talk speed'], was: ['Live voice speed'] }),
-  e('voice.wake', 'Wake word', 'voice', { g: 'voice', scope: 'mac', key: 'voice.wake', kw: ['hey boathouse', 'hands free'] }),
+  e('voice.wake', 'Wake word', 'voice', { g: 'voice', scope: 'mac', key: 'voice.wake', kw: ['hey tabby', 'hey boathouse', 'hands free'] }),
   e('voice.on-device', 'Keep my speech on this Mac', 'advanced', { g: 'voice', scope: 'mac', key: 'voice.transcriber', kw: ['apple', 'local', 'transcription'], was: ['On-device transcription'] }),
   e('voice.mic', 'Microphone', 'voice', { g: 'voice', scope: 'mac', kw: ['accessibility', 'input monitoring', 'fn key', 'allow pasting', 'window and music control', 'permission', 'access'], was: ['Allow pasting into other apps', 'Allow the fn key', 'Allow window and music control'] }),
   e('voice.stt-engine', 'Dictation engine', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.stt', kw: ['whisper', 'openai', 'transcription'] }),
