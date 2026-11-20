@@ -5,7 +5,7 @@ import { parseCanvasUrl, parseFileUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
-import { darwinFrame } from './frame'
+import { darwinFrame, vibrancyMaterial } from './frame'
 import { mediaAllowed } from './voice'
 
 export function openExternalSafe(raw: string): boolean {
@@ -92,13 +92,13 @@ export function createWindow(): BrowserWindow {
     minWidth: 760,
     minHeight: 480,
     backgroundColor: vibrant ? '#00000000' : windowBg(),
-    ...(vibrant && { vibrancy: 'sidebar' as const, visualEffectState: 'followWindow' as const }),
+    ...(vibrant && { vibrancy: vibrancyMaterial(nativeTheme.shouldUseDarkColors), visualEffectState: (process.env.BOATHOUSE_E2E_VIBRANCY_ACTIVE === '1' ? 'active' : 'followWindow') as 'active' | 'followWindow' }),
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
     ...darwinFrame(process.platform),
     webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
   })
-  const sync = () => win.setBackgroundColor(vibrant ? '#00000000' : windowBg())
+  const sync = () => { win.setBackgroundColor(vibrant ? '#00000000' : windowBg()); if (vibrant) win.setVibrancy(vibrancyMaterial(nativeTheme.shouldUseDarkColors)) } // themeSource follows the app theme (ipc setTheme), so the material follows it too
   nativeTheme.on('updated', sync)
   win.on('closed', () => nativeTheme.off('updated', sync))
   win.once('ready-to-show', () => (process.env.BOATHOUSE_NO_FOCUS ? win.showInactive() : win.show()))
