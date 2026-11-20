@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const css = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const decls = css.split(/[;{}]/).map((d) => d.trim())
+
+test('gradients only in the functional allow-list', () => {
+  const allowed = /^(background-image: linear-gradient\(45deg|background: linear-gradient\(90deg|mask-image: linear-gradient\(to right)/ // select chevron, skeleton, shimmer text, scroll-edge fade
+  for (const d of decls.filter((d) => /(linear|radial)-gradient/.test(d))) assert.match(d, allowed, d)
+})
+
+test('padding, margin and gap px values sit on the 4px grid', () => {
+  for (const d of decls.filter((d) => /^(padding|margin|gap|row-gap|column-gap)[\w-]*\s*:/.test(d)))
+    for (const [, n] of d.matchAll(/(-?\d*\.?\d+)px/g)) {
+      const a = Math.abs(Number(n))
+      assert.ok(a <= 2 && Number.isInteger(a) || a % 4 === 0, d)
+    }
+})
+
+test('literal durations are <=120ms except progress and ambient animations', () => {
+  const ambient = /infinite|entry-flash|flash |pb-squish|pb-read|bhm-dip|bhm-wake-dip/
+  for (const d of decls.filter((d) => /^(transition|animation)(-duration)?\s*:/.test(d) && !ambient.test(d)))
+    for (const [, n, u] of d.matchAll(/(?<![\w-])(\d*\.?\d+)(ms|s)\b/g)) assert.ok(Number(n) * (u === 's' ? 1000 : 1) <= 120, d)
+})
+
+test('radius tokens are 4px and 8px', () => {
+  assert.match(css, /--radius-sm:\s*4px/)
+  assert.match(css, /--radius-lg:\s*8px/)
+})
+
+test('markdown paper: pdf page, .md and .viewer-doc share one white rule; the light token block covers it', () => {
+  assert.match(css, /\.pdf-page,\s*\.md,\s*\.viewer-doc\s*\{\s*background:\s*#fff\s*\}/)
+  assert.match(css, /:is\(\.md:not\(\.bubbles [^)]*\), \.viewer-doc\),\s*\[data-theme='light'\]\s*\{\s*--bg:/ /* a dark chat bubble's .md is excluded: it keeps the dark tokens */)
+})
+
+test('a long doc in the clipping .file-body can still shrink and scroll', () => {
+  assert.match(css, /\.file-body > \.viewer-doc\s*\{\s*flex-shrink:\s*1/)
+})
