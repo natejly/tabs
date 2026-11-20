@@ -24,6 +24,13 @@ test('fetchPage rejects non-http(s), literal private IPs, localhost names, and l
   } finally { srv.close() }
 })
 
+test('fetchPage: split-DNS private block names the host and says the page was not read', async () => {
+  await assert.rejects(
+    fetchPage('https://www.cs.example.edu/notes.pdf', { resolve: async () => [{ address: '10.0.0.5', family: 4 }] }),
+    (e: Error) => e.message.startsWith('Blocked:') && e.message.includes('www.cs.example.edu') && e.message.includes('not read'),
+  )
+})
+
 test('fetchPage: a redirect to a private address is refused', async () => {
   // public-looking lookups are stubbed so no network is needed; the redirect target is re-validated
   const srv = http.createServer((_q, r) => { r.statusCode = 302; r.setHeader('location', 'http://127.0.0.1:1/'); r.end() }).listen(0, '127.0.0.1')
