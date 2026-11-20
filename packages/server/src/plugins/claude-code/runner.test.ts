@@ -428,7 +428,7 @@ t('steer pushes a user message with priority; steering an idle session runs it a
   await steer(x.ctx, id, 'then later', 'next')
   const p = x.fakes[0]!.pushed
   await waitFor(() => p.length === 2)
-  assert.match(String(p[0]!.message.content), /\n\ndo it$/)
+  assert.equal(p[0]!.message.content, 'do it')
   assert.equal(p[1]!.message.content, 'go left')
   assert.equal(p[1]!.priority, 'now')
   assert.equal(p[1]!.parent_tool_use_id, null)
@@ -491,8 +491,7 @@ t('resume passes the sdk session id and the same cwd; the first message is Conti
   await waitFor(() => x.fakes[2]!.pushed.length === 1)
   assert.equal(x.fakes[2]!.pushed[0]!.message.content, 'carry on with tests')
   assert.equal(x.fakes[0]!.options.resume, undefined)
-  assert.match(String(x.fakes[0]!.pushed[0]!.message.content), /^<boathouse>Tabs asks the owner before each shell command.*<\/boathouse>\n\n/s) // only the new session's first message carries the hint
-  assert.equal(x.fakes[0]!.options.systemPrompt, undefined)
+  assert.equal(x.fakes[0]!.pushed[0]!.message.content, 'do it') // an owner session's first message is the owner's words alone; the Bot hint is in the bot-session test below
 })
 
 t('a thrown error fails the session with the stderr tail', [[init(), { stderr: 'boom: bad thing\n' }, { throw: new Error('process exited with code 1') }]], async (x) => {
@@ -533,7 +532,7 @@ t('a missing cwd fails before spawning', [[]], async (x) => {
 })
 
 t('options: default permission mode, never bypass, no allowedTools; the runner refuses them', [[init()]], async (x) => {
-  const id = await x.start({ model: 'claude-opus-4-1' })
+  const id = await x.start({ model: 'claude-opus-4-1', origin: 'agent' })
   const o = x.fakes[0]!.options as Record<string, unknown>
   assert.equal(o.permissionMode, 'default')
   assert.equal(o.includePartialMessages, false)
@@ -1302,7 +1301,7 @@ ti('interactive: the hooks settings file (it carries the hook secret) is created
 
 // ---- E17 / E21 ----
 t('E17: the SDK path carries the same deny rules and keeps settingSources', [[init(), { wait: new Gate().promise }]], async (x) => {
-  await x.start()
+  await x.start({ origin: 'agent' })
   assert.deepEqual(x.fakes[0]!.options.disallowedTools, DENY_RULES)
   assert.deepEqual(x.fakes[0]!.options.settingSources, ['project', 'local'])
 })
@@ -1480,7 +1479,7 @@ test('the measuring is off the event path: a slow git leaves the event loop resp
 })
 
 // ---- live-claude-code fixes ----
-import { isolation, liveRec, settled } from './runner.js'
+import { briefFor, isolation, liveRec, settled } from './runner.js'
 import { claudeArgs } from './interactive.js'
 import { useGlobalSetup } from './store.js'
 
@@ -1578,13 +1577,13 @@ t('stopping a session clears a stale start error (the pty trust prompt text)', [
 
 t('global setup: off by default (project and local sources, no user MCP servers); the switch loads the owner setup', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
   assert.equal(useGlobalSetup(x.ctx), false)
-  const a = await x.start()
+  const a = await x.start({ origin: 'agent' })
   assert.deepEqual(x.fakes[0]!.options.settingSources, ['project', 'local'])
   assert.equal(x.fakes[0]!.options.strictMcpConfig, true)
   await stop(x.ctx, a)
   x.ctx.settings.put({ plugins: { 'claude-code': { globalSetup: true } } }, 'owner')
   assert.equal(useGlobalSetup(x.ctx), true)
-  await x.start()
+  await x.start({ origin: 'agent' })
   assert.deepEqual(x.fakes[1]!.options.settingSources, ['user', 'project', 'local'])
   assert.equal('strictMcpConfig' in x.fakes[1]!.options, false)
   assert.deepEqual(isolation(false), { settingSources: ['project', 'local'], strictMcpConfig: true })
@@ -1828,4 +1827,33 @@ ti('interactive: the status line feeds the cost; Stop texts are separate events;
   const ev = events(x.ctx, id, 0, 100)
   assert.deepEqual(ev.flatMap((e) => (e.kind === 'text' ? [e.text] : [])), ['One.', 'Two.'])
   assert.ok(ev.some((e) => e.kind === 'tool_use' && e.id === 'tu1') && ev.some((e) => e.kind === 'tool_result' && e.toolUseId === 'tu1'))
+})
+
+// ---- owner sessions are plain Claude Code ----
+const shipped = { mode: 'pr' as const, base: 'origin/main' }
+t('owner session: preset system prompt with no append, owner setup sources, no hint or contract, canUseTool kept', [[init(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user', branch: 'b-1234', ship: shipped })
+  await waitFor(() => x.fakes[0]!.pushed.length === 1)
+  const o = x.fakes[0]!.options as Record<string, unknown>
+  assert.deepEqual(o.systemPrompt, { type: 'preset', preset: 'claude_code' })
+  assert.deepEqual(o.settingSources, ['user', 'project', 'local'])
+  assert.equal('strictMcpConfig' in o, false)
+  assert.equal('allowedTools' in o, false)
+  assert.equal('tools' in o, false)
+  assert.equal(typeof o.canUseTool, 'function')
+  assert.equal(x.fakes[0]!.pushed[0]!.message.content, 'do it')
+  assert.ok(!events(x.ctx, id, 0, 100).some((e) => e.kind === 'note' && /Ships as/.test(e.text)))
+})
+t('bot session: the hint and the ship contract are still appended', [[init(), { wait: new Gate().promise }]], async (x) => {
+  await x.start({ origin: 'agent', branch: 'b-1234', ship: shipped })
+  await waitFor(() => x.fakes[0]!.pushed.length === 1)
+  const m = String(x.fakes[0]!.pushed[0]!.message.content)
+  assert.match(m, /^<boathouse>/)
+  assert.match(m, /Work only on branch b-1234/)
+  assert.match(m, /Verified|verified/)
+  assert.equal('systemPrompt' in x.fakes[0]!.options, false)
+})
+t('briefFor: nothing for an owner session', [[init()]], async (x) => {
+  assert.equal(briefFor(newRec(x.agentId, x.root, { origin: 'user', branch: 'b', ship: shipped })), undefined)
+  assert.ok(briefFor(newRec(x.agentId, x.root, { origin: 'agent', branch: 'b', ship: shipped }))?.contract)
 })

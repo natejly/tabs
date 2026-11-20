@@ -11,7 +11,7 @@ import { toCodexInput } from '../claude-code/attachmap.js'
 import { profileEnv } from '../claude-code/profiles.js'
 import { real } from '../claude-code/realpath.js'
 import { gitDirOf, isScratchDir } from '../claude-code/scratch.js'
-import { config, type Rec } from '../claude-code/store.js'
+import { config, originOf, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
 import { pickModel, type Listed } from './models.js'
@@ -269,7 +269,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       oursOn = !!bh
       const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
       const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
-      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
+      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, ...(originOf(rec) === 'user' ? {} : { developerInstructions: GIT_NOTE }), config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
       return options.resume
