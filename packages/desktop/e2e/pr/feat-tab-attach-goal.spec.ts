@@ -118,7 +118,7 @@ test('coding tab: attach by picking, pasting and dropping, thumbnails in the tra
   // / lists only this engine's commands; /goal pins the goal in the header, shown as the engine's own, and clears.
   await msg.fill('/')
   const slash = tab.getByTestId('ct-slash')
-  await expect(slash.getByRole('option')).toHaveText([/\/goal/, /\/compact/]) // Claude Code has both; other engines list only /goal (unit-tested)
+  await expect(slash.getByRole('option').nth(0)).toHaveText(/\/goal/); await expect(slash.getByRole('option').nth(1)).toHaveText(/\/compact/) // the engine's own commands come first (Claude Code has both; other engines list only /goal, unit-tested), then Tabs' /clear /stop /diff /files /commit /pr
   await msg.fill('/go')
   await expect(slash.getByRole('option')).toHaveCount(1)
   await msg.press('Tab')

@@ -85,6 +85,7 @@ test('live preview: html embed stays a frame, local image keeps its grip, remote
   const api = call(env)
   localPng(page)
   const bot = (await api('GET', '/api/agents') as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
+  { const fd = new FormData(); fd.set('agentId', bot.id); fd.set('file', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), 'm5-local.png'); await fetch(env.url + '/api/files/upload', { method: 'POST', headers: { authorization: `Bearer ${env.token}` }, body: fd }) } // a document's relative image resolves in the Bot's files
   await api('POST', '/api/files', { agentId: bot.id, name: 'some.html', text: '<!doctype html><p>hi</p>' })
   await api('POST', '/api/files', { agentId: bot.id, name: 'm5.md', text: `# M5\n\n![[some.html]]\n\n![local](m5-local.png)\n\n![remote](https://x.test/r.png)\n` })
   const doc = await openLibraryFileFull(page, 'Bot 01', 'm5.md')

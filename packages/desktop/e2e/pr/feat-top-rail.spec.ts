@@ -51,9 +51,8 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
   expect(Math.abs(pg.y - (rb.y + rb.height))).toBeLessThanOrEqual(1)
   await expect(rail.locator('[data-pin="details"]')).toBeVisible()
   await expect(rail.getByRole('tab', { name: /New page|Details/ }).first()).toBeVisible()
-  // the tab strip's strip colour is the sunk tone, darker than the panel
-  const bg = (sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).backgroundColor)
-  expect(await bg('.top-rail')).not.toBe(await bg('.stage-body'))
+  // the rail has no fill of its own: it sits on the frame (#1115)
+  expect(await page.locator('.top-rail').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
   await newPage(page)
   await expect(rail.locator('.sw-btn')).toHaveCount(0) // no count in the rail
   await expect(rail.locator('.bs-tab')).toHaveCount(2)
@@ -366,7 +365,7 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await shot('fullscreen-page')
   await btn.click()
   await expectLayout(page, 'split')
-  expect(Math.abs((await stageWidth()) - w0)).toBeLessThanOrEqual(2) // back at the splitter width it had
+  await expect.poll(async () => Math.abs((await stageWidth()) - w0)).toBeLessThanOrEqual(2) // back at the splitter width it had (once --rail-live-w has finished its transition)
   // Details: any tab kind
   await rail.locator('[data-pin="details"]').click()
   await btn.click()
@@ -407,7 +406,7 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await expect.poll(() => layoutOf(page)).toBe('hidden')
 })
 
-test('liquid glass: the rail is translucent and blurs the chat scrolling under it; the active tab joins the Stage', async ({ page, env, theme, size: vp }) => {
+test('the rail is plain frame (no blur, no fill) above the chat; the active tab joins the Stage', async ({ page, env, theme, size: vp }) => {
   test.skip(vp.width < 1000, 'the chat is under the rail only beside the Stage')
   test.setTimeout(150_000)
   mkdirSync(SHOTS, { recursive: true })
@@ -421,10 +420,10 @@ test('liquid glass: the rail is translucent and blurs the chat scrolling under i
   await stageOn(page)
   const rail = page.locator('.top-rail')
   const css = await rail.evaluate((e) => { const c = getComputedStyle(e); return { filter: c.backdropFilter || c.getPropertyValue('-webkit-backdrop-filter'), bg: c.backgroundColor, border: c.borderBottomWidth } })
-  expect(css.filter).toMatch(/blur\(20px\)/)
-  expect(css.bg).toMatch(/(, 0\.\d+\)|\/ 0\.\d+\))$/) // translucent (alpha below 1), not an opaque fill
+  expect(css.filter || 'none').toBe('none') // #1115: the row is above the panel, the chat no longer scrolls under it
+  expect(css.bg).toBe('rgba(0, 0, 0, 0)')
   expect(css.border).toBe('0px') // the line is a layer under the tabs (::after), so the lit tab can cover it
-  expect(await page.locator('.cs-chat').evaluate((e) => e.getBoundingClientRect().top)).toBeLessThanOrEqual((await rail.boundingBox())!.y + 1) // the chat runs under the rail
+  expect(await page.locator('.cs-chat').evaluate((e) => e.getBoundingClientRect().top)).toBeGreaterThanOrEqual((await rail.boundingBox())!.y + 39) // the chat starts below the 40px row
   await page.locator('.cs-chat .transcript').evaluate((e) => { e.scrollTop = Math.max(0, e.scrollHeight / 3) })
   const on = page.locator('.top-rail .bs-tab.on')
   expect(await on.evaluate((e) => getComputedStyle(e).boxShadow)).toBe('none') // the lit tab joins the Stage: its surface, no raised layer
