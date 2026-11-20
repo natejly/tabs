@@ -266,3 +266,6 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .pick-hit { position: absolute; box-sizing: border-box; pointer-events: none; outline: 2px solid var(--info); outline-offset: -1px; background: color-mix(in srgb, var(--info) 14%, transparent); box-shadow: inset 0 0 0 1px #fff; }
 .pick-tag { position: absolute; left: -1px; bottom: 100%; max-width: 160px; padding: 1px 6px; border-radius: 4px 4px 0 0; background: var(--info); color: var(--bg); font: 600 11px/16px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pick-hit.low .pick-tag { bottom: auto; top: 100%; border-radius: 0 0 4px 4px; }
+
+/* The expand/collapse button floats over the chat window's top-right: the transcript starts below it, so it never covers the first bubble. */
+.cs-chat.strip .transcript.transcript { padding-top: 44px; scroll-padding-top: 44px; }

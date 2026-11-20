@@ -35,9 +35,9 @@
 .ss-tile:hover .ss-main, .ss-tile:focus-within .ss-main { padding-right: 60px; } /* the hover buttons sit over the row's right edge */
 /* The start page: the composer sits in a hero that fills the panel and centres it (a little above the middle); "Recent" starts under that, so it never pushes the composer up. */
 .ss { flex: 1 0 auto; gap: var(--s-4); }
-.ss-hero { width: 100%; max-width: 640px; margin: 0 auto; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; min-height: max(280px, calc(100vh - 230px)); padding-bottom: var(--s-8); box-sizing: border-box; }
+.ss-hero { --hero-h: max(280px, calc(100vh - 230px)); width: 100%; max-width: 640px; margin: 0 auto; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-start; padding-top: calc((var(--hero-h) - 182px) / 2); /* centred for the empty composer (~150px), anchored from the top: an attach strip grows the card downward instead of lifting it */ min-height: var(--hero-h); padding-bottom: var(--s-8); box-sizing: border-box; }
 .ss > :not(.ss-hero) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
-.ss[data-empty] .ss-hero { min-height: max(280px, calc(100vh - 200px)); }
+.ss[data-empty] .ss-hero { --hero-h: max(280px, calc(100vh - 200px)); }
 .ss-recent { display: flex; align-items: center; gap: var(--s-2); }
 .ss-recent-h { margin: 0; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
 .ss-search:not(#x) { margin-left: auto; width: 140px; flex: none; height: 28px; box-sizing: border-box; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm, 6px); background: transparent; box-shadow: none; color: var(--text); font: inherit; font-size: var(--fs-1); }
