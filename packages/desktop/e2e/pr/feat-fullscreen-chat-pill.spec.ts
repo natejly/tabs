@@ -51,9 +51,13 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
 
     // hover: the real chat opens after a short rest on the tab, and folds again a moment after the pointer leaves
     const win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
-    await pill.hover()
+    await page.mouse.move(0, 0)
+    { const b = (await pill.boundingBox())!, cx = b.x + b.width / 2, cy = b.y + b.height / 2
+      await page.mouse.move(cx - 200, cy, { steps: 8 }); await page.mouse.move(cx, cy, { steps: 8 }) } // a real approach and rest, not element.hover()
     await expect(win).toBeVisible()
-    await page.mouse.move(wv0!.x + 60, wv0!.y + 60)
+    await expect.poll(async () => (await win.boundingBox())?.width ?? 0).toBeGreaterThan(300) // the window has its real size (it was 2px wide once)
+    await expect.poll(() => win.evaluate((e) => getComputedStyle(e).clipPath)).toBe('none') // and the open morph has ended unclipped
+    { const t = (await page.locator('.top-rail').boundingBox())!; await page.mouse.move(t.x + 200, t.y + t.height / 2, { steps: 6 }) } // off the tab onto the host chrome (a page, being another process, sends the host no pointer events at all, so it cannot be the target of this check)
     await expect(page.locator('.cs-chat.strip.drawer')).toHaveCount(0)
     await page.mouse.move(0, 0)
 
@@ -66,6 +70,36 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
     await expect(area).toBeFocused({ timeout: 5000 })
     expect(await webview.boundingBox()).toEqual(wv0) // the page is not resized by the window
     await shot('expanded')
+
+    // the window grows from the tab's top-right corner down and left; Expand makes it a docked full-height sidebar (the Stage shrinks), and it survives Esc and outside presses until collapsed
+    { const w = (await win.boundingBox())!, st = (await page.locator('aside.stage').boundingBox())!, p = (await pill.boundingBox())!
+      expect(Math.abs(w.x + w.width - (st.x + st.width))).toBeLessThan(2); expect(Math.abs(w.y - p.y)).toBeLessThan(3); expect(st.y + st.height - (w.y + w.height)).toBeLessThan(40); expect(w.height).toBeLessThan(st.height - 100) // grown from the tab: flush right, top at the tab's top, down to the bottom
+      await win.getByTestId('chat-expand').click()
+      await expect(page.locator('.cs-chat.strip.expanded')).toBeVisible()
+      await expect(pill).toHaveCount(0)
+      const st2 = (await page.locator('aside.stage').boundingBox())!, w2 = (await win.boundingBox())!, body = (await page.locator('.cs-body').boundingBox())!
+      expect(st2.width).toBeLessThan(st.width - 300); expect(Math.abs(w2.height - body.height)).toBeLessThan(2); expect(Math.abs(w2.x + w2.width - (body.x + body.width))).toBeLessThan(2)
+      await page.keyboard.press('Escape'); await page.mouse.click(wv0!.x + 40, wv0!.y + 40)
+      await expect(win).toBeVisible()
+      const sb = (await win.boundingBox())!
+      
+      await win.getByTestId('chat-expand').click()
+      await expect(page.locator('.cs-chat.strip.expanded')).toHaveCount(0)
+      await expect(pill).toBeVisible()
+      await expect(win).toBeVisible()
+      expect((await page.locator('aside.stage').boundingBox())!.width).toBeGreaterThan(st2.width + 300)
+      // leaving full from the expanded sidebar restores the normal chat too
+      await win.getByTestId('chat-expand').click(); await expect(page.locator('.cs-chat.strip.expanded')).toBeVisible()
+      await page.getByTestId('fullscreen').click()
+      await expect(page.locator('.cs-chat:not(.strip)')).toBeVisible()
+      expect(await page.locator('.cs-chat:not(.strip)').evaluate((e) => (e as HTMLElement).style.width)).toBe('')
+      await page.getByTestId('fullscreen').click()
+      await expect(page.locator('.cs-chat.strip.expanded')).toBeVisible() // remembered
+      await page.getByTestId('chat-expand').click()
+      await expect(pill).toBeVisible()
+      await page.keyboard.press('Escape'); await expect(page.locator('.cs-chat.strip.drawer')).toHaveCount(0)
+      await pill.click(); await expect(win).toBeVisible()
+    }
 
     // an approval raised while expanded is the real card; then collapse and see the badge
     await area.fill('fp dangerous push'); await area.press('Enter')
@@ -117,4 +151,55 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
     await expect(page.locator('.cs-chat:not(.strip)')).toBeVisible()
     await expect(page.locator('.cs-chat').getByText('fp dangerous push').first()).toBeVisible()
   } finally { writeFileSync(env.fakeScript, before) }
+})
+
+test('full layout with a split: the tab and window sit above both panes, the sidebar shrinks the whole split, collapse and leaving full restore it', async ({ page, size: vp }) => {
+  test.setTimeout(180_000)
+  if (vp.width < 1000) return
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(10).click()
+  await page.keyboard.press(`${MOD}+t`); await gotoUrl(page, base)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press(`${MOD}+t`); await expect(page.getByTestId('newtab')).toBeVisible()
+  await gotoUrl(page, base + '?two')
+  const chips = page.locator('.top-rail .bs-tab[data-kind="web"]')
+  await expect(chips).toHaveCount(2)
+  await chips.first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Split with current tab' }).click()
+  const panes = page.locator('.stage-item.split')
+  await expect(panes).toHaveCount(2)
+  await page.getByTestId('fullscreen').click()
+  const pill = page.getByTestId('full-pill'), win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
+  await expect(pill).toBeVisible()
+  const rect = async (sel: string) => (await page.locator(sel).boundingBox())!
+  const slot = (n: number) => `.stage-item.split[data-slot="${n}"]`
+  const edges = async () => { const a = await rect(slot(0)), b = await rect(slot(1)), s = await rect('aside.stage'); return { a: a.width, b: b.width, right: b.x + b.width, stage: s.width } }
+  const fits = async (n: number) => { await expect.poll(async () => { const p = await rect(slot(n)), v = await rect(`${slot(n)} .web-view`); return Math.abs(v.x - p.x) <= 2 && Math.abs(v.x + v.width - (p.x + p.width)) <= 2 && Math.abs(v.y + v.height - (p.y + p.height)) <= 2 }).toBe(true) }
+  await fits(0); await fits(1)
+  const e0 = await edges()
+  // hover-open over the split: the divider and pages do not steal it
+  const b = (await pill.boundingBox())!, cx = b.x + b.width / 2, cy = b.y + b.height / 2
+  await page.mouse.move(cx - 200, cy, { steps: 8 }); await page.mouse.move(cx, cy, { steps: 8 })
+  await expect(win).toBeVisible()
+  await expect.poll(async () => (await win.boundingBox())?.width ?? 0).toBeGreaterThan(300)
+  await win.getByTestId('chat-expand').click()
+  await expect(page.locator('.cs-chat.strip.expanded')).toBeVisible()
+  const e1 = await edges(), sb = await rect('.cs-chat.strip.expanded')
+  expect(e1.stage).toBeLessThan(e0.stage - 300); expect(e1.a + e1.b).toBeLessThan(e0.a + e0.b - 300); expect(e1.right).toBeLessThanOrEqual(sb.x + 2)
+  await fits(0); await fits(1) // both pages followed their panes
+  // the divider still drags in the narrower split
+  const div = page.locator('.stage-half'), d = (await div.boundingBox())!, body = await rect('.stage-body')
+  await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2); await page.mouse.down()
+  await page.mouse.move(body.x + body.width * 0.35, d.y + 40, { steps: 6 }); await page.mouse.up()
+  expect(Math.abs((await rect(slot(0))).width / body.width - 0.35)).toBeLessThan(0.04)
+  await div.dblclick(); await fits(0); await fits(1)
+  await win.getByTestId('chat-expand').click()
+  await expect(page.locator('.cs-chat.strip.expanded')).toHaveCount(0)
+  await expect.poll(async () => (await edges()).stage).toBeGreaterThan(e0.stage - 2)
+  const e2 = await edges()
+  expect(Math.abs(e2.a - e0.a)).toBeLessThan(3); expect(Math.abs(e2.b - e0.b)).toBeLessThan(3)
+  await fits(0); await fits(1)
+  await page.getByTestId('fullscreen').click() // leaving full: the split and the normal chat are back
+  await expect(panes).toHaveCount(2); await expect(page.locator('.cs-chat:not(.strip)')).toBeVisible()
+  await fits(0); await fits(1)
 })
