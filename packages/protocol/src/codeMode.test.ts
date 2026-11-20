@@ -88,3 +88,14 @@ test('the buttons are gone, so every one is a command: /stop /diff /files act, /
   for (const n of ['stop', 'diff', 'files', 'commit', 'pr']) assert.ok(!start.includes(n), `/${n} needs a session`)
   assert.ok(start.includes('help') && start.includes('plan'))
 })
+
+test('command list: /project and /discard only in a scratch session', () => {
+  const names = (o?: { scratch?: boolean }, where: 'session' | 'start' = 'session') => codeCommands('claude-code', where, [], o).map((c) => c.name)
+  assert.ok(!names().includes('project') && !names().includes('discard'))
+  assert.ok(!names({ scratch: false }).includes('project'))
+  assert.ok(names({ scratch: true }).includes('project') && names({ scratch: true }).includes('discard'))
+  assert.ok(!names({ scratch: true }, 'start').includes('project'), 'the start page has no session to turn into a project')
+  assert.ok(codeCommands('codex', 'session', [], { scratch: true }).some((c) => c.name === 'discard'))
+  assert.equal(resolveCommand('/project my-app', codeCommands('claude-code', 'session', [], { scratch: true }))?.arg, 'my-app')
+  assert.equal(resolveCommand('/project my-app', codeCommands('claude-code', 'session')), undefined)
+})

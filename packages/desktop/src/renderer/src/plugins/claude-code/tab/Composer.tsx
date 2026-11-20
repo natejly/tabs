@@ -1,8 +1,8 @@
-import { codeCommands, filterCommands, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { requestCodeComposer } from '../../../lib/bus'
+import { emit, requestCodeComposer } from '../../../lib/bus'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { primeStartBox } from '../../../components/NewTabCoding'
@@ -13,6 +13,8 @@ import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerE
 import { tabApi } from './api'
 import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
+import { keptSessions, mentionRows, sessionToken } from './mentions'
+import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
 import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
 
@@ -63,29 +65,35 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
   const [continueOpen, setContinueOpen] = useState(false)
   const [git, setGit] = useState<{ text: string; error?: boolean } | null>(null)
   const [gitBusy, setGitBusy] = useState(false)
+  const [sess, setSess] = useState<CodeMentionSession[]>([]) // the @ list's second group: other sessions of this repo
+  const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
+  const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
   const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
-  const all = codeCommands(s.engine, 'session', found)
+  const all = codeCommands(s.engine, 'session', found, { scratch: !!s.scratch })
   const at = hush ? undefined : mentionAt(text, caret)
   const slashQ = hush || at ? undefined : slashQuery(text)
   const cmds = slashQ !== undefined ? filterCommands(all, slashQ) : []
   useEffect(() => { // the @ list: the worktree's files (secrets are never in it), re-asked as the word changes
-    if (!at) { setFiles(null); return }
+    if (!at) { setFiles(null); setSess([]); return }
     let dead = false
-    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setPick(0) } }).catch(() => { if (!dead) setFiles([]) }), 120)
+    const t = setTimeout(() => void tabApi.files(s.id, at.query).then((r) => { if (!dead) { setFiles(r.files); setSess(r.sessions ?? []); setPick(0) } }).catch(() => { if (!dead) { setFiles([]); setSess([]) } }), 120)
     return () => { dead = true; clearTimeout(t) }
   }, [at?.query, !!at, s.id]) // eslint-disable-line react-hooks/exhaustive-deps -- `at` is derived from the two it names
-  const rows: Row[] = at && files ? files.map((f) => ({ key: f, label: f })) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
+  const rows: Row[] = at && files ? mentionRows(files, sess) : slashQ !== undefined ? cmds.map((c) => ({ key: c.name, label: `/${c.name}${c.arg ? ` ${c.arg}` : ''}`, desc: c.desc })) : []
   const open = !!(at && files) || (slashQ !== undefined && !!cmds.length)
   const choose = (i: number) => {
     const r = rows[i]
     if (!r) return
     if (at) {
-      const next = `${text.slice(0, at.start)}@${r.key} ${text.slice(caret)}`
-      setText(next); setRefs((a) => (a.includes(r.key) ? a : [...a, r.key])); setFiles(null)
-      const c = at.start + r.key.length + 2
+      const word = r.key.startsWith('session:') ? r.label : `@${r.key}` // a session mention reads as its title; a file as its path
+      const next = `${text.slice(0, at.start)}${word} ${text.slice(caret)}`
+      setText(next); setFiles(null)
+      if (r.key.startsWith('session:')) setPicked((a) => (a.some((x) => x.id === r.key.slice(8)) ? a : [...a, { id: r.key.slice(8), token: sessionToken(r.desc ?? '') }]))
+      else setRefs((a) => (a.includes(r.key) ? a : [...a, r.key]))
+      const c = at.start + word.length + 1
       requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(c, c); setCaret(c) })
     } else {
       const c = cmds[i]!
@@ -109,6 +117,8 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
     if (c.action === 'mode') { setModeOpen(true); return true }
     if (c.action === 'clear') return fresh(arg)
     if (c.action === 'stop') { if (!s.live) { att.setNotice('Nothing is running.'); return false } att.setNotice(null); onStop?.(); return true }
+    if (c.action === 'project') { if (!s.scratch) return false; setScratchDlg({ kind: 'project', ...(arg ? { name: arg } : {}) }); return true }
+    if (c.action === 'discard') { if (!s.scratch) return false; setScratchDlg({ kind: 'discard' }); return true }
     if (c.action === 'diff' || c.action === 'files') { onView?.(c.action); return true }
     if (c.action === 'gitCommit' || c.action === 'gitPr') { // Boathouse does the git (Codex's sandbox cannot): the result is the status line above the box
       if (gitBusy) return false
@@ -131,14 +141,15 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
     const cmd = resolveCommand(t, all)
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
-    if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}) })) { setText(''); setRefs([]); att.clear(); att.setNotice(null) }
+    const others = keptSessions(t, picked)
+    if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) })) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <div className="ct-composer" data-testid="ct-composer" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
-      {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
+      {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
@@ -156,6 +167,8 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
           if (open && e.key === 'Escape') { e.preventDefault(); setHush(true); return }
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(e.metaKey || e.ctrlKey) } }}
       />
+      {scratchDlg?.kind === 'project' && <TurnIntoProjectDialog s={s} name={scratchDlg.name} onClose={() => setScratchDlg(null)} onDone={(line) => { setGit({ text: line }); emit('code:update', { sessionId: s.id }) }} />}
+      {scratchDlg?.kind === 'discard' && <DeleteScratchDialog s={s} onClose={() => setScratchDlg(null)} onDone={() => emit('code:update', { sessionId: s.id })} />}
       {continueOpen && <ContinueDialog s={s} onClose={() => setContinueOpen(false)} onDone={(_e, id) => { setContinueOpen(false); if (id) openSession(id, s.agentId, s.title) }} />}
       <input ref={pickFile} type="file" multiple hidden data-testid="ct-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
       <div className="ct-bar">
