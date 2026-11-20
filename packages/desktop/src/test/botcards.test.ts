@@ -88,3 +88,10 @@ test('card text: Bot-written text is capped and never altered into markup', () =
   assert.equal(long.length, CARD_TEXT_MAX + 1)
   assert.ok(long.endsWith('…'))
 })
+
+test('the /clear divider renders nothing in any mode (it only marks the cut)', () => {
+  for (const dev of [false, true]) {
+    assert.equal(visibleEntry(e({ kind: 'notice', fresh: true, text: 'New topic' } as EntryBody), dev), false)
+    assert.equal(visibleEntry(e({ kind: 'notice', text: 'New conversation' } as EntryBody), dev), true)
+  }
+})
