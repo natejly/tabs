@@ -320,7 +320,7 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
     let evs = events(ctx, src.id, 0, 5000)
     if (o.turn !== undefined) evs = eventsUntil(evs, turnEndAt)
     const digest = await buildDigest({ src, evs, cwd: made.path, kind: 'fork', to: to.engine, task: to.prompt, by: { origin: by.origin, name: by.parent?.name }, ...(o.turn !== undefined ? { turn: o.turn } : {}) })
-    const first = native ? `${NATIVE_FORK}${rec.branch ? ` The new branch is ${rec.branch} in ${made.path}.` : ''}\n\n${taskLine(to.prompt, 'fork', { origin: by.origin, name: by.parent?.name })}${ship.mode ? `\n\n${contractFor(ship, made.branch)}` : ''}` : digest.text // a thread that is resumed gets no contract from the runner, so it rides here
+    const first = native ? `${NATIVE_FORK}${rec.branch ? ` The new branch is ${rec.branch} in ${made.path}.` : ''}\n\n${taskLine(to.prompt, 'fork', { origin: by.origin, name: by.parent?.name })}${ship.mode && by.origin !== 'user' ? `\n\n${contractFor(ship, made.branch)}` : ''}` : digest.text // a thread that is resumed gets no contract from the runner, so it rides here
     await startSession(ctx, rec, first, { from: 'system' })
     addEvent(ctx, rec.id, { kind: 'note', text: `Forked from "${src.title}" (session ${src.id}) ${o.turn !== undefined ? `at the end of turn ${o.turn}` : 'at its current commit'}; ${digest.entries} transcript entries in the digest${digest.omitted ? `, ${digest.omitted} left out` : ''}. It works in its own worktree.`, from: 'system' })
     addEvent(ctx, src.id, { kind: 'note', text: `Forked into session ${rec.id} (${CODE_ENGINE_LABELS[to.engine]}).`, from: 'system' })
