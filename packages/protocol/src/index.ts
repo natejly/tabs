@@ -1674,7 +1674,7 @@ export interface VoiceSettings {
   transcriber?: Transcriber
   /** Spoken-reply engine: read the reply aloud. */
   tts: VoiceEngineChoice
-  /** Local "Hey Boathouse" wake word. Off until the owner turns it on. Starts an always-listening call. */
+  /** Local "Hey Tabby" wake word. Off until the owner turns it on. Starts an always-listening call. */
   wake: boolean
   /** How the mic listens during a voice call. */
   handsFree: ListenMode

@@ -1,10 +1,11 @@
-// pnpm install-local [--no-install]: package origin/build in a detached sibling worktree, smoke-test the packaged app on temp data, then swap it into /Applications (old app kept as a backup).
+// pnpm install-local [--no-install]: package origin/build in a detached sibling worktree, smoke-test the packaged app on temp data, then swap it into /Applications (old app kept as one zipped backup).
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
+import { backupsToPrune, isLegacyBackupApp } from './install-backups.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const parent = dirname(root)
@@ -89,15 +90,26 @@ try {
   }
   const d = new Date(), p2 = (n) => String(n).padStart(2, '0')
   const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`
-  for (const l of lives) if (existsSync(l.app)) { const bak = resolve(parent, `${l.name}-backup-${stamp}.app`); sh('mv', [l.app, bak]); console.log(`old app -> ${bak}`) }
+  // Backups are zipped: a second .app with our bundle id shows up as a duplicate in Launchpad/Spotlight/Open With.
+  // Restore: `ditto -x -k <parent>/Tabs-backup-<stamp>.zip /Applications` (then `lsregister -f /Applications/Tabs.app`).
+  const lsregister = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
+  const unreg = (p) => { try { sh(lsregister, ['-u', p]) } catch {} }
+  for (const l of lives) if (existsSync(l.app)) {
+    const bak = resolve(parent, `${l.name}-backup-${stamp}.zip`)
+    unreg(l.app)
+    sh('ditto', ['-c', '-k', '--keepParent', l.app, bak])
+    sh('mv', [l.app, resolve(homedir(), '.Trash', `${l.name}-${stamp}.app`)]) // recoverable, and not a second registered app
+    console.log(`old app -> ${bak}`)
+  }
   sh('ditto', [built, dest])
   const asar = 'Contents/Resources/app.asar'
   sha(`${dest}/${asar}`) === sha(`${built}/${asar}`) || fail('installed app.asar sha256 differs from the built one')
   console.log('app.asar sha256 verified')
 
-  // 6. keep newest 3 backups (names sort chronologically)
-  const baks = readdirSync(parent).filter((n) => /^(Tabs|Boathouse)-backup-.*\.app$/.test(n)).sort((a, b) => a.replace(/^[^-]+-/, "").localeCompare(b.replace(/^[^-]+-/, "")))
-  for (const n of baks.slice(0, -3)) { rmSync(resolve(parent, n), { recursive: true, force: true }); console.log(`deleted old backup ${n}`) }
+  // 6. keep the newest zip backup; move legacy *-backup-*.app bundles to the Trash (unregistered first)
+  for (const n of readdirSync(parent)) if (isLegacyBackupApp(n)) { unreg(resolve(parent, n)); sh('mv', [resolve(parent, n), resolve(homedir(), '.Trash', n)]); console.log(`legacy backup ${n} -> Trash`) }
+  for (const n of backupsToPrune(readdirSync(parent))) { rmSync(resolve(parent, n), { force: true }); console.log(`deleted old backup ${n}`) }
+  unreg(dest); sh(lsregister, ['-f', dest])
 
   // 7. launch + health
   sh('open', ['-a', dest])
