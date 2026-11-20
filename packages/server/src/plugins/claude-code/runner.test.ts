@@ -110,6 +110,16 @@ for (const can of [false, true, 'absent' as const]) test(`deliver posts the noti
   } finally { r.cleanup() }
 })
 
+test('C: an owner-started session posts no finish report to the Bot chat; a failure still does', () => {
+  const r = refusing({ origin: 'user', result: { at: 1, message: 'done' } })
+  try {
+    deliver(r.ctx, r.s, 'finished its turn')
+    assert.equal(r.notices().length, 0)
+    deliver(r.ctx, r.s, 'failed: boom')
+    assert.equal(r.notices().length, 1)
+  } finally { r.cleanup() }
+})
+
 test('deliver: the whole message goes to the owner, beyond the old 16 KB and 600 character limits; a cut message carries its marker', () => {
   const r = refusing({ result: { at: 1, message: `${'y'.repeat(90_000)}\n\n[cut at 100000 characters]` } })
   try {
@@ -1323,7 +1333,12 @@ t('E17: repoShipsRules sees permissions.allow or hooks in .claude/settings*.json
 
 t('E21: admit refuses the fifth live session naming the cap', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
   for (let n = 0; n < 4; n++) await x.start()
-  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p5', worktree: 'none' }), /limit of 4 concurrent sessions/)
+  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p5', worktree: 'none' }), /4 sessions are already running/)
+})
+
+t('F: idle sessions do not count toward the cap, running ones do', [[init(), say('ok'), done()], [init(), say('ok'), done()], [init(), say('ok'), done()], [init(), say('ok'), done()], [init(), { wait: new Gate().promise }]], async (x) => {
+  for (let n = 0; n < 4; n++) await idle(x, await x.start())
+  await x.start() // a fifth live process is admitted: all four others are idle
 })
 
 t('E19: halted refuses start, resume and steer; status and stop stay open; resuming Tabs restores them', [[init(), { wait: new Gate().promise }]], async (x) => {
@@ -1871,7 +1886,10 @@ t('M1/M3: an untainted owner session loads the owner setup but keeps strictMcpCo
     const o = x.fakes[0]!.options
     assert.deepEqual(o.settingSources, ['user', 'project', 'local'])
     assert.equal(o.strictMcpConfig, true, 'a repo\'s .mcp.json never auto-starts')
-    assert.deepEqual(Object.keys(o.mcpServers ?? {}).filter((k) => k !== 'boathouse'), ['serena'])
+    assert.equal(o.mcpServers, undefined, 'owner servers (and their secrets) never go as JSON in argv')
+    const file = o.extraArgs!['mcp-config']!
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers).filter((k) => k !== 'boathouse'), ['serena'])
     const t2 = await x.start({ origin: 'user', tainted: true, taintSources: ['import'] })
     const o2 = x.fakes[1]!.options
     assert.deepEqual(o2.settingSources, ['project', 'local'])

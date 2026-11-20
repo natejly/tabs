@@ -2505,7 +2505,7 @@ export interface CodeResult {
   worktreeGone?: boolean
 }
 /** What was possible at start, and what the owner's start approval authorised. */
-export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
+export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** origin is a local folder: it has no pull requests, but the branch can still be pushed to it. */ noForge?: true; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
 import type { CodeAttachmentRef, CodeGoal, CodeLink } from './codeSession.js'
 import type { CodeMode } from './codeMode.js'

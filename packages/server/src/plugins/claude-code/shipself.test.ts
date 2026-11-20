@@ -25,7 +25,7 @@ function h(name: string, fn: (x: X) => Promise<void>, o: { gitHooks?: boolean } 
     const restoreGh = gh.install('gh')
     const level = mem.level
     mem.level = () => 50
-    setup(ctx, fix.repo, { repos: [{ id: 'r1', label: 'Repo', path: fix.repo, base: 'origin/main', ...(o.gitHooks ? { gitHooks: true } : {}) }] as never })
+    setup(ctx, fix.repo, { repos: [{ id: 'r1', label: 'Repo', path: fix.repo, base: 'origin/main', forge: 'github', ...(o.gitHooks ? { gitHooks: true } : {}) }] as never })
     const agent = ctx.agents.ensureMain()
     const tool = ctx.plugins.get('claude-code')!.tools.find((t) => t.name === 'code')!
     const tc = (approval?: boolean) => ({ ctx, source: 'user', signal: new AbortController().signal, authorizedBy: approval ? 'approval' : 'standing', widget: () => '', t: { agent: ctx.agents.get(agent.id)!, tAgentId: agent.id, tSessionId: ctx.agents.get(agent.id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const } }) as never

@@ -72,7 +72,7 @@ export const done = (o: { cost?: number; turns?: number; models?: Record<string,
 
 /** A repo-less setup: config with one repo (cwd must exist, so tests pass a temp dir) and an Anthropic key. */
 export function setup(ctx: Ctx, cwd: string, over: Partial<typeof DEFAULT_CONFIG> = {}, key = true): void {
-  saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main' }], ...over })
+  saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main', forge: 'github' }], ...over })
   if (key) storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
 }
 let n = 0

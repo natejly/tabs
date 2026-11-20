@@ -102,9 +102,20 @@ export function writeMcpConfig(ctx: Ctx, id: string): string | undefined {
   return f
 }
 
+const sdkMcpFile = (ctx: Ctx, id: string): string => path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.sdk.mcp.json`)
+/** The owner's own MCP servers carry env/header secrets: they reach the CLI as a 0600 `--mcp-config <file>` (SDK `extraArgs`), never as JSON in argv. Deleted with the session. */
+export function writeSdkMcpConfig(ctx: Ctx, id: string, servers: unknown): string {
+  const f = sdkMcpFile(ctx, id)
+  fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(f, JSON.stringify({ mcpServers: servers }), { mode: 0o600 })
+  fs.chmodSync(f, 0o600)
+  return f
+}
+
 /** The session ended (stop, idle close, failure, Stop all): the bearer dies, a waiting card is withdrawn, claims are released. Its last-used tab stays for the owner; its other tabs close (they would count against the Bot's cap of 6), except one the owner holds or is using. */
 export function closeBrowserMcp(ctx: Ctx, id: string): void {
   fs.rmSync(mcpFile(ctx, id), { force: true })
+  fs.rmSync(sdkMcpFile(ctx, id), { force: true })
   const h = hosts(ctx).get(id)
   if (!h) return
   hosts(ctx).delete(id)
