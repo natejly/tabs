@@ -6,7 +6,7 @@ export interface EngineCommand { name: string; desc: string; source: 'skill' | '
 export interface CodeCommandsRes { commands: EngineCommand[] }
 
 /** What choosing a command does. `send` hands `/<name> args` to the engine as the message, as typed. */
-export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help'
+export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard'
 export interface CodeCommand { name: string; desc: string; arg?: string; action: CommandAction; /** For `prompt`: the natural-language instruction sent to the agent. */ prompt?: string; kind: 'boathouse' | 'engine' | 'skill' | 'command' }
 /** Where the box is: the start page (no session yet) or a running session's tab. */
 export type CommandWhere = 'start' | 'session'
@@ -25,7 +25,8 @@ export const promptFor = (c: CodeCommand, arg = ''): string => withArg(c.prompt 
 export const planPrompt = (arg = ''): string => withArg(PLAN_PROMPT, arg)
 
 /** The "/" menu: Boathouse's own commands that mean something here, then the engine's native ones, then its skills and command files (a name already taken above is not listed twice). */
-export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhere, found: readonly EngineCommand[] = []): CodeCommand[] {
+/** `scratch`: the session lives in a scratch folder, so `/project` and `/discard` (turn it into a project, delete the folder) are listed; never anywhere else. */
+export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhere, found: readonly EngineCommand[] = [], o: { scratch?: boolean } = {}): CodeCommand[] {
   const id = engine ?? 'claude-code'
   const own: CodeCommand[] = []
   if (where === 'session') {
@@ -45,6 +46,12 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
             { name: 'commit', arg: '[message]', desc: 'Commit the changes (Boathouse does the git)', action: 'gitCommit', kind: 'boathouse' } as const,
             { name: 'pr', arg: '[title]', desc: 'Push and open a pull request (Boathouse does the git)', action: 'gitPr', kind: 'boathouse' } as const,
           ]),
+      ...(o.scratch
+        ? [
+            { name: 'project', arg: '[name]', desc: 'Turn this scratch folder into a project', action: 'project', kind: 'boathouse' } as const,
+            { name: 'discard', desc: 'Delete this scratch folder and its session', action: 'discard', kind: 'boathouse' } as const,
+          ]
+        : []),
     )
   }
   own.push(

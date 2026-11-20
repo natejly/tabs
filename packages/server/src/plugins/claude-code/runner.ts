@@ -646,7 +646,7 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
 /** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
-function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null): void {
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra): void {
   const c = config(ctx)
   const eng = engineFor(s)
   if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, `The ${engineLabel(s)} engine is not available`)
@@ -667,12 +667,12 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
-  const interactive = !eng && c.interactive === true && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
+  const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
-    input.push(userMsg(s.sdkSessionId || !brief ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
+    input.push(userMsg((s.sdkSessionId || !brief ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
@@ -685,7 +685,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
-  if (!eng && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true) // the brief is the first row of the tab, as the one who sent it
+  if (!eng && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
   if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
   const live = l
   live.activeAt = clock.now()
@@ -909,11 +909,11 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
 }
 
 /** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
-export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.prompt, by?: By): Promise<void> => { // `first`: what the first turn is told when it is not the brief itself (a handoff digest)
+export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.prompt, by?: By, extra?: Extra): Promise<void> => { // `first`: what the first turn is told when it is not the brief itself (a handoff digest)
   rec.phase ??= 'running'
   sessions(ctx).put(rec)
   await ensureBrowserMcp(ctx, rec) // spawn is sync and needs the host's url
-  try { spawn(ctx, rec, first, undefined, by) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+  try { spawn(ctx, rec, first, undefined, by, extra) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
 }
 
 /** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
@@ -928,7 +928,7 @@ export const defaultBranch = (title: string, prefix = ''): string => {
 }
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
@@ -980,7 +980,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
   if (why) throw new HttpError(409, `Not started: ${why}.`)
   const release = reserve(cwd)
-  try { await startSession(ctx, rec) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); throw e } finally { release() } // a refused start leaves no empty scratch folder
+  try { await startSession(ctx, rec, undefined, undefined, o.extra) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); throw e } finally { release() } // a refused start leaves no empty scratch folder
   if (originOf(rec) !== 'user') note(ctx, rec, shipNote(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   return sessions(ctx).get(rec.id) ?? rec

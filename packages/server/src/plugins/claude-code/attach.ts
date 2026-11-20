@@ -153,6 +153,17 @@ export function remove(ctx: Ctx, sid: string, id: string): void {
   if (l.meta.sentAt) throw new HttpError(409, 'That file was already sent; it stays so the transcript can show it.')
   for (const e of ['bin', 'json']) fs.rmSync(path.join(dirOf(ctx, sid), `${id}.${e}`), { force: true })
 }
+/** A start page's files are uploaded under a client-made stage id before the session exists. */
+export const STAGE = /^st-[0-9a-f]{16,32}$/
+/** Move staged files into the session that was just created, keeping their ids (the first message already names them) and marking them sent. */
+export function adopt(ctx: Ctx, stage: string, sid: string, items: readonly Loaded[]): void {
+  const from = dirOf(ctx, stage), to = mine(ctx, sid)
+  for (const { meta } of items) {
+    fs.renameSync(path.join(from, `${meta.id}.bin`), path.join(to, `${meta.id}.bin`))
+    fs.writeFileSync(path.join(to, `${meta.id}.json`), JSON.stringify({ ...meta, sessionId: sid, sentAt: Date.now() }), { mode: 0o600, flag: 'wx' })
+    fs.rmSync(path.join(from, `${meta.id}.json`), { force: true })
+  }
+}
 export const dropAll = (ctx: Ctx, sid: string): void => void fs.rmSync(dirOf(ctx, sid), { recursive: true, force: true })
 
 /**

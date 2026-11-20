@@ -1,5 +1,5 @@
 import { attachRefusal, CODE_ATTACH_LIMITS as L, type CodeAttachKind, type CodeAttachmentRef, type CodeGoal, type CodeSession } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { Button, Spinner } from '../../../ui'
@@ -12,7 +12,9 @@ const guess = (f: File): CodeAttachKind => (f.type.startsWith('image/') ? 'image
 export interface Pending { key: string; name: string; ref?: CodeAttachmentRef; preview?: string; busy?: boolean }
 
 /** The files waiting in the composer: paste, drop or pick adds one (uploaded at once, checked on the server), the x removes it. */
-export function useAttach(s: Pick<CodeSession, 'id' | 'engine' | 'live'>) {
+export interface AttachIo { upload(f: File): Promise<CodeAttachmentRef>; unattach(id: string): Promise<unknown> }
+/** The start page has no session yet: its files are staged under an id the start request then names (see NewTabCoding). Pass a stable `io` for it. */
+export function useAttach(s: Pick<CodeSession, 'id' | 'engine' | 'live'>, io?: AttachIo) {
   const [items, setItems] = useState<Pending[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   const urls = useRef(new Set<string>())
@@ -31,14 +33,14 @@ export function useAttach(s: Pick<CodeSession, 'id' | 'engine' | 'live'>) {
       const preview = guess(f) === 'image' ? URL.createObjectURL(f) : undefined
       if (preview) urls.current.add(preview)
       setItems((a) => [...a, { key, name: f.name || 'pasted file', preview, busy: true }])
-      try { const ref = await tabApi.upload(s.id, f); setItems((a) => a.map((x) => (x.key === key ? { ...x, ref, busy: false } : x))) } catch (e) {
+      try { const ref = await (io ? io.upload(f) : tabApi.upload(s.id, f)); setItems((a) => a.map((x) => (x.key === key ? { ...x, ref, busy: false } : x))) } catch (e) {
         setNotice(errText(e)); setItems((a) => { a.filter((x) => x.key === key).forEach(drop); return a.filter((x) => x.key !== key) })
       }
     }
-  }, [s.id, s.engine, s.live, items.length]) // eslint-disable-line react-hooks/exhaustive-deps -- drop only touches refs
+  }, [s.id, s.engine, s.live, items.length, io]) // eslint-disable-line react-hooks/exhaustive-deps -- drop only touches refs
   const remove = (key: string) => setItems((a) => {
     const p = a.find((x) => x.key === key)
-    if (p) { drop(p); if (p.ref) void tabApi.unattach(s.id, p.ref.id).catch(() => {}) }
+    if (p) { drop(p); if (p.ref) void (io ? io.unattach(p.ref.id) : tabApi.unattach(s.id, p.ref.id)).catch(() => {}) }
     return a.filter((x) => x.key !== key)
   })
   const clear = () => setItems((a) => { a.forEach(drop); return [] })
@@ -61,7 +63,7 @@ export function AttachStrip({ items, onRemove }: { items: Pending[]; onRemove(ke
   )
 }
 
-export interface Row { key: string; label: string; desc?: string }
+export interface Row { key: string; label: string; desc?: string; /** Starts a section with this heading. */ group?: string }
 /** The @ and / lists: arrow keys and Enter are handled by the textarea, which keeps focus. */
 export function Picker({ rows, active, onPick, label, testid }: { rows: Row[]; active: number; onPick(i: number): void; label: string; testid: string }) {
   const ref = useRef<HTMLUListElement>(null)
@@ -70,10 +72,13 @@ export function Picker({ rows, active, onPick, label, testid }: { rows: Row[]; a
     <ul ref={ref} className="ct-pick" role="listbox" aria-label={label} data-testid={testid}>
       {rows.length === 0 && <li className="ct-pick-none">Nothing matches</li>}
       {rows.map((r, i) => (
-        <li key={r.key} role="option" aria-selected={i === active} className="ct-pick-row" onMouseDown={(e) => { e.preventDefault(); onPick(i) }}>
+        <Fragment key={r.key}>
+        {r.group && <li role="presentation" className="ct-pick-group">{r.group}</li>}
+        <li role="option" aria-selected={i === active} className="ct-pick-row" onMouseDown={(e) => { e.preventDefault(); onPick(i) }}>
           <span className="ct-pick-label truncate">{r.label}</span>
           {r.desc && <span className="ct-pick-desc truncate">{r.desc}</span>}
         </li>
+        </Fragment>
       ))}
     </ul>
   )
