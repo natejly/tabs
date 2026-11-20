@@ -321,7 +321,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar botId={tab.botId} url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />

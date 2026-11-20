@@ -33,6 +33,7 @@ import { createWindow, lockDownSession } from './window'
 import { installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
 import { installWebGuard } from './web'
+import { installDownloads } from './downloads'
 import { installAppKeys } from './appKeys'
 import { startBotRelay } from './botRelay'
 
@@ -85,7 +86,7 @@ async function syncDesktopPlugins() {
   } catch (e) { console.error('[desktop] plugins:', e) }
 }
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'tabsdl', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]) // tabsdl: the download viewer (main/downloads.ts), served only in its own partition
 
 async function serveCanvas(url: string): Promise<Response> {
   if (isKitUrl(url)) {
@@ -213,6 +214,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     const commands = commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow })
