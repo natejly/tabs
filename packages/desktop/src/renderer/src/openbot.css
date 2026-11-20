@@ -129,6 +129,9 @@ button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-ra
 
 /* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
 html[data-rail-hidden] .rail, html[data-stage-full]:not([data-rail-peek]) .rail { width: 0 !important; overflow: hidden; visibility: hidden; }
+@property --rail-live-w { syntax: '<length>'; inherits: true; initial-value: 76px; }
+/* The window row's columns follow the sidebar: the same duration and easing as .rail's width, from the same variable (drags never set data-rail-anim, so they track the pointer 1:1). */
+html[data-rail-anim] { transition: --rail-live-w var(--dur-hover) var(--ease-out); }
 html[data-rail-anim] .rail { transition: width var(--dur-hover) var(--ease-out); }
 html[data-rail-anim][data-rail-hidden] .rail { transition: width var(--dur-hover) var(--ease-out), visibility 0s var(--dur-hover); }
 html { --traffic-inset: 14px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 20px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
