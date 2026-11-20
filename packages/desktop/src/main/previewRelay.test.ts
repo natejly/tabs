@@ -3,7 +3,8 @@ import { afterEach, test } from 'node:test'
 import { previewKey } from '@boathouse/protocol'
 import { BotShim, type BotWc, type ShimHost } from './botRelayShim'
 import { runInNewContext } from 'node:vm'
-import { agentOfPartition, agentPreviews, armIfAgent, AgentPreviews, appOrigins, boundedEval, cappedExpression, EVAL_CAP, guardAttach, isAppPort, navVerdict, previewPartition, proxyConfig, requestCancelled, type PreviewSes } from './previewGuard'
+import { readFileSync } from 'node:fs'
+import { BLINK_SETTINGS, agentOfPartition, agentPreviews, armIfAgent, AgentPreviews, appOrigins, boundedEval, cappedExpression, EVAL_CAP, guardAttach, isAppPort, navVerdict, previewPartition, proxyConfig, requestCancelled, type PreviewSes } from './previewGuard'
 import { agentPartition } from '../shared/previewUrl'
 
 // B3: preview tabs as a relay target class, the loopback-only request filter's decision, and evaluate's refusal in main.
@@ -327,4 +328,24 @@ test('locking a preview session: an agentpreview: session is on the dead proxy a
   agentPreviews.grant(A, 'localhost:3000'); await agentPreviews.ready(A)
   assert.equal(bySes.get(A)!.at(-1), 'http://127.0.0.1:9 | <-loopback>,localhost:3000')
   agentPreviews.net = undefined; void log
+})
+
+const src = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8')
+test('name lookups: dns-prefetch is off for every page before the app is ready; the preview webview keeps WebRTC on the proxy and every permission refused', () => {
+  assert.equal(BLINK_SETTINGS, 'dnsPrefetchingEnabled=false')
+  const preview = src('./preview.ts'), index = src('./index.ts')
+  assert.match(preview, /app\.commandLine\.appendSwitch\('blink-settings', BLINK_SETTINGS\)/)
+  assert.ok(index.indexOf('disableDnsPrefetch()') > 0 && index.indexOf('disableDnsPrefetch()') < index.indexOf('app.whenReady()'), 'a command-line switch only counts before ready')
+  assert.match(preview, /setWebRTCIPHandlingPolicy\('disable_non_proxied_udp'\)/)
+  assert.match(preview, /setPermissionRequestHandler\(\(_wc, _p, cb\) => cb\(false\)\)/)
+})
+
+test('point at on Bot pages: the pick path takes only the owner tab, a Bot web tab session or an agent Preview session (its own address rule), and only main/preview.ts marks a Preview session', () => {
+  const web = src('./web.ts'), preview = src('./preview.ts')
+  const fn = web.slice(web.indexOf('const pickGuest'), web.indexOf('export async function webPick('))
+  assert.match(fn, /wc\.session === webSession\(\) \|\| isBotSession\(wc\.session\)\) && isWebUrl\(url\)/)
+  assert.match(fn, /agentPreviewSessions\.has\(wc\.session\) && isPreviewOrigin\(url\)/)
+  assert.ok(!/grant|handed|ownerTab|fetch\(|sendInputEvent|debugger/.test(fn), 'a pick reads for the owner: it asks the Bot for nothing and grants it nothing')
+  assert.equal((web.match(/agentPreviewSessions\.add/g) ?? []).length, 0)
+  assert.match(preview, /if \(bot\) \{ botOf\.set\(ses, bot\); agentPreviewSessions\.add\(ses\) \}/)
 })

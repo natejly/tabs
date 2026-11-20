@@ -30,7 +30,7 @@ import { lifecycle } from './state'
 import { createTray } from './tray'
 import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
-import { installPreviewGuard } from './preview'
+import { disableDnsPrefetch, installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
 import { installWebGuard } from './web'
 import { installDownloads } from './downloads'
@@ -187,6 +187,7 @@ async function handlePairLink(p: { url: string; code: string }) {
   if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:connections')
 }
 
+disableDnsPrefetch() // before ready: see previewGuard.ts BLINK_SETTINGS
 if (!e2e && !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
