@@ -131,6 +131,26 @@ test('SSRF guard: private, loopback, metadata and local names are blocked; publi
   for (const u of ['https://example.com/a', 'http://example.com/', 'about:blank', 'blob:https://example.com/1', 'data:text/html,hi', 'wss://example.com/ws']) assert.equal(await botRequestBlocked(u, pub), false, u)
 })
 
+test('SSRF guard: yale.edu campus-private DNS is allowed; loopback, metadata, other hosts and IP literals stay blocked', async () => {
+  const campus = async () => ['10.0.0.5']
+  const meta = async () => ['169.254.169.254']
+  const loop = async () => ['127.0.0.1']
+  const mixedOk = async () => ['93.184.216.34', '10.0.0.9']
+  const mixedBad = async () => ['10.0.0.9', '127.0.0.1']
+  for (const u of ['https://yale.edu/', 'https://www.cs.yale.edu/notes.pdf', 'http://canvas.yale.edu/'])
+    assert.equal(await botRequestBlocked(u, campus), false, u)
+  assert.equal(await botRequestBlocked('https://www.cs.yale.edu/', mixedOk), false)
+  assert.equal(await botRequestBlocked('https://www.cs.yale.edu/', loop), true)
+  assert.equal(await botRequestBlocked('https://www.cs.yale.edu/', meta), true)
+  assert.equal(await botRequestBlocked('https://www.cs.yale.edu/', mixedBad), true)
+  assert.equal(await botRequestBlocked('https://www.cs.example.edu/', campus), true)
+  assert.equal(await botRequestBlocked('https://notyale.edu/', campus), true)
+  assert.equal(await botRequestBlocked('https://evilyale.edu/', campus), true)
+  assert.equal(await botRequestBlocked('https://yale.edu.evil.com/', campus), true)
+  assert.equal(await botRequestBlocked('http://10.0.0.5/notes.pdf', campus), true)
+  assert.equal(await botRequestBlocked('http://192.168.1.1/', campus), true)
+})
+
 test('acts: a click reports the element box its quads resolved; a focus reports the field box; numbers only, and a failing lookup never blocks the command', async () => {
   const t = mk()
   const { targetId } = await t.shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
