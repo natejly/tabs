@@ -3,9 +3,11 @@ export interface ChatBox { w: number; h: number; /** gap between the window's bo
 export type Bounds = { w: number; h: number }
 export type Edges = { l?: boolean; t?: boolean; b?: boolean }
 export const MIN_BOX = { w: 320, h: 360 }
-export const DEFAULT_BOX: ChatBox = { w: 420, h: 560, b: 16 }
+export const DEFAULT_BOX: ChatBox = { w: 380, h: 520, b: 16 }
 export const BOX_KEY = 'boathouse.chatBox'
-export const PIN_KEY = 'boathouse.chatPinned'
+export const EXPAND_KEY = 'boathouse.chatExpanded' // the chat is a docked right sidebar of the Stage instead of the small window
+export const SIDE_KEY = 'boathouse.chatSide'
+export const SIDE = { def: 420, min: 320, maxFrac: 0.6 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi))
@@ -27,7 +29,10 @@ export function parseBox(raw: string | null): ChatBox | null {
     return num(o?.w) && num(o?.h) && num(o?.b) && o.w > 0 && o.h > 0 && o.b >= 0 ? { w: o.w, h: o.h, b: o.b } : null
   } catch { return null }
 }
-export const parsePinned = (raw: string | null): boolean => raw === '1'
+export const parseExpanded = (raw: string | null): boolean => raw === '1'
+/** The docked sidebar's width: at least the minimum, at most 60% of the Stage body (the minimum wins on a tiny one). */
+export const clampSide = (w: number | null, body: number): number => clamp(w ?? SIDE.def, SIDE.min, Math.max(SIDE.min, Math.floor(body * SIDE.maxFrac)))
+export const parseSide = (raw: string | null): number | null => { const n = Number(raw); return raw && Number.isFinite(n) && n > 0 ? n : null }
 
 /** The window is anchored at the right (beside the dock): the left edge changes its width, the top edge its height (bottom fixed), the bottom edge its height and gap (top fixed). dx and dy are the pointer travel since the press. */
 export function resizeBox(start: ChatBox, edges: Edges, dx: number, dy: number, bounds: Bounds): ChatBox {
@@ -46,5 +51,5 @@ export const HOVER_OPEN_MS = 120 // the pointer rests on the tab this long befor
 export const HOVER_GRACE_MS = 300 // a hover-opened chat folds this long after the pointer leaves tab and chat
 
 export type OpenBy = 'hover' | 'click'
-/** Whether leaving the tab and chat folds the chat: only a hover-opened, unpinned one (a click, ⌘J or pin keeps it). */
+/** Whether leaving the tab and chat folds the chat: only a hover-opened one that is not expanded (a click or ⌘J keeps it). */
 export const foldsOnLeave = (by: OpenBy, pinned: boolean): boolean => by === 'hover' && !pinned
