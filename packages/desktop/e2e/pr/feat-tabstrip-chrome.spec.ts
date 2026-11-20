@@ -29,7 +29,9 @@ test('chips stay put when another is clicked; Chrome-style chips', async ({ page
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot[aria-label="Bot 01"]').click() // the Bot that owns the seeded Library files
   await expect(page.locator('.cs-chat')).toBeVisible()
-  for (let n = 1; n <= 6; n++) { await page.keyboard.press(`${MOD}+t`); await gotoUrl(page, `http://127.0.0.1:${port}/p${n}`); await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(n) }
+  for (let n = 1; n <= 6; n++) { await page.locator('.top-rail').getByRole('button', { name: 'New tab', exact: true }).click(); // the button: a ⌘T pressed while the last page still holds focus can land in the page
+    await expect(page.getByTestId('newtab')).toBeVisible() // gotoUrl only waits 1.5 s for the New tab page: a slow one would navigate the previous page instead
+    await gotoUrl(page, `http://127.0.0.1:${port}/p${n}`); await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(n) }
   const box = page.getByTestId('newtab')
   await page.keyboard.press(`${MOD}+t`)
   await box.getByRole('combobox').fill('extra-1')

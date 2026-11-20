@@ -34,6 +34,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/git/push': 'owner',
   'POST /api/claude-code/sessions/:id/review/guide': 'owner', // the only model call of the review guide, on the owner's press
   'POST /api/claude-code/scratch': 'owner',
+  'POST /api/claude-code/start-attachments': 'owner', // the start page's + (denyNonOwner)
+  'DELETE /api/claude-code/start-attachments/:aid': 'owner',
   'POST /api/claude-code/sessions/:id/scratch/delete': 'owner',
   'POST /api/claude-code/sessions/:id/scratch/project': 'owner',
   'POST /api/claude-code/sessions/:id/redo-turn': 'owner',
