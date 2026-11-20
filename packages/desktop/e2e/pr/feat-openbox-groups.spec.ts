@@ -132,10 +132,10 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await expect(field).toBeFocused()
   await expect(field).toHaveAttribute('placeholder', /^Search .* or type a URL$/)
 
-  // Empty: Library, then Computer (no Chrome import in the fixture: no Favorites or Recent). Sentence case, no uppercase transform.
+  // Empty: Library, then Computer (no Chrome import in the fixture: no Bookmarks or Recent; Favorites shows its hint). Sentence case, no uppercase transform.
   await expect(root.locator('.ntp-head h3', { hasText: 'Library' })).toBeVisible()
   await expect(root.locator('.ntp-head h3', { hasText: 'Computer' })).toBeVisible()
-  await expect(root.locator('.ntp-head h3', { hasText: 'Favorites' })).toHaveCount(0)
+  await expect(root.locator('.ntp-head h3', { hasText: 'Bookmarks' })).toHaveCount(0)
   for (const h of await root.locator('.ntp-head h3').all()) expect(await h.evaluate((e) => getComputedStyle(e).textTransform)).toBe('none')
   expect(await root.locator('.ntp-card').count()).toBeLessThanOrEqual(4)
   await expect(root.getByRole('button', { name: 'Show all' })).toBeVisible()

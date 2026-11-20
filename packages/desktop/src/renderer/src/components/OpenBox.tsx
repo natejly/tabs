@@ -25,7 +25,7 @@ type Mode = 'open' | 'beside' | 'background'
 
 /**
  * The Open box (⌘T): one focused field for a web address, a search or a file name; New browser page, Open a file and From Library under it;
- * your imported Chrome favorites and recent pages (nothing there until something is imported); inline completion from history.
+ * your imported Chrome bookmarks and recent pages (nothing there until something is imported); inline completion from history.
  * Rows and ranking: lib/openBox.ts. ⌘N and ⌘F keep the Omnibox search.
  */
 export function OpenBox() {
@@ -36,7 +36,7 @@ export function OpenBox() {
   const [comp, setComp] = useState('')
   const [idx, setIdx] = useState(0)
   const [fileMode, setFileMode] = useState(false)
-  const [home, setHome] = useState<{ favorites: OwnerSite[]; recent: OwnerSite[] }>({ favorites: [], recent: [] })
+  const [home, setHome] = useState<{ bookmarks: OwnerSite[]; recent: OwnerSite[] }>({ bookmarks: [], recent: [] })
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
   const [files, setFiles] = useState<LibFile[]>([])
   const [boxUp, setBoxUp] = useState(false)
@@ -59,9 +59,9 @@ export function OpenBox() {
     input.current?.focus()
     setTimeout(() => input.current?.select(), 0) // the address is selected: typing replaces it
     let dead = false
-    // Favorites are the bookmarks bar (main); recent pages come from history. Nothing imported (or no desktop bridge): both stay empty.
+    // Bookmarks are the bookmarks bar (main); recent pages come from history. Nothing imported (or no desktop bridge): both stay empty.
     const o = window.desktop.chromeOwner
-    void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ favorites: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
+    void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
     // The Bot's computer (screen, when it has a box) and its coding terminals: read the way the Stage's Computer segment does.
     setBoxUp(false); setTerms([])
     if (owner && !selectedCrew && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(owner.id).then((b) => { if (!dead) setBoxUp(boxExists(b.state)) }).catch(() => {})
@@ -113,6 +113,7 @@ export function OpenBox() {
     if (act.do === 'switch') return void stageDispatch({ t: 'focus', id: act.id })
     if (act.do === 'item') return openItem(act.item, side) // an item already open is switched to, not opened twice (the Stage reducer)
     if (act.do === 'screen') { const b = agents.find((a) => a.id === act.botId); return b ? openItem(computerItem(b), side) : undefined } // the Bot's screen tab (an open one is focused)
+    if (act.do === 'bot') { select(act.botId); if (view !== 'chat') navigate('chat'); return }
     if (act.do === 'compose') { if (bot) { if (selected?.id !== bot) select(bot); if (view !== 'chat') navigate('chat'); requestCodeComposer(bot) } return }
     if (act.do === 'prefill') { // the chat's composer gets the starter and focus; nothing is sent
       if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' }) // at narrow widths the Stage covers the chat: bring the composer back
@@ -167,9 +168,9 @@ export function OpenBox() {
           {empty && model.actions.map(row)}
           {empty && model.computer.length > 0 && <li role="presentation" className="ob-head">Computer</li>}
           {empty && model.computer.map(row)}
-          {empty && model.favorites.length > 0 && (
-            <li role="presentation" className="ob-favs" aria-label="Favorites">
-              {model.favorites.map((r) => {
+          {empty && model.bookmarks.length > 0 && (
+            <li role="presentation" className="ob-favs" aria-label="Bookmarks">
+              {model.bookmarks.map((r) => {
                 const i = all.indexOf(r)
                 return <button key={r.id} id={`${listId}-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === idx} className={`ob-fav${i === idx ? ' sel' : ''}`} title={r.sub} onMouseMove={() => setIdx(i)} onClick={(e) => pick(r, e.shiftKey ? 'beside' : 'open')}><Favicon url={r.url} size={20} /><span className="truncate">{r.label}</span></button>
               })}
