@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { CANVAS_CSP, canvasUrl, fileUrl, HEIGHT_SCRIPT } from '../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../lib/canvasState'
-import { imgCandidates, imgSize, isEmbedSrc, remoteImg, resolveEmbed, type EmbedRef } from '../lib/embeds'
+import { imageMime, imgCandidates, imgSize, isEmbedSrc, isImageName, remoteImg, resolveEmbed, type EmbedRef } from '../lib/embeds'
 import { isHtmlName } from '../lib/uploads'
 import { Icon } from './icons'
 import { ResizableEmbed } from './ResizableEmbed'
@@ -34,29 +34,37 @@ export function embedIndex(agentId: string, ownerKind?: 'crew'): Promise<EmbedRe
   return p
 }
 
-const imgIndexCache = new Map<string, { at: number; p: Promise<Map<string, { id: string; version: number }>> }>()
+const imgIndexCache = new Map<string, { at: number; p: Promise<Map<string, { id: string; version: number; name: string }>> }>()
 /** The owner's image files by lower-case path. */
 function imageIndex(agentId: string, ownerKind?: 'crew') {
   const k = `${agentId}:${ownerKind ?? ''}`
   const hit = imgIndexCache.get(k)
   if (hit && Date.now() - hit.at < 15_000) return hit.p
-  const p = api.fileTree(agentId, ownerKind).then((t) => new Map(t.files.filter((f) => f.kind === 'image').map((f) => [(f.path ?? f.name).toLowerCase(), { id: f.id, version: f.version }] as const)))
+  const p = api.fileTree(agentId, ownerKind).then((t) => new Map(t.files.filter((f) => f.kind === 'image' || isImageName(f.name)).map((f) => [(f.path ?? f.name).toLowerCase(), { id: f.id, version: f.version, name: f.name }] as const)))
   p.catch(() => imgIndexCache.delete(k))
   imgIndexCache.set(k, { at: Date.now(), p })
   return p
 }
-const imgBlobs = new Map<string, Promise<string>>()
-/** Blob url of a Bot's image file for the first `src` candidate that exists; null = no such image. */
-export async function botImageUrl(agentId: string, ownerKind: 'crew' | undefined, src: string, dir = ''): Promise<string | null> {
+const imgBlobs = new Map<string, Promise<Blob>>()
+const blobUrls = new WeakMap<Blob, string>()
+/** Bytes of a Bot's image file for the first `src` candidate that exists, typed by extension (an untyped svg does not render); null = no such image. Exports read this: the renderer CSP blocks fetch() of a blob url. */
+export async function botImageBlob(agentId: string, ownerKind: 'crew' | undefined, src: string, dir = ''): Promise<Blob | null> {
   const idx = await imageIndex(agentId, ownerKind)
   for (const c of imgCandidates(src, dir)) {
     const f = idx.get(c.toLowerCase())
     if (!f) continue
     const k = `${f.id}:${f.version}`
-    if (!imgBlobs.has(k)) { const p = api.bytes(`/api/files/${f.id}/blob`).then((b) => URL.createObjectURL(new Blob([b]))); p.catch(() => imgBlobs.delete(k)); imgBlobs.set(k, p) }
+    if (!imgBlobs.has(k)) { const p = api.bytes(`/api/files/${f.id}/blob`).then((b) => new Blob([b], { type: imageMime(f.name) })); p.catch(() => imgBlobs.delete(k)); imgBlobs.set(k, p) }
     return imgBlobs.get(k)!
   }
   return null
+}
+/** Blob url of the same image; null = no such image. */
+export async function botImageUrl(agentId: string, ownerKind: 'crew' | undefined, src: string, dir = ''): Promise<string | null> {
+  const b = await botImageBlob(agentId, ownerKind, src, dir)
+  if (!b) return null
+  if (!blobUrls.has(b)) blobUrls.set(b, URL.createObjectURL(b))
+  return blobUrls.get(b)!
 }
 
 /** srcdoc for html that did not come through the canvas scheme: same CSP, doctype first so the page keeps standards mode. */

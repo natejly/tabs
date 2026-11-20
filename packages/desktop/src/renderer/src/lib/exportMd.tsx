@@ -3,8 +3,8 @@ import { flushSync } from 'react-dom'
 import { api } from '../api'
 import { Markdown, loadHighlight } from '../components/Markdown'
 import { embedIndex } from '../components/MdEmbed'
-import { botImageUrl } from '../components/MdEmbed'
-import { embedNames, imgRefs, resolveEmbed } from './embeds'
+import { botImageBlob } from '../components/MdEmbed'
+import { embedNames, exportImagePaths, imgRefs, resolveEmbed, rewriteImgRefs } from './embeds'
 import { exportStem, inlineCssUrls, isAppUrl, standaloneHtml, type ExportFormat } from './exportDoc'
 import { containsMath } from './md'
 
@@ -42,7 +42,7 @@ async function embedHtml(text: string, agentId?: string, ownerKind?: 'crew'): Pr
 async function botImages(text: string, dir?: string, agentId?: string, ownerKind?: 'crew'): Promise<{ ref: string; blob: Blob }[]> {
   if (!agentId) return []
   const got = await Promise.all(imgRefs(text).map(async (ref) => {
-    try { const u = await botImageUrl(agentId, ownerKind, ref, dir); return u ? { ref, blob: await (await fetch(u)).blob() } : null } catch { return null }
+    try { const blob = await botImageBlob(agentId, ownerKind, ref, dir); return blob ? { ref, blob } : null } catch { return null }
   }))
   return got.filter((g): g is { ref: string; blob: Blob } => !!g)
 }
@@ -76,7 +76,9 @@ export async function markdownToHtml(title: string, text: string, agentId?: stri
 export async function exportMarkdown(f: { name: string; text: string; dir?: string; agentId?: string; ownerKind?: 'crew' }, format: ExportFormat): Promise<boolean> {
   const stem = exportStem(f.name)
   if (format !== 'md') return window.desktop.exportDoc(stem, format, await markdownToHtml(stem, f.text, f.agentId, f.ownerKind, f.dir))
-  // the text is exported as written; its images go beside it at the same relative paths, so the links keep working
-  const assets = await Promise.all((await botImages(f.text, f.dir, f.agentId, f.ownerKind)).filter((i) => !i.ref.split('/').includes('..')).map(async (i) => ({ path: i.ref.replace(/^\/+/, ''), data: await i.blob.arrayBuffer() })))
-  return window.desktop.exportDoc(stem, 'md', f.text, assets)
+  // images go beside the text at their relative paths; one that would land outside the folder (`../x.png`, `/x.png`) goes under assets/ and the text is rewritten to match
+  const imgs = await botImages(f.text, f.dir, f.agentId, f.ownerKind)
+  const to = exportImagePaths(imgs.map((i) => i.ref))
+  const assets = await Promise.all(imgs.map(async (i) => ({ path: to.get(i.ref)!, data: await i.blob.arrayBuffer() })))
+  return window.desktop.exportDoc(stem, 'md', rewriteImgRefs(f.text, new Map([...to].filter(([r, p]) => r !== p))), assets)
 }
