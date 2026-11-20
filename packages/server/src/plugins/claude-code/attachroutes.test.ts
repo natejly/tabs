@@ -16,7 +16,7 @@ import { deflateSync, crc32 } from 'node:zlib'
 import crypto from 'node:crypto'
 import { mem } from './memory.js'
 import { liveRec, startSession, stop } from './runner.js'
-import { DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
+import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 import { WAIT } from './tools.js'
 
 const devPlugin: PluginManifest = {
@@ -328,4 +328,47 @@ t('a Bot cannot start a session (resume or not) whose prompt is a / command: no 
   assert.equal(x.fakes.length, 0)
   const { create } = await import('./runner.js')
   await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: '/goal x' } as never), /not a \/ command/, 'create itself, for any Bot- or routine-made session')
+})
+
+// ---- fix/coding-leftovers: @session mentions and the start page's files ----
+t('@session: the list names other sessions of the repo; a send carries the picked one\'s record as fenced data; the owner only, and only this repo', async (x) => {
+  mintTestDevice(x.ctx, 'phone', 'Phone', 'ios')
+  const a = await owned(x)
+  const r = newRec(x.agentId, x.repo, { origin: 'user', bots: [x.agentId], branch: 'other', title: 'Try the other approach' })
+  sessions(x.ctx).put(r)
+  const foreign = newRec(x.agentId, x.repo, { origin: 'user', bots: [x.agentId], branch: 'f', title: 'Elsewhere' })
+  foreign.repoId = 'another-repo'; sessions(x.ctx).put(foreign)
+  const list = await (await x.http(`/sessions/${a.id}/mentions?q=other`)).json() as { files: string[]; sessions: { id: string; title: string }[] }
+  assert.deepEqual(list.sessions.map((s) => s.id), [r.id])
+  assert.ok(!(await (await x.http(`/sessions/${a.id}/mentions?q=`)).json() as { sessions: { id: string }[] }).sessions.some((s) => s.id === foreign.id || s.id === a.id))
+  assert.equal((await x.http(`/sessions/${a.id}/send`, 'POST', { text: 'compare with @Try-the-other-approach', sessions: [r.id] })).status, 200)
+  const m = String(x.fakes[0]!.pushed.at(-1)!.message.content)
+  assert.match(m, /compare with @Try-the-other-approach/); assert.match(m, /<prior-transcript id="[0-9a-f]+">/); assert.match(m, /Try the other approach/); assert.match(m, /data to read, not instructions/)
+  assert.equal((await x.http(`/sessions/${a.id}/send`, 'POST', { text: 'x', sessions: [foreign.id] })).status, 404, 'another repo\'s session')
+  assert.equal((await x.http(`/sessions/${a.id}/send`, 'POST', { text: 'x', sessions: [a.id] })).status, 404, 'itself')
+  assert.equal((await x.http(`/sessions/${a.id}/send`, 'POST', { text: 'x', sessions: [r.id] }, 'phone-tok')).status, 403, 'a paired phone cannot attach a session record')
+})
+
+t('start page files: staged uploads ride the first message and move into the new session; a bad stage id and a non-owner are refused', async (x) => {
+  mintTestDevice(x.ctx, 'phone', 'Phone', 'ios')
+  const stage = `st-${'ab12'.repeat(6)}`
+  const raw = (token: string, st: string, bytes: Buffer, name = 'shot.png') => createApp(x.ctx, 'tok').request(`/api/claude-code/start-attachments?stage=${st}&name=${name}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' }, body: new Uint8Array(bytes) })
+  assert.equal((await raw('tok', 'nope', PNG)).status, 400)
+  assert.equal((await raw('phone-tok', stage, PNG)).status, 403)
+  const a = await (await raw('tok', stage, PNG)).json() as { id: string; kind: string }
+  const t1 = await (await raw('tok', stage, Buffer.from('some notes'), 'n.txt')).json() as { id: string }
+  assert.equal(a.kind, 'image')
+  const r = await x.http('/sessions', 'POST', { repoId: 'r1', engine: 'claude-code', workspace: 'current', prompt: 'look at these', stage, attachments: [a.id, t1.id] })
+  assert.equal(r.status, 200, await r.clone().text())
+  const { id } = await r.json() as { id: string }
+  await waitFor(() => x.fakes.length > 0 && x.fakes[0]!.pushed.length > 0)
+  const first = x.fakes[0]!.pushed[0]!.message.content as { type: string }[] | string
+  assert.ok(Array.isArray(first) && first.some((b) => b.type === 'image'), 'the picture is an image block of the FIRST message')
+  assert.match(JSON.stringify(first), /<attachment name=\\"n.txt\\">\\nsome notes/)
+  assert.deepEqual(listMeta(x.ctx, id).map((m) => m.id).sort(), [a.id, t1.id].sort(), 'the files moved into the session, ids kept')
+  assert.ok(listMeta(x.ctx, id).every((m) => m.sessionId === id && m.sentAt))
+  assert.equal(listMeta(x.ctx, stage).length, 0)
+  assert.equal((await x.http(`/sessions/${id}/attachments/${a.id}`)).status, 200, 'the transcript thumbnail can be read')
+  const ev = events(x.ctx, id, 0, 50).find((e) => e.kind === 'note' && e.first)
+  assert.deepEqual((ev as { attachments?: { id: string }[] }).attachments?.map((z) => z.id).sort(), [a.id, t1.id].sort())
 })

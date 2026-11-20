@@ -29,6 +29,11 @@ const STOCK = ['No preference', 'Decide for me']
 export const APPROVAL_POLICY = 'untrusted'
 /** The profile is not confirmed (no `activePermissionProfile`): nothing starts. */
 /** Under the profile .git is read-only and the network is off: Boathouse (the Git tab) commits, pushes and opens the PR, not Codex. */
+/**
+ * Codex is the one engine with a developer note for an owner-started session, although owner sessions are otherwise plain (Claude Code gets no prompt changes, the owner asked for that).
+ * Its sandbox makes .git read-only, so without this a plain "commit this" fails with a confusing permission error; the note sends the owner to /commit and /pr, which Tabs runs itself.
+ */
+export const OWNER_GIT_NOTE = '.git is read-only in this sandbox, so you cannot commit, push or open a pull request. If the user asks for one of those, tell them to type /commit or /pr in the message box and Tabs will do it.'
 export const GIT_NOTE = 'Tabs handles git commits, pushes and pull requests for this session. Do not run git commit, git push, git checkout, git branch or any command that writes .git; leave your changes in the working tree and say what changed.'
 export const PROFILE_REFUSED = 'Tabs did not start Codex: Codex did not confirm the Tabs file-access profile, so a command it runs could reach any file. Update Codex (`brew upgrade codex`), or, if this session is open in another Codex window or app, close it there, then start again.'
 export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
@@ -269,7 +274,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       oursOn = !!bh
       const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
       const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
-      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, ...(originOf(rec) === 'user' ? {} : { developerInstructions: GIT_NOTE }), config: tc, ...(pick.model ? { model: pick.model } : {}) }
+      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: originOf(rec) === 'user' ? OWNER_GIT_NOTE : GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
       // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
       // An adopted session (forkOnResume) forks: its own history stays as it is.
       return options.resume

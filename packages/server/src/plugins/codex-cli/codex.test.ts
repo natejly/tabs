@@ -18,7 +18,7 @@ import { killGroup, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { pickModel } from './models.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
-import { APPROVAL_POLICY, PROFILE_REFUSED } from './query.js'
+import { APPROVAL_POLICY, OWNER_GIT_NOTE, PROFILE_REFUSED } from './query.js'
 import { denyPaths, PROFILE, profileConfig } from './profile.js'
 import { patchOutside } from './perm.js'
 import { contractFor } from '../claude-code/ship.js'
@@ -164,7 +164,7 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.deepEqual(x.get(id).tokens, { input: 15, output: 10, cacheRead: 5, cacheWrite: 0 })
   const log = lines()
   const ts = log.find((l) => l['thread/start'])!['thread/start']
-  assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, rawEvents: true, disabled: ['plugins', 'apps', 'hooks'], tmpdir: ts.tmpdir, config: undefined })
+  assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, developerInstructions: OWNER_GIT_NOTE, rawEvents: true, disabled: ['plugins', 'apps', 'hooks'], tmpdir: ts.tmpdir, config: undefined })
   assert.equal(ts.sandbox, undefined)
   assert.deepEqual(owners(ts.config), { node_repl: { enabled: false }, docs: { enabled: false } })
   assert.ok(log.some((l) => l.approval === 'command' && l.decision === 'accept' && /echo hi/.test(l.command)))
@@ -573,6 +573,11 @@ t('the resume key leaves the sandbox marker out: an earlier approval covers the 
 })
 
 // ---- the owner's Codex setup stays out, and /tmp is not a way out ----
+t('git note: an owner Codex session is told .git is read-only and to type /commit or /pr', async (x) => {
+  const own = await x.start({ prompt: 'say hello' }); await idle(x, own)
+  assert.match(startLog().developerInstructions, /\/commit or \/pr/)
+  assert.equal(startLog().developerInstructions, OWNER_GIT_NOTE)
+})
 const startLog = (): Record<string, any> => lines().find((l) => l['thread/start'])!['thread/start']
 t('default: plugins, apps and hooks are disabled, every owner MCP server is switched off by name, /tmp is not writable, TMPDIR is a private per-session folder removed at the end', async (x) => {
   const id = await x.start({ prompt: 'say hello' })
