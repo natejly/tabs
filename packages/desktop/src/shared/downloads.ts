@@ -71,10 +71,18 @@ export function resolveDownload(list: DownloadEntry[], id: unknown, dir: string,
   } catch { return null }
 }
 
-/** Extensions the OS would run or install when opened: "Open with default app" is refused for these (Show in Finder still works). */
-const RISKY = new Set(['app', 'command', 'sh', 'bash', 'zsh', 'pkg', 'mpkg', 'dmg', 'jar', 'terminal', 'workflow', 'scpt', 'scptd', 'applescript', 'action', 'webloc', 'inetloc', 'url', 'exe', 'msi', 'bat', 'cmd', 'ps1', 'vbs', 'js', 'jse', 'wsf', 'lnk', 'scr', 'com', 'pif', 'cpl', 'hta', 'py', 'pl', 'rb', 'plugin', 'saver', 'prefpane', 'service', 'xpc', 'kext', 'dylib'])
+/**
+ * Extensions "Open with default app" may hand to the OS: documents, pictures, audio and video, plain data. Everything else (no extension, scripts, installers, disk images, archives such as zip
+ * which Archive Utility unpacks, .fileloc/.webloc links, profiles, macro-enabled Office files, html/svg which a browser would run) is Show in Finder only.
+ */
+const OPENABLE = new Set([
+  'pdf', 'txt', 'md', 'csv', 'tsv', 'json', 'log', 'rtf', 'epub',
+  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'pages', 'numbers', 'key',
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'tif', 'tiff', 'heic',
+  'mp3', 'm4a', 'wav', 'aac', 'flac', 'ogg', 'opus', 'aiff', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi',
+])
 export const extOf = (name: string): string => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : '' }
-export const canOpenWithApp = (name: string): boolean => !RISKY.has(extOf(name))
+export const canOpenWithApp = (name: string): boolean => OPENABLE.has(extOf(name))
 
 /** What "Open in browser" can show, by extension (never by what the server claimed). `csp` = a page that must run no script and reach no network. */
 const VIEW: Record<string, { mime: string; csp?: true }> = {
