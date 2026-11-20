@@ -1,19 +1,19 @@
 import dns from 'node:dns'
 import http from 'node:http'
 import net from 'node:net'
-import { isBlockedIp } from '../web/tools.js'
+import { privateDnsBlocked } from '../web/tools.js'
 
 /** Test seam: a fixture page lives on 127.0.0.1, which the guard otherwise refuses. Never set in production code. */
 export const guardOpts = { allowPrivate: process.env.BOATHOUSE_BROWSER_TEST_LOOPBACK === '1' && !!process.env.BOATHOUSE_FAKE_PROVIDER } // env: only the e2e server sets both
 
 const PRIVATE = 'Blocked: that address is private, local or a cloud-metadata endpoint'
 
-/** Resolve a host and refuse it when any address is private, loopback, link-local or metadata (the same `isBlockedIp` web_fetch uses). Returns the address to connect to. */
+/** Resolve a host and refuse it when any address is private, loopback, link-local or metadata (the same `privateDnsBlocked` web_fetch uses, including the yale.edu campus-DNS allowlist). Returns the address to connect to. */
 export async function resolveSafe(host: string): Promise<{ address: string; family: number }> {
   const h = host.replace(/^\[|\]$/g, '')
   const addrs = net.isIP(h) ? [{ address: h, family: net.isIP(h) }] : await dns.promises.lookup(h, { all: true })
   if (!addrs.length) throw new Error(`Could not resolve ${h}`)
-  if (!guardOpts.allowPrivate && addrs.some((a) => isBlockedIp(a.address))) throw new Error(PRIVATE)
+  if (!guardOpts.allowPrivate && privateDnsBlocked(h, addrs)) throw new Error(PRIVATE)
   return addrs[0]!
 }
 
