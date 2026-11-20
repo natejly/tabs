@@ -201,7 +201,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (r.canceled || !r.filePath) return false
     writeFileSync(r.filePath, x.ext === 'pdf' ? await htmlToPdf(x.payload) : x.payload)
     if (x.ext === 'md') for (const a of parseAssets(assets)) { // images beside the .md at their relative paths; one already there stays
-      const to = path.join(path.dirname(r.filePath), a.path)
+      const dir = path.dirname(r.filePath), to = path.join(dir, a.path)
+      if (!to.startsWith(dir + path.sep)) continue
       if (!existsSync(to)) { mkdirSync(path.dirname(to), { recursive: true }); writeFileSync(to, a.data) }
     }
     return true
