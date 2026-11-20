@@ -4,7 +4,10 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Markdown } from '../renderer/src/components/Markdown'
 import { docDir, exportImagePaths, imageMime, imgCandidates, imgRefs, isImageName, relImgPath, rewriteImgRefs } from '../renderer/src/lib/embeds'
-import { parseAssets } from '../main/exportdoc'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { parseAssets, writeAssets } from '../main/exportdoc'
 
 ;(globalThis as { document?: unknown }).document ??= { documentElement: { dataset: {} } }
 
@@ -71,7 +74,7 @@ test('export paths: safe refs stay, escaping ones go under assets/ without clash
   assert.equal(m.get('../..'), 'assets/image')
   // whatever the input, what parseAssets accepts is exactly what we emit: nothing is ever dropped or written outside
   const out = parseAssets([...m.values()].map((path) => ({ path, data: new ArrayBuffer(1) })))
-  assert.equal(out.length, m.size)
+  assert.equal(out.length, m.size - 1) // the extensionless `assets/image` (from `../..`) is not an image path: dropped
   assert.ok(out.every((a) => !a.path.includes('..') && !a.path.startsWith('/')))
 })
 
@@ -82,4 +85,27 @@ test('rewrite points only the escaping refs at assets/, keeping size, alt, title
   assert.match(r, /^!\[a\]\(assets\/a%20b\.png "t"\) !\[\[assets\/s\.svg\|300\]\] !\[k\]\(keep\/k\.png\) !\[\[miss\.png\]\]/)
   assert.ok(r.includes('`![c](../img/a%20b.png)`') && r.includes('```\n![[../img/s.svg]]\n```'))
   assert.equal(rewriteImgRefs(doc, new Map()), doc)
+})
+
+test('md export assets: image extension only, no dot-leading segment', () => {
+  const d = new ArrayBuffer(2)
+  const ok = parseAssets(['.ssh/authorized_keys', '.envrc', 'a/.hidden/x.png', 'notes.txt', 'noext', 'img/.png', 'img/a.PNG', 'img/b.svg', 'img/c.webp', 'img/d.jpeg'].map((path) => ({ path, data: d })))
+  assert.deepEqual(ok.map((a) => a.path), ['img/a.PNG', 'img/b.svg', 'img/c.webp', 'img/d.jpeg'])
+  assert.equal(exportImagePaths(['.ssh/id.png']).get('.ssh/id.png'), 'assets/id.png')
+})
+
+test('md export writes never go through a symlink and never overwrite', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exp-'))
+  const dir = path.join(root, 'out'), elsewhere = path.join(root, 'elsewhere')
+  fs.mkdirSync(dir); fs.mkdirSync(elsewhere)
+  fs.symlinkSync(path.join(elsewhere, 'target.png'), path.join(dir, 'dangling.png')) // a dangling link at the file
+  fs.symlinkSync(elsewhere, path.join(dir, 'linked')) // a linked folder
+  fs.writeFileSync(path.join(dir, 'keep.png'), 'old')
+  const b = (path: string) => ({ path, data: Buffer.from('new') })
+  const n = writeAssets(dir, [b('dangling.png'), b('linked/x.png'), b('keep.png'), b('fresh/ok.png')])
+  assert.equal(n, 1)
+  assert.deepEqual(fs.readdirSync(elsewhere), [])
+  assert.equal(fs.readFileSync(path.join(dir, 'keep.png'), 'utf8'), 'old')
+  assert.equal(fs.readFileSync(path.join(dir, 'fresh/ok.png'), 'utf8'), 'new')
+  fs.rmSync(root, { recursive: true, force: true })
 })

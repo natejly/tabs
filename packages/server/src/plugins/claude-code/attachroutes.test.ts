@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { parseGoal } from '@boathouse/protocol'
+import { parseGoal, SCRATCH_REPO } from '@boathouse/protocol'
+import { mentionable } from './routes.attach.js'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
@@ -347,6 +348,24 @@ t('@session: the list names other sessions of the repo; a send carries the picke
   assert.equal((await x.http(`/sessions/${a.id}/send`, 'POST', { text: 'x', sessions: [foreign.id] })).status, 404, 'another repo\'s session')
   assert.equal((await x.http(`/sessions/${a.id}/send`, 'POST', { text: 'x', sessions: [a.id] })).status, 404, 'itself')
   assert.equal((await x.http(`/sessions/${a.id}/send`, 'POST', { text: 'x', sessions: [r.id] }, 'phone-tok')).status, 403, 'a paired phone cannot attach a session record')
+})
+
+t('M2: @session of a tainted session taints the receiver; a scratch mention must be the same Bot or folder', async (x) => {
+  const a = await owned(x)
+  const tainted = newRec(x.agentId, x.repo, { origin: 'user', bots: [x.agentId], branch: 'w', title: 'Web session', tainted: true, taintSources: ['browser'] })
+  sessions(x.ctx).put(tainted)
+  assert.ok(!sessions(x.ctx).get(a.id)!.tainted)
+  assert.equal((await x.http(`/sessions/${a.id}/send`, 'POST', { text: 'see @Web-session', sessions: [tainted.id] })).status, 200)
+  const got = sessions(x.ctx).get(a.id)!
+  assert.equal(got.tainted, true)
+  assert.deepEqual([...got.taintSources!].sort(), ['browser', 'session-mention'])
+  // scratch sessions all share one repo id: another Bot's scratch session is not mentionable, a same-folder or same-Bot one is
+  const mk = (agentId: string, cwd: string) => { const r = newRec(agentId, x.repo, { origin: 'user', bots: [], branch: 's', title: 'Scratch ' + cwd }); r.repoId = SCRATCH_REPO; r.agentId = agentId; r.cwd = cwd; sessions(x.ctx).put(r); return r }
+  const mine = mk(x.agentId, '/tmp/scratch-a'), theirs = mk('other-bot', '/tmp/scratch-b'), same = mk('other-bot', '/tmp/scratch-a'), mineToo = mk(x.agentId, '/tmp/scratch-c')
+  assert.equal(mentionable(mine, theirs), false)
+  assert.equal(mentionable(mine, same), true)
+  assert.equal(mentionable(mine, mineToo), true)
+  assert.equal(mentionable(mine, { ...theirs, repoId: 'r' }), false)
 })
 
 t('start page files: staged uploads ride the first message and move into the new session; a bad stage id and a non-owner are refused', async (x) => {

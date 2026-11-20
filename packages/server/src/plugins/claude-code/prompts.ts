@@ -154,6 +154,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
+  if (toolName.startsWith('mcp__')) return false // MCP tools are unknown code (the owner's servers, plugins): Skip never waives them, like Act (the Tabs browser MCP returned earlier through isBrowserCall)
   if (rec.source !== 'user' || !skipOn(ctx, rec) || dangerous(toolName, input) || outsideSandbox(input)) return false
   if (rec.tainted && (!taintedAllows(policyInput(ctx, rec, toolName, input)) || webLeak(policyInput(ctx, rec, toolName, input), getSites(ctx)))) return false // a tainted session has read untrusted content: Skip waives only what the rules rate allow
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
@@ -271,7 +272,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
     ...(taintFloor ? { taint: true } : {}), // the gate's Skip floor: a tainted call the rules do not rate allow still gets its card
-    ...(plan || (skipBlocked(rec) && rec.startMode !== 'skip') ? { skip: false } : rec.startMode === 'skip' ? { skip: true } : {}), // the Bot's Skip never accepts a plan; a picked mode beats the Bot's Skip, and the session's own Skip permissions waives everything but the gate's floors
+    ...(plan || toolName.startsWith('mcp__') || (skipBlocked(rec) && rec.startMode !== 'skip') ? { skip: false } : rec.startMode === 'skip' ? { skip: true } : {}), // the Bot's Skip never accepts a plan; a picked mode beats the Bot's Skip, and the session's own Skip permissions waives everything but the gate's floors
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source,
     onAsk: (approvalId) => {
