@@ -7,7 +7,7 @@ async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
     const r = getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
     if (r !== 'drag') return []
-    return allowed.some((c) => el.classList.contains(c)) ? [] : [`${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`]
+    return allowed.some((c) => el.classList.contains(c)) || el.closest('.window-row') ? [] : [`${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`]
   }), ALLOWED)
 }
 

@@ -17,7 +17,7 @@ test('top clearance, composer backing and slash rows', async ({ page, env, theme
     }
   })
   expect(m.bar).toBe(false); expect(m.dots).toBe(false)
-  expect(m.padTop).toBe('56px') // clears the 40px top rail
+  expect(m.padTop).toBe('16px') // the 40px row is above the panel (#1115): a normal top pad
   expect(parseInt(m.composerH)).toBeGreaterThan(60)
   expect(m.backingH).toBe(m.composerH); expect(m.backingBg).not.toMatch(/rgba\(.*, 0\)/); expect(m.fadeAbove).toBe('24px')
 

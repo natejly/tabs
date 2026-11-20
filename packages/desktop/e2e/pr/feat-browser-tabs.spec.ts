@@ -297,8 +297,14 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
     await rail(B.id).click()
     await expect(panelOf().getByRole('region', { name: t, exact: true }), `B is on ${t}`).toBeVisible()
   }
-  // A hidden Stage stays hidden when you switch.
+  // Each Bot keeps its own layout (#1127): hiding the Stage on B leaves A's as A had it, and a hidden Stage stays hidden for the Bot that hid it.
   await page.keyboard.press(`${MOD}+i`)
+  await expect(stage).toHaveAttribute('data-stage', 'off')
+  await rail(A.id).click()
+  await expect(stage).toHaveAttribute('data-stage', 'on')
+  await page.keyboard.press(`${MOD}+i`)
+  await expect(stage).toHaveAttribute('data-stage', 'off')
+  await rail(B.id).click()
   await expect(stage).toHaveAttribute('data-stage', 'off')
   await rail(A.id).click()
   await expect(stage).toHaveAttribute('data-stage', 'off')

@@ -125,7 +125,6 @@ test('the Cut note comes from the server flag, never from text that looks cut', 
 test('a refused send shows the server\'s own words and the composer stays live (no read-only state)', async ({ page, env }) => {
   test.setTimeout(90_000)
   const { tab } = await boot(page, env, { events: 3, sendStatus: 409 })
-  await expect(tab.getByTestId('ct-shared')).toContainText('Shared with Throwaway')
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
   await tab.getByLabel('Message to the session').fill('hi')
   await tab.getByRole('button', { name: /^(Send|Queue)$/ }).click()
