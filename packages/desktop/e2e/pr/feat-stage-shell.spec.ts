@@ -149,6 +149,7 @@ test('Deep links open files on the Stage and old workbench state migrates', asyn
     localStorage.removeItem('boathouse.stage')
     localStorage.setItem('boathouse.workbench', JSON.stringify({ v: 2, tabs: [{ id: 'new:x', kind: 'new', ref: 'x', botId: id, title: 'New page' }, { id: 'history:s1', kind: 'history', ref: 's1', botId: id, title: 'Old' }], focus: { kind: 'tab', tabId: 'history:s1' }, layout: null, last: {} }))
   }, [bot.id])
+  await page.addInitScript(() => localStorage.removeItem('boathouse.botLayouts')) // old state has no per-Bot layout (the unload just saved one with the Stage hidden, which would win at start)
   await page.reload(); await page.locator('.rail').waitFor()
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
   expect(await page.evaluate(() => localStorage.getItem('boathouse.workbench'))).toBeNull() // read once, then replaced

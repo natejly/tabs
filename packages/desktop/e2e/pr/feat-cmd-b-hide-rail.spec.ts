@@ -44,7 +44,7 @@ test('⌘B toggles icons and hidden; Show sidebar restores; the button sits on t
   const b = (await show.boundingBox())!
   expect(Math.abs(b.y + b.height / 2 - 20)).toBeLessThanOrEqual(1)
   expect(b.x - 68).toBeGreaterThanOrEqual(12)
-  const pill = (await page.locator('.top-rail .tr-chat').boundingBox())!
+  const pill = (await page.locator('.top-rail .tr-chat .chat-id').boundingBox())!
   expect(pill.x).toBeGreaterThanOrEqual(b.x + b.width + 8) // the Bot pill is clear of the button
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-hidden-topleft.png`, clip: { x: 0, y: 0, width: 420, height: 60 } })
 })

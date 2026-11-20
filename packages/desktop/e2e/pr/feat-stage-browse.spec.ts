@@ -97,10 +97,12 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  // ⌘\ hides the rail
+  // the rail is hidden in full view; ⌘\ peeks it back (without touching the saved state) until full view ends
+  await expect(page.locator('html')).not.toHaveAttribute('data-rail-peek', /.*/)
   await page.keyboard.press(`${MOD}+\\`)
-  await expect(page.locator('html')).toHaveAttribute('data-rail-hidden', /.*/)
+  await expect(page.locator('html')).toHaveAttribute('data-rail-peek', /.*/)
   await page.keyboard.press(`${MOD}+\\`)
+  await expect(page.locator('html')).not.toHaveAttribute('data-rail-peek', /.*/)
   // leave: the button
   await page.getByTestId('fullscreen').click()
   await expect(stage).not.toHaveAttribute('data-full', /.*/)

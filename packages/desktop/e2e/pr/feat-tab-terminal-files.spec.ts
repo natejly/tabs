@@ -75,7 +75,7 @@ test('terminal: watch tab, an owner shell in the worktree, a project script, clo
   const { root, wt } = worktree()
   try {
     const { tab, sessionId } = await boot(page, env, wt, true)
-    await tab.getByRole('button', { name: 'Terminal', exact: true }).click()
+    await tab.locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the Terminal button is gone (#1132): the Dev mode key opens it
     const view = page.getByTestId('code-terminal')
     await expect(view).toBeVisible({ timeout: 10_000 })
     await expect(view.getByRole('tab', { name: 'Session' })).toBeVisible()
