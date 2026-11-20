@@ -1810,6 +1810,25 @@ export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
 /** What a pop-out window needs to know about its item (the main process re-validates it). */
 export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui'; id: string; title: string; version?: number; kind?: string }
+export type DownloadState = 'progress' | 'done' | 'failed' | 'cancelled' | 'deleted'
+/** One row of the owner's Downloads popover. No path: main keeps it. */
+export interface DownloadRow {
+  id: string
+  name: string
+  url: string
+  mime: string
+  received: number
+  total: number
+  started: number
+  ended: number
+  state: DownloadState
+  /** Host the file came from, '' for a blob: or data page. */
+  site: string
+  openable: boolean
+  viewable: boolean
+  retryable: boolean
+}
+
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
   getServerConnection(): Promise<ServerConnection>
@@ -1871,6 +1890,21 @@ export interface DesktopApi {
     /** true/false = the owner chose (remembered); null = closed without choosing (denied once, not remembered). */
     permissionAnswer(reqId: string, allow: boolean | null): Promise<void>
     sitePermissions: { get(): Promise<SitePermissions>; set(origin: string, kind: SitePermKind, value: 'allow' | 'block' | 'ask'): Promise<SitePermissions>; forget(origin: string): Promise<SitePermissions> }
+  }
+  /** The owner's Browser downloads (main/downloads.ts). Owner window only: a Bot has no way to list, open or reveal these. Rows carry no file path; every action names an id and main resolves it. */
+  downloads?: {
+    list(): Promise<DownloadRow[]>
+    onChange(cb: (rows: DownloadRow[]) => void): () => void
+    cancel(id: string): Promise<void>
+    remove(id: string): Promise<void>
+    clear(): Promise<void>
+    retry(id: string): Promise<boolean>
+    /** Open with the default app (refused for programs and scripts). */
+    open(id: string): Promise<boolean>
+    reveal(id: string): Promise<boolean>
+    folder(): Promise<void>
+    /** The address of the viewer tab for a finished file (a narrow protocol served from main, never file://), or null when it cannot be shown. */
+    view(id: string): Promise<{ url: string; name: string } | null>
   }
   /** The Bot's browser as real tabs (main/botRelay.ts): main asks the renderer to mount a Bot webview, the renderer reports its webContents id. */
   botweb?: {

@@ -61,6 +61,7 @@ const P = {
   share: 'M8 10V2.5M5 5 8 2.5 11 5M3.5 8.5v5h9v-5',
   warn: 'M8 2.5 14.2 13H1.8zM8 6.6v3M8 11.3v.1',
   pick: 'M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3M8 6v4M6 8h4',
+  download: 'M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10',
   info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.2V11M8 5h.01',
 } as const
 export type IconName = keyof typeof P

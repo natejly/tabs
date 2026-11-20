@@ -14,6 +14,7 @@ import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { installWebMenu } from './webMenu'
+import { isReserved, trackDownload } from './downloads'
 
 /**
  * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no app preload or node (only the sandboxed Google sign-in stub, which exposes nothing), sandboxed,
@@ -47,10 +48,12 @@ export function installWebGuard(appUrls: () => string[]): void {
     })
     ses.on('will-download', (_e, item, wc) => {
       const host = wc?.hostWebContents
-      if (bot || (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL()))) return item.cancel() // a Bot's page never writes to the owner's Downloads
+      if (bot) { console.warn('[desktop] a Bot tab download was blocked'); return item.cancel() } // a Bot's page never writes to the owner's Downloads (and a Bot has no download list)
+      if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
-      const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)))
+      const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
       item.setSavePath(join(dir, name))
+      trackDownload(item, join(dir, name))
       item.once('done', (_ev, state) => { if (host && !host.isDestroyed()) host.send('web:download', { name, ok: state === 'completed' }) }) // never opened
     })
   }
