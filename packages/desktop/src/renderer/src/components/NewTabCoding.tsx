@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { codeCommands, decidesSentence, defaultCodeMode, filterCommands, multitaskPrompt, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
-import { api, errText } from '../api'
+import { codeCommands, decidesSentence, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { errText } from '../api'
 import { useApp } from '../context'
 import { confirmCodeMode } from '../lib/codeMode'
 import { codeModeEntries, MODE_LABEL } from '../lib/composerMode'
@@ -143,10 +143,10 @@ type Mention = { kind: 'repo'; id: string; label: string } | { kind: 'file'; pat
 
 /**
  * The coding start page's composer, in the Sessions panel (the file and `ncs-*` ids keep their New tab names). A context row (project, where it runs), the card
- * (`/` for commands and skills, `@` for files and projects, engine + model + effort, mode, mic, voice), then Plan and Multitask pills. Enter starts the session through the owner-only start route.
+ * (`/` for commands and skills, `@` for files and projects, engine + model + effort, mode, mic, voice), and `/plan` for plan-first. Enter starts the session through the owner-only start route.
  */
 export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(item: OpenItem): void }) {
-  const { settings, navigate, agents, toast } = useApp()
+  const { settings, navigate, agents } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   const voiceOn = pluginsOn.includes('voice')
   const recording = usePttRecording(DICTATE_ID)
@@ -159,7 +159,6 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
   const [plan, setPlan] = useState(false)
-  const [multi, setMulti] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [pick, setPick] = useState(0)
@@ -245,15 +244,6 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const go = async (override?: string, confirm = false) => {
     const body = (override ?? text).trim()
     if (!body || (!repo && !scratch) || !engine || busy) return
-    if (multi && override === undefined) { // Multitask: the Bot splits it up and starts the sessions itself, in its own chat
-      setBusy(true); setErr(null)
-      try {
-        await api.sendPrompt(agent.id, multitaskPrompt({ task: body, ...(repo ? { repo: repo.label } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.label, ...(model && engine.models.find((m) => m.id === model)?.label !== 'Default' ? { model: engine.models.find((m) => m.id === model)?.label } : {}) }))
-        toast(`Handed to ${agent.name}: it will split the work into parallel sessions in its chat`, { ms: 6000 })
-        setText(''); setBusy(false)
-      } catch (e) { setErr(errText(e)); setBusy(false) }
-      return
-    }
     setBusy(true); setErr(null)
     try {
       const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), prompt: plan && override === undefined ? planPrompt(body) : body, ...(withBot !== 'none' ? { botId: withBot } : {}), ...(confirm ? { confirm } : {}) })
@@ -268,6 +258,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     else if (c.action === 'mode') { setModeOpen(true); setText('') }
     else if (c.action === 'plan') { setPlan((p) => !p || !!arg); setText(arg) }
     else if (c.action === 'review') await go(reviewPrompt(arg))
+    else if (c.action === 'help') { setText('/'); setCaret(1); focusBox() } // the menu is the list: every command with its line
     else if (c.action === 'send') await go(typed)
   }
   const choose = (i: number) => {
@@ -328,6 +319,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
         <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text="This Mac" items={whereItems} />
+        {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
       </div>
       <div className="ncs-card">
@@ -336,7 +328,6 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={(e) => {
-            if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); setPlan((p) => !p); return } // Shift+Tab: Plan New Idea
             if (pickerOpen && rows.length) {
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }
               if ((e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
@@ -355,12 +346,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
           {voiceOn && <Button variant="ghost" size="sm" icon="mic" className={`ncs-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Stop dictation' : 'Dictate'} aria-pressed={recording} tip={recording ? 'Stop and insert the words' : 'Dictate into this box'} onClick={() => emit('dictate-toggle', DICTATE_ID)} />}
           {voiceOn && !hasContent
             ? <Button variant="primary" icon="wave" className="ncs-voice" aria-label="Start live voice" tip={`Live voice with ${agent.name}`} onClick={() => emit('talk:toggle', agent.id)} />
-            : <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip={multi ? `Hand to ${agent.name} (Enter)` : 'Start (Enter)'} loading={busy} disabled={!can} onClick={() => submit()} />}
+            : <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip="Start (Enter)" loading={busy} disabled={!can} onClick={() => submit()} />}
         </div>
-      </div>
-      <div className="ncs-pills">
-        <Button variant="ghost" size="sm" className={`ncs-pill${plan ? ' on' : ''}`} aria-pressed={plan} data-testid="ncs-plan" tip="Plan first, then wait for your approval" onClick={() => setPlan((p) => !p)}>Plan New Idea <span className="ncs-key">⇧Tab</span></Button>
-        <Button variant="ghost" size="sm" className={`ncs-pill${multi ? ' on' : ''}`} aria-pressed={multi} data-testid="ncs-multi" tip={`${agent.name} splits the task into parallel sessions (up to 4)`} onClick={() => setMulti((m) => !m)}>Multitask</Button>
       </div>
       {err && <p className="error-text ncs-err" role="alert">{err}{lowMem && <> <Button size="sm" onClick={() => void go(undefined, true)}>Start anyway</Button></>}</p>}
     </div>
