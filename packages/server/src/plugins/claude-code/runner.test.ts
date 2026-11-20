@@ -1837,7 +1837,7 @@ t('owner session: preset system prompt with no append, owner setup sources, no h
   const o = x.fakes[0]!.options as Record<string, unknown>
   assert.deepEqual(o.systemPrompt, { type: 'preset', preset: 'claude_code' })
   assert.deepEqual(o.settingSources, ['user', 'project', 'local'])
-  assert.equal('strictMcpConfig' in o, false)
+  assert.equal(o.strictMcpConfig, true) // a repo's .mcp.json never auto-starts (M3)
   assert.equal('allowedTools' in o, false)
   assert.equal('tools' in o, false)
   assert.equal(typeof o.canUseTool, 'function')
@@ -1856,4 +1856,49 @@ t('bot session: the hint and the ship contract are still appended', [[init(), { 
 t('briefFor: nothing for an owner session', [[init()]], async (x) => {
   assert.equal(briefFor(newRec(x.agentId, x.root, { origin: 'user', branch: 'b', ship: shipped })), undefined)
   assert.ok(briefFor(newRec(x.agentId, x.root, { origin: 'agent', branch: 'b', ship: shipped }))?.contract)
+})
+
+// ---- fix/security-1120 ----
+import { plainClaude, TAINTED_ISOLATED, userMcpServers } from './runner.js'
+
+t('M1/M3: an untainted owner session loads the owner setup but keeps strictMcpConfig with the owner\'s user-level servers only; a tainted one (import, Continue-on, fork) is isolated and says why', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
+  const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-home-'))
+  const prev = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = cfg
+  fs.writeFileSync(path.join(cfg, '.claude.json'), JSON.stringify({ mcpServers: { serena: { command: 'serena', args: [] } }, projects: {} }))
+  try {
+    await x.start({ origin: 'user' })
+    const o = x.fakes[0]!.options
+    assert.deepEqual(o.settingSources, ['user', 'project', 'local'])
+    assert.equal(o.strictMcpConfig, true, 'a repo\'s .mcp.json never auto-starts')
+    assert.deepEqual(Object.keys(o.mcpServers ?? {}).filter((k) => k !== 'boathouse'), ['serena'])
+    const t2 = await x.start({ origin: 'user', tainted: true, taintSources: ['import'] })
+    const o2 = x.fakes[1]!.options
+    assert.deepEqual(o2.settingSources, ['project', 'local'])
+    assert.equal(o2.strictMcpConfig, true)
+    assert.deepEqual(Object.keys(o2.mcpServers ?? {}), ['boathouse'], 'only its own browser host: none of the owner\'s servers')
+    assert.deepEqual(o2.systemPrompt, { type: 'preset', preset: 'claude_code' }, 'still plain Claude Code, only the setup is isolated')
+    assert.ok(events(x.ctx, t2, 0, 100).some((e) => e.kind === 'note' && e.text === TAINTED_ISOLATED), 'the tab says why')
+  } finally { if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev; fs.rmSync(cfg, { recursive: true, force: true }) }
+})
+
+test('M3: userMcpServers reads the top-level servers of a fake home and nothing else', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-home-'))
+  try {
+    assert.deepEqual(userMcpServers(home, undefined), {})
+    fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { a: { command: 'x' }, bad: 3, list: null }, projects: { '/r': { mcpServers: { local: { command: 'y' } } } } }))
+    assert.deepEqual(userMcpServers(home, undefined), { a: { command: 'x' } })
+    fs.writeFileSync(path.join(home, '.claude.json'), '{ not json')
+    assert.deepEqual(userMcpServers(home, undefined), {})
+  } finally { fs.rmSync(home, { recursive: true, force: true }) }
+  assert.deepEqual(plainClaude({ origin: 'agent' } as Rec), isolation(false))
+  assert.ok(TAINTED_ISOLATED.length > 0)
+})
+
+t('L5: a persisted Skip session mode is downgraded to Act when the server starts', [[]], async (x) => {
+  const a = newRec(x.agentId, x.root, { origin: 'user', startMode: 'skip', state: 'stopped', phase: 'done' }), b = newRec(x.agentId, x.root, { origin: 'user', startMode: 'review', state: 'stopped', phase: 'done' })
+  sessions(x.ctx).put(a); sessions(x.ctx).put(b)
+  await recoverAll(x.ctx)
+  assert.equal(x.get(a.id).startMode, 'act')
+  assert.equal(x.get(b.id).startMode, 'review')
 })

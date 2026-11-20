@@ -1,4 +1,5 @@
 import { app, net, session, shell, type DownloadItem, type Session, type WebContents } from 'electron'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -37,6 +38,17 @@ const resolved = (id: unknown): string | null => resolveDownload(items(), id, ap
 /** A path another running download is about to write, so two downloads of one name in the same moment get different names. */
 export const isReserved = (path: string): boolean => items().some((e) => e.state === 'progress' && e.path === path)
 
+/** Gatekeeper's mark on a downloaded file, so Finder and Office treat it as from the internet. Chromium normally writes it; this sets it only when it is missing (macOS; failures are ignored, the open allowlist is the other barrier). */
+function quarantine(path: string): Promise<void> {
+  if (process.platform !== 'darwin') return Promise.resolve()
+  return new Promise((done) => {
+    execFile('/usr/bin/xattr', ['-p', 'com.apple.quarantine', path], (missing) => {
+      if (!missing) return done()
+      execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Tabs;${randomUUID().toUpperCase()}`, path], () => done())
+    })
+  })
+}
+
 /** An owner download was accepted and given its save path: follow it to the end. */
 export function trackDownload(item: DownloadItem, path: string): void {
   const e: DownloadEntry = { id: randomUUID(), name: basename(path), path, url: item.getURL(), mime: item.getMimeType(), received: 0, total: Math.max(0, item.getTotalBytes()), started: Date.now(), ended: 0, state: 'progress' }
@@ -44,10 +56,11 @@ export function trackDownload(item: DownloadItem, path: string): void {
   live.set(e.id, item)
   item.on('updated', () => { e.received = item.getReceivedBytes(); e.total = Math.max(0, item.getTotalBytes()); changed(false) })
   item.once('done', (_ev, state) => {
-    e.state = state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed'
     e.ended = Date.now(); e.received = item.getReceivedBytes(); e.total = Math.max(e.received, Math.max(0, item.getTotalBytes()))
     live.delete(e.id)
-    changed(true)
+    const finish = (s: DownloadEntry['state']): void => { e.state = s; changed(true) }
+    if (state === 'completed') void quarantine(path).then(() => finish('done')) // not 'done' (so not openable) until the file is marked
+    else finish(state === 'cancelled' ? 'cancelled' : 'failed')
   })
   changed(true)
 }

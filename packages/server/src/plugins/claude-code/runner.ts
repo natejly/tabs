@@ -193,8 +193,23 @@ export function briefFor(s: Rec, eng?: { hint: string }): { hint: string; contra
   const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
   return { hint: eng?.hint ?? CARD_HINT, ...(withContract ? { contract: contractFor(s.ship!, s.branch!, s.engine) } : {}) }
 }
-/** Owner sessions: Claude Code's own system prompt with nothing appended, and the owner's own ~/.claude (CLAUDE.md, skills, commands, hooks, settings, MCP) as in the terminal. Env stays Boathouse's (childEnv strips credentials) and canUseTool stays the approval floor. Bot sessions keep `isolation`. */
-export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code' }, ...isolation(true) } : isolation(false))
+/**
+ * The owner's USER-level MCP servers (`$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, top-level `mcpServers`), passed explicitly so `strictMcpConfig` can stay on:
+ * a repo's own `.mcp.json` (+ enableAllProjectMcpServers) never auto-starts a process. Plugin- and project-scoped servers are not carried over.
+ */
+export function userMcpServers(home: string = os.homedir(), configDir: string | undefined = process.env.CLAUDE_CONFIG_DIR): NonNullable<Options['mcpServers']> {
+  try {
+    const j = JSON.parse(fs.readFileSync(configDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json'), 'utf8')) as { mcpServers?: unknown }
+    const m = j.mcpServers
+    return m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).filter(([, v]) => v && typeof v === 'object')) as NonNullable<Options['mcpServers']> : {}
+  } catch { return {} }
+}
+/**
+ * Owner sessions: Claude Code's own system prompt with nothing appended. An UNTAINTED owner session also gets the owner's own ~/.claude (CLAUDE.md, skills, commands, hooks, settings) and user-level MCP servers as in the terminal;
+ * a tainted one (an import, or a Continue-on/fork of a session that read untrusted content) keeps the isolated setup, so the owner's allow rules, hooks and MCP never answer calls the taint rules must see.
+ * Env stays Boathouse's (childEnv strips credentials) and canUseTool stays the approval floor. Bot sessions keep `isolation`.
+ */
+export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code' }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers() }) } : isolation(false))
 /** Anti-goals, enforced in code: the runner never auto-approves anything. */
 export function assertSafe(o: Options): void {
   if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
@@ -609,6 +624,7 @@ const OFF = 'Claude Code is off. Turn it on from the Apps page'
 export { MAX_SESSIONS } // declared in store.ts (the settings schema default needs it)
 /** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
 export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
+export const TAINTED_ISOLATED = 'This session read untrusted content, so it runs without your Claude Code settings, hooks and MCP servers'
 export const REPO_RULES_WARNING = 'This repo ships its own Claude Code allow rules/hooks'
 /** True when `.claude/settings(.local).json` in dir carries permissions.allow or hooks (settingSources loads them). */
 export function repoShipsRules(dir: string): boolean {
@@ -666,6 +682,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (brief?.contract) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
+  if (!eng && originOf(s) === 'user' && s.tainted) note(ctx, s, TAINTED_ISOLATED)
   const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
   const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
@@ -673,11 +690,12 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
     input.push(userMsg((s.sdkSessionId || !brief ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks)) // new session only: no systemPrompt option, so the hint rides the first message
+    const servers = { ...(!eng && originOf(s) === 'user' ? plainClaude(s).mcpServers : undefined), ...sdkServers(ctx, s.id).mcpServers } // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
-      ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...sdkServers(ctx, s.id), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+      ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(Object.keys(servers).length ? { mcpServers: servers } : {}), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
     assertSafe(options)
     let q: Query
@@ -836,7 +854,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || originOf(s) === 'user', plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -1221,6 +1239,7 @@ export interface Recovery { rec: Rec; cut: boolean; old?: boolean }
 
 /** Boot, local and instant (no git, no network): live sessions become idle, and the sessions that still need facts are returned for `measureRecovered`. */
 export function recoverQuick(ctx: Ctx): Recovery[] {
+  for (const s of sessions(ctx).list()) if (s.startMode === 'skip') { s.startMode = 'act'; save(ctx, s, true); note(ctx, s, 'Skip permissions reset to Act when Tabs restarted. Pick Skip again to turn it back on.') } // Skip is never carried across a restart: it needs its confirm again
   const jobs: Recovery[] = recoverSessions(ctx)
   const seen = new Set(jobs.map((j) => j.rec.id))
   for (const s of sessions(ctx).list()) if (!s.phase && !seen.has(s.id)) jobs.push({ rec: s, cut: false, old: true }) // a record with a phase is never re-measured
