@@ -97,3 +97,19 @@ test('worktrees, addWorktree, isClean, branchOf and diffFiles on a temp repo', o
     fs.rmSync(repo, { recursive: true, force: true })
   }
 })
+
+test('B: a new worktree ignores per-tool state folders (.serena/) without touching .gitignore', opts, async () => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-git-ex-')))
+  try {
+    g(repo, 'init', '-q', '-b', 'main')
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n')
+    g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'init')
+    const wt = await addWorktree(repo, 'feat', 'main')
+    await addWorktree(repo, 'feat2', 'main') // twice: no duplicate line
+    fs.mkdirSync(path.join(wt.path, '.serena'))
+    fs.writeFileSync(path.join(wt.path, '.serena', 'project.yml'), 'x\n')
+    assert.equal(await isClean(wt.path), true)
+    assert.equal(fs.existsSync(path.join(repo, '.gitignore')), false)
+    assert.equal(fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8').split('\n').filter((l) => l === '.serena/').length, 1)
+  } finally { fs.rmSync(repo, { recursive: true, force: true }) }
+})

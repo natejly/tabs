@@ -25,7 +25,7 @@ import { save, saveWith } from './save.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
-import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig } from './browsermcp.js'
+import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
 import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
@@ -437,6 +437,7 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
     const kind = /^failed/.test(what) ? 'failed' : /^was interrupted/.test(what) ? 'was interrupted by a server restart' : 'ended'
     const note = `${engineLabel(s)} session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
     pushEnded(ctx, s, what)
+    if (originOf(s) === 'user' && kind === 'ended') return // the owner started it and watches its tab: a plain finish is not reported into the Bot's chat (a failure or restart still is)
     const text = noticeText(ctx, s, what)
     for (const b of new Set([s.agentId, ...(s.bots ?? [])])) postInstead(ctx, b, text, note) // the home chat and every Bot the owner handed it to
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
@@ -639,7 +640,7 @@ export function repoShipsRules(dir: string): boolean {
 export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
   const cap = config(ctx).maxSessions ?? MAX_SESSIONS
-  if (livesOf(ctx).size >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions (Settings > Coding). Stop or wait for one to finish.`)
+  if ([...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting').length >= cap) throw new HttpError(429, `${cap} sessions are already running (Settings > Coding > Max concurrent sessions). Stop one or wait for it to finish.`) // idle ones do not count
   const level = mem.level()
   if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
@@ -690,20 +691,23 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
     input.push(userMsg((s.sdkSessionId || !brief ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks)) // new session only: no systemPrompt option, so the hint rides the first message
-    const servers = { ...(!eng && originOf(s) === 'user' ? plainClaude(s).mcpServers : undefined), ...sdkServers(ctx, s.id).mcpServers } // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
+    const owned = !eng && originOf(s) === 'user' ? plainClaude(s).mcpServers : undefined
+    const servers = { ...owned, ...sdkServers(ctx, s.id).mcpServers } // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
+    const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
-      ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(Object.keys(servers).length ? { mcpServers: servers } : {}), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+      ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : Object.keys(servers).length ? { mcpServers: servers } : {}), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
+    if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
     assertSafe(options)
     let q: Query
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
-  if (!eng && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
+  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
   if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
   const live = l
   live.activeAt = clock.now()

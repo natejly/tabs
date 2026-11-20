@@ -14,6 +14,9 @@ export const stepOfMode = (m: CodeMode): PermissionStep => (m === 'skip' ? 'act'
 export const startModeFor = (asked: CodeMode | undefined, repo: { trusted?: boolean } | undefined, decides: boolean): CodeMode | undefined =>
   decides ? undefined : asked ?? (repo?.trusted ? 'act' : undefined)
 
+/** The mode a NEW session takes from an old one (/clear, fork, continue): Skip is never carried over, it needs its own confirm, so it drops to Act. */
+export const carriedMode = (m: CodeMode | undefined): CodeMode | undefined => (m === 'skip' ? 'act' : m)
+
 /** The mode the start box shows before the owner picks one: a trusted repo defaults to Act on its own, else the remembered or global level. */
 export const defaultCodeMode = (repo: { trusted?: boolean } | undefined, fallback: PermissionStep): CodeMode => (repo?.trusted ? 'act' : fallback)
 

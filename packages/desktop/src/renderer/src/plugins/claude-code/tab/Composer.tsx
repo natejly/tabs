@@ -1,4 +1,4 @@
-import { codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { carriedMode, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -106,7 +106,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
     const engine = s.engine ?? 'claude-code'
     if (!prompt) { primeStartBox({ repoId: s.scratch ? 'scratch' : s.repoId, engine, ...(s.model ? { model: s.model } : {}), ...(s.startMode && s.startMode !== 'skip' ? { mode: s.startMode } : {}) }); requestCodeComposer(s.agentId); return true }
     try {
-      const r = await codeApi.start({ repoId: s.scratch ? 'scratch' : s.repoId, ...(s.scratch ? { scratch: true } : {}), engine, ...(s.model ? { model: s.model } : {}), ...(s.startMode ? { mode: s.startMode } : {}), ...(s.scratch ? {} : { workspace: 'new' as const }), prompt })
+      const r = await codeApi.start({ repoId: s.scratch ? 'scratch' : s.repoId, ...(s.scratch ? { scratch: true } : {}), engine, ...(s.model ? { model: s.model } : {}), ...(carriedMode(s.startMode) ? { mode: carriedMode(s.startMode)! } : {}), ...(s.scratch ? {} : { workspace: 'new' as const }), prompt })
       openSession(r.id, r.agentId, r.title)
       return true
     } catch (e) { att.setNotice(errText(e)); return false }
