@@ -6,8 +6,8 @@ import type { PanelItem } from './panel'
 
 /**
  * The Open box (⌘T): what it offers and what each row does. Pure (the UI is components/OpenBox.tsx).
- * Empty text: three actions, then the owner's Chrome favorites and recent pages (nothing there until something is imported).
- * Typed text: what Enter does first (go to the address, or search), then Library files, open pages to switch to, the Bot's Computer (screen, then sessions), history, and bookmarks (Favorites).
+ * Empty text: three actions, then the owner's Chrome bookmarks and recent pages (nothing there until something is imported).
+ * Typed text: what Enter does first (go to the address, or search), then Library files, open pages to switch to, the Bot's Computer (screen, then sessions), history, and bookmarks.
  * Empty text also offers New coding session and the Computer group.
  */
 export type BoxAct =
@@ -18,6 +18,8 @@ export type BoxAct =
   | { do: 'item'; item: OpenItem }
   /** A Bot's computer screen (the Computer segment today; a `computer` tab kind comes in a later PR). */
   | { do: 'screen'; botId: string }
+  /** A starred Bot: its chat. */
+  | { do: 'bot'; botId: string }
   /** Put text in the chat composer and focus it. Never sends. */
   | { do: 'prefill'; text: string }
   /** Open the Bot's Sessions panel with the coding composer focused. */
@@ -27,7 +29,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Commands' | 'Starters' | 'Favorites' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; act: BoxAct }
+export interface BoxRow { id: string; group: 'Open' | 'Commands' | 'Starters' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; act: BoxAct }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -45,11 +47,15 @@ export function pagesOf(items: StageItem[], urlOf: (ref: string) => string): OPa
 export interface BoxSession { id: string; botId: string; title: string; status: SessionStatus; /** A coding terminal that is not a coding-agent task. */ terminal?: boolean; startedAt: number; /** The repo or folder it works in. */ repo?: string }
 /** The selected Bot's computer: its screen (when it has a box), and its sessions. */
 export interface BoxComputer { screens: { botId: string; name: string; state: string }[]; sessions: BoxSession[] }
-export interface LibFile { item: PanelItem; botId: string; updatedAt: number }
+export interface LibFile { item: PanelItem; botId: string; updatedAt: number; /** Pinned canvas: a favorite. */ pinned?: boolean }
+/** What the owner starred inside Tabs: pinned Bots (rail order), pinned Library canvases and pinned coding sessions. Not browser bookmarks. */
+export interface BoxStars { bots: { id: string; name: string }[]; files: LibFile[]; sessions: (BoxSession & { pinnedAt: number })[] }
 export interface BoxSource {
   /** Bookmarks and visited pages matched to the typed text by desktop main. */
   sites: OwnerSite[]
-  home: { favorites: OwnerSite[]; recent: OwnerSite[] }
+  home: { bookmarks: OwnerSite[]; recent: OwnerSite[] }
+  /** Favorites: the owner's pinned items (never bookmarks). */
+  stars?: BoxStars
   pages: OPage[]
   files: LibFile[]
   computer?: BoxComputer
@@ -63,7 +69,7 @@ export interface BoxSource {
   /** The page the owner was last on, for the New tab's page starters. */
   page?: { url: string; title: string }
 }
-export interface BoxModel { actions: BoxRow[]; computer: BoxRow[]; favorites: BoxRow[]; recent: BoxRow[]; results: BoxRow[]; all: BoxRow[] }
+export interface BoxModel { actions: BoxRow[]; computer: BoxRow[]; bookmarks: BoxRow[]; recent: BoxRow[]; results: BoxRow[]; all: BoxRow[] }
 
 const ACTIONS: BoxRow[] = [
   { id: 'new', group: 'Open', kind: 'page', hint: 'Page', label: 'New browser page', sub: 'A blank page', act: { do: 'web' } },
@@ -99,23 +105,35 @@ const CODE_EXT = new Set(['json', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'py', 'sh', '
 export const fileIcon = (title: string): NonNullable<BoxRow['ico']> => { const e = extOf(title); return e === 'csv' || e === 'tsv' || e === 'xlsx' || e === 'xls' ? 'sheet' : e === 'html' || e === 'htm' ? 'panel' : CODE_EXT.has(e) ? 'code' : 'file' }
 const fileRow = (f: LibFile): BoxRow => ({ id: `file-${f.item.type}-${f.item.id}`, group: 'Files', kind: f.item.type === 'canvas' || f.item.type === 'doc' ? 'doc' : f.item.type === 'preview' ? 'preview' : 'file', hint: f.item.type === 'canvas' ? 'Canvas' : 'File', ico: fileIcon(f.item.title), label: displayName(f.item.title), sub: f.item.type === 'canvas' ? 'Canvas' : 'File', act: { do: 'item', item: itemFor(f.item, f.botId) } })
 
+/** Favorites: pinned Bots first (rail order), then pinned canvases and sessions, most recent first. At most 6. */
+export function starRows(st: BoxStars | undefined, now: number): BoxRow[] {
+  if (!st) return []
+  const fav = (r: BoxRow, id: string): BoxRow => ({ ...r, id: `star-${id}`, group: 'Favorites' })
+  const bots = st.bots.map((b): BoxRow => ({ id: `star-bot-${b.id}`, group: 'Favorites', kind: 'bot', hint: 'Bot', label: b.name, sub: 'Bot', act: { do: 'bot', botId: b.id } }))
+  const rest = [
+    ...st.files.filter((f) => f.pinned).map((f) => ({ at: f.updatedAt, r: fav({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }, `${f.item.type}-${f.item.id}`) })),
+    ...st.sessions.map((s) => ({ at: s.pinnedAt, r: fav(sessionRow(s), `session-${s.id}`) })),
+  ].sort((a, b) => b.at - a.at).map((x) => x.r)
+  return [...bots, ...rest].slice(0, 6)
+}
+
 export function boxModel(query: string, src: BoxSource): BoxModel {
   const q = query.trim()
   if (src.fileMode) { // "Open a file…": only files, newest first, narrowed by what is typed
     const results = src.files.filter((f) => !q || textScore(q, f.item.title) > 0).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12).map(fileRow)
-    return { actions: [], computer: [], favorites: [], recent: [], results, all: results }
+    return { actions: [], computer: [], bookmarks: [], recent: [], results, all: results }
   }
   if (q.startsWith('>')) { // `>` lists app commands; what follows narrows them
     const t = q.slice(1).trim()
     const results = (src.commands ?? []).filter((c) => c.run !== 'preview').map((c) => ({ c, s: commandScore(t, c) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 40).map((x): BoxRow => commandRow(x.c))
-    return { actions: [], computer: [], favorites: [], recent: [], results, all: results }
+    return { actions: [], computer: [], bookmarks: [], recent: [], results, all: results }
   }
   if (!q) {
-    const favorites = src.home.favorites.map((s, i) => siteRow(s, 'Favorites', i))
+    const bookmarks = src.home.bookmarks.map((s, i) => siteRow(s, 'Bookmarks', i))
     const recent = src.home.recent.map((s, i) => siteRow(s, 'Recent', i))
     const actions = [...ACTIONS, ...(src.coding === false ? [] : [codeStarter()])]
     const computer = computerRows(src.computer, '', 6)
-    return { actions, computer, favorites, recent, results: [], all: [...actions, ...computer, ...favorites, ...recent] }
+    return { actions, computer, bookmarks, recent, results: [], all: [...actions, ...computer, ...bookmarks, ...recent] }
   }
   const target = webTarget(q, src.engine)
   const top: BoxRow[] = target ? [{ id: 'go', group: 'Open', kind: 'page', hint: target.search ? 'Search' : 'Page', label: target.search ? `Search for “${q}”` : `Go to ${webLabel(target.url)}`, sub: target.search ? 'Web search' : target.url, url: target.search ? undefined : target.url, act: { do: 'web', url: target.url } }] : []
@@ -123,11 +141,11 @@ export function boxModel(query: string, src: BoxSource): BoxModel {
   const pages = src.pages.filter((p) => `${p.title}\n${p.url}`.toLowerCase().includes(lq)).slice(0, 3)
     .map((p): BoxRow => ({ id: `page-${p.tabId}`, group: 'Pages open', kind: 'page', hint: 'Page', label: p.title || p.host, sub: p.driven ? `${p.host} · a Bot is driving` : p.host, url: p.url, act: { do: 'switch', id: p.tabId } }))
   const sites = src.sites.filter((s) => s.kind !== 'bookmark').slice(0, 5).map((s, i) => siteRow(s, 'History', i))
-  const marks = src.sites.filter((s) => s.kind === 'bookmark').slice(0, 3).map((s, i) => siteRow(s, 'Favorites', i))
+  const marks = src.sites.filter((s) => s.kind === 'bookmark').slice(0, 3).map((s, i) => siteRow(s, 'Bookmarks', i))
   const files = src.files.map((f) => ({ f, s: textScore(q, f.item.title) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || b.f.updatedAt - a.f.updatedAt).slice(0, 4).map((x) => fileRow(x.f))
   const computer = computerRows(src.computer, q, 5)
   const results = [...top, ...files, ...pages, ...computer, ...sites, ...marks]
-  return { actions: [], computer: [], favorites: [], recent: [], results, all: results }
+  return { actions: [], computer: [], bookmarks: [], recent: [], results, all: results }
 }
 
 export type BoxMode = 'open' | 'beside' | 'background'
@@ -143,18 +161,18 @@ export function groupJump(rows: { group: string }[], idx: number, dir: 1 | -1): 
 
 
 /** A section of the New tab page: `tiles` (favicon tiles), `grid` (cards, two columns) or `list`. */
-export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list'; rows: BoxRow[]; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct } }
+export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list'; rows: BoxRow[]; /** Shown instead of rows when there are none (the section is kept). */ empty?: string; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct } }
 export interface TabModel { sections: TabSection[]; all: BoxRow[] }
 /** "3 h", "2 d": how long ago, short. */
 export function ago(at: number, now: number): string {
   const m = Math.max(0, Math.floor((now - at) / 60_000))
   return m < 1 ? 'now' : m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`
 }
-const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'], Favorites: ['Favorites', 'list'] }
+const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'], Bookmarks: ['Bookmarks', 'list'] }
 /**
  * The New tab page (components/NewTabPage.tsx).
- * Empty: Favorites (up to 8 tiles), Library (newest 4 as a grid, Show all), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
- * Typed: Go first, then Library, Open pages, Computer, History, Favorites (the same rows as the Open box).
+ * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions), Bookmarks (up to 8 tiles), Library (newest 4 as a grid, Show all), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
+ * Typed: Go first, then Library, Open pages, Computer, History, Bookmarks (the same rows as the Open box).
  */
 export function tabModel(query: string, src: BoxSource, now = Date.now()): TabModel {
   const q = query.trim()
@@ -165,7 +183,8 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
     const computer = computerRows(src.computer, '', 6)
     if (src.computer && src.coding !== false) computer.push(codeStarter())
     sections = [
-      { id: 'favorites', title: 'Favorites', layout: 'tiles', rows: src.home.favorites.slice(0, 8).map((s, i) => siteRow(s, 'Favorites', i)) },
+      { id: 'favorites', title: 'Favorites', layout: 'list', rows: starRows(src.stars, now), empty: 'Nothing starred yet. Pin a Bot, a canvas or a coding session and it shows up here.' },
+      { id: 'bookmarks', title: 'Bookmarks', layout: 'tiles', rows: src.home.bookmarks.slice(0, 8).map((s, i) => siteRow(s, 'Bookmarks', i)) },
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
       { id: 'library', title: 'Library', layout: 'list', rows: libRows, more: { label: 'Show all', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
@@ -181,6 +200,6 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
       else sections.push({ id: title.toLowerCase().replace(/ /g, '-'), title, layout, rows: [r] })
     }
   }
-  sections = sections.filter((x) => x.rows.length)
+  sections = sections.filter((x) => x.rows.length || x.empty)
   return { sections, all: sections.flatMap((x) => x.rows) }
 }
