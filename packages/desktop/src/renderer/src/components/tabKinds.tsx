@@ -22,6 +22,7 @@ import { FullView } from './FullView'
 const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
 const WebTab = lazy(() => import('./WebTab').then((m) => ({ default: m.WebTab })))
 const BotWebTab = lazy(() => import('./BotWebTab').then((m) => ({ default: m.BotWebTab })))
+const DownloadTab = lazy(() => import('./DownloadTab').then((m) => ({ default: m.DownloadTab })))
 const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })))
 
 /** An old thread, from before a Bot had one chat: the same chat view, read only (no composer, a banner says so). `tab.ref` is its session id. */
@@ -67,6 +68,9 @@ function BrowserKind({ tab, setTitle }: TabViewProps) {
   return <div className="wb-item"><Suspense fallback={null}><BrowserTab agentId={tab.botId} openUrl={/^https?:\/\//i.test(tab.ref) ? tab.ref : undefined} onTakeBack={takeBack} onTitle={setTitle} /></Suspense></div>
 }
 
+function Download(p: TabViewProps) {
+  return <Suspense fallback={null}><DownloadTab {...p} /></Suspense>
+}
 function Web(p: TabViewProps) {
   return <Suspense fallback={null}><WebTab {...p} /></Suspense>
 }
@@ -90,6 +94,7 @@ registerTabKind({ kind: 'subagent', icon: 'sparkle', title: (t) => t.title || 'S
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'newtab', icon: 'globe', title: () => 'New tab', component: NewTabTab })
 registerTabKind({ kind: 'preview', icon: (t) => (t.item?.kind === 'file' ? 'file' : 'globe'), title: (t) => t.title || (t.item?.kind === 'file' ? 'Preview' : previewLabel(t.ref)), component: Preview })
+registerTabKind({ kind: 'dlview', icon: 'download', title: (t) => t.title || 'Download', component: Download })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => forgetWeb(t.ref) })
 /** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
 async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {

@@ -54,6 +54,18 @@ const api: DesktopApi = {
       forget: (origin) => ipcRenderer.invoke('web:sitePermissions:forget', origin),
     },
   },
+  downloads: {
+    list: () => ipcRenderer.invoke('downloads:list'),
+    onChange: (cb) => sub('downloads:changed', cb),
+    cancel: (id) => ipcRenderer.invoke('downloads:cancel', id),
+    remove: (id) => ipcRenderer.invoke('downloads:remove', id),
+    clear: () => ipcRenderer.invoke('downloads:clear'),
+    retry: (id) => ipcRenderer.invoke('downloads:retry', id),
+    open: (id) => ipcRenderer.invoke('downloads:open', id),
+    reveal: (id) => ipcRenderer.invoke('downloads:reveal', id),
+    folder: () => ipcRenderer.invoke('downloads:folder'),
+    view: (id) => ipcRenderer.invoke('downloads:view', id),
+  },
   botweb: {
     onOpen: (cb) => sub('botweb:open', cb),
     onClose: (cb) => sub('botweb:close', cb),
