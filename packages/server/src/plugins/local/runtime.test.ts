@@ -4,8 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { setRuntimeForTest } from './index.js'
-import { classify8080, completionRows, detectRuntime, localQuickReady, pickRuntime, quickModelCached, resetQuickModelMemo, type RuntimeRow } from './runtime.js'
+import { localEmbedCold, setRuntimeForTest } from './index.js'
+import { setLlamaPath } from '../retrieval/llama.js'
+import { classify8080, completionRows, detectRuntime, localQuickReady, setCachedStatus, pickRuntime, quickModelCached, resetQuickModelMemo, type RuntimeRow } from './runtime.js'
 import type { LocalRuntime } from '../../slots.js'
 
 const row = (id: string, p: Partial<RuntimeRow> = {}): RuntimeRow => ({ id, installed: false, running: false, logprobs: true, embeddings: true, ...p })
@@ -75,4 +76,20 @@ test('quickModelCached looks in the llama.cpp cache dir only', () => {
     assert.equal(quickModelCached('local:qwen3-1.7b'), true)
     assert.equal(quickModelCached('local:gemma-3-1b'), false)
   } finally { if (prev === undefined) delete process.env.LLAMA_CACHE; else process.env.LLAMA_CACHE = prev; fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('embeddings ignore the dynamic slot default: unpicked + ollama running + llama installed -> llama', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  setLlamaPath('/bin/true')
+  setCachedStatus('ollama', { installed: true, running: true })
+  try {
+    assert.equal(ctx.slots.chosen('local-runtime'), 'ollama') // the dynamic default that used to pass for an owner pick
+    assert.equal(localEmbedCold(ctx), true) // llama picked, its embed server is not up
+    ctx.settings.put({ capabilities: { 'local-runtime': 'ollama' } }, 'owner')
+    assert.equal(localEmbedCold(ctx), false) // an explicit pick still wins
+  } finally {
+    setLlamaPath(undefined)
+    setCachedStatus('ollama', { installed: false, running: false })
+    cleanup()
+  }
 })

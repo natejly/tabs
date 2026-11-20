@@ -96,10 +96,13 @@ export function setRuntimeForTest(ctx: Ctx, rt: LocalRuntime | null | undefined)
   else forced.set(ctx, rt)
 }
 
+/** Only the owner's own pick. `slots.chosen` falls back to a dynamic default (the first running runtime), which would pass for a pick and beat llama.cpp for embeddings. */
+const explicitPick = (ctx: Ctx): string | undefined => ctx.settings.get().capabilities['local-runtime']
+
 /** The runtime that should serve `need`. The owner's pick wins when it can; otherwise the first one that can. */
 export function runtimeFor(ctx: Ctx, need?: 'logprobs' | 'embeddings'): LocalRuntime | undefined {
   if (forced.has(ctx)) return forced.get(ctx) ?? undefined
-  const id = pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime'), need)
+  const id = pickRuntime(runtimeRows(ctx), need === 'embeddings' ? explicitPick(ctx) : ctx.slots.chosen('local-runtime'), need)
   return id ? makeRuntime(ctx, id as RuntimeId) : undefined
 }
 
@@ -128,12 +131,12 @@ export function activeBase(ctx: Ctx): string {
 
 /** True when a local embed would have to wait, or no runtime can embed. */
 export function localEmbedCold(ctx: Ctx): boolean {
-  const id = pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime'), 'embeddings')
+  const id = pickRuntime(runtimeRows(ctx), explicitPick(ctx), 'embeddings')
   if (!id) return true
   return id === 'llama' && embedServer.state() !== 'ready'
 }
 export function warmLocalEmbed(ctx: Ctx): void {
-  if (pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime'), 'embeddings') === 'llama') void embedServer.ensure().catch(() => {})
+  if (pickRuntime(runtimeRows(ctx), explicitPick(ctx), 'embeddings') === 'llama') void embedServer.ensure().catch(() => {})
 }
 
 export async function refreshRuntimes(ctx: Ctx): Promise<RuntimeRow[]> {
