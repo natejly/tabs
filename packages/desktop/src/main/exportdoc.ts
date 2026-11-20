@@ -22,3 +22,6 @@ export function parseAssets(a: unknown): { path: string; data: Buffer }[] {
     return ok && (x.data instanceof ArrayBuffer || ArrayBuffer.isView(x.data)) ? [{ path: p as string, data: Buffer.from(x.data as ArrayBuffer) }] : []
   })
 }
+
+/** US Letter where the owner is (US, Canada, Mexico locales), else A4. */
+export const pdfPageSize = (locale: string): 'Letter' | 'A4' => (/^[a-z]{2,3}[-_](US|CA|MX)\b/i.test(locale) ? 'Letter' : 'A4')

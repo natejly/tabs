@@ -5,6 +5,7 @@ import { prepaint } from './lib/appearance'
 import { trackInputMode } from './lib/inputMode'
 import { parsePopHash } from './lib/popout'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
+import { initDragShield } from './lib/dragShield'
 import './styles.css'
 import './motion.css'
 import './glass.css'
@@ -57,4 +58,5 @@ const overlay = location.hash === '#/overlay'
 /** `#/pop/<type>/<id>` is a pop-out window: one item, no App. */
 const pop = parsePopHash(location.hash)
 
+initDragShield()
 createRoot(document.getElementById('root')!).render(<ErrorBoundary><Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : pop ? <PopOut item={pop} /> : <Root />}</Suspense></ErrorBoundary>)

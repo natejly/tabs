@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { parseAssets, parseExport } from './exportdoc'
+import { parseAssets, parseExport, pdfPageSize } from './exportdoc'
 import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
@@ -61,7 +61,7 @@ async function htmlToPdf(html: string): Promise<Buffer> {
     // wait for fonts and images, then a beat for embedded frames to paint
     await Promise.race([win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => true)').catch(() => {}), new Promise((r) => setTimeout(r, 5000))])
     await new Promise((r) => setTimeout(r, 300))
-    return await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+    return await win.webContents.printToPDF({ printBackground: true, pageSize: pdfPageSize(app.getLocale()) })
   } finally { win.destroy(); rmSync(dir, { recursive: true, force: true }) }
 }
 
