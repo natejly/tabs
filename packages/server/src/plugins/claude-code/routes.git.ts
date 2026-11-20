@@ -130,7 +130,7 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   const base = baseName(s.ship?.base ?? s.result?.base ?? repo?.base)
   const hooks = repo?.gitHooks === true
   const working = !!s.live && s.state === 'running'
-  const head = { ...(s.branch ? { branch: s.branch } : {}), base, forge: { kind: forge.kind, label: forge.label, noun: forge.noun }, working, hooks, ...(s.scratch ? { scratch: true as const } : {}) }
+  const head = { ...(s.branch ? { branch: s.branch } : {}), base, forge: ship.noForge ? { kind: forge.kind, label: 'No forge', noun: forge.noun } : { kind: forge.kind, label: forge.label, noun: forge.noun }, working, hooks, ...(s.scratch ? { scratch: true as const } : {}) }
   const none = (reason: string): { view: CodeGitView; ship: CodeShip } => ({ view: { ...head, dirty: false, changed: [], changedCount: 0, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: reason, push: reason, pr: reason }, next: null }, ship })
   if (!fs.existsSync(s.cwd)) return none('The working folder is gone.')
   const now = await og(s.cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).then((x) => x.trim(), () => undefined)
@@ -166,7 +166,7 @@ export async function gitView(ctx: Ctx, s: Rec): Promise<{ view: CodeGitView; sh
   const gate = prot ?? shared
   const can: CodeGitView['can'] = {}
   can.commit = gate ?? (all.length > MAX_FILES ? `${all.length} changed files: too many to review here. Commit from a terminal.` : dirty ? undefined : 'Nothing to commit.')
-  can.push = gate ?? split ?? (ship.mode !== 'pr' ? `${ship.why ?? 'Pushing is not possible here'}.` : behind > 0 ? `Behind origin/${branch} by ${behind} commit${behind === 1 ? '' : 's'}. Pull or rebase first.` : pushed ? 'Nothing to push: origin has everything committed.' : ahead === 0 ? 'Nothing to push: no commits on this branch yet.' : undefined)
+  can.push = gate ?? split ?? (ship.mode !== 'pr' && !ship.noForge ? `${ship.why ?? 'Pushing is not possible here'}.` : behind > 0 ? `Behind origin/${branch} by ${behind} commit${behind === 1 ? '' : 's'}. Pull or rebase first.` : pushed ? 'Nothing to push: origin has everything committed.' : ahead === 0 ? 'Nothing to push: no commits on this branch yet.' : undefined)
   can.pr = prot ?? (ship.mode !== 'pr' ? `${ship.why ?? `A ${forge.noun} cannot be opened here`}.` : !pushed ? (dirty && ahead === 0 ? 'Commit and push first.' : 'Push the branch first.') : pr?.state === 'open' ? `${forge.noun[0]!.toUpperCase()}${forge.noun.slice(1)} #${pr.number} is already open.` : pr?.state === 'merged' ? `${forge.noun[0]!.toUpperCase()}${forge.noun.slice(1)} #${pr.number} was merged.` : undefined)
   if (s.scratch) { can.push = can.pr = `${SCRATCH_WHY}.` } // measured from the record, never from the folder: nothing here can push, whatever remote a worker adds
   for (const k of ['commit', 'push', 'pr'] as const) if (can[k] === undefined) delete can[k]
@@ -263,7 +263,7 @@ export async function doCommit(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip,
         await og(s.cwd, ['commit', ...(v.hooks ? [] : ['--no-verify']), '-m', message, '--', ...spec], { hooks: v.hooks, timeout: v.hooks ? 120_000 : 30_000 })
       } catch (e) { throw new HttpError(409, `The commit did not go through: ${why(e)}`) }
       const [sha, subject] = [(await og(s.cwd, ['rev-parse', '--short', 'HEAD']).catch(() => '')).trim(), (await og(s.cwd, ['log', '-n', '1', '--format=%s']).catch(() => '')).trim()]
-      const r = await remeasure(ctx, s.id, ship, { noPr: true })
+      const r = await remeasure(ctx, s.id, ship, { noPr: false }) // the note about uncommitted changes is now stale: recompute it (the forge is asked only if the branch is already pushed)
       return `${who} committed${sha ? ` ${sha}` : ''}${subject ? ` "${subject.slice(0, 100)}"` : ''} on ${v.branch} (${picked.length} file${picked.length === 1 ? '' : 's'}). ${measuredLine(r)}`
 }
 

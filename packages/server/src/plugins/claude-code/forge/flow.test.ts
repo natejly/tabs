@@ -50,11 +50,10 @@ test('a GitLab-set repo: ship record carries the forge, the brief names glab, an
   })
 })
 
-test('a repo with no forge setting and a plain origin behaves as GitHub: no forge on the record, plain gh words', async () => {
-  // PATH holds git only (the real gh is never run), so the ship ends on the branch with gh's own words, exactly as before forges
+test('I: a repo with no forge setting whose origin is a local folder has no forge: push only, no gh words', async () => {
   await run(undefined, 'none', async (x) => {
     const s = await x.start()
-    assert.equal(s.ship?.forge, undefined); assert.equal(s.ship?.mode, 'branch'); assert.equal(s.ship?.why, 'gh is not installed')
+    assert.equal(s.ship?.forge, undefined); assert.equal(s.ship?.mode, 'branch'); assert.equal(s.ship?.noForge, true); assert.equal(s.ship?.why, 'This remote has no pull requests; push only')
   })
 })
 

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
@@ -129,7 +130,23 @@ export async function addWorktree(repoPath: string, name: string, base: string, 
   if (fetchFirst && remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
   const dir = path.join(w.dir ?? path.join(repoPath, w.root ?? '.claude', 'worktrees'), leaf)
   await git(repoPath, ['worktree', 'add', '-b', name, dir, base])
+  await excludeToolState(repoPath)
   return { path: dir, branch: name }
+}
+
+/** Per-tool state folders that are never project files (the owner's MCP servers drop them into every worktree): kept out of `git status` and so out of /commit. */
+export const TOOL_STATE_EXCLUDES = ['.serena/']
+/** Adds them to the repo's `info/exclude` (shared by its worktrees; the tracked .gitignore is never touched). Idempotent, best effort. */
+export async function excludeToolState(repoPath: string): Promise<void> {
+  try {
+    const common = path.resolve(repoPath, (await git(repoPath, ['rev-parse', '--git-common-dir'])).trim())
+    const f = path.join(common, 'info', 'exclude')
+    const have = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''
+    const add = TOOL_STATE_EXCLUDES.filter((x) => !have.split('\n').includes(x))
+    if (!add.length) return
+    fs.mkdirSync(path.dirname(f), { recursive: true })
+    fs.appendFileSync(f, `${have && !have.endsWith('\n') ? '\n' : ''}${add.join('\n')}\n`)
+  } catch { /* the worktree still works; it just shows the folder as untracked */ }
 }
 
 export const isClean = async (cwd: string): Promise<boolean> => !(await git(cwd, ['status', '--porcelain'])).trim()
