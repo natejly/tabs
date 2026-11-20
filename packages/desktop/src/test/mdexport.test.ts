@@ -5,6 +5,7 @@ import { parseExport } from '../main/exportdoc'
 import { CANVAS_CSP, HEIGHT_SCRIPT } from '../renderer/src/lib/canvasUrl'
 import { parseCanvasMsg } from '../renderer/src/lib/canvasState'
 import { embedNames, isEmbedSrc, isHtmlPreview, prepEmbeds, resolveEmbed, type EmbedRef } from '../renderer/src/lib/embeds'
+import { pdfPageSize } from '../main/exportdoc'
 import { EXPORT_CSS, PRINT_CSS, exportStem, inlineCssUrls, isAppUrl, standaloneHtml } from '../renderer/src/lib/exportDoc'
 
 test('renderer copies of the canvas CSP and height script match main', () => {
@@ -139,4 +140,13 @@ test('the export page is a fixed light print style, independent of the app theme
   assert.ok(print.includes('.katex *{color:#1a1a22'))
   assert.ok(!PRINT_CSS.includes('var(--'), 'the print style must not read app tokens')
   assert.ok(h.indexOf(PRINT_CSS) > h.indexOf(dark))
+})
+
+test('the PDF is US Letter for US, Canada and Mexico locales and A4 elsewhere; print type is a system stack at 11pt', () => {
+  const size = (l: string) => pdfPageSize(l)
+  assert.deepEqual(['en-US', 'es-US', 'en-CA', 'es-MX', 'en-GB', 'de', 'fr-FR', ''].map(size), ['Letter', 'Letter', 'Letter', 'Letter', 'A4', 'A4', 'A4', 'A4'])
+  assert.ok(EXPORT_CSS.includes('@page{margin:.75in}'))
+  assert.ok(EXPORT_CSS.includes('font-size:11pt;line-height:1.45') && EXPORT_CSS.includes('"Helvetica Neue"'), 'system fonts, not the Inter webfont (Type 3 in a PDF)')
+  assert.ok(!/@media print\{[^}]*Inter/.test(EXPORT_CSS))
+  assert.ok(EXPORT_CSS.includes('.katex-display{break-inside:avoid') && EXPORT_CSS.includes('break-after:avoid'))
 })

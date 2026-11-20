@@ -26,7 +26,22 @@ export function setRailHidden(v: boolean, animate = false): void {
 }
 /** ⌘B: the step after `hidden`. */
 export const nextRailStep = (hidden: boolean): 'icons' | 'hidden' => hidden ? 'icons' : 'hidden'
-export const toggleRail = (animate = false): void => setRailHidden(!railHidden(), animate)
+/** Stage full view (set on <html> by Shell, chat view only): the sidebar is hidden without touching the saved state. The toggle then peeks it back until full view ends. */
+const fullOn = (): boolean => document.documentElement.hasAttribute('data-stage-full')
+export function setStageFull(on: boolean): void {
+  const el = document.documentElement
+  if (on === fullOn()) return
+  el.toggleAttribute('data-stage-full', on)
+  el.removeAttribute('data-rail-peek')
+  subs.forEach((f) => f())
+}
+export function toggleRail(animate = false): void {
+  if (!fullOn()) return setRailHidden(!railHidden(), animate)
+  document.documentElement.toggleAttribute('data-rail-peek')
+  subs.forEach((f) => f())
+}
+/** What is on screen: hidden by choice, or by full view unless peeked. */
+export const railShown = (): boolean => { const el = document.documentElement; return el.hasAttribute('data-stage-full') ? el.hasAttribute('data-rail-peek') : !railHidden() }
 
 /** Apply the saved state to <html> before first paint (CSS keys off data-rail-hidden / data-mac). */
 export function initRail(): void {
@@ -36,4 +51,4 @@ export function initRail(): void {
   const fs = () => el.toggleAttribute('data-fs', innerWidth === screen.width && innerHeight === screen.height) // OS full screen hides the traffic lights
   fs(); addEventListener('resize', fs)
 }
-export const useRailHidden = (): boolean => useSyncExternalStore((cb) => (subs.add(cb), () => { subs.delete(cb) }), railHidden)
+export const useRailHidden = (): boolean => useSyncExternalStore((cb) => (subs.add(cb), () => { subs.delete(cb) }), () => !railShown())
