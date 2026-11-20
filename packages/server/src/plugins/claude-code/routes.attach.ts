@@ -1,4 +1,4 @@
-import { CODE_ATTACH_LIMITS as L, CODE_ENGINE_ATTACH, type CodeAttachmentRef } from '@boathouse/protocol'
+import { CODE_ATTACH_LIMITS as L, CODE_ENGINE_ATTACH, SCRATCH_REPO, type CodeAttachmentRef } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
@@ -15,6 +15,9 @@ import { sessions, type Rec } from './store.js'
 
 const SEEN = 'See what I attached.'
 
+/** Same repo; scratch sessions all share one repo id, so they must also be the same Bot's or the same folder. */
+export const mentionable = (s: Rec, o: Rec): boolean => o.repoId === s.repoId && (s.repoId !== SCRATCH_REPO || o.agentId === s.agentId || o.cwd === s.cwd)
+
 export interface SendBody { text: string; steer?: boolean; attachments?: string[]; files?: string[]; /** `@session` mentions: other sessions of this repo whose record rides this message as context. */ sessions?: string[] }
 /** The owner's message with its files: ids resolved, @file paths read (each checked), shaped for the session's engine, then sent. The files are marked sent only once the message is on its way. */
 export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ queued: boolean }> {
@@ -24,7 +27,13 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
   let extra: Extra | undefined = assemble(s.engine, items, files)
   for (const id of new Set(b.sessions ?? [])) { // the owner's own other sessions of the same repo, never this one
     const o = sessions(ctx).get(id)
-    if (!o || o.id === s.id || o.repoId !== s.repoId) throw new HttpError(404, 'That session is not one of this repo\'s sessions.')
+    if (!o || o.id === s.id || !mentionable(s, o)) throw new HttpError(404, 'That session is not one of this repo\'s sessions.')
+    if (o.tainted) { // the record carries what that session read: this one is as untrusted as it is (mirrors handoff's fresh())
+      const r = liveRec(ctx, s.id) ?? s
+      r.tainted = true
+      r.taintSources = [...new Set([...(r.taintSources ?? []), ...(o.taintSources ?? []), 'session-mention'])]
+      save(ctx, r)
+    }
     extra = { blocks: [], refs: [], ...extra, tail: `${extra?.tail ?? ''}\n\n${await sessionContext(ctx, o)}` }
   }
   const r = await ownerSend(ctx, s.id, b.text.trim() || SEEN, b.steer === true, extra)
@@ -78,7 +87,7 @@ export function attachRoutes(app: Hono, ctx: Ctx): void {
     const s = get(c.req.param('id'))
     const q = (c.req.query('q') ?? '').slice(0, 200)
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-    const others = sessions(ctx).list().filter((o) => o.id !== s.id && o.repoId === s.repoId && words.every((w) => o.title.toLowerCase().includes(w))).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
+    const others = sessions(ctx).list().filter((o) => o.id !== s.id && mentionable(s, o) && words.every((w) => o.title.toLowerCase().includes(w))).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
     return c.json({ files: await listFiles(s.cwd, q).catch(() => []), sessions: others.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code' })) })
   })
   // The start page's + takes files before the session exists: uploaded under a stage id the start request then names (ownerstart.ts). Owner only.

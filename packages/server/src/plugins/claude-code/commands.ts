@@ -45,9 +45,10 @@ export function readMeta(text: string): { name?: string; desc: string } {
 const real = (p: string): string | undefined => { try { return fs.realpathSync(p) } catch { return undefined } }
 const within = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
 
-function scan(dir: string, scope: 'repo' | 'user', out: EngineCommand[]): void {
+function scan(dir: string, scope: 'repo' | 'user', out: EngineCommand[], repoReal?: string): void {
   const root = real(dir)
   if (!root) return
+  if (scope === 'repo' && (!repoReal || !within(root, repoReal))) return // a repo whose .claude is a symlink out of the repo lists nothing
   const ok = (f: string): string | undefined => { const r = real(f); return r && (scope === 'user' || within(r, root)) ? r : undefined }
   const push = (name: string, file: string, source: EngineCommand['source']): void => {
     if (out.length >= MAX || !NAME.test(name)) return
@@ -64,7 +65,8 @@ function scan(dir: string, scope: 'repo' | 'user', out: EngineCommand[]): void {
       if (e.startsWith('.')) continue
       const f = path.join(d, e)
       let st: fs.Stats
-      try { st = fs.statSync(f) } catch { continue }
+      try { st = scope === 'repo' ? fs.lstatSync(f) : fs.statSync(f) } catch { continue } // a repo's directory links are never followed (a symlinked file still has to resolve inside the repo, see ok())
+      if (st.isSymbolicLink() && scope === 'repo') { try { if (fs.statSync(f).isDirectory()) continue } catch { continue } }
       if (st.isDirectory()) { if (depth < 3) walk(f, `${prefix}${e}:`, depth + 1) } else if (e.endsWith('.md')) push(`${prefix}${e.slice(0, -3)}`, f, 'command')
     }
   }
@@ -74,7 +76,7 @@ function scan(dir: string, scope: 'repo' | 'user', out: EngineCommand[]): void {
 /** Repo first, then the owner's; a name already listed is not listed twice. */
 export function listEngineCommands(o: { repoPath?: string; claudeDir: string }): EngineCommand[] {
   const out: EngineCommand[] = []
-  if (o.repoPath) scan(path.join(o.repoPath, '.claude'), 'repo', out)
+  if (o.repoPath) scan(path.join(o.repoPath, '.claude'), 'repo', out, real(o.repoPath))
   scan(o.claudeDir, 'user', out)
   const seen = new Set<string>()
   return out.filter((c) => (seen.has(c.name) ? false : (seen.add(c.name), true)))

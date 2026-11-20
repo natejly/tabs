@@ -109,7 +109,7 @@ export const imgRefs = (text: string): string[] => [...new Set([
 export function exportImagePaths(refs: string[]): Map<string, string> {
   const out = new Map<string, string>()
   const used = new Set<string>()
-  const keep = (r: string) => { const p = r.replace(/^(\.\/)+/, ''); return p && !p.startsWith('/') && !/^[a-z]:/i.test(p) && !/[\\\0]/.test(p) && !p.split('/').some((x) => !x || x === '.' || x === '..') ? p : null }
+  const keep = (r: string) => { const p = r.replace(/^(\.\/)+/, ''); return p && !p.startsWith('/') && !/^[a-z]:/i.test(p) && !/[\\\0]/.test(p) && !p.split('/').some((x) => !x || x.startsWith('.')) ? p : null }
   for (const r of refs) { const p = keep(r); if (p) { out.set(r, p); used.add(p.toLowerCase()) } }
   for (const r of refs) {
     if (out.has(r)) continue

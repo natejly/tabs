@@ -6,6 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import os from 'node:os'
+import path from 'node:path'
 import * as B from '../boathouse-browser/session.js'
 import { controlFor, ownerInput, take } from '../boathouse-browser/control.js'
 import { runWidgetAction } from '../core/widgets.js'
@@ -98,6 +100,8 @@ async function rig(n = 1, o: { plugins?: boolean; recs?: Partial<Rec>[]; runs?: 
 const allow = (x: { ctx: Ctx; pending(): { approvalId: string }[] }): void => void x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'allow-once')
 const cur = (x: { ctx: Ctx; bot: { id: string } }): string | undefined => B.browsersOf(x.ctx).sessions.get(x.bot.id)!.current
 const errs = (r: { isError: boolean; text: string }, re: RegExp) => { assert.equal(r.isError, true, r.text); assert.match(r.text, re) }
+
+process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-cfg-')) // owner sessions read the owner's user-level MCP servers: not the real ones
 
 test('wiring: SDK gets only the boathouse server next to strictMcpConfig; one tool restricted to the allow-list; the engine allow raises no second card', async () => {
   const x = await rig()
