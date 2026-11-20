@@ -1,0 +1,41 @@
+import type { CodeForge, CodeResult } from '@boathouse/protocol'
+import { req } from '../../../api'
+
+/** `/commit` and `/pr` for an engine whose worker cannot touch .git (Codex): the same owner-only server routes the old Git buttons used (routes.git.ts), so the same checks apply. The press is the approval, so no card. Each returns one status line, or throws the server's reason. */
+interface GitView {
+  branch?: string
+  forge: { kind: CodeForge; noun: string }
+  changed: { path: string; secret: boolean }[]
+  pr?: CodeResult['pr']
+  can: { commit?: string; push?: string; pr?: string }
+}
+const B = (id: string) => `/api/claude-code/sessions/${encodeURIComponent(id)}/git`
+const api = {
+  view: (id: string) => req<GitView>('GET', B(id)),
+  message: (id: string, paths: string[]) => req<{ message: string }>('POST', `${B(id)}/message`, { paths }),
+  commit: (id: string, b: { message: string; paths: string[]; seen: string[] }) => req<{ line: string }>('POST', `${B(id)}/commit`, b),
+  push: (id: string) => req<{ line: string }>('POST', `${B(id)}/push`, {}),
+  pr: (id: string, b: { title: string; body: string; draft: boolean }) => req<{ line: string }>('POST', `${B(id)}/pr`, b),
+}
+const plain = (line: string): string => line.replace(/^Owner /, '')
+
+/** Commit every changed file except likely secrets, with `message` or a generated one. */
+export async function gitCommit(id: string, message: string): Promise<string> {
+  const v = await api.view(id)
+  if (v.can.commit) throw new Error(v.can.commit)
+  const paths = v.changed.filter((f) => !f.secret).map((f) => f.path)
+  if (!paths.length) throw new Error('Only files that look like secrets changed, so nothing was committed.')
+  const skipped = v.changed.length - paths.length
+  const msg = message || (await api.message(id, paths)).message
+  const { line } = await api.commit(id, { message: msg, paths, seen: v.changed.map((f) => f.path) })
+  return plain(line) + (skipped ? ` (${skipped} file${skipped === 1 ? '' : 's'} that look like secrets left out)` : '')
+}
+
+/** Push the branch if needed, then open the PR (title: `title`, else the session's). */
+export async function gitPr(id: string, title: string, sessionTitle: string): Promise<string> {
+  let v = await api.view(id)
+  if (v.pr?.state === 'open') return `${v.forge.noun[0]!.toUpperCase()}${v.forge.noun.slice(1)} #${v.pr.number} is already open: ${v.pr.url}`
+  if (v.can.pr && !v.can.push) { await api.push(id); v = await api.view(id) } // not on origin yet: push first
+  if (v.can.pr) throw new Error(v.can.pr)
+  return plain((await api.pr(id, { title: title || sessionTitle, body: '', draft: false })).line)
+}

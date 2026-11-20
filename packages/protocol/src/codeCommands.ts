@@ -1,4 +1,4 @@
-import { CODE_ENGINE_ATTACH, slashFor } from './codeSession.js'
+import { CODE_ENGINE_ATTACH, engineShipsItself, slashFor } from './codeSession.js'
 import type { CodeEngineId } from './index.js'
 
 /** One skill or command file the server found for a repo or the owner (GET /api/claude-code/commands): the name to type and its one-line description. Read-only; passing `/<name> args` through is the engine's job. */
@@ -6,7 +6,7 @@ export interface EngineCommand { name: string; desc: string; source: 'skill' | '
 export interface CodeCommandsRes { commands: EngineCommand[] }
 
 /** What choosing a command does. `send` hands `/<name> args` to the engine as the message, as typed. */
-export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'diff' | 'files' | 'prompt' | 'help'
+export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help'
 export interface CodeCommand { name: string; desc: string; arg?: string; action: CommandAction; /** For `prompt`: the natural-language instruction sent to the agent. */ prompt?: string; kind: 'boathouse' | 'engine' | 'skill' | 'command' }
 /** Where the box is: the start page (no session yet) or a running session's tab. */
 export type CommandWhere = 'start' | 'session'
@@ -35,8 +35,16 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
       { name: 'stop', desc: 'Stop the current turn', action: 'stop', kind: 'boathouse' },
       { name: 'diff', desc: 'Open the changes', action: 'diff', kind: 'boathouse' },
       { name: 'files', desc: 'Open the files', action: 'files', kind: 'boathouse' },
-      { name: 'commit', desc: 'Ask the agent to commit its changes', action: 'prompt', prompt: COMMIT_PROMPT, kind: 'boathouse' },
-      { name: 'pr', desc: 'Ask the agent to push and open a pull request', action: 'prompt', prompt: PR_PROMPT, kind: 'boathouse' },
+      // An engine whose worker cannot touch .git (Codex) has Boathouse do the git; the others are asked in words, since they know the work and run their own hooks.
+      ...(engineShipsItself(id)
+        ? [
+            { name: 'commit', arg: '[message]', desc: 'Ask the agent to commit its changes', action: 'prompt', prompt: COMMIT_PROMPT, kind: 'boathouse' } as const,
+            { name: 'pr', arg: '[title]', desc: 'Ask the agent to push and open a pull request', action: 'prompt', prompt: PR_PROMPT, kind: 'boathouse' } as const,
+          ]
+        : [
+            { name: 'commit', arg: '[message]', desc: 'Commit the changes (Boathouse does the git)', action: 'gitCommit', kind: 'boathouse' } as const,
+            { name: 'pr', arg: '[title]', desc: 'Push and open a pull request (Boathouse does the git)', action: 'gitPr', kind: 'boathouse' } as const,
+          ]),
     )
   }
   own.push(

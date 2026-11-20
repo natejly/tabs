@@ -11,6 +11,7 @@ import { codeApi } from '../api'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
 import { tabApi } from './api'
+import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
 import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
@@ -60,6 +61,8 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
   const [hush, setHush] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
   const [continueOpen, setContinueOpen] = useState(false)
+  const [git, setGit] = useState<{ text: string; error?: boolean } | null>(null)
+  const [gitBusy, setGitBusy] = useState(false)
   const att = useAttach(s)
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
@@ -107,6 +110,11 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
     if (c.action === 'clear') return fresh(arg)
     if (c.action === 'stop') { if (!s.live) { att.setNotice('Nothing is running.'); return false } att.setNotice(null); onStop?.(); return true }
     if (c.action === 'diff' || c.action === 'files') { onView?.(c.action); return true }
+    if (c.action === 'gitCommit' || c.action === 'gitPr') { // Boathouse does the git (Codex's sandbox cannot): the result is the status line above the box
+      if (gitBusy) return false
+      setGitBusy(true); setGit({ text: c.action === 'gitCommit' ? 'Committing…' : 'Pushing and opening the pull request…' })
+      try { setGit({ text: await (c.action === 'gitCommit' ? gitCommit(s.id, arg) : gitPr(s.id, arg, s.title)) }); return true } catch (e) { setGit({ text: errText(e), error: true }); return false } finally { setGitBusy(false) }
+    }
     if (c.action === 'prompt') return onSend(promptFor(c, arg), false) // /commit, /pr: said to the agent in words
     if (c.action === 'help') { setText('/'); setCaret(1); requestAnimationFrame(() => area.current?.focus()); return false } // the menu is the list: every command with its line
     if (c.action === 'plan') return onSend(planPrompt(arg), false)
@@ -131,6 +139,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
   return (
     <div className="ct-composer" data-testid="ct-composer" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
+      {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       <textarea
