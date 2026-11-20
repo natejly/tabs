@@ -187,6 +187,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const scroller = useRef<HTMLDivElement>(null)
   const atBottom = useRef(!restoreTop.current && (cached?.atBottom ?? true))
   const [showJump, setShowJump] = useState(restoreTop.current !== null)
+  const emptyNow = useRef(false) // the starter cards show: the view stays at the top (pinning to the bottom of a short window scrolled the avatar under the notice bar)
   const parkedAt = useRef<number | null>(null) // scrollTop where a long reply was parked: a reply barely taller than the room still reads as nearBottom there
   const landing = useRef<string | null>(null) // a reply that landed but fit; if it grows past the room later (image, diagram) it parks too
   const park = () => { const el = scroller.current; if (!el) return; atBottom.current = false; setShowJump(true); parkedAt.current = el.scrollTop }
@@ -221,7 +222,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       seenHeight.current = el.clientHeight
       if (!atBottom.current) landing.current = null
       // Only a column resize can be late growth; a shrink resizes just the scroller, and a short reply must not read as "taller than the room" then.
-      else if (!anchor.current) { const row = landing.current && es.some((e) => e.target === c) ? rowOf(landing.current) : null; if (row && openAtTop(row)) { landing.current = null; park() } else el.scrollTop = el.scrollHeight }
+      else if (!anchor.current) { const row = landing.current && es.some((e) => e.target === c) ? rowOf(landing.current) : null; if (row && openAtTop(row)) { landing.current = null; park() } else el.scrollTop = emptyNow.current ? 0 : el.scrollHeight }
       const card = pendingCard()
       if (card && cardWasVisible.current && !anchor.current && es.some((e) => e.target === sc)) revealCard(card)
       trackCard()
@@ -250,7 +251,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       if (row && openAtTop(row)) park()
       else { landing.current = next!.id; el.scrollTop = el.scrollHeight }
     }
-    else if (atBottom.current) el.scrollTop = el.scrollHeight
+    else if (atBottom.current) el.scrollTop = emptyNow.current ? 0 : el.scrollHeight
     seenHeight.current = el.clientHeight
     seenScrollH.current = el.scrollHeight
     trackCard()
@@ -289,6 +290,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   if (arrived !== arrive.current) arrive.current = arrived
 
   const empty = loaded && !error && (entries.length === 0 || (cut.seq > 0 && feed.length === 0 && !working)) // just cleared: the same fresh start as a new chat
+  emptyNow.current = empty
   useEffect(() => { if (empty) moment({ kind: 'greet', agentId }) }, [empty, agentId]) // the character says hello (lib/moments.ts)
   const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
