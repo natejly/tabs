@@ -16,13 +16,13 @@ import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
 import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
-import { PIN_KEY, HOVER_GRACE_MS, foldsOnLeave, parsePinned, type OpenBy } from '../lib/dockChat'
+import { EXPAND_KEY, HOVER_GRACE_MS, foldsOnLeave, parseExpanded, type OpenBy } from '../lib/dockChat'
 import { Chat } from './Chat'
 import { BotWebHost } from './BotWebHost'
 import { BS_MIME, useStripTabs } from './BrowserStrip'
 import { TopRail } from './TopRail'
 import { FullPill } from './FullPill'
-import { ResizeHandles, useChatBox } from './ChatResize'
+import { useChatBox, useSideWidth } from './ChatResize'
 import { Icon } from './icons'
 import { useChatLinks } from './useChatLinks'
 import { BrowserStateDriver } from './BrowserStateDriver'
@@ -67,10 +67,12 @@ export function ChatStage() {
   // Focus page (browse mode): the Stage fills the window, the chat is a tab on the right edge (the selected Bot), and a drawer opens the chat beside it. (At 900px the Stage already has the whole window.)
   const strip = st.shown && st.full && !narrow
   const [drawer, setDrawer] = useState(false)
-  const [pinned, setPinned] = useState(() => { try { return parsePinned(localStorage.getItem(PIN_KEY)) } catch { return false } }) // Pin open: the floating chat ignores Esc and outside presses; only its tab or Unpin folds it
+  const [expanded, setExpanded] = useState(() => { try { return parseExpanded(localStorage.getItem(EXPAND_KEY)) } catch { return false } }) // Expanded: the chat is a docked right sidebar of the Stage; it ignores Esc and outside presses until collapsed to the small window
   const winRef = useRef<HTMLDivElement>(null)
-  const box = useChatBox(winRef)
-  const setPin = (on: boolean) => { setPinned(on); try { localStorage.setItem(PIN_KEY, on ? '1' : '0') } catch { /* private mode */ } if (!on) setDrawer(false) }
+  const box = useChatBox(winRef, strip ? (expanded ? 2 : 1) : 0)
+  const side = useSideWidth(w)
+  const setExpand = (on: boolean) => { setExpanded(on); openBy.current = 'click'; setDrawer(true); try { localStorage.setItem(EXPAND_KEY, on ? '1' : '0') } catch { /* private mode */ } }
+  const flip = () => { if (D.current.expanded) setExpand(false); else setDrawer((d) => !d) } // ⌘J, ⌘⌥B and the Chat tab: open or fold the window; expanded, collapse to the window
   useChatLinks()
   const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
@@ -79,9 +81,9 @@ export function ChatStage() {
   const [body, bodyW, bodyH] = useBody()
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
   const [dragTab, setDragTab] = useState(false) // a tab chip is being dragged: the Stage shows where it would split
-  const D = useRef({ strip, drawer, pinned }); D.current = { strip, drawer, pinned }
+  const D = useRef({ strip, drawer, expanded }); D.current = { strip, drawer, expanded }
   const openBy = useRef<OpenBy>('click'); if (!drawer) openBy.current = 'click' // how the chat was opened: a hover-opened one folds when the pointer leaves
-  useEffect(() => { setDrawer(strip && D.current.pinned) }, [strip]) // a pinned chat is open whenever full view is
+  useEffect(() => { setDrawer(strip && D.current.expanded) }, [strip]) // an expanded chat is open whenever full view is
   // The pill morphs into the chat window and back (FLIP on clip-path: paint only, no layout per frame): the window's clip runs from the pill's box to its own, with a little overshoot opening and none closing; the contents rise 5px after 60ms. The composer takes focus when the morph ends (a dialog up keeps focus where it is). Reduced motion: a plain 100ms fade.
   const wasOpen = useRef(false), morphs = useRef<Animation[]>([])
   useLayoutEffect(() => {
@@ -93,7 +95,9 @@ export function ChatStage() {
     if (!win || !pill) return
     morphs.current.forEach((a) => a.cancel()); morphs.current = []
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const W = win.getBoundingClientRect(), P = pill.getBoundingClientRect()
+    const P = pill.getBoundingClientRect()
+    if (drawer) win.style.setProperty('--fd-top', `${P.top - (win.offsetParent?.getBoundingClientRect().top ?? 0)}px`) // the window grows from the pill's top edge
+    const W = win.getBoundingClientRect()
     const r = getComputedStyle(win).borderTopLeftRadius
     const small = `inset(${P.top - W.top}px ${W.right - P.right}px ${W.bottom - P.bottom}px ${P.left - W.left}px round ${P.height / 2}px)`, full = `inset(0px 0px 0px 0px round ${r})`
     // opening leaves no clip behind (it would cut the shadow)
@@ -110,7 +114,7 @@ export function ChatStage() {
     }
     if (drawer) main.finished.then(() => { if (D.current.drawer && !modalOpen()) emit('focus-composer') }).catch(() => {})
   }, [strip, drawer])
-  // Esc, a press outside, or ⌘J fold the open chat (unless pinned).
+  // Esc, a press outside, or ⌘J fold the open chat (unless expanded).
   useEffect(() => {
     if (!strip || !drawer) return
     // One capture listener set: a press outside folds it. Pages are separate processes and swallow the press, but taking focus into a <webview> blurs this window with the webview as activeElement (the signal WebTab's popovers use), so that counts too. Menus and dialogs (any open layer) and the portaled bits of the chat are not "outside".
@@ -118,17 +122,17 @@ export function ChatStage() {
     const touch = (e: Event) => {
       const el = e.target as Element | null
       if (e.type === 'pointerdown' && el?.closest?.('.cs-chat-in')) openBy.current = 'click' // pressing in the chat keeps it open
-      if (e.type === 'pointerdown' && !D.current.pinned && !modalOpen() && !el?.closest?.(keep)) setDrawer(false)
+      if (e.type === 'pointerdown' && !D.current.expanded && !modalOpen() && !el?.closest?.(keep)) setDrawer(false)
     }
     const evs = ['pointerdown', 'keydown', 'wheel'] as const
     evs.forEach((n) => document.addEventListener(n, touch, true))
-    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'WEBVIEW' && !D.current.pinned && !modalOpen()) setDrawer(false) }, 0)
+    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'WEBVIEW' && !D.current.expanded && !modalOpen()) setDrawer(false) }, 0)
     window.addEventListener('blur', blur)
     // A hover-opened chat folds shortly after the pointer leaves the tab and the chat (a menu or popover of the chat counts as inside; a page, being a separate process, sends pointerout with no target).
     let grace: ReturnType<typeof setTimeout> | undefined
     const inside = (n: EventTarget | null) => !!(n as Element | null)?.closest?.(keep)
     const over = (e: Event) => { if (inside(e.target)) { clearTimeout(grace); grace = undefined } }
-    const out = (e: Event) => { if (inside(e.target) && !inside((e as PointerEvent).relatedTarget) && foldsOnLeave(openBy.current, D.current.pinned)) { clearTimeout(grace); grace = setTimeout(() => { if (foldsOnLeave(openBy.current, D.current.pinned) && !modalOpen()) setDrawer(false) }, HOVER_GRACE_MS) } }
+    const out = (e: Event) => { if (inside(e.target) && !inside((e as PointerEvent).relatedTarget) && foldsOnLeave(openBy.current, D.current.expanded)) { clearTimeout(grace); grace = setTimeout(() => { if (foldsOnLeave(openBy.current, D.current.expanded) && !modalOpen()) setDrawer(false) }, HOVER_GRACE_MS) } }
     document.addEventListener('pointerover', over, true); document.addEventListener('pointerout', out, true)
     return () => { clearTimeout(grace); document.removeEventListener('pointerover', over, true); document.removeEventListener('pointerout', out, true); window.removeEventListener('blur', blur); evs.forEach((n) => document.removeEventListener(n, touch, true)) }
   }, [strip, drawer])
@@ -187,15 +191,15 @@ export function ChatStage() {
       }
       if ((MAC ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'Backslash' && s.shown) { e.preventDefault(); e.stopImmediatePropagation(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
       if (e.key.toLowerCase() === 'j' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && D.current.strip) { // browse mode: ⌘J brings the chat over the page and back (⌘. is Stop in every mode)
-        e.preventDefault(); e.stopImmediatePropagation(); setDrawer((d) => !d)
+        e.preventDefault(); e.stopImmediatePropagation(); flip()
         return
       }
       if ((MAC ? e.metaKey : e.ctrlKey) && e.code === 'KeyB' && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
         if (e.shiftKey && !e.altKey) { e.preventDefault(); e.stopImmediatePropagation(); cycleLayout(N.current); return } // ⌘⇧B: split, full, hidden
-        if (e.altKey && !e.shiftKey && D.current.strip) { e.preventDefault(); e.stopImmediatePropagation(); setDrawer((d) => !d); return } // ⌘⌥B: chat or tabs, in full view
+        if (e.altKey && !e.shiftKey && D.current.strip) { e.preventDefault(); e.stopImmediatePropagation(); flip(); return } // ⌘⌥B: chat or tabs, in full view
         if (e.altKey && !e.shiftKey && N.current && S.current.shown) { e.preventDefault(); e.stopImmediatePropagation(); stageDispatch({ t: 'hide' }); return } // ...and in a narrow window the chat is the other view
       }
-      if (e.key === 'Escape' && D.current.drawer && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"], .palette')) { e.preventDefault(); if (!D.current.pinned) setDrawer(false); return }
+      if (e.key === 'Escape' && D.current.drawer && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"], .palette')) { e.preventDefault(); if (!D.current.expanded) setDrawer(false); return }
       // Esc goes to the innermost thing first: a menu or dialog, the drawer (above), then full screen. Never while a field has focus (a typed Open box, a panel's text, a terminal: the CLI needs Esc); a page keeps Esc itself.
       if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
@@ -305,16 +309,16 @@ export function ChatStage() {
     : selected ? <Chat key={selected.id} bare /> : null
   const chatHidden = narrow && on_
   // The Chat tab (full view and a narrow window): the chat comes over the Stage as a drawer, or, in a narrow window, back as the view.
-  const onChatTab = () => { if (N.current) stageDispatch({ t: 'hide' }); else setDrawer((d) => !d) }
+  const onChatTab = () => { if (N.current) stageDispatch({ t: 'hide' }); else flip() }
   return (
     <div className="chat-stage" ref={root} data-side={left ? 'left' : 'right'} data-stage={on_ ? 'on' : 'off'} data-narrow={narrow || undefined} data-full={strip || undefined}>
       <TopRail stageW={stageW} left={left} narrow={narrow} strip={strip} drawer={drawer} onChatTab={onChatTab} />
       <div className="cs-body">
-        <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}`} hidden={chatHidden} aria-label="Chat">
-          <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip ? box.style : undefined}>
+        <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label="Chat" style={strip && expanded ? { width: side.w } : undefined}>
+          <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined}>
             {chat}
-            {strip && <ResizeHandles grab={box.grab} />}
-            {strip && <Button type="button" variant="ghost" size="sm" icon="pin" className="icon fp-pin" aria-label={pinned ? 'Unpin' : 'Pin open'} aria-pressed={pinned} tip={pinned ? 'Unpin' : 'Pin open'} onClick={() => setPin(!pinned)} />}
+            {strip && <div className="cr-h cr-l" data-testid="chat-resize-l" {...(expanded ? side.grab : box.grab({ l: true }))} />}
+            {strip && <Button type="button" variant="ghost" size="sm" icon={expanded ? 'collapse' : 'expand'} className="icon fp-pin" data-testid="chat-expand" aria-label={expanded ? 'Collapse to window' : 'Expand to sidebar'} tip={expanded ? 'Collapse to window' : 'Expand to sidebar'} onClick={() => setExpand(!expanded)} />}
           </div>
         </section>
         {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
@@ -326,7 +330,7 @@ export function ChatStage() {
               <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
             )}
           </div>
-          {strip && <FullPill open={drawer} onOpen={(by) => { openBy.current = by; setDrawer(true) }} onClick={() => { if (!drawer) setDrawer(true); else if (openBy.current === 'hover') openBy.current = 'click'; else setDrawer(false) }} />}
+          {strip && !expanded && <FullPill open={drawer} onOpen={(by) => { openBy.current = by; setDrawer(true) }} onClick={() => { if (!drawer) setDrawer(true); else if (openBy.current === 'hover') openBy.current = 'click'; else setDrawer(false) }} />}
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         <BotWebHost />
