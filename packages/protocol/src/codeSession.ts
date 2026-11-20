@@ -128,6 +128,8 @@ export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent
   cursor: { images: false, pdf: false, goal: 'pinned', compact: false },
   acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },
 }
+/** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git. */
+export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex'
 /** Why this engine cannot take these kinds, in plain words; undefined when it can. */
 export function attachRefusal(engine: CodeEngineId | undefined, kinds: readonly CodeAttachKind[]): string | undefined {
   const id = engine ?? 'claude-code', c = CODE_ENGINE_ATTACH[id]
