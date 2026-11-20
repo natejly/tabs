@@ -52,15 +52,17 @@ test('rendered only: owner row, separate replies, Idle chip, cost, no Terminal b
   await expect(tab.locator('.ct-text').first()).toHaveText('pong')
   await expect(tab.locator('.ct-head')).toContainText('Idle')
   await expect(tab.locator('.ct-head')).not.toContainText('Starting')
-  await expect(tab.locator('.ct-cost')).not.toHaveText('$0.00')
+  await expect(tab.locator('.ct-meta')).not.toContainText('$0.00') // the cost is part of the single meta line
   await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0)
   await expect(tab.getByRole('button', { name: 'Diff', exact: true })).toBeVisible()
   await page.waitForTimeout(500)
   await shot(page, 'tab-rendered-live', info)
 })
 
-test('Dev mode brings the Terminal button back', async ({ page, env }) => {
+test('Dev mode: no Terminal button, the Dev mode key (⌘⇧J) opens the Terminal', async ({ page, env }) => {
   test.setTimeout(90_000)
   const tab = await boot(page, env, true)
-  await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0)
+  await tab.locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ')
+  await expect(page.getByRole('button', { name: /^Close tab Terminal/ })).toBeVisible({ timeout: 15_000 })
 })

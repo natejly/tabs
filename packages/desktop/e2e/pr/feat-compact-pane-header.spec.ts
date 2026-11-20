@@ -32,7 +32,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
     })
     expect(solo.idH).toBeGreaterThanOrEqual(24); expect(solo.idH).toBeLessThanOrEqual(32)
     expect(solo.bar, 'no header bar in the chat').toBe(false)
-    expect(Math.abs(solo.idMid - solo.chatMid), 'identity centred over the chat').toBeLessThanOrEqual(4)
+    expect(Math.abs(solo.idMid - solo.chatMid), 'identity centred over the chat (nudged right by half the room the lights and sidebar toggle take from the first column: toprail.css first-child padding)').toBeLessThanOrEqual(16)
     expect(solo.status, 'no grey status word').toBe(false)
     expect(solo.inRail, 'the pill sits in the rail').toBe(true)
     await shot('1-solo')
