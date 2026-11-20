@@ -4,6 +4,7 @@ import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { webTarget } from '../../../shared/webUrl'
 import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { DownloadsButton } from './DownloadsButton'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import './addressbar.css'
 
@@ -12,7 +13,9 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * or picks another Bot. While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ url, loading, nav, focusToken, bots, bot, onBot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ botId, url, loading, nav, focusToken, bots, bot, onBot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+  /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
+  botId: string
   url: string
   loading: boolean
   nav: { back: boolean; fwd: boolean }
@@ -58,6 +61,7 @@ export function WebToolbar({ url, loading, nav, focusToken, bots, bot, onBot, dr
           else if (e.key === 'Escape') { e.preventDefault(); setText(url); input.current?.blur() }
         }} />
       <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url} onClick={onPick} />
+      <DownloadsButton botId={botId} />
       {driver
         ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={paused ? `You are driving, ${driver.name} is paused` : `${driver.name} is driving`}>
             <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate" title={paused ? `You're driving. ${driver.name} is paused.` : undefined}>{paused ? `You're driving. ${driver.name} is paused.` : `${driver.name} is driving`}</span>
