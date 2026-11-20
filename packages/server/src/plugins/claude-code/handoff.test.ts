@@ -162,8 +162,8 @@ h('continue on: same worktree and branch, old ends cleanly and links to the new 
   await waitFor(() => !!codexFakes[0]?.pushed[0])
   const first = codexFakes[0]!.pushed[0]!
   const text = String((first.message as { content: unknown }).content)
-  assert.match(text, /Tabs handoff/); assert.match(text, /Add a hello route/); assert.match(text, /Edited: a\.txt/); assert.match(text, /first answer/); assert.match(text, /Your task \(this is the instruction, from the owner\): Add the tests\n\nWork only on branch hello/)
-  assert.match(text, /Work only on branch hello/, 'the ship contract rides along')
+  assert.match(text, /Tabs handoff/); assert.match(text, /Add a hello route/); assert.match(text, /Edited: a\.txt/); assert.match(text, /first answer/); assert.match(text, /Your task \(this is the instruction, from the owner\): Add the tests/)
+  assert.doesNotMatch(text, /Work only on branch/, 'an owner handoff carries no ship contract')
   assert.ok(events(x.ctx, old.id).some((e) => e.kind === 'note' && /Continued on Codex/.test(e.text)))
   await assert.rejects(continueOn(x.ctx, x.src.id, { engine: 'claude-code' }, BY), /already continued on Codex/)
 })
@@ -320,7 +320,7 @@ h('co-input: the new session keeps the participant Bots; an owner fork has none,
   assert.ok((await fork(x.ctx, fo.id, { engine: 'claude-code' }, BY)).id)
 })
 
-h('codex to codex fork from an idle session reuses thread/fork: the thread id is kept with forkOnResume, the contract rides in the message', async (x) => {
+h('codex to codex fork from an idle session reuses thread/fork: the thread id is kept with forkOnResume, no contract for an owner fork', async (x) => {
   const n = await continueOn(x.ctx, x.src.id, { engine: 'codex' }, BY)
   await waitFor(() => liveRec(x.ctx, n.id)?.sdkSessionId === 'cx-1')
   const live = liveRec(x.ctx, n.id)!
@@ -331,7 +331,7 @@ h('codex to codex fork from an idle session reuses thread/fork: the thread id is
   assert.equal(sessions(x.ctx).get(f.id)!.forkedFrom?.sessionId, n.id)
   await waitFor(() => codexFakes.length >= 2 && !!codexFakes.at(-1)!.pushed[0])
   const text = String((codexFakes.at(-1)!.pushed[0]!.message as { content: unknown }).content)
-  assert.match(text, /Tabs fork/); assert.match(text, /Try the other approach/); assert.match(text, /Work only on branch/); assert.doesNotMatch(text, /prior-transcript/)
+  assert.match(text, /Tabs fork/); assert.match(text, /Try the other approach/); assert.doesNotMatch(text, /Work only on branch/); assert.doesNotMatch(text, /prior-transcript/)
   const busy2 = await fork(x.ctx, f.id, { engine: 'codex' }, BY) // still running: a digest instead of the native fork
   const flag = forkFlags.at(-1)
   assert.equal(flag, false); assert.ok(busy2.id)

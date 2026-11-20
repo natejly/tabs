@@ -183,6 +183,18 @@ export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
 // ---- options ----
 /** Coding sessions use only the project's own Claude Code setup: no ~/.claude settings, hooks, plugins, CLAUDE.md, and no MCP servers from user config (the project's .mcp.json is not loaded either: it needs an approval a session cannot give). The subscription login is not a settings file and keeps working. */
 export const isolation = (global: boolean): Pick<Options, 'settingSources' | 'strictMcpConfig'> => (global ? { settingSources: ['user', 'project', 'local'] } : { settingSources: ['project', 'local'], strictMcpConfig: true })
+/**
+ * What Boathouse adds to a NEW session's first message: the approval-card hint and the ship contract (commit, push, open a PR, end with a Branch / What changed / Verified report).
+ * An owner-started session (origin 'user': the Sessions composer, the new-session shortcut) gets nothing: it is plain Claude Code, the owner talks to it like the terminal,
+ * and commits or PRs happen when they ask in words. A Bot handing work to Claude Code needs the report and the ship rules, so Bot-started sessions keep both.
+ */
+export function briefFor(s: Rec, eng?: { hint: string }): { hint: string; contract?: string } | undefined {
+  if (originOf(s) === 'user') return undefined
+  const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
+  return { hint: eng?.hint ?? CARD_HINT, ...(withContract ? { contract: contractFor(s.ship!, s.branch!, s.engine) } : {}) }
+}
+/** Owner sessions: Claude Code's own system prompt with nothing appended, and the owner's own ~/.claude (CLAUDE.md, skills, commands, hooks, settings, MCP) as in the terminal. Env stays Boathouse's (childEnv strips credentials) and canUseTool stays the approval floor. Bot sessions keep `isolation`. */
+export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code' }, ...isolation(true) } : isolation(false))
 /** Anti-goals, enforced in code: the runner never auto-approves anything. */
 export function assertSafe(o: Options): void {
   if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
@@ -649,8 +661,9 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   let cli: string | undefined
   if (!eng) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let text = beginTurn(s, by?.from === 'bot' ? fromLine(ctx, by, first) : first) // a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
-  const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
-  if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!, s.engine)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
+  const brief = briefFor(s, eng) // undefined for an owner-started session: plain Claude Code, nothing added
+  const withContract = !!brief?.contract
+  if (brief?.contract) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
@@ -659,12 +672,12 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
-    input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${eng?.hint ?? CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
+    input.push(userMsg(s.sdkSessionId || !brief ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
-      ...isolation(useGlobalSetup(ctx)), ...sdkServers(ctx, s.id), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+      ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...sdkServers(ctx, s.id), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
     assertSafe(options)
     let q: Query
@@ -823,7 +836,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx), mcpConfig: writeMcpConfig(ctx, s.id) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || originOf(s) === 'user', plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -968,7 +981,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   if (why) throw new HttpError(409, `Not started: ${why}.`)
   const release = reserve(cwd)
   try { await startSession(ctx, rec) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); throw e } finally { release() } // a refused start leaves no empty scratch folder
-  note(ctx, rec, shipNote(ship))
+  if (originOf(rec) !== 'user') note(ctx, rec, shipNote(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   return sessions(ctx).get(rec.id) ?? rec
 }
