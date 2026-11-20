@@ -1,0 +1,186 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type { AttachmentRef, UploadKind } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { diskFiles } from './disk.js'
+import { assertUnder, BOX_FILES, filesDir } from './paths.js'
+import { HttpError, uid } from '../../util.js'
+import { blobPath, commitBlob, discardStaged, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
+import { type Detected } from '../../uploads/detect.js'
+import { EXTRACT_READ_MAX, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_PAGES, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
+import { readStaged } from '../../uploads/read.js'
+import { imageSize, MAX_IMAGE_BYTES, MAX_IMAGE_PX } from '../../image.js'
+import type { ContentBlock } from '../types.js'
+
+/** A composer upload waiting for (or already sent with) a prompt. Binary kinds keep the original in the blob store. */
+export interface Attachment extends AttachmentRef {
+  agentId: string
+  blobId?: string
+  mediaType: string
+  sheets?: string[]
+  text: string
+  createdAt: number
+  sentAt?: number
+  sessionId?: string
+  /** The plugin whose untrusted content this file came from (reading it taints the turn). Owner uploads have none. */
+  source?: string
+}
+const UNSENT_TTL_MS = 24 * 3_600_000
+
+export const attachments = (ctx: Ctx) => ctx.store<Attachment>('attachments')
+const ATT_DIR = '.attachments' // a dot folder: the files scanner, watcher and listings skip it
+/** Where the Bot's computer sees an attachment's copy (see `materialize`). */
+export const boxPath = (a: { id: string; name: string }) => `${BOX_FILES}/${ATT_DIR}/${a.id}/${path.basename(a.name)}`
+/** Copy of the original in the Bot's files folder (hidden), so its computer can open it. A copy, not a link: the box can write there and must not touch the blob. Best effort; returns the file or undefined. */
+export function materialize(ctx: Ctx, a: Attachment): string | undefined {
+  try {
+    const root = filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false })
+    const dir = path.join(root, ATT_DIR, a.id), dst = path.join(dir, path.basename(a.name))
+    // The box writes this folder: a link planted for .attachments, <id> or the file would make the host write outside it. Remove the link itself, never its target (as disk.ts hidden()).
+    let cur = root
+    for (const seg of [ATT_DIR, a.id, path.basename(a.name)]) {
+      cur = path.join(cur, seg)
+      const st = fs.lstatSync(cur, { throwIfNoEntry: false })
+      if (!st) break
+      if (st.isSymbolicLink() || (cur !== dst && !st.isDirectory())) { fs.rmSync(cur, { force: true }); break }
+    }
+    if (fs.existsSync(dst)) return dst
+    const src = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
+    if (!src && !a.text) return undefined
+    fs.mkdirSync(dir, { recursive: true })
+    assertUnder(root, dir)
+    if (src) fs.copyFileSync(src, dst, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL); else fs.writeFileSync(dst, a.text, { flag: 'wx' })
+    return dst
+  } catch { return undefined }
+}
+/** Drops the copy made by `materialize`. */
+export const unmaterialize = (ctx: Ctx, a: Attachment): void => {
+  try { fs.rmSync(path.join(filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }), ATT_DIR, a.id), { recursive: true, force: true }) } catch { /* nothing to drop */ }
+}
+export const refOf = (a: Attachment): AttachmentRef => ({ id: a.id, name: a.name, kind: a.kind, size: a.size, ...(a.pages ? { pages: a.pages } : {}) })
+
+/** Every blob a files or attachments row still points at. */
+const referenced = (ctx: Ctx): Set<string> =>
+  new Set([...diskFiles(ctx).meta().map((f) => f.blobId), ...diskFiles(ctx).trashedBlobs(), ...attachments(ctx).list().map((a) => a.blobId)].filter((b): b is string => !!b))
+export const sweep = (ctx: Ctx): number => sweepBlobs(ctx.cfg.dataRoot, referenced(ctx))
+
+/** Hourly: unsent attachments older than 24 h go, then unreferenced blobs. */
+export function expire(ctx: Ctx, now = Date.now()): void {
+  for (const a of attachments(ctx).list()) if (!a.sentAt && now - a.createdAt > UNSENT_TTL_MS) attachments(ctx).del(a.id)
+  sweep(ctx)
+}
+
+export interface Prepared { name: string; d: Detected; size: number; blobId?: string; text: string; pages?: number; sheets?: string[] }
+let tail: Promise<unknown> = Promise.resolve()
+/** One prepare (detect + extract) at a time per server: bounds memory (a file up to EXTRACT_READ_MAX is held whole while it is parsed). */
+export const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+  const run = tail.then(fn, fn)
+  tail = run.catch(() => {})
+  return run
+}
+
+/** Validate, extract and store the original from bytes already in memory (Bot deliveries, tests). */
+export async function prepare(ctx: Ctx, agentId: string, rawName: string, bytes: Buffer): Promise<Prepared> {
+  const st = await stageBuffer(ctx.cfg.dataRoot, bytes)
+  try { return await prepareStaged(ctx, agentId, rawName, st) } finally { discardStaged(st) }
+}
+
+/**
+ * Validate, extract and store an upload that is already a temp file in the blob dir (see `readUpload`). No size limit applies:
+ * what protects the machine is the extraction worker (512 MB heap, timeout), the zip-bomb ratio check and the nearly-full-disk
+ * check. When the worker can't finish (too big, too slow), or the file is over EXTRACT_READ_MAX, the original is still stored and
+ * the Bot is told the text is missing and that the full file is attached. Throws HttpError with an owner-readable message.
+ */
+export async function prepareStaged(ctx: Ctx, agentId: string, rawName: string, st: Staged): Promise<Prepared> {
+  const r = await readStaged(rawName, st)
+  const blobId = r.keep ? await commitBlob(ctx.cfg.dataRoot, st) : undefined
+  ctx.audit.log('upload', agentId, { name: r.name, kind: r.d.kind, size: st.size, sha256: st.sha256 })
+  return { name: r.name, d: r.d, size: st.size, ...(blobId ? { blobId } : {}), text: r.text, ...(r.pages ? { pages: r.pages } : {}), ...(r.sheets ? { sheets: r.sheets } : {}) }
+}
+
+/** `extra`: a stored file that is not a composer upload (Gmail): its source taints reads, and it counts as already sent so attachment_read is offered. */
+export function addAttachment(ctx: Ctx, agentId: string, p: Prepared, extra: Partial<Pick<Attachment, 'source' | 'sentAt' | 'sessionId'>> = {}): AttachmentRef {
+  if (p.d.kind === 'image') { // same limits as a pasted image: the API refuses bigger ones
+    const big = `"${p.name}" is too large; images can be up to ${MAX_IMAGE_BYTES / MB} MB and ${MAX_IMAGE_PX} px on a side`
+    if (p.size > MAX_IMAGE_BYTES) throw new HttpError(400, big)
+    const f = p.blobId ? blobPath(ctx.cfg.dataRoot, p.blobId) : undefined, s = f ? imageSize(readRange(f, 0, 65536)) : undefined
+    if (s && Math.max(s.w, s.h) > MAX_IMAGE_PX) throw new HttpError(400, big)
+  }
+  const a: Attachment = {
+    id: uid(), agentId, name: p.name, kind: p.d.kind, size: p.size, mediaType: p.d.mediaType, text: p.text, createdAt: Date.now(),
+    ...(p.blobId ? { blobId: p.blobId } : {}), ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}), ...extra,
+  }
+  return refOf(attachments(ctx).put(a))
+}
+
+/** The send path: all ids must be this Bot's, unsent and real, else nothing is marked. */
+export function claim(ctx: Ctx, agentId: string, ids: string[], sessionId: string): AttachmentRef[] {
+  const uniq = [...new Set(ids)]
+  const rows = uniq.map((id) => {
+    const a = attachments(ctx).get(id)
+    if (!a || a.agentId !== agentId) throw new HttpError(400, 'Unknown attachment')
+    if (a.sentAt) throw new HttpError(400, `"${a.name}" was already sent`)
+    return a
+  })
+  const now = Date.now()
+  return rows.map((a) => { materialize(ctx, a); return refOf(attachments(ctx).put({ ...a, sentAt: now, sessionId })) })
+}
+
+const where = (a: { kind: UploadKind; pages?: number; sheets?: string[] }) =>
+  a.pages ? `${a.kind}, ${a.pages} page${a.pages === 1 ? '' : 's'}` : a.sheets?.length ? `${a.kind}, sheets: ${a.sheets.join(', ')}` : a.kind
+const kb = (n: number) => (n >= MB ? `${(n / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
+/** Inline excerpt of at most `room` chars (also capped per file); the rest is pointed at, never dropped silently. */
+const textBlock = (a: Attachment, room: number, note = '', box = true): { block: ContentBlock; used: number } => {
+  const cap = Math.min(NATIVE_TEXT_CHARS, room)
+  const t = a.text.trim()
+  const body = t
+    ? t.length > cap
+      ? `${t.slice(0, cap)}\n[${t.length - cap} more characters; read the rest with attachment_read {id: "${a.id}", from, to}; the full ${kb(a.size)} file is attached]`
+      : t
+    : a.kind === 'pdf' ? `(no extractable text: this PDF looks scanned or is made of images; view its pages with attachment_read {id: "${a.id}", page, image: true})` : '(no extractable text)'
+  return { block: { type: 'text', text: `Attached file "${a.name}" (${where(a)}, id ${a.id}${box ? `; in your computer at ${boxPath(a)}` : ''}):${note}\n${body}` }, used: Math.min(t.length, cap) }
+}
+
+/**
+ * The `attachments` hook. Never fails a turn over size. Per attachment the fallback chain is: native PDF (models that read PDFs;
+ * this turn only, <= 100 pages, <= NATIVE_PDF_BYTES raw across the whole message so the request stays under the provider's
+ * 32 MB incl. base64) -> extracted text (per file NATIVE_TEXT_CHARS, all files together MESSAGE_TEXT_CHARS) -> a line naming the
+ * file in a closing note (attached, not inlined) so the Bot can open it on demand. History keeps the text blocks.
+ */
+export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean; computer?: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }> {
+  const native: ContentBlock[] = [], history: ContentBlock[] = [], skipped: string[] = [], cut: string[] = []
+  let nativeBytes = 0, room = MESSAGE_TEXT_CHARS
+  for (const r of refs) {
+    const a = attachments(ctx).get(r.id)
+    if (!a) {
+      const t: ContentBlock = { type: 'text', text: `Attached file "${r.name}" is no longer available.` }
+      native.push(t); history.push(t)
+      continue
+    }
+    if (a.kind === 'image') { // a vision model sees it this turn only (non-vision providers swap it for a note); history keeps a line
+      const src = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined
+      const t: ContentBlock = { type: 'text', text: `[image attachment ${a.name} id=${a.id}: use attachment_read {id: "${a.id}", image: true} to view again${caps.computer !== false ? `; in your computer at ${boxPath(a)}` : ''}]` }
+      history.push(t)
+      native.push(t)
+      if (src && nativeBytes + a.size <= NATIVE_PDF_BYTES) { nativeBytes += a.size; native.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType as 'image/png', data: src.toString('base64') } }) }
+      continue
+    }
+    const bytes = a.kind === 'pdf' && caps.documents && (a.pages ?? 0) <= NATIVE_PDF_PAGES && a.blobId && nativeBytes + a.size <= NATIVE_PDF_BYTES ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined
+    if (bytes) nativeBytes += a.size
+    const note = a.kind === 'pdf' && caps.documents && !bytes ? `\n(${(a.pages ?? 0) > NATIVE_PDF_PAGES ? `${a.pages} pages` : 'too large to send whole'}: only the text is shown; view a page with attachment_read {id: "${a.id}", page, image: true})` : ''
+    if (room < 500 && a.text.trim() && !bytes) { // the message's text budget is spent: list it instead
+      skipped.push(`- id ${a.id}: "${a.name}" (${where(a)}, ${kb(a.size)}): not shown here (too much text for one message)`)
+      continue
+    }
+    const { block: t, used } = textBlock(a, room, note, caps.computer !== false)
+    if (a.text.trim().length > Math.min(NATIVE_TEXT_CHARS, room) || a.text.includes('; the full file is attached]')) cut.push(`- id ${a.id}: "${a.name}" (${where(a)}, ${kb(a.size)}): only part of the text is shown`)
+    room -= used
+    history.push(t)
+    native.push(bytes ? { type: 'document', title: a.name, source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') } } : t)
+  }
+  if (skipped.length || cut.length) {
+    const t: ContentBlock = { type: 'text', text: `Attached but not shown whole (${skipped.length + cut.length}): open any of them with attachment_read {id, from?, to?, page?, sheet?, query?}. It reads line, page or row ranges and searches inside the file; you can also ask the owner.\n${[...skipped, ...cut].join('\n')}` }
+    native.push(t); history.push(t)
+  }
+  return { native, history }
+}
