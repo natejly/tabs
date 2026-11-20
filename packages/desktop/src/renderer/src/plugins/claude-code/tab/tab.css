@@ -93,6 +93,7 @@
 .ct-att-name { min-width: 0; }
 .ct-att-x.ui-btn { width: 20px; height: 20px; min-width: 0; padding: 0; border-radius: var(--radius-full); color: var(--text-3); flex: none; }
 .ct-att-notice { margin: var(--s-2) var(--s-3) 0; font-size: var(--t-12); }
+.ct-att-notice:not(.error-text) { color: var(--text-2); }
 .ct-pick { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: var(--s-1); max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop, 0 4px 16px rgba(0, 0, 0, 0.18)); }
 .ct-pick-row { display: flex; align-items: baseline; gap: var(--s-3); padding: 5px var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); color: var(--text); cursor: pointer; min-width: 0; }
 .ct-pick-row[aria-selected='true'], .ct-pick-row:hover { background: var(--surface-2); }
