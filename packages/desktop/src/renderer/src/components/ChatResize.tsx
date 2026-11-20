@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
-import { BOX_KEY, SIDE_KEY, clampBox, clampSide, parseSide, defaultBox, parseBox, resizeBox, type Bounds, type ChatBox, type Edges } from '../lib/dockChat'
+import { BOX_KEY, SIDE_KEY, pillTop, windowRect, clampBox, clampSide, parseSide, defaultBox, parseBox, resizeBox, type Bounds, type ChatBox, type Edges } from '../lib/dockChat'
 
 const GAP = 12 // px kept free between the floating chat and the Stage's edges
 const DOCK = 68 // the dock's width plus a gap: the chat sits to its left (--fd-offset in stage.css)
@@ -30,8 +30,11 @@ export function useChatBox(win: RefObject<HTMLElement | null>, layout: number) {
     },
     onDoubleClick() { setRaw(null); save(null) }, // back to the default size
   })
-  const style: CSSProperties | undefined = box ? { width: box.w } : undefined // anchored at the pill's top and the Stage's right and bottom: only the width is the user's
-  return { style, grab }
+  const stageH = bounds ? bounds.h + 2 * GAP : null
+  const rect = stageH === null ? null : windowRect(stageH) // anchored at the Stage's right and bottom: only the width is the user's; the tab sits at the window's vertical middle
+  const style: CSSProperties | undefined = box && rect ? { width: box.w, height: rect.height } : undefined
+  const pill: CSSProperties | undefined = rect ? { top: pillTop(rect), translate: 'none' } : undefined
+  return { style, pill, grab }
 }
 
 /** Width of the expanded sidebar (the Stage body is `body` wide): remembered, resized from its left edge. */
