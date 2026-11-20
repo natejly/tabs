@@ -5,7 +5,8 @@ import { useApp } from '../context'
 import { confirmCodeMode } from '../lib/codeMode'
 import { codeModeEntries, MODE_LABEL } from '../lib/composerMode'
 import { codeApi } from '../plugins/claude-code/api'
-import { mentionAt, Picker, type Row } from '../plugins/claude-code/tab/ComposerExtras'
+import { tabApi } from '../plugins/claude-code/tab/api'
+import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
 import { useEngineCommands } from '../plugins/claude-code/tab/useCommands'
 import { askConfirm, Button, Popover, Tip } from '../ui'
 import { Menu, type MenuEntry } from '../ui/Menu'
@@ -34,6 +35,8 @@ export function primeStartBox(o: { repoId: string; engine: string; model?: strin
   keep({ ...p, repoId: o.repoId, engine: o.engine, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
 }
 const WORKSPACES = [{ value: 'new', label: 'New worktree' }, { value: 'current', label: 'Current checkout' }]
+/** A fresh id the start page's files are staged under (the server's STAGE pattern). */
+const newStage = (): string => `st-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** A quiet chip above the card: a label, a chevron, and a menu. `name` is the accessible name. */
@@ -50,7 +53,7 @@ function CtxChip({ text, name, icon, items, side = 'bottom' }: { text: string; n
   )
 }
 
-/** The round + under the card's left edge: things to add that a start can take (a file or project mention, a command, a Bot to work alongside). Attachments need a session, so they are in its own box. */
+/** The round + under the card's left edge: things to add that a start can take (a file or project mention, a command, a Bot to work alongside). Files are staged until the session starts. */
 function PlusMenu({ items }: { items: MenuEntry[] }) {
   const [open, setOpen] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
@@ -167,6 +170,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [modeOpen, setModeOpen] = useState(false)
   const [engineOpen, setEngineOpen] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
+  const pickFile = useRef<HTMLInputElement>(null)
+  const stage = useRef(newStage()) // the start page has no session id yet: files are uploaded under this one and the start request names it
+  const io = useMemo<AttachIo>(() => ({ upload: (f) => tabApi.stageUpload(stage.current, f), unattach: (id) => tabApi.stageRemove(stage.current, id) }), [])
   const repos = cfg?.repos ?? null
   useEffect(() => {
     let dead = false
@@ -198,6 +204,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
   const effort = engine?.efforts?.includes(effortPref as Effort) ? effortPref : undefined
   const mode: CodeMode = picked ?? defaultCodeMode(repo, prefs.mode ?? stepOfAutonomy(settings.autonomy))
+  const att = useAttach({ id: 'start', engine: engine?.id, live: true }, io)
+  const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const set = (p: Partial<Prefs>) => setPrefs((c) => { const n = { ...c, ...p }; keep(n); return n })
   const home = agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot')
   const repoKey = scratch ? SCRATCH : repo?.id
@@ -240,16 +248,16 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const pickerOpen = !!(at ? mentions.length || files : cmds.length)
   useEffect(() => { setPick(0); setHush(false) }, [text])
 
-  const can = !!text.trim() && (!!repo || scratch) && !!engine && !busy
+  const can = !!text.trim() && (!!repo || scratch) && !!engine && !busy && !att.busy
   const go = async (override?: string, confirm = false) => {
     const body = (override ?? text).trim()
-    if (!body || (!repo && !scratch) || !engine || busy) return
+    if (!body || (!repo && !scratch) || !engine || busy || att.busy) return
     setBusy(true); setErr(null)
     try {
-      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), prompt: plan && override === undefined ? planPrompt(body) : body, ...(withBot !== 'none' ? { botId: withBot } : {}), ...(confirm ? { confirm } : {}) })
+      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), prompt: plan && override === undefined ? planPrompt(body) : body, ...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
-      setText(''); setPlan(false); setBusy(false)
+      setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   /** One command, from the menu or typed whole. Boathouse's own act here; the engine's own and skills start the session with `/<name> args` as its first message. */
@@ -307,6 +315,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     ? [{ label: 'Scratch folder', desc: 'A fresh folder of its own, no worktree', checked: true, onSelect: () => undefined }]
     : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Work in the repo folder itself', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))
   const plusItems: MenuEntry[] = [
+    { label: 'Attach files…', desc: 'Pictures, PDFs and text files', icon: 'attach', onSelect: () => pickFile.current?.click() },
     { label: 'Mention a file or project', shortcut: '@', onSelect: () => insertAt('@') },
     { label: 'Commands and skills', shortcut: '/', onSelect: () => insertAt('/') },
     'sep',
@@ -322,11 +331,12 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
       </div>
-      <div className="ncs-card">
+      <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
           onKeyDown={(e) => {
             if (pickerOpen && rows.length) {
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length); return }
@@ -335,6 +345,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
             if (pickerOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setHush(true); return }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
           }} />
+        <AttachStrip items={att.items} onRemove={att.remove} />
+        {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
+        <input ref={pickFile} type="file" multiple hidden data-testid="ncs-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
         {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
