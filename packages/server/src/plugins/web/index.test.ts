@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { test } from 'node:test'
 import { pdf } from '../../uploads/fixtures/make-fixtures.js'
-import { braveSearch, fetchPage, isBlockedIp, htmlToText, pagesOf, webFetchTool } from './tools.js'
+import { braveSearch, fetchPage, hostOnPrivateDnsAllowlist, isBlockedIp, isCampusPrivateIp, htmlToText, pagesOf, privateDnsBlocked, webFetchTool } from './tools.js'
 
 test('isBlockedIp: private, loopback, link-local, ULA, mapped, CGNAT, unspecified', () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '0.0.0.0', '100.64.0.1', '224.0.0.1', '::1', '::', 'fe80::1', 'fc00::1', 'fd12::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::ffff:a9fe:a9fe', '::7f00:1', '64:ff9b::7f00:1', '64:ff9b::a9fe:a9fe', '2002:7f00:1::', '0:0:0:0:0:ffff:7f00:1'])
@@ -28,6 +28,63 @@ test('fetchPage: split-DNS private block names the host and says the page was no
   await assert.rejects(
     fetchPage('https://www.cs.example.edu/notes.pdf', { resolve: async () => [{ address: '10.0.0.5', family: 4 }] }),
     (e: Error) => e.message.startsWith('Blocked:') && e.message.includes('www.cs.example.edu') && e.message.includes('not read'),
+  )
+})
+
+test('private DNS allowlist: yale.edu and subdomains only, exact suffix', () => {
+  for (const h of ['yale.edu', 'YALE.EDU', 'yale.edu.', 'cs.yale.edu', 'www.cs.yale.edu', 'canvas.yale.edu'])
+    assert.ok(hostOnPrivateDnsAllowlist(h), h)
+  for (const h of ['notyale.edu', 'evilyale.edu', 'yale.edu.evil.com', 'yale.com', 'csyale.edu', 'edu', 'example.edu', '10.0.0.5', '192.168.1.1', '127.0.0.1', 'localhost', ''])
+    assert.ok(!hostOnPrivateDnsAllowlist(h), h)
+  assert.ok(hostOnPrivateDnsAllowlist('notes.cs.example.edu', ['example.edu']))
+  assert.ok(!hostOnPrivateDnsAllowlist('notes.cs.yale.edu', ['example.edu']))
+})
+
+test('isCampusPrivateIp: RFC1918, CGNAT, ULA only', () => {
+  for (const ip of ['10.0.0.5', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '100.64.0.1', '100.127.0.1', 'fd12::1', 'fc00::1', '::ffff:10.0.0.1', '::ffff:c0a8:1', '64:ff9b::a00:5'])
+    assert.ok(isCampusPrivateIp(ip), ip)
+  for (const ip of ['127.0.0.1', '0.0.0.0', '169.254.169.254', '169.254.1.1', '224.0.0.1', '8.8.8.8', '1.1.1.1', '172.32.0.1', '::1', '::', 'fe80::1', '::ffff:127.0.0.1', '::ffff:a9fe:a9fe', '64:ff9b::7f00:1', '2002:7f00:1::', '2002:0a00:1::'])
+    assert.ok(!isCampusPrivateIp(ip), ip)
+})
+
+test('privateDnsBlocked: allowlisted campus DNS is let through; loopback, link-local, metadata, other hosts and IP literals are not', () => {
+  const rfc = [{ address: '10.0.0.5' }]
+  const mixed = [{ address: '8.8.8.8' }, { address: '10.0.0.5' }]
+  const loop = [{ address: '127.0.0.1' }]
+  const meta = [{ address: '169.254.169.254' }]
+  const link = [{ address: '169.254.1.1' }]
+  const pub = [{ address: '8.8.8.8' }]
+  const rebind = [{ address: '10.0.0.5' }, { address: '127.0.0.1' }]
+  assert.equal(privateDnsBlocked('www.cs.yale.edu', rfc), false)
+  assert.equal(privateDnsBlocked('yale.edu', rfc), false)
+  assert.equal(privateDnsBlocked('yale.edu', mixed), false)
+  assert.equal(privateDnsBlocked('canvas.yale.edu', [{ address: '192.168.10.4' }]), false)
+  assert.equal(privateDnsBlocked('www.cs.yale.edu', loop), true)
+  assert.equal(privateDnsBlocked('www.cs.yale.edu', meta), true)
+  assert.equal(privateDnsBlocked('www.cs.yale.edu', link), true)
+  assert.equal(privateDnsBlocked('www.cs.yale.edu', rebind), true)
+  assert.equal(privateDnsBlocked('www.cs.example.edu', rfc), true)
+  assert.equal(privateDnsBlocked('notyale.edu', rfc), true)
+  assert.equal(privateDnsBlocked('evilyale.edu', rfc), true)
+  assert.equal(privateDnsBlocked('yale.edu.evil.com', rfc), true)
+  assert.equal(privateDnsBlocked('10.0.0.5', rfc), true)
+  assert.equal(privateDnsBlocked('192.168.1.1', [{ address: '192.168.1.1' }]), true)
+  assert.equal(privateDnsBlocked('example.com', pub), false)
+})
+
+test('fetchPage: a yale.edu campus-DNS address is not blocked; loopback, metadata and IP literals still are', async () => {
+  await assert.rejects(
+    fetchPage('https://www.cs.yale.edu/notes.pdf', { resolve: async () => [{ address: '127.0.0.1', family: 4 }] }),
+    (e: Error) => e.message.startsWith('Blocked:') && e.message.includes('www.cs.yale.edu') && e.message.includes('not read'),
+  )
+  await assert.rejects(
+    fetchPage('https://www.cs.yale.edu/latest', { resolve: async () => [{ address: '169.254.169.254', family: 4 }] }),
+    /private|blocked/i,
+  )
+  await assert.rejects(fetchPage('http://10.0.0.5/notes.pdf'), /private|blocked/i)
+  await assert.rejects(
+    fetchPage('https://notyale.edu/notes.pdf', { resolve: async () => [{ address: '10.0.0.5', family: 4 }] }),
+    (e: Error) => e.message.startsWith('Blocked:') && e.message.includes('notyale.edu'),
   )
 })
 
