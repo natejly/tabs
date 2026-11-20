@@ -49,10 +49,12 @@ test('a voice utterance is one send to the Bot, and the call does not open a spe
   assert.match(host, /turn\.origin === 'handsfree'\) return/)
 })
 
-test('wake word is Hey Boathouse, detected on this Mac', () => {
+test('wake word is Hey Tabby (Boathouse alias), detected on this Mac', () => {
   const swift = read('../../native/wake/main.swift')
   assert.match(swift, /requiresOnDeviceRecognition = true/)
+  assert.match(swift, /hey tabby/)
   assert.match(swift, /hey boathouse/)
+  assert.equal(heardWake('Hey Tabby'), true)
   assert.match(swift, /hey boat house/)
   assert.match(swift, /Audio never leaves this process/)
   assert.doesNotMatch(swift, /URLSession|api\.openai\.com|wss:\/\//)

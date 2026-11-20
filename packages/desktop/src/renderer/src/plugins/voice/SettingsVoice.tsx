@@ -88,7 +88,7 @@ export function VoiceSection() {
           </>
         )}
       </SettingRow>
-      <SettingRow setting="voice.wake" label="Wake word" desc="Say “Hey Boathouse” to start talking.">
+      <SettingRow setting="voice.wake" label="Wake word" desc="Say “Hey Tabby” to start talking.">
         <Switch checked={vs.wake} label="Wake word" onChange={(v) => void save({ wake: v })} />
       </SettingRow>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}

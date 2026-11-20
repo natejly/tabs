@@ -401,7 +401,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </Banner>
       )}
       {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>{`Listening · ${mac ? '⌘D' : 'Ctrl+D'} to insert · Esc to cancel`}</span></div>}
-      {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Boathouse</div>}
+      {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Tabby</div>}
       {popup && (
         <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? 'Mention a Bot or crew' : 'Commands'} id={listId} takeFocus={false} className="slash-list">
           <div className="slash-opts" onMouseDown={(e) => e.preventDefault() /* the text field keeps focus */}>

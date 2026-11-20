@@ -1,7 +1,7 @@
-/** On-device phrase. The Swift helper uses the same two spellings. */
+/** On-device phrase "Hey Tabby"; "Hey Boathouse" stays as a legacy alias. native/wake/main.swift mirrors this list. */
 export function heardWake(text: string): boolean {
   const n = text.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
-  return /(?:^|\s)hey boathouse(?:\s|$)/.test(n) || /(?:^|\s)hey boat house(?:\s|$)/.test(n)
+  return /(?:^|\s)hey (?:tabby|boathouse|boat house)(?:\s|$)/.test(n)
 }
 
 export type WakeLine =
