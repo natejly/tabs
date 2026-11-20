@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { newestAsk, suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
-import { groupJump, modeOf, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
+import { groupJump, modeOf, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxStars, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { useCurrentPage } from '../lib/currentPage'
 import { useCommands } from '../lib/useCommands'
@@ -12,6 +12,7 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
+import { codeApi } from '../plugins/claude-code/api'
 import { terminalsApi } from '../plugins/coding/api'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import { Favicon } from './Favicon'
@@ -38,16 +39,17 @@ export interface NewTabPageProps {
   focusToken?: number
 }
 
-/** The New tab: a large field, then Favorites, Library, Open pages, Computer and Recent; typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
+/** The New tab: a large field, then Favorites (what you starred), Bookmarks, Library, Computer and Recent; typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
 export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPageProps) {
-  const { agents, selectedCrew, settings, tasks } = useApp()
+  const { agents, crews, selectedCrew, settings, tasks } = useApp()
   const st = useStage()
   const [text, setText] = useState('')
   const [comp, setComp] = useState('')
   const [idx, setIdx] = useState(0)
-  const [home, setHome] = useState<{ favorites: OwnerSite[]; recent: OwnerSite[] }>({ favorites: [], recent: [] })
+  const [home, setHome] = useState<{ bookmarks: OwnerSite[]; recent: OwnerSite[] }>({ bookmarks: [], recent: [] })
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
   const [files, setFiles] = useState<LibFile[]>([])
+  const [pinnedSessions, setPinnedSessions] = useState<(BoxSession & { pinnedAt: number })[]>([])
   const [boxUp, setBoxUp] = useState(false)
   const [terms, setTerms] = useState<{ id: string; title: string; live: boolean; startedAt: number }[]>([])
   const input = useRef<HTMLInputElement>(null)
@@ -58,11 +60,12 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   useEffect(() => {
     let dead = false
     const o = window.desktop.chromeOwner
-    void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ favorites: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
+    void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
     api.library({ limit: 200 }).then((p) => {
-      if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId: i.agentId ?? botId, updatedAt: i.updatedAt ?? 0 }] : [] }))
+      if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId: i.agentId ?? botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
     }).catch(() => {})
     if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxUp(boxExists(b.state)) }).catch(() => {})
+    codeApi.sessions().then((l) => { if (!dead) setPinnedSessions(l.filter((x) => x.pinnedAt && !x.settledAt).map((x) => ({ id: x.id, botId, title: x.title, status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt, pinnedAt: x.pinnedAt! }))) }).catch(() => {})
     terminalsApi.list(botId).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
     return () => { dead = true }
   }, [botId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -92,7 +95,12 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
   const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
   const page = useCurrentPage()
-  const model = useMemo(() => tabModel(text, { commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, coding, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, coding, settings.searchEngine, cmds.commands, page])
+  const stars = useMemo((): BoxStars => ({
+    bots: crews.layout.pins.flatMap((id) => { const b = agents.find((a) => a.id === id); return b && !b.archived ? [{ id, name: b.name }] : [] }),
+    files: files.filter((f) => f.pinned),
+    sessions: coding ? pinnedSessions : [],
+  }), [crews.layout.pins, agents, files, pinnedSessions, coding])
+  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, coding, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, coding, settings.searchEngine, cmds.commands, page, stars])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])
@@ -130,7 +138,8 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
               <header className="ntp-head"><h3>{s.title}</h3>{s.more && <button type="button" className="ntp-more" tabIndex={-1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</button>}</header>
               {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
-              {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
+              {!s.rows.length && s.empty && <p className="ntp-hint">{s.empty}</p>}
+              {s.layout === 'list' && s.rows.length > 0 && <div className="ntp-list">{s.rows.map((r) => (
                 <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>
                   <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
                   <span className="ntp-text inline"><span className="truncate">{r.label}</span>{text.trim() && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
