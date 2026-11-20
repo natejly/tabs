@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Markdown } from '../renderer/src/components/Markdown'
-import { docDir, imgCandidates, imgRefs, relImgPath } from '../renderer/src/lib/embeds'
+import { docDir, exportImagePaths, imageMime, imgCandidates, imgRefs, isImageName, relImgPath, rewriteImgRefs } from '../renderer/src/lib/embeds'
 import { parseAssets } from '../main/exportdoc'
 
 ;(globalThis as { document?: unknown }).document ??= { documentElement: { dataset: {} } }
@@ -47,4 +47,39 @@ test('md export assets: only safe relative paths', () => {
   const ok = parseAssets([{ path: 'gripes-images/a b.png', data: d }, { path: './x.png', data: d }, { path: '../evil.png', data: d }, { path: '/abs.png', data: d }, { path: 'a/../b.png', data: d }, { path: 'C:/x.png', data: d }, { path: 'n.png', data: 'str' }])
   assert.deepEqual(ok.map((a) => a.path), ['gripes-images/a b.png', 'x.png'])
   assert.deepEqual(parseAssets(undefined), [])
+})
+
+test('svg is an image with its own mime; unknown types have none', () => {
+  assert.equal(imageMime('a/Logo.SVG'), 'image/svg+xml')
+  assert.equal(imageMime('x.png'), 'image/png')
+  assert.equal(imageMime('x.html'), undefined)
+  assert.ok(isImageName('logo.svg') && isImageName('a.webp') && !isImageName('a.pdf'))
+  assert.ok(imgRefs('![[logo.svg]] ![s](d/x.svg)').includes('logo.svg') && imgRefs('![[logo.svg]]').length === 1)
+})
+
+test('export paths: safe refs stay, escaping ones go under assets/ without clashes', () => {
+  const m = exportImagePaths(['sub/a.png', './b.png', '../img/a.png', '../other/a.png', '/abs/c.png', 'assets/a.png', 'C:/d.png', 'x\\y.png', 'a/../e.png', '../..'])
+  assert.equal(m.get('sub/a.png'), 'sub/a.png')
+  assert.equal(m.get('./b.png'), 'b.png')
+  assert.equal(m.get('assets/a.png'), 'assets/a.png')
+  assert.equal(m.get('../img/a.png'), 'assets/a-2.png') // assets/a.png is taken by a kept ref
+  assert.equal(m.get('../other/a.png'), 'assets/a-3.png')
+  assert.equal(m.get('/abs/c.png'), 'assets/c.png')
+  assert.equal(m.get('C:/d.png'), 'assets/d.png')
+  assert.equal(m.get('x\\y.png'), 'assets/y.png')
+  assert.equal(m.get('a/../e.png'), 'assets/e.png')
+  assert.equal(m.get('../..'), 'assets/image')
+  // whatever the input, what parseAssets accepts is exactly what we emit: nothing is ever dropped or written outside
+  const out = parseAssets([...m.values()].map((path) => ({ path, data: new ArrayBuffer(1) })))
+  assert.equal(out.length, m.size)
+  assert.ok(out.every((a) => !a.path.includes('..') && !a.path.startsWith('/')))
+})
+
+test('rewrite points only the escaping refs at assets/, keeping size, alt, title; code stays', () => {
+  const doc = '![a](../img/a%20b.png "t") ![[../img/s.svg|300]] ![k](keep/k.png) ![[miss.png]]\n\n`![c](../img/a%20b.png)`\n\n```\n![[../img/s.svg]]\n```\n'
+  const map = new Map([['../img/a b.png', 'assets/a b.png'], ['../img/s.svg', 'assets/s.svg']])
+  const r = rewriteImgRefs(doc, map)
+  assert.match(r, /^!\[a\]\(assets\/a%20b\.png "t"\) !\[\[assets\/s\.svg\|300\]\] !\[k\]\(keep\/k\.png\) !\[\[miss\.png\]\]/)
+  assert.ok(r.includes('`![c](../img/a%20b.png)`') && r.includes('```\n![[../img/s.svg]]\n```'))
+  assert.equal(rewriteImgRefs(doc, new Map()), doc)
 })
