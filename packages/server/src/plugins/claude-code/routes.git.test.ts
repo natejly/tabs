@@ -26,7 +26,7 @@ function h(name: string, fn: (x: X) => Promise<void>, o: { forge?: CodeForge; ba
     const restoreGh = gh.install('gh')
     const level = mem.level
     mem.level = () => 50
-    setup(ctx, fix.repo, { repos: [{ id: 'r1', label: 'Repo', path: fix.repo, base: o.base ?? 'origin/main', ...(o.forge ? { forge: o.forge } : {}) }] })
+    setup(ctx, fix.repo, { repos: [{ id: 'r1', label: 'Repo', path: fix.repo, base: o.base ?? 'origin/main', forge: o.forge ?? 'github' }] })
     const agentId = ctx.agents.ensureMain().id
     const app = new Hono()
     app.use('*', async (c, next) => { (c as unknown as { set(k: string, v: unknown): void }).set('principal', { kind: c.req.header('x-kind') ?? 'owner' }); await next() })
@@ -98,6 +98,15 @@ h('commit: the suggested message comes from the model with secrets redacted, the
   assert.equal(r.j.view.dirty, false); assert.equal(r.j.view.next, 'push')
   assert.equal((await x.call('owner', 'POST', U(s, '/commit'), { message: 'again', paths: ['dirty.txt'], seen: [] })).status, 409, 'nothing left to commit')
 }, { reviewer: () => ({ subject: 'Add things', body: '' }) })
+
+h('A: after a commit the git view no longer says uncommitted changes remain', async (x) => {
+  const s = x.task('t-note', { dirty: true, over: { result: { at: 1, branch: 't-note', prNote: 'Uncommitted changes remain on branch t-note; nothing was committed, pushed or opened as a pull request.' } as never } })
+  const r = await x.commit(s, 'Mine')
+  assert.equal(r.status, 200)
+  assert.doesNotMatch(String(r.j.view.prNote), /Uncommitted changes remain/)
+  assert.match(String(r.j.view.prNote), /Nothing was pushed/)
+  assert.doesNotMatch(String((await x.call('owner', 'GET', U(s, ''))).j.prNote), /Uncommitted changes remain/)
+})
 
 h('a failing model gives a plain message', async (x) => {
   const s = x.task('t-plain', { dirty: true })

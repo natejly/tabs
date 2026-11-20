@@ -230,6 +230,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     // E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
     if (!noAuto && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
     if (!noAuto && editsAllowed(rec, repoOf(ctx, rec.repoId), toolName, input)) return allow('rule', 'allowed: file edit in the task worktree (repo mode edits)')
+    if (!noAuto && rec.engine === 'codex' && toolName === 'Bash' && autoOn(ctx, levelOf(ctx, rec)) && localCheck(pi) === 'read') return allow('rule', 'allowed: read-only command') // Claude Code's own CLI waves these through before it asks us; Codex asks for every command
   }
   // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
