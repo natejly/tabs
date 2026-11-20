@@ -32,6 +32,7 @@ export function NewTabTab({ tab, close }: TabViewProps) {
       const b = agents.find((a) => a.id === act.botId)
       return b ? into(computerItem(b)) : undefined
     }
+    if (act.do === 'bot') { select(act.botId); navigate('chat'); if (mode === 'open') close(); return }
     if (act.do === 'library') { openPanel(bot, 'Library', { beside: mode === 'beside' }); if (mode === 'open') close(); return }
     if (act.do === 'compose') { requestCodeComposer(bot); if (mode === 'open') close(); return }
     if (act.do === 'prefill') { // the chat's composer gets the starter and focus; nothing is sent
