@@ -170,6 +170,20 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.ok(log.some((l) => l.approval === 'command' && l.decision === 'accept' && /echo hi/.test(l.command)))
 })
 
+t('D: Act auto-allows a read-only command (no card), a write still asks', async (x) => {
+  const id = await x.start({ prompt: 'SHELL: pwd && ls' })
+  await idle(x, id)
+  assert.ok(lines().some((l) => l.ran === 'pwd && ls'), 'ran without a card')
+  assert.ok(!notes(x, id).some((n) => /Waiting for approval: Bash/.test(n)))
+})
+
+t('E: an owner start records the owner prompt as the first note, as Claude Code does', async (x) => {
+  const id = await x.start({ prompt: 'just words' })
+  await idle(x, id)
+  const first = events(x.ctx, id, 0, 50).find((e) => e.kind === 'note')
+  assert.ok(first && first.kind === 'note' && first.first === true && /^Owner: just words/.test(first.text), JSON.stringify(first))
+})
+
 t('denying a command blocks it: Codex is told "decline" and nothing runs', async (x) => {
   const id = await x.start({ prompt: 'SHELL: echo no > nope.txt' })
   await x.approve(id, false)
@@ -433,7 +447,7 @@ for (const [name, prompt, kind] of [['a raw require_escalated with no reason', '
 }
 
 t('a plain verified command keeps the normal card (offers Always allow) and is not marked', async (x) => {
-  const id = await x.start({ prompt: 'SHELL: echo plain' })
+  const id = await x.start({ prompt: 'SHELL: touch plain.txt' })
   await waitFor(() => !!x.get(id).waiting?.approvalId, 20_000)
   assert.equal(w(x, id).title, 'Codex: Bash')
   assert.equal(w(x, id).canAlways, true)
@@ -821,7 +835,7 @@ t('a patch outside the session folder or into .git is the floor card, never auto
 t('a command Codex never completes (blocked by the profile) is closed as blocked when the turn ends', async (x) => {
   process.env.FAKE_CODEX_NOCOMPLETE = '1'
   try {
-    const id = await x.start({ prompt: 'SHELL: cat /nope' })
+    const id = await x.start({ prompt: 'SHELL: cat /nope > c.txt' })
     await x.approve(id, true)
     await idle(x, id)
     assert.ok(events(x.ctx, id, 0, 300).some((e) => e.kind === 'tool_result' && e.tail === 'Blocked by the sandbox' && e.isError), 'the open command is closed as blocked')

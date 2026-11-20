@@ -4,11 +4,15 @@ import { parse } from '../../destructive.js'
 import { createAllowed, forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
 import { git } from './git.js'
 
+const LOCAL_REMOTE = /^(\/|\.\.?\/|~|file:|[A-Za-z]:[\\/])/
+export const NO_FORGE_WHY = 'This remote has no pull requests; push only'
+
 /** What can this task do at the end? 'pr' needs a task branch we created, an origin remote, and that git host's CLI (gh, glab, az, tea) installed and signed in. Anything else ends on the branch, with a plain reason. */
 export async function resolveShip(o: { freshBranch: boolean; hasOrigin: boolean; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean; /** The repo folder and its forge setting: which git host origin is, for the right CLI. Absent = GitHub. */ cwd?: string; forge?: CodeForge }): Promise<CodeShip> {
   const url = o.cwd && o.freshBranch && o.hasOrigin ? await git(o.cwd, ['remote', 'get-url', 'origin']).catch(() => undefined) : undefined
   const kind = forgeKindFor(url, o.forge)
   const keep = { ...(o.base ? { base: o.base } : {}), ...(o.baseSha ? { baseSha: o.baseSha } : {}), ...(o.baseStale ? { baseStale: true } : {}), ...(kind !== 'github' ? { forge: kind } : {}) }
+  if (o.freshBranch && o.hasOrigin && url && LOCAL_REMOTE.test(url.trim()) && !o.forge) return { mode: 'branch', why: NO_FORGE_WHY, noForge: true, ...keep } // a folder on this disk: no forge CLI, nothing to sign in to
   const why = !o.freshBranch ? 'This is an existing checkout, not a task branch Tabs made' : !o.hasOrigin ? 'There is no origin remote' : await forgeProblem(url, o.forge)
   return why ? { mode: 'branch', why, ...keep } : { mode: 'pr', ...keep, ...(o.authorised ? { authorised: true } : {}) }
 }
