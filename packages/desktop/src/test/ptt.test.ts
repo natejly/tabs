@@ -52,10 +52,14 @@ test('permission granted while running: READY after NEED_INPUT switches back to 
   assert.deepEqual(phases, ['down', 'up'])
 })
 
-test('wake phrase stays local to the words Hey Boathouse', () => {
+test('wake phrase is Hey Tabby, with Hey Boathouse as a legacy alias', () => {
+  assert.equal(heardWake('Hey Tabby, what is on today?'), true)
   assert.equal(heardWake('Hey Boathouse, what is on today?'), true)
   assert.equal(heardWake('hey boat house'), true)
   assert.equal(heardWake('hey boat'), false)
+  assert.equal(heardWake('hey tabs'), false)
+  assert.equal(heardWake('hey tabbyx'), false)
+  assert.equal(heardWake('they tabby'), false)
   assert.deepEqual(parseWakeLine('ARMED'), { kind: 'armed' })
   assert.deepEqual(parseWakeLine('WAKE'), { kind: 'wake' })
   assert.deepEqual(parseWakeLine('NEED_MIC'), { kind: 'need', why: 'mic' })

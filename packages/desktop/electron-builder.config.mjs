@@ -59,7 +59,7 @@ export default {
       NSLocationUsageDescription: 'Tabs shares your location only when you allow a website in a Browser tab to use it.',
       NSLocationWhenInUseUsageDescription: 'Tabs shares your location only when you allow a website in a Browser tab to use it.',
       NSCameraUsageDescription: 'Tabs uses the camera only when you allow a website in a Browser tab to use it.',
-      NSSpeechRecognitionUsageDescription: 'Tabs uses on-device speech recognition to notice the wake phrase Hey Boathouse. That audio stays on this Mac.',
+      NSSpeechRecognitionUsageDescription: 'Tabs uses on-device speech recognition to notice the wake phrase Hey Tabby. That audio stays on this Mac.',
       NSScreenCaptureUsageDescription: 'Tabs captures the screen and system audio to record and summarize meetings.',
       NSAppleEventsUsageDescription: 'Tabs controls Messages to read and send iMessages on your behalf.',
     },
