@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { ChatStage } from './components/Stage'
+import { useStage } from './lib/stage'
 import { OpenBox } from './components/OpenBox'
 import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
@@ -15,7 +16,7 @@ import { desktopPlugins } from './lib/pluginHost'
 import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
 import { clearHelp, useHelpLine } from './lib/helpme'
-import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
+import { initRail, setStageFull, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
 import { Icon } from './components/icons'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, PageFallback, Button } from './ui'
@@ -55,6 +56,8 @@ function RailReveal({ hidden }: { hidden: boolean }) {
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor, offline } = useApp()
   const railOff = useRailHidden()
+  const stageFull = useStage().full && view === 'chat' && !!(selectedCrew || selected)
+  useLayoutEffect(() => { setStageFull(stageFull) }, [stageFull])
   useForwardedKeys()
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])
