@@ -3,6 +3,13 @@ import { isHtmlName, kindOfName } from './uploads'
 /** An html file or canvas a markdown doc can embed. `tier` 0 = the owner's library (default), 1 = shared crew (`@crew/` paths), 2 = any other library; lower tiers win. */
 export type EmbedRef = { id: string; type: 'file' | 'canvas'; name: string; path?: string; version: number; tier?: number; agentId?: string }
 
+const IMG_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
+const extOf = (n: string) => /\.([a-z0-9]+)$/i.exec(n)?.[1]?.toLowerCase() ?? ''
+/** Mime type of an image file by name (blobs and data uris need it: an untyped svg does not render). */
+export const imageMime = (name: string): string | undefined => IMG_MIME[extOf(name)]
+/** An image a doc can show: the upload image kinds plus svg (which uploads treat as a plain file; it only ever loads through <img>, so its scripts never run). */
+export const isImageName = (name: string): boolean => kindOfName(name) === 'image' || extOf(name) === 'svg'
+
 const WIKI = /!\[\[([^\][|\n<>]+)(?:\|([^\][\n]*))?\]\]/g
 /** `f` applied to the text outside fenced and inline code. */
 function outsideCode(text: string, f: (s: string) => string): string {
@@ -19,7 +26,7 @@ export function prepEmbeds(text: string, html = true): string {
   if (!text.includes('![[')) return text
   return outsideCode(text, (s) => s.replace(WIKI, (a, n: string, z?: string) => {
     n = n.trim()
-    return (html && isHtmlName(n)) || kindOfName(n) === 'image' ? `![${n}${/^\s*\d+(?:x\d+)?\s*$/.test(z ?? '') ? `|${z!.trim()}` : ''}](<${n}>)` : a
+    return (html && isHtmlName(n)) || isImageName(n) ? `![${n}${/^\s*\d+(?:x\d+)?\s*$/.test(z ?? '') ? `|${z!.trim()}` : ''}](<${n}>)` : a
   }))
 }
 
@@ -34,7 +41,7 @@ const IMG = /!\[\[([^\][|\n<>]+)(?:\|[^\][\n]*)?\]\]|!\[([^\]\n]*)\]\(<?([^)>\n]
 export function setImgWidth(block: string, index: number, w: number): string {
   let k = 0
   return outsideCode(block, (s) => s.replace(IMG, (a, wn?: string, alt?: string, src?: string) => {
-    if (wn !== undefined ? kindOfName(wn.trim()) !== 'image' : isEmbedSrc(src!.trim()) || remoteImg(src!.trim())) return a
+    if (wn !== undefined ? !isImageName(wn.trim()) : isEmbedSrc(src!.trim()) || remoteImg(src!.trim())) return a
     if (k++ !== index) return a
     return wn !== undefined ? `![[${wn.trim()}|${w}]]` : `![${imgSize(alt).alt}|${w}]${a.slice(alt!.length + 3)}`
   }))
@@ -94,6 +101,32 @@ export const imgCandidates = (src: string, dir = ''): string[] => [...new Set([r
 
 /** The relative image srcs a doc shows (`![[x.png|300]]` and `![alt](x.png)`, percent-escapes decoded; code is not excluded: an extra lookup goes unused). */
 export const imgRefs = (text: string): string[] => [...new Set([
-  ...[...text.matchAll(WIKI)].map((m) => m[1]!.trim()).filter((n) => kindOfName(n) === 'image'),
+  ...[...text.matchAll(WIKI)].map((m) => m[1]!.trim()).filter(isImageName),
   ...[...text.matchAll(/!\[[^\]]*\]\(<?([^)>\n]+?)>?(?:\s+"[^"]*")?\)/g)].map((m) => decode(m[1]!.trim())),
 ].filter((r) => r && !/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(r) && !isEmbedSrc(r)))]
+
+/** Where each image goes beside an exported .md: its own relative path when that stays inside the export folder, else `assets/<file name>` (numbered on a clash). */
+export function exportImagePaths(refs: string[]): Map<string, string> {
+  const out = new Map<string, string>()
+  const used = new Set<string>()
+  const keep = (r: string) => { const p = r.replace(/^(\.\/)+/, ''); return p && !p.startsWith('/') && !/^[a-z]:/i.test(p) && !/[\\\0]/.test(p) && !p.split('/').some((x) => !x || x === '.' || x === '..') ? p : null }
+  for (const r of refs) { const p = keep(r); if (p) { out.set(r, p); used.add(p.toLowerCase()) } }
+  for (const r of refs) {
+    if (out.has(r)) continue
+    const base = (r.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f:*?"<>|]/g, '_').replace(/^\.+/, '') || 'image'
+    const dot = base.lastIndexOf('.')
+    const [stem, ext] = dot > 0 ? [base.slice(0, dot), base.slice(dot)] : [base, '']
+    let p = `assets/${base}`
+    for (let n = 2; used.has(p.toLowerCase()); n++) p = `assets/${stem}-${n}${ext}`
+    used.add(p.toLowerCase()); out.set(r, p)
+  }
+  return out
+}
+
+const encPath = (p: string) => encodeURI(p).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))
+/** The doc with each image ref in `map` (by its decoded src, as `imgRefs` lists it) pointed at its new path; other refs, sizes, alts, titles and code are untouched. */
+export function rewriteImgRefs(text: string, map: Map<string, string>): string {
+  return outsideCode(text, (s) => s
+    .replace(WIKI, (a, n: string, z?: string) => { const to = map.get(n.trim()); return to ? `![[${to}${z !== undefined ? `|${z}` : ''}]]` : a })
+    .replace(/!\[([^\]\n]*)\]\(<?([^)>\n]+?)>?((?:\s+"[^"]*")?)\)/g, (a, alt: string, src: string, title: string) => { const to = map.get(decode(src.trim())); return to ? `![${alt}](${encPath(to)}${title})` : a }))
+}
