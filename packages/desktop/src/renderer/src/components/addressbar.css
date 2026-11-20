@@ -16,9 +16,11 @@
 .wtb .ui-btn.icon { width: 32px; flex: none; }
 .wtb-back svg { transform: rotate(180deg); }
 .wtb-back:disabled, .wtb-fwd:disabled { opacity: .35; }
-.wtb .ab { margin: 0 var(--s-1); }
+.wtb .ab { margin: 0 var(--s-1); min-width: 72px; } /* the address field gives way first: in a split pane the icons and the Bot chip stay in view */
 .wtb-agent { flex: none; gap: var(--s-2); padding: 0 var(--s-2); }
-.wtb-agent { max-width: 160px; }
+.wtb-agent { max-width: 160px; min-width: 0; overflow: hidden; }
+.wtb-agent .ui-btn-label { min-width: 0; overflow: hidden; } /* the name ellipsizes inside the chip, never over the icons beside it */
+.wtb-agent-t { overflow: hidden; text-overflow: ellipsis; }
 .wtb-agent-t { min-width: 0; font-size: var(--t-13); font-weight: 600; }
 .wtb-drive { flex: none; display: flex; align-items: center; gap: var(--s-2); max-width: 280px; padding: 0 var(--s-1) 0 var(--s-2); height: 32px; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); font-size: var(--t-13); font-weight: 600; }
 .wtb-drive-t { min-width: 0; }
