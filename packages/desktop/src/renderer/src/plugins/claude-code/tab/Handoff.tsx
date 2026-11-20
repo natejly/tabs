@@ -2,7 +2,7 @@ import { CODE_ENGINE_LABELS, engineLabel, isProfileEngine, type CodeEngineOption
 import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
 import { openItem } from '../../../lib/stage'
-import { Banner, Button, Dialog, MenuTrigger, Select, type MenuEntry } from '../../../ui'
+import { Banner, Button, Dialog, Select } from '../../../ui'
 import { profilesApi } from '../api'
 import { tabApi } from './api'
 
@@ -46,21 +46,6 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
         {err && <Banner kind="error">{err}</Banner>}
       </div>
     </Dialog>
-  )
-}
-
-/** The tab header's "Handoff" menu: Continue on… and Fork from here. */
-export function HandoffMenu({ s, busy, run }: { s: CodeSession; busy: boolean; run: (fn: () => Promise<{ sessionId: string } | undefined>) => Promise<void> }) {
-  const [dialog, setDialog] = useState(false)
-  const items: MenuEntry[] = [
-    { label: 'Continue on…', desc: s.continuedOn ? 'Already continued; open the newer session' : 'Same worktree, another engine', disabled: !!s.continuedOn || busy, onSelect: () => setDialog(true) },
-    { label: 'Fork from here', desc: 'A new worktree from the current commit', disabled: busy, onSelect: () => void run(() => tabApi.fork(s.id)) },
-  ]
-  return (
-    <>
-      <MenuTrigger label="Handoff" items={items} align="end">{(p) => <Button {...p} size="sm" variant="ghost" aria-label="Handoff">Handoff</Button>}</MenuTrigger>
-      {dialog && <ContinueDialog s={s} onClose={() => setDialog(false)} onDone={(_e, id) => { setDialog(false); if (id) openSession(id, s.agentId, s.title) }} />}
-    </>
   )
 }
 

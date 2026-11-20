@@ -90,8 +90,6 @@ test('panels: bot driving, running', async ({ page, env }, info) => {
   await expect(tab.locator('.ct-scroll')).toContainText('double space', { timeout: 15_000 })
   await page.waitForTimeout(600)
   await shot(page, 'tab-running', info)
-  await tab.getByRole('button', { name: 'Hide tool calls' }).click()
-  await shot(page, 'tab-tools-hidden', info)
 })
 test('panels: needs you', async ({ page, env }, info) => {
   test.setTimeout(90_000)
@@ -118,10 +116,9 @@ test('panels: diff and terminal beside the tab, chat card', async ({ page, env }
   await expect(page.getByTestId('code-view-diff')).toContainText('src/greeting.ts', { timeout: 10_000 })
   await page.waitForTimeout(400)
   await shot(page, 'diff', info)
-  // With the diff beside it the tab is narrow: its views fold into "More actions".
-  const term = tab.getByRole('button', { name: 'Terminal', exact: true })
-  if (await term.count()) await term.click()
-  else { await tab.getByRole('button', { name: 'More actions' }).click(); await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click() }
+  // The terminal (Dev mode) has no header button: it opens with its key.
+  await tab.getByLabel('Message to the session').focus()
+  await page.keyboard.press('ControlOrMeta+Shift+KeyJ')
   await expect(page.getByTestId('code-term-view')).toBeVisible()
   await page.waitForTimeout(900)
   await shot(page, 'terminal', info)
