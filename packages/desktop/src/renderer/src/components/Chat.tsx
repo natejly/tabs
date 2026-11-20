@@ -286,7 +286,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const arrived = noteArrive(arrive.current, feed, { loaded, animate: !devMode, reset: resetArrive })
   if (arrived !== arrive.current) arrive.current = arrived
 
-  const empty = loaded && !error && entries.length === 0
+  const empty = loaded && !error && (entries.length === 0 || (cut.seq > 0 && feed.length === 0 && !working)) // just cleared: the same fresh start as a new chat
   useEffect(() => { if (empty) moment({ kind: 'greet', agentId }) }, [empty, agentId]) // the character says hello (lib/moments.ts)
   const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
