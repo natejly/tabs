@@ -53,3 +53,14 @@ export const HOVER_GRACE_MS = 300 // a hover-opened chat folds this long after t
 export type OpenBy = 'hover' | 'click'
 /** Whether leaving the tab and chat folds the chat: only a hover-opened one that is not expanded (a click or ⌘J keeps it). */
 export const foldsOnLeave = (by: OpenBy, pinned: boolean): boolean => by === 'hover' && !pinned
+
+export const WIN = { h: 560, gap: 16 } // the full-view chat window: default height, and its gap to the Stage's bottom
+export const PILL_H = 56 // the right-edge tab's height (stage.css .fd)
+export type WinRect = { top: number; height: number }
+/** The window's vertical rect inside a Stage `stageH` tall: bottom at the Stage bottom minus the gap, height min(560, Stage minus both gaps). */
+export function windowRect(stageH: number): WinRect {
+  const height = Math.max(0, Math.min(WIN.h, stageH - 2 * WIN.gap))
+  return { top: stageH - WIN.gap - height, height }
+}
+/** Top of the tab so that its centre is the window's vertical middle. */
+export const pillTop = (win: WinRect, pillH: number = PILL_H): number => win.top + (win.height - pillH) / 2

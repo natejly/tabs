@@ -60,3 +60,10 @@ test('only a hover-opened, unpinned chat folds when the pointer leaves', () => {
   assert.equal(foldsOnLeave('hover', true), false)
   assert.equal(foldsOnLeave('click', false), false)
 })
+import { windowRect, pillTop, PILL_H, WIN } from '../renderer/src/lib/dockChat'
+test('window: 560 tall at the bottom gap, shrinks with the Stage; the tab is centred on it', () => {
+  assert.deepEqual(windowRect(900), { top: 900 - WIN.gap - 560, height: 560 })
+  assert.deepEqual(windowRect(500), { top: WIN.gap, height: 500 - 2 * WIN.gap })
+  assert.equal(windowRect(10).height, 0)
+  for (const h of [400, 640, 900, 1400]) { const w = windowRect(h); assert.equal(pillTop(w) + PILL_H / 2, w.top + w.height / 2) }
+})

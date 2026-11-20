@@ -96,7 +96,6 @@ export function ChatStage() {
     morphs.current.forEach((a) => a.cancel()); morphs.current = []
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
     const P = pill.getBoundingClientRect()
-    if (drawer) win.style.setProperty('--fd-top', `${P.top - (win.offsetParent?.getBoundingClientRect().top ?? 0)}px`) // the window grows from the pill's top edge
     const W = win.getBoundingClientRect()
     const r = getComputedStyle(win).borderTopLeftRadius
     const small = `inset(${P.top - W.top}px ${W.right - P.right}px ${W.bottom - P.bottom}px ${P.left - W.left}px round ${P.height / 2}px)`, full = `inset(0px 0px 0px 0px round ${r})`
@@ -330,7 +329,7 @@ export function ChatStage() {
               <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
             )}
           </div>
-          {strip && !expanded && <FullPill open={drawer} onOpen={(by) => { openBy.current = by; setDrawer(true) }} onClick={() => { if (!drawer) setDrawer(true); else if (openBy.current === 'hover') openBy.current = 'click'; else setDrawer(false) }} />}
+          {strip && !expanded && <FullPill style={box.pill} open={drawer} onOpen={(by) => { openBy.current = by; setDrawer(true) }} onClick={() => { if (!drawer) setDrawer(true); else if (openBy.current === 'hover') openBy.current = 'click'; else setDrawer(false) }} />}
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         <BotWebHost />
