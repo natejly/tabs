@@ -8,5 +8,18 @@ export function nextFollow(o: { following: boolean; prevTop: number; top: number
   return o.distance < (o.slack ?? 80)
 }
 
-/** A wheel/key gesture that scrolls up, on a log that actually overflows. */
-export const wheelUp = (e: { deltaY: number }, el: { scrollHeight: number; clientHeight: number }): boolean => e.deltaY < 0 && el.scrollHeight > el.clientHeight
+type Scroller = { scrollHeight: number; clientHeight: number; scrollTop?: number; parentElement?: Scroller | null }
+
+/** A nested scroller (code block, table, math) between the target and the log that can still scroll up eats the gesture; the log never moves. */
+function nestedEatsUp(target: Scroller | null | undefined, log: Scroller): boolean {
+  for (let n = target; n && n !== log; n = n.parentElement) if (n.scrollHeight > n.clientHeight && (n.scrollTop ?? 0) > 0) return true
+  return false
+}
+
+/** A wheel gesture that will scroll the log up: vertical-dominant, the log overflows, and no nested scroller consumes it. */
+export const wheelUp = (e: { deltaY: number; deltaX?: number; target?: unknown }, el: Scroller): boolean =>
+  e.deltaY < 0 && Math.abs(e.deltaX ?? 0) <= -e.deltaY && el.scrollHeight > el.clientHeight && !nestedEatsUp(e.target as Scroller | null, el)
+
+/** A touch drag that scrolls the log up (the finger moves down); same nested-scroller rule. */
+export const touchUp = (startY: number, y: number, target: unknown, el: Scroller): boolean =>
+  y - startY > 4 && el.scrollHeight > el.clientHeight && !nestedEatsUp(target as Scroller | null, el)
