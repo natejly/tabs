@@ -47,14 +47,12 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   await composer.fill('first topic: zebras')
   await composer.press('Enter')
   await expect(main.getByText('first topic: zebras', { exact: true })).toBeVisible()
-  await expect(main.locator('[data-testid="fresh-divider"]')).toHaveCount(0)
   await expect(main.locator('.composer textarea').first()).toBeEnabled()
   await expect.poll(async () => (await agentOf(bot.id)).status, { timeout: 20_000 }).toBe('idle')
   await page.getByTestId('chat-identity').first().click() // the pill's menu
   await page.getByRole('menuitem', { name: 'Start fresh' }).click()
-  const divider = main.locator('[data-testid="fresh-divider"]')
-  await expect(divider).toBeVisible()
-  await expect(divider).toContainText('New topic · Solo starts with a clean slate. Earlier messages are hidden; show them any time')
+  await expect(main.getByRole('button', { name: 'Show earlier messages' })).toBeVisible()
+  await expect(main.getByText('starts with a clean slate')).toHaveCount(0)
   await expect(main.getByText('first topic: zebras', { exact: true })).toHaveCount(0) // cleared from the screen, kept behind Show earlier messages
   expect((await agentOf(bot.id)).currentSessionId).toBe((await call('GET', `/api/agents/${bot.id}/threads`)).find((t: any) => t.main).id) // still the one chat
   await shot('divider')

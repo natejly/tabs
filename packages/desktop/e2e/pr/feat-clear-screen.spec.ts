@@ -30,7 +30,7 @@ test('/clear hides earlier messages behind a row; reload hides them again', asyn
   await expect(main.getByTestId('show-earlier')).toHaveCount(0)
 
   await composer.fill('/clear'); await composer.press('Enter')
-  await expect(main.locator('[data-testid="fresh-divider"]')).toContainText('Earlier messages are hidden; show them any time')
+  await expect(main.getByText('starts with a clean slate')).toHaveCount(0)
   await expect(main.getByText('old topic: zebras', { exact: true })).toHaveCount(0)
   const row = main.getByRole('button', { name: 'Show earlier messages' })
   await expect(row).toBeVisible()
