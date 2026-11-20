@@ -9,7 +9,8 @@ import { emit, on } from '../lib/bus'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
-import { clampHalf, clampRatio, cycleLayout, itemOf, shownIds, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
+import { clampHalf, clampRatio, cycleLayout, getLastFull, itemOf, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
+import { loadLayouts, putLayout, sameLayout, saveLayouts, type BotLayout } from '../lib/botLayout'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
@@ -83,7 +84,8 @@ export function ChatStage() {
   const [dragTab, setDragTab] = useState(false) // a tab chip is being dragged: the Stage shows where it would split
   const D = useRef({ strip, drawer, expanded }); D.current = { strip, drawer, expanded }
   const openBy = useRef<OpenBy>('click'); if (!drawer) openBy.current = 'click' // how the chat was opened: a hover-opened one folds when the pointer leaves
-  useEffect(() => { setDrawer(strip && D.current.expanded) }, [strip]) // an expanded chat is open whenever full view is
+  const applied = useRef({ skipStrip: false }) // a Bot's saved layout was just put in place: its own chat state stands
+  useEffect(() => { if (applied.current.skipStrip) { applied.current.skipStrip = false; return } setDrawer(strip && D.current.expanded) }, [strip]) // an expanded chat is open whenever full view is
   // The pill morphs into the chat window and back (FLIP on clip-path: paint only, no layout per frame): the window's clip runs from the pill's box to its own, with a little overshoot opening and none closing; the contents rise 5px after 60ms. The composer takes focus when the morph ends (a dialog up keeps focus where it is). Reduced motion: a plain 100ms fade.
   const wasOpen = useRef(false), morphs = useRef<Animation[]>([])
   useLayoutEffect(() => {
@@ -159,8 +161,23 @@ export function ChatStage() {
   const seenOwner = useRef<string | null>(null) // the owner whose front item `st.current` is: right after a switch it is still the previous Bot's
   useEffect(() => { if (owner && seenOwner.current === owner && st.current && mine(st.current)) rememberActive(owner, st.current) }, [owner, st.current, bots]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (owner && seenOwner.current === owner) rememberSplit(owner, st.split && st.split.every(mine) ? st.split : null) }, [owner, st.split, st.items, bots]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Each Bot (or crew) keeps its own layout (lib/botLayout.ts): saved a moment after a change and when the window goes, put back in one step on a switch and at start.
+  const LV = useRef<BotLayout>(); LV.current = { shown: st.shown, full: st.shown ? st.full : getLastFull(), ratio: st.ratio, half: st.half, drawer: strip && drawer, expanded, side: side.raw }
+  const known = useRef<ReadonlySet<string>>(new Set()); known.current = new Set([...agents.map((a) => a.id), ...crews.crews.map((c) => c.id)])
+  const layoutOwner = useRef<string | null>(null), saveTimer = useRef<ReturnType<typeof setTimeout>>()
+  const writeLayout = useCallback(() => {
+    clearTimeout(saveTimer.current)
+    const o = layoutOwner.current, l = LV.current, m = loadLayouts()
+    if (o && l && !sameLayout(m[o], l)) saveLayouts(putLayout(m, o, l, known.current))
+  }, [])
+  useEffect(() => { clearTimeout(saveTimer.current); saveTimer.current = setTimeout(writeLayout, 250) }, [owner, st.shown, st.full, st.ratio, st.half, strip, drawer, expanded, side.raw, writeLayout])
+  useEffect(() => { window.addEventListener('pagehide', writeLayout); window.addEventListener('beforeunload', writeLayout); return () => { window.removeEventListener('pagehide', writeLayout); window.removeEventListener('beforeunload', writeLayout); writeLayout() } }, [writeLayout])
   useEffect(() => {
     if (!owner) return
+    const first = layoutOwner.current === null
+    if (!first && layoutOwner.current !== owner) writeLayout() // the Bot just left: its layout as it was on screen
+    layoutOwner.current = owner
+    const onPurpose = !first && S.current.shown && !!S.current.current && itemOf(S.current, S.current.current)?.botId === owner // something of this Bot was put in front: it stays on show
     const vis = (id: string) => { const i = itemOf(S.current, id); return !!i && visibleFor(i, bots) }
     // Each Bot has its own tabs, active tab and split: the one on show is the previous Bot's (saved above), so end it before the focus below swaps tabs into it.
     if (S.current.split && !S.current.split.every(vis)) stageDispatch({ t: 'unsplit' })
@@ -170,6 +187,14 @@ export function ChatStage() {
     else if (want) rememberActive(owner, want)
     const sp = splitOf(owner)
     if (sp && !S.current.split && sp.every(vis)) stageDispatch({ t: 'split', id: sp[0], with: sp[1], side: 'left', focus: want ?? sp[0], quiet: true })
+    const l = loadLayouts()[owner]
+    if (!l) return // never saved: the layout on screen stays
+    const now = stageGet(), shown = onPurpose ? true : l.shown && !!want, full = onPurpose ? now.full : l.full
+    const toStrip = shown && full && !N.current
+    applied.current.skipStrip = toStrip !== D.current.strip
+    setLastFull(l.full)
+    stageDispatch({ t: 'layout', shown, full, ratio: l.ratio, half: l.half })
+    setExpanded(l.expanded); setDrawer(toStrip && l.drawer); side.set(l.side)
   }, [owner]) // eslint-disable-line react-hooks/exhaustive-deps
   const stageW = Math.round(Math.min(Math.max(clampRatio(st.ratio) * w, SIDE_MIN), Math.max(SIDE_MIN, w - SIDE_MIN)))
 
