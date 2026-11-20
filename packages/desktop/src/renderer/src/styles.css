@@ -652,8 +652,6 @@ button.sysline:hover { color: var(--text-2); }
 .sysline details[open] > div { margin-top: var(--s-1); text-align: left; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .notice { display: flex; align-items: center; gap: var(--s-3); color: var(--text-3); font-size: var(--fs-1); }
 .notice::before, .notice::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-.fresh-divider { margin: var(--s-4) 0; }
-.fresh-divider span { text-align: center; }
 .old-thread-banner { margin: 52px var(--s-4) 0; position: relative; z-index: 1; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2, var(--bg-2)); color: var(--text-2); font-size: var(--fs-1); text-align: center; }
 .notice-block { color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
 .notice-body { margin-top: var(--s-2); }
