@@ -67,6 +67,13 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const lastTop = useRef(0)
   const touchY = useRef(0)
   useEffect(() => { if (stick.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [rows.length])
+  useEffect(() => { // the running-status row mounting under the transcript shrinks the box without a new row: keep the foot in view
+    const el = box.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   // A plan the session is waiting on is the ask at the foot of the tab, not a row here.
   const all: Row[] = drawable(rows, waitingPlan)
   const shown = all.slice(-limit)

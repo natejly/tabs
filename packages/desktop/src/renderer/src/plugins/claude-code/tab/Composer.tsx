@@ -126,7 +126,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
       try { setGit({ text: await (c.action === 'gitCommit' ? gitCommit(s.id, arg) : gitPr(s.id, arg, s.title)) }); return true } catch (e) { setGit({ text: errText(e), error: true }); return false } finally { setGitBusy(false) }
     }
     if (c.action === 'prompt') return onSend(promptFor(c, arg), false) // /commit, /pr: said to the agent in words
-    if (c.action === 'help') { setText('/'); setCaret(1); requestAnimationFrame(() => area.current?.focus()); return false } // the menu is the list: every command with its line
+    if (c.action === 'help') { setGit({ text: `Commands: ${all.map((x) => `/${x.name}`).join(' ')}. Type / to see what each does.` }); return true } // runs and clears the box; the line above it lists them (typing / opens the menu with each line)
     if (c.action === 'plan') return onSend(planPrompt(arg), false)
     if (c.action === 'review') return onSend(reviewPrompt(arg), false)
     if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return onGoal ? onGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) : false }
