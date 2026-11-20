@@ -53,5 +53,5 @@ export function useSideWidth(body: number) {
     },
     onDoubleClick() { setRaw(null); try { localStorage.removeItem(SIDE_KEY) } catch { /* private mode */ } },
   }
-  return { w, grab }
+  return { w, grab, raw, set: setRaw }
 }
