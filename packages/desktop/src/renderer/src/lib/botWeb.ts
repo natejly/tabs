@@ -11,19 +11,20 @@ export interface BotWebEntry { key: string; agentId: string; url: string; /** A 
 export interface BotWebPage { url: string; title: string; canBack: boolean; canForward: boolean }
 /** The Bot just clicked or typed here: the element's box in page pixels, drawn as a ring for a moment. `n` makes a repeat on the same box a new act. */
 export interface BotWebAct { kind: 'click' | 'type'; /** Generic label from main ("Clicking", "Typing"). */ caption: string; rect: { x: number; y: number; w: number; h: number }; at: number; n: number }
-interface Slice { /** The relay socket is down: no cursor, edge or Driving mark until the next act. */ down: boolean; entries: BotWebEntry[]; held: Record<string, boolean>; pages: Record<string, BotWebPage>; acts: Record<string, BotWebAct> }
-let state: Slice = { down: false, entries: [], held: {}, pages: {}, acts: {} }
+interface Slice { /** The relay socket is down: no cursor, edge or Driving mark until the next act. */ down: boolean; entries: BotWebEntry[]; held: Record<string, boolean>; pages: Record<string, BotWebPage>; acts: Record<string, BotWebAct>; /** "Point at" is on for this page (the pick layer is drawn over it by BotWebHost). */ picking: Record<string, boolean> }
+let state: Slice = { down: false, entries: [], held: {}, pages: {}, acts: {}, picking: {} }
 const subs = new Set<() => void>()
 const set = (s: Slice) => { state = s; subs.forEach((f) => f()) }
 const slots = new Map<string, HTMLElement>()
 
 export const addBotWeb = (e: BotWebEntry): void => { if (!state.entries.some((x) => x.key === e.key)) set({ ...state, entries: [...state.entries, e] }) }
 const without = <T,>(m: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([k]) => k !== key))
-export const removeBotWeb = (key: string): void => { slots.delete(key); claims.delete(key); heldBy.delete(key); ctls.delete(key); set({ ...state, entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key) }) }
+export const removeBotWeb = (key: string): void => { slots.delete(key); claims.delete(key); heldBy.delete(key); ctls.delete(key); set({ ...state, entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key), picking: without(state.picking, key) }) }
 export function setBotWebPage(key: string, p: BotWebPage): void { const o = state.pages[key]; if (!o || o.url !== p.url || o.title !== p.title || o.canBack !== p.canBack || o.canForward !== p.canForward) set({ ...state, pages: { ...state.pages, [key]: p } }) }
 export function setBotWebAct(key: string, a: Pick<BotWebAct, 'kind' | 'caption' | 'rect'>): void { set({ ...state, down: false, acts: { ...state.acts, [key]: { ...a, at: Date.now(), n: (state.acts[key]?.n ?? 0) + 1 } } }) }
 /** The relay closed: drop every act (cursor, ring, caption) and mark presence down. */
 export const clearBotWebPresence = (): void => set({ ...state, down: true, acts: {} })
+export const setBotWebPicking = (key: string, on: boolean): void => { if (!!state.picking[key] !== on) set({ ...state, picking: on ? { ...state.picking, [key]: true } : without(state.picking, key) }) }
 /** The webview's own back, forward and reload, for the owner while holding the page (the address stays read only). */
 export interface BotWebCtl { back(): void; forward(): void; reload(): void; /** A still of the page (data URL), taken from this webview, so always the Bot's own session. Rejects while the webview is not attached. */ capture(): Promise<string> }
 const ctls = new Map<string, BotWebCtl>()
@@ -78,4 +79,4 @@ const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
 export const useBotWeb = (): Slice => useSyncExternalStore(subscribe, () => state)
 /** Test hook. */
 export const botWebSnapshot = (): Slice => state
-export const resetBotWeb = (): void => { slots.clear(); ctls.clear(); set({ down: false, entries: [], held: {}, pages: {}, acts: {} }) }
+export const resetBotWeb = (): void => { slots.clear(); ctls.clear(); set({ down: false, entries: [], held: {}, pages: {}, acts: {}, picking: {} }) }

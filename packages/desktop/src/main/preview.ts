@@ -1,9 +1,9 @@
 import { app, session, type Session } from 'electron'
-import { agentPreviews, armIfAgent, guardAttach, navVerdict, previewEnv, requestCancelled } from './previewGuard'
+import { agentPreviews, armIfAgent, BLINK_SETTINGS, guardAttach, navVerdict, previewEnv, requestCancelled } from './previewGuard'
 import { openExternalSafe } from './window'
 import { agentPartition } from '../shared/previewUrl'
 import { isWebPartition } from './webGuard'
-import { isWebSession } from './web'
+import { agentPreviewSessions, isWebSession } from './web'
 import { isDlSession } from './downloads'
 import { DL_PARTITION } from '../shared/downloads'
 
@@ -14,6 +14,8 @@ import { DL_PARTITION } from '../shared/downloads'
  * A preview a Bot opened lives in its own partition (agentPartition), always strict and on a dead proxy (previewGuard.ts): off-loopback navigation and redirects are CANCELLED (never handed to the
  * default browser), window.open is denied, and every request, including subresources, fetch, XHR and WebSocket, goes only to a host:port the owner approved for the Bot. The owner's Preview partitions are not touched by that.
  */
+/** Before the app is ready (a command-line switch is read when the renderers start): no DNS prefetch hints from any page. See BLINK_SETTINGS. */
+export function disableDnsPrefetch(): void { app.commandLine.appendSwitch('blink-settings', BLINK_SETTINGS) }
 export function installPreviewGuard(appUrls: () => string[]): void {
   previewEnv.packaged = app.isPackaged
   agentPreviews.net = (agentId) => session.fromPartition(agentPartition(agentId)) // its dead proxy (previewGuard.ts)
@@ -23,7 +25,7 @@ export function installPreviewGuard(appUrls: () => string[]): void {
     if (locked.has(ses)) return
     locked.add(ses)
     const bot = armIfAgent(partition) // always strict whoever made the session: dead proxy now, the approved keys join it later
-    if (bot) botOf.set(ses, bot)
+    if (bot) { botOf.set(ses, bot); agentPreviewSessions.add(ses) }
     ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false))
     ses.setPermissionCheckHandler(() => false)
     ses.on('will-download', (e) => e.preventDefault()) // blocked, not routed to a confirm: nothing a dev page serves should land on disk unasked
