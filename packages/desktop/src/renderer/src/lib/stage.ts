@@ -73,6 +73,8 @@ export type StageAction =
   | { t: 'recent' }
   | { t: 'ratio'; ratio: number }
   | { t: 'keep'; keep: (i: StageItem) => boolean }
+  /** Apply a Bot's saved layout in one step (switching Bots). `shown` is the caller's call: a Bot with nothing to show stays hidden. */
+  | { t: 'layout'; shown: boolean; full: boolean; ratio: number; half: number }
 
 export const clampRatio = (r: number): number => Math.min(RATIO_MAX, Math.max(RATIO_MIN, r))
 const touch = (mru: string[], id: string): string[] => [id, ...mru.filter((x) => x !== id)]
@@ -164,6 +166,10 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       return prev ? show(s, prev) : s
     }
     case 'ratio': { const ratio = clampRatio(a.ratio); return ratio === s.ratio ? s : { ...s, ratio } }
+    case 'layout': {
+      const shown = a.shown && !!s.current, full = shown && a.full, ratio = clampRatio(a.ratio), half = clampHalf(a.half)
+      return shown === s.shown && full === s.full && ratio === s.ratio && half === s.half ? s : { ...s, shown, full, ratio, half }
+    }
     case 'keep': {
       const gone = s.items.filter((i) => !a.keep(i)).map((i) => i.id)
       return gone.reduce((acc, id) => stageReducer(acc, { t: 'close', id }), s)
@@ -307,6 +313,8 @@ export type PanelName = (typeof PANEL_NAMES)[number]
 export type Layout = 'split' | 'full' | 'hidden'
 export const layoutOf = (s: StageState): Layout => (!s.shown ? 'hidden' : s.full ? 'full' : 'split')
 let lastFull = false // what ⌘I brings back: the layout the Stage had when it was hidden
+export const getLastFull = (): boolean => lastFull
+export const setLastFull = (v: boolean): void => { lastFull = v }
 const setLayout = (l: Layout): void => {
   if (l === 'hidden') { lastFull = get().full; stageDispatch({ t: 'hide' }); return }
   stageDispatch({ t: 'show' }); stageDispatch({ t: 'full', on: l === 'full' })
