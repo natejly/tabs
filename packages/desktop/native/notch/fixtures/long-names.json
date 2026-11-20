@@ -1,0 +1,48 @@
+{
+  "name": "long-names",
+  "now": 1700000134000,
+  "state": {
+    "v": 2,
+    "op": "state",
+    "voice": {
+      "mode": "off"
+    },
+    "meeting": {
+      "recording": false,
+      "transcribing": false,
+      "startedAt": null
+    },
+    "crew": [
+      {
+        "id": "b1",
+        "name": "Quarterly Financial Reconciliation Assistant Number Seven",
+        "avatar": {
+          "color": "#6fa8dc",
+          "pattern": "stripes"
+        },
+        "state": "running",
+        "phrase": "Comparing every line of the spreadsheet against last year",
+        "startedAt": 1699996409000,
+        "endedAt": null,
+        "workers": 12,
+        "approvalId": null,
+        "approvals": 0
+      },
+      {
+        "id": "b2",
+        "name": "Ada",
+        "avatar": {
+          "color": "#f08a7e",
+          "pattern": "chevron"
+        },
+        "state": "needs",
+        "phrase": "Send a very long email to the whole executive leadership team about the budget",
+        "startedAt": null,
+        "endedAt": null,
+        "workers": 0,
+        "approvalId": "ap_1",
+        "approvals": 14
+      }
+    ]
+  }
+}
