@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { gotoUrl } from '../stage'
+import { windowRect } from '../../src/renderer/src/lib/dockChat'
 
 // Full layout: the chat is a tab on the Stage's right edge (the selected Bot); hover or click opens the real chat as a floating window beside it. Local fixture page and the scripted model only.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/split-headers-pill-outside'
@@ -35,9 +36,11 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
     const stage = (await page.locator('aside.stage').boundingBox())!
     const db = (await page.getByTestId('full-dock').boundingBox())!
     expect(Math.abs(db.x + db.width - (stage.x + stage.width))).toBeLessThan(2) // flush with the right edge
+    { const w = windowRect(stage.height), p = (await pill.boundingBox())! // the tab is centred on where the window opens
+      expect(Math.abs(p.y + p.height / 2 - (stage.y + w.top + w.height / 2))).toBeLessThan(3) }
     await shot('pill-idle')
 
-    // a working run: avatar and the shimmering status line in the tab
+    // a working run: avatar and a status dot in the tab, no text line
     const webview = page.locator('webview:visible').first()
     const wv0 = await webview.boundingBox()
     await page.evaluate(() => { (window as unknown as { __q: number }).__q = 1 })
@@ -46,7 +49,8 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
     await call('/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'fp hold please' })
     await expect(pill.locator('.crewmate')).toBeVisible()
     await expect(pill).toHaveAttribute('aria-label', /Thinking|Working|./, { timeout: 20_000 })
-    await expect(pill.locator('.fd-line')).toBeVisible()
+    await expect(pill.locator('.fd-line')).toHaveCount(0)
+    await expect(pill.locator('.fd-dot')).toBeVisible()
     await shot('pill-working')
 
     // hover: the real chat opens after a short rest on the tab, and folds again a moment after the pointer leaves
@@ -55,6 +59,10 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
     { const b = (await pill.boundingBox())!, cx = b.x + b.width / 2, cy = b.y + b.height / 2
       await page.mouse.move(cx - 200, cy, { steps: 8 }); await page.mouse.move(cx, cy, { steps: 8 }) } // a real approach and rest, not element.hover()
     await expect(win).toBeVisible()
+    // hover highlights the whole tab: the concave joins take the tile's hover colour too
+    { const bg = (e: string) => pill.evaluate((n, pe) => getComputedStyle(n.parentElement!, pe).backgroundColor, e)
+      const tile = await pill.evaluate((n) => getComputedStyle(n).backgroundColor)
+      expect(await bg('::before')).toBe(tile); expect(await bg('::after')).toBe(tile) }
     await expect.poll(async () => (await win.boundingBox())?.width ?? 0).toBeGreaterThan(300) // the window has its real size (it was 2px wide once)
     await expect.poll(() => win.evaluate((e) => getComputedStyle(e).clipPath)).toBe('none') // and the open morph has ended unclipped
     { const t = (await page.locator('.top-rail').boundingBox())!; await page.mouse.move(t.x + 200, t.y + t.height / 2, { steps: 6 }) } // off the tab onto the host chrome (a page, being another process, sends the host no pointer events at all, so it cannot be the target of this check)
@@ -71,9 +79,9 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
     expect(await webview.boundingBox()).toEqual(wv0) // the page is not resized by the window
     await shot('expanded')
 
-    // the window grows from the tab's top-right corner down and left; Expand makes it a docked full-height sidebar (the Stage shrinks), and it survives Esc and outside presses until collapsed
+    // the window grows from the tab outward (up, down, left); Expand makes it a docked full-height sidebar (the Stage shrinks), and it survives Esc and outside presses until collapsed
     { const w = (await win.boundingBox())!, st = (await page.locator('aside.stage').boundingBox())!, p = (await pill.boundingBox())!
-      expect(Math.abs(w.x + w.width - (st.x + st.width))).toBeLessThan(2); expect(Math.abs(w.y - p.y)).toBeLessThan(3); expect(st.y + st.height - (w.y + w.height)).toBeLessThan(40); expect(w.height).toBeLessThan(st.height - 100) // grown from the tab: flush right, top at the tab's top, down to the bottom
+      expect(Math.abs(w.x + w.width - (st.x + st.width))).toBeLessThan(2); expect(Math.abs(w.y + w.height / 2 - (p.y + p.height / 2))).toBeLessThan(3); expect(st.y + st.height - (w.y + w.height)).toBeLessThan(40); expect(w.height).toBeLessThan(st.height - 100) // grown from the tab: flush right, centred on the tab, bottom at the Stage's bottom
       await win.getByTestId('chat-expand').click()
       await expect(page.locator('.cs-chat.strip.expanded')).toBeVisible()
       await expect(pill).toHaveCount(0)
