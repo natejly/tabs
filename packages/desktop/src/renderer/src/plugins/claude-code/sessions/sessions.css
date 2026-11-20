@@ -33,12 +33,18 @@
 .stage-panel .ss-tile .ss-acts .ui-btn.icon { position: static; opacity: 1; background: none; } /* beats .pane-tile .ui-btn.icon, which floats a lone button top-right */
 .stage-panel .ss-tile:hover .pane-row .hint, .stage-panel .ss-tile:focus-within .pane-row .hint { visibility: visible; }
 .ss-tile:hover .ss-main, .ss-tile:focus-within .ss-main { padding-right: 60px; } /* the hover buttons sit over the row's right edge */
-/* The start page: the composer centred, a little below the middle while there is nothing to list; the session list sits under it as a quiet "Recent". */
-.ss { flex: 1; }
-.ss-hero { width: 100%; max-width: 640px; margin: 0 auto; }
-.ss[data-empty] { justify-content: center; align-items: center; }
-.ss[data-empty] .ss-hero { padding-top: 12vh; }
-.ss-recent { margin: var(--s-4) auto 0; width: 100%; max-width: 640px; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
-.ss > :not(.ss-hero):not([data-empty]) { width: 100%; max-width: 640px; margin-inline: auto; }
-.ss-import-quiet { align-self: center; color: var(--text-3); margin-top: var(--s-2); }
+/* The start page: the composer sits in a hero that fills the panel and centres it (a little above the middle); "Recent" starts under that, so it never pushes the composer up. */
+.ss { flex: 1 0 auto; gap: var(--s-4); }
+.ss-hero { width: 100%; max-width: 640px; margin: 0 auto; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; min-height: max(280px, calc(100vh - 230px)); padding-bottom: var(--s-8); box-sizing: border-box; }
+.ss > :not(.ss-hero) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
+.ss[data-empty] .ss-hero { min-height: max(280px, calc(100vh - 200px)); }
+.ss-recent { display: flex; align-items: center; gap: var(--s-2); }
+.ss-recent-h { margin: 0; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
+.ss-search:not(#x) { margin-left: auto; width: 140px; flex: none; height: 28px; box-sizing: border-box; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm, 6px); background: transparent; box-shadow: none; color: var(--text); font: inherit; font-size: var(--fs-1); }
+.ss-search::placeholder { color: var(--text-3); }
+.ss-search:hover:not(:focus):not(#x), .ss-search:focus:not(#x) { background: var(--surface); }
+.ss-search:focus-visible:not(#x) { outline: none; box-shadow: inset 0 0 0 1px var(--control-border); }
+.ss-import, .ss-import-quiet { color: var(--text-3); }
+.ss-import-quiet { align-self: center; margin-top: calc(-1 * var(--s-6)); }
+.ss .ss-title { font-size: var(--fs-1); font-weight: 500; }
 .ss:not([data-empty]) .ss-group, .ss:not([data-empty]) .ss-top { color: var(--text-2); }

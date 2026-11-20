@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { multitaskPrompt, codeCommands, defaultCodeMode, filterCommands, modeNeedsConfirm, planPrompt, resolveCommand, reviewPrompt, slashQuery, startModeFor, stepOfMode, type EngineCommand } from './index.js'
+import { COMMIT_PROMPT, PR_PROMPT, promptFor, codeCommands, defaultCodeMode, filterCommands, modeNeedsConfirm, planPrompt, resolveCommand, reviewPrompt, slashQuery, startModeFor, stepOfMode, type EngineCommand } from './index.js'
 
 test('Skip runs at the Act level; the three steps map to themselves', () => {
   assert.deepEqual((['ask', 'review', 'act', 'skip'] as const).map(stepOfMode), ['ask', 'review', 'act', 'act'])
@@ -37,14 +37,14 @@ const found: EngineCommand[] = [
 ]
 test('command list: built-ins by place, engine skills only for Claude Code, a taken name is not listed twice', () => {
   const sess = codeCommands('claude-code', 'session', found).map((c) => c.name)
-  assert.deepEqual(sess, ['goal', 'compact', 'clear', 'model', 'mode', 'plan', 'review', 'ship-it', 'deploy'])
-  assert.deepEqual(codeCommands('claude-code', 'start', found).map((c) => c.name), ['model', 'mode', 'plan', 'review', 'ship-it', 'deploy'])
-  assert.deepEqual(codeCommands('codex', 'session', found).map((c) => c.name), ['goal', 'clear', 'model', 'mode', 'plan', 'review']) // no /compact, no Claude skills
+  assert.deepEqual(sess, ['goal', 'compact', 'clear', 'stop', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help', 'ship-it', 'deploy'])
+  assert.deepEqual(codeCommands('claude-code', 'start', found).map((c) => c.name), ['model', 'mode', 'plan', 'review', 'help', 'ship-it', 'deploy'])
+  assert.deepEqual(codeCommands('codex', 'session', found).map((c) => c.name), ['goal', 'clear', 'stop', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help']) // no /compact, no Claude skills
 })
 
 test('filter: prefix first, then contains; /permissions finds mode', () => {
   const l = codeCommands('claude-code', 'session', found)
-  assert.deepEqual(filterCommands(l, 'm').map((c) => c.name), ['model', 'mode', 'compact'])
+  assert.deepEqual(filterCommands(l, 'm').map((c) => c.name), ['model', 'mode', 'compact', 'commit'])
   assert.deepEqual(filterCommands(l, '').length, l.length)
   assert.deepEqual(filterCommands(l, 'permissions').map((c) => c.name), ['mode'])
   assert.deepEqual(filterCommands(l, 'zzz'), [])
@@ -66,9 +66,15 @@ test('plan and review prompts carry the focus', () => {
   assert.match(reviewPrompt('auth'), /focusing on: auth/)
 })
 
-test('multitask prompt names the cap, the project and the task', () => {
-  const p = multitaskPrompt({ task: ' fix auth and add docs ', repo: 'api', engine: 'Claude Code', model: 'Opus' })
-  assert.match(p, /at most 4 at once/); assert.match(p, /Project: api\./); assert.match(p, /Use Claude Code Opus\./); assert.ok(p.endsWith('\n\nfix auth and add docs'))
-  assert.match(multitaskPrompt({ task: 'x', scratch: true }), /scratch folder/)
-  assert.doesNotMatch(multitaskPrompt({ task: 'x' }), /Project:|Use /)
+test('the buttons are gone, so every one is a command: /stop /diff /files act, /commit and /pr expand to a request, /help lists', () => {
+  const l = codeCommands('claude-code', 'session', found)
+  const act = (n: string) => resolveCommand(`/${n}`, l)?.cmd.action
+  assert.deepEqual(['stop', 'diff', 'files', 'help', 'clear', 'model', 'mode', 'plan', 'review', 'goal', 'compact'].map(act), ['stop', 'diff', 'files', 'help', 'clear', 'model', 'mode', 'plan', 'review', 'goal', 'send'])
+  const commit = resolveCommand('/commit only the parser', l)!
+  assert.equal(commit.cmd.action, 'prompt'); assert.equal(promptFor(commit.cmd, commit.arg), `${COMMIT_PROMPT}\n\nonly the parser`)
+  assert.equal(promptFor(resolveCommand('/pr', l)!.cmd), PR_PROMPT); assert.match(PR_PROMPT, /pull request/)
+  assert.ok(l.every((c) => c.desc.trim()), 'one-line description each')
+  const start = codeCommands('claude-code', 'start', found).map((c) => c.name)
+  for (const n of ['stop', 'diff', 'files', 'commit', 'pr']) assert.ok(!start.includes(n), `/${n} needs a session`)
+  assert.ok(start.includes('help') && start.includes('plan'))
 })

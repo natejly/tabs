@@ -6,8 +6,8 @@ export interface EngineCommand { name: string; desc: string; source: 'skill' | '
 export interface CodeCommandsRes { commands: EngineCommand[] }
 
 /** What choosing a command does. `send` hands `/<name> args` to the engine as the message, as typed. */
-export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send'
-export interface CodeCommand { name: string; desc: string; arg?: string; action: CommandAction; kind: 'boathouse' | 'engine' | 'skill' | 'command' }
+export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'diff' | 'files' | 'prompt' | 'help'
+export interface CodeCommand { name: string; desc: string; arg?: string; action: CommandAction; /** For `prompt`: the natural-language instruction sent to the agent. */ prompt?: string; kind: 'boathouse' | 'engine' | 'skill' | 'command' }
 /** Where the box is: the start page (no session yet) or a running session's tab. */
 export type CommandWhere = 'start' | 'session'
 
@@ -16,8 +16,12 @@ const ALIASES: Record<string, string> = { permissions: 'mode', permission: 'mode
 
 export const REVIEW_PROMPT = 'Review the current changes (the uncommitted diff, and this branch against its base). List bugs, risky changes and missing tests, most serious first, with file and line. Do not edit anything.'
 export const PLAN_PROMPT = 'Plan first: write a short plan and wait for my approval before you change anything.'
+export const COMMIT_PROMPT = 'Commit the changes made in this session with a clear commit message. Stage only the files that belong to this work. Do not push.'
+export const PR_PROMPT = 'Push this branch and open a pull request into its base branch with a clear title and description. Tell me the link when it is open.'
 const withArg = (base: string, arg: string): string => (arg.trim() ? `${base}\n\n${arg.trim()}` : base)
 export const reviewPrompt = (arg = ''): string => withArg(REVIEW_PROMPT.replace(/\.$/, '') + (arg.trim() ? `, focusing on: ${arg.trim()}.` : '.'), '')
+/** `/commit` and `/pr`: the instruction, plus anything the owner added after the command. */
+export const promptFor = (c: CodeCommand, arg = ''): string => withArg(c.prompt ?? '', arg)
 export const planPrompt = (arg = ''): string => withArg(PLAN_PROMPT, arg)
 
 /** The "/" menu: Boathouse's own commands that mean something here, then the engine's native ones, then its skills and command files (a name already taken above is not listed twice). */
@@ -26,13 +30,21 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
   const own: CodeCommand[] = []
   if (where === 'session') {
     for (const c of slashFor(id)) own.push({ ...c, action: c.name === 'goal' ? 'goal' : 'send', kind: c.name === 'goal' ? 'boathouse' : 'engine' })
-    own.push({ name: 'clear', desc: 'Start a fresh session with the same repo, engine, model and mode', action: 'clear', kind: 'boathouse' })
+    own.push(
+      { name: 'clear', desc: 'Start a fresh session with the same repo, engine, model and mode', action: 'clear', kind: 'boathouse' },
+      { name: 'stop', desc: 'Stop the current turn', action: 'stop', kind: 'boathouse' },
+      { name: 'diff', desc: 'Open the changes', action: 'diff', kind: 'boathouse' },
+      { name: 'files', desc: 'Open the files', action: 'files', kind: 'boathouse' },
+      { name: 'commit', desc: 'Ask the agent to commit its changes', action: 'prompt', prompt: COMMIT_PROMPT, kind: 'boathouse' },
+      { name: 'pr', desc: 'Ask the agent to push and open a pull request', action: 'prompt', prompt: PR_PROMPT, kind: 'boathouse' },
+    )
   }
   own.push(
     { name: 'model', desc: where === 'start' ? 'Choose the engine and model' : 'Continue on another engine or model', action: 'model', kind: 'boathouse' },
     { name: 'mode', desc: 'Change the permission mode', action: 'mode', kind: 'boathouse' },
     { name: 'plan', arg: '[what to plan]', desc: where === 'start' ? 'Plan first: turn plan mode on or off' : 'Ask for a plan before any change', action: 'plan', kind: 'boathouse' },
     { name: 'review', arg: '[focus]', desc: where === 'start' ? 'Start a session that reviews the current changes' : 'Review the current changes', action: 'review', kind: 'boathouse' },
+    { name: 'help', desc: 'List every command', action: 'help', kind: 'boathouse' },
   )
   const taken = new Set(own.map((c) => c.name))
   const rest: CodeCommand[] = []
@@ -63,12 +75,3 @@ export function resolveCommand(text: string, list: readonly CodeCommand[]): { cm
 
 /** True when the engine takes `/compact` (so the menu and the parser agree). */
 export const hasCompact = (engine: CodeEngineId | undefined): boolean => CODE_ENGINE_ATTACH[engine ?? 'claude-code'].compact
-
-/** Multitask: the owner's words for a Bot that should split one task into parallel coding sessions (the Bot's own `code` tool starts them; the parallel cap is the sessions limit, 4 by default). */
-export const MULTITASK_PARALLEL = 4
-export function multitaskPrompt(o: { task: string; repo?: string; scratch?: boolean; engine?: string; model?: string }): string {
-  const where = o.scratch ? 'Use a scratch folder (no project).' : o.repo ? `Project: ${o.repo}.` : ''
-  const who = [o.engine, o.model].filter(Boolean).join(' ')
-  const head = [`Split this into independent parts and run them as parallel coding sessions (at most ${MULTITASK_PARALLEL} at once, each in its own worktree) with your code tool. Tell me when each one needs me or finishes.`, where, who ? `Use ${who}.` : ''].filter(Boolean).join('\n')
-  return `${head}\n\n${o.task.trim()}`
-}
