@@ -284,9 +284,13 @@ export function saveState(s: StageState, st: Store = localStorage): void {
 let state: StageState | undefined
 const subs = new Set<() => void>()
 const get = (): StageState => (state ??= typeof localStorage === 'undefined' ? stageInit : loadState())
+/** Counts opens and focuses that put something in front on purpose (never a layout restore or a quiet focus): a Stage that mounts after one (Library -> chat) must not undo it with a saved layout. */
+let fronts = 0
+export const frontCount = (): number => fronts
 export function stageDispatch(a: StageAction): void {
-  const next = stageReducer(get(), a)
+  const prev = get(), next = stageReducer(prev, a)
   if (next === state) return
+  if (next.shown && (a.t === 'open' || a.t === 'focus' || a.t === 'show' || a.t === 'step' || a.t === 'recent' || (a.t === 'split' && !a.quiet)) && !(a.t === 'focus' && a.quiet)) fronts++
   state = next
   saveState(next)
   subs.forEach((f) => f())

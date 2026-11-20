@@ -1,6 +1,3 @@
-import { writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 import { openViewerMenu, viewerMenu } from '../viewerMenu'
@@ -17,9 +14,10 @@ const buttons = async (loc: import('@playwright/test').Locator) => (await loc.ge
 
 test('md fullscreen: view switch, live preview edit, file menu export, no Source button', async ({ page, env }) => {
   const call = api(env)
-  // data: images are stripped by the url transform, so the sized image is a real file next to the page (as in friction-2026-11-05-m5)
-  writeFileSync(join(dirname(fileURLToPath(page.url())), 'qa-size.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64'))
-  await call('POST', '/api/files', { agentId: await bot01(call), name: 'q.md', text: '# Title\n\nhello <b>raw</b> <script>window.__x=1</script>\n\n![a|120](qa-size.png)\n' })
+  // data: images are stripped by the url transform, so the sized image is a real file in the Bot's files (as in friction-2026-11-05-m5)
+  const botId = await bot01(call)
+  { const fd = new FormData(); fd.set('agentId', botId); fd.set('file', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), 'qa-size.png'); await fetch(env.url + '/api/files/upload', { method: 'POST', headers: { authorization: `Bearer ${env.token}` }, body: fd }) } // a document's relative image resolves in the Bot's files
+  await call('POST', '/api/files', { agentId: botId, name: 'q.md', text: '# Title\n\nhello <b>raw</b> <script>window.__x=1</script>\n\n![a|120](qa-size.png)\n' })
   const full = await openFull(page, 'q.md')
   const mdButtons = await buttons(full)
   for (const b of ['Live preview', 'Side by side', 'History', 'Source', 'View source']) expect(mdButtons).not.toContain(b) // View | Edit is a segmented toggle (radios), the rest is in the Share menu

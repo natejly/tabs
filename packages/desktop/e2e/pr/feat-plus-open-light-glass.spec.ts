@@ -56,10 +56,9 @@ test('+ is icon-only with a name, opens a new tab; light frame and rail are tran
     const cs = getComputedStyle(document.querySelector('.app')!)
     return { tint: parseFloat(cs.getPropertyValue('--frame-tint')), rail: getComputedStyle(document.querySelector('.top-rail')!).backgroundColor }
   })
-  const alpha = Number(/\/\s*([\d.]+)\)/.exec(t.rail)?.[1] ?? 1)
+  const alpha = t.rail === 'rgba(0, 0, 0, 0)' || t.rail === 'transparent' ? 0 : Number(/\/\s*([\d.]+)\)/.exec(t.rail)?.[1] ?? 1)
   console.log(`${theme}: --frame-tint ${t.tint}% top-rail bg ${t.rail}`)
   expect(t.tint).toBeLessThanOrEqual(65) // dark is 65; light was 78
   expect(t.tint).toBeGreaterThanOrEqual(52) // the contrast floor in styles.css
-  if (theme === 'light') expect(alpha).toBeLessThan(0.7)
-  else expect(alpha).toBeLessThan(0.95)
+  expect(alpha, 'the rail itself is clear: it sits on the translucent frame (#1115)').toBe(0)
 })

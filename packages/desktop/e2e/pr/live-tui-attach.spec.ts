@@ -35,7 +35,7 @@ async function stub(page: import('@playwright/test').Page, agentId: string, sess
   const card = page.locator('.wg').filter({ hasText: 'tui' })
   await card.locator('.cc-more > summary').click()
   await card.getByRole('button', { name: 'Log', exact: true }).click()
-  await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
+  await page.getByTestId('code-session').locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the Terminal button is gone (#1132): the Dev mode key opens it
 }
 
 const sessionOf = async (env: { url: string; token: string; throwaway: string }) =>

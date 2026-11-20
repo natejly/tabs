@@ -9,7 +9,7 @@ import { emit, on } from '../lib/bus'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
-import { clampHalf, clampRatio, cycleLayout, getLastFull, itemOf, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
+import { clampHalf, clampRatio, cycleLayout, frontCount, getLastFull, itemOf, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { loadLayouts, putLayout, sameLayout, saveLayouts, type BotLayout } from '../lib/botLayout'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
@@ -184,7 +184,7 @@ export function ChatStage() {
     const first = layoutOwner.current === null
     if (!first && layoutOwner.current !== owner) writeLayout() // the Bot just left: its layout as it was on screen
     layoutOwner.current = owner
-    const onPurpose = !first && S.current.shown && !!S.current.current && itemOf(S.current, S.current.current)?.botId === owner // something of this Bot was put in front: it stays on show
+    const onPurpose = (!first || frontCount() > 0) && S.current.shown && !!S.current.current && itemOf(S.current, S.current.current)?.botId === owner // something of this Bot was put in front: it stays on show
     const vis = (id: string) => { const i = itemOf(S.current, id); return !!i && visibleFor(i, bots) }
     // Each Bot has its own tabs, active tab and split: the one on show is the previous Bot's (saved above), so end it before the focus below swaps tabs into it.
     if (S.current.split && !S.current.split.every(vis)) stageDispatch({ t: 'unsplit' })

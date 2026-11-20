@@ -38,7 +38,7 @@ test('code tab: a hung pty socket falls back to polling once per page, and closi
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await page.locator('.wg').filter({ hasText: 'refactor' }).getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.getByTestId('code-session')).toBeVisible()
-  await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
+  await page.getByTestId('code-session').locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the Terminal button is gone (#1132): the Dev mode key opens it
   const tab = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')
   await expect(tab.getByTestId('code-term-view')).toBeVisible()
   await expect.poll(() => tab.locator('.xterm-rows').innerText(), { timeout: 20_000 }).toContain('UNIQUE-MARKER') // after the 5 s socket timeout
