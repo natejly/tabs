@@ -159,9 +159,6 @@ export function planTextFor(events: CodeEvent[], toolUseId: string | undefined):
 /** The plan the session waits on (a Claude ExitPlanMode ask): its approval id, so an answer names the ask it saw. */
 export const planAskId = (s: Pick<CodeSession, 'waiting'>): string | undefined => (s.waiting?.kind === 'approval' && s.waiting.toolName === 'ExitPlanMode' ? s.waiting.approvalId : undefined)
 
-/** Edited files of a run, deduped, in first-edit order. */
-export const editedFiles = (rows: Row[]): string[] => [...new Set(rows.flatMap((r) => (r.kind === 'tool' && r.file ? [r.file] : [])))]
-
 /** Queue count after new events: one queued message is consumed per finished turn; nothing stays queued once the run is not live. */
 export const queueAfter = (queued: number, ev: { turnsEnded: number; live: boolean }): number => (ev.live ? Math.max(0, queued - ev.turnsEnded) : 0)
 

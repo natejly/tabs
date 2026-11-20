@@ -14,10 +14,10 @@ test('every tab key is a chord with Shift or Alt on top of Mod (or a bare slash 
   assert.equal(codeKey(k({ ...m, shiftKey: true, key: 'D', code: 'KeyD' }), true), 'diff')
   assert.equal(codeKey(k({ ...m, shiftKey: true, key: 'J', code: 'KeyJ' }), true), 'terminal')
   assert.equal(codeKey(k({ ...m, shiftKey: true, key: 'O', code: 'KeyO' }), true), 'files')
-  assert.equal(codeKey(k({ ...m, shiftKey: true, key: 'H', code: 'KeyH' }), true), 'tools')
+  assert.equal(codeKey(k({ ...m, shiftKey: true, key: 'H', code: 'KeyH' }), true), null, 'the tool-call toggle is gone')
   assert.equal(codeKey(k({ ...m, altKey: true, key: 'ArrowRight', code: 'ArrowRight' }), true), 'next')
   assert.equal(codeKey(k({ ...m, altKey: true, key: 'ArrowLeft', code: 'ArrowLeft' }), true), 'prev')
-  assert.equal(codeKey(k({ ...m, key: '/', code: 'Slash' }), true), 'help')
+  assert.equal(codeKey(k({ ...m, key: '/', code: 'Slash' }), true), null, 'the shortcuts sheet is gone: /help lists commands')
   assert.equal(codeKey(k({ key: '/', code: 'Slash' }), true), 'composer')
   // ⌘↵ is not a tab key: approving is the focused card's own handler
   assert.equal(codeKey(k({ ...m, key: 'Enter', code: 'Enter' }), true), null)

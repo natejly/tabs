@@ -17,7 +17,7 @@ export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, be
 
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' ? 'ready' : 'ended' }
 
-/** The Stage's Sessions list (the thread list): the coding composer on top (a start opens that session's tab), then every coding session grouped by project, state, branch and engine, pin and settle on each row, a search box, and the import entry. */
+/** The Stage's Sessions list (the thread list): the coding composer on top (a start opens that session's tab), then every coding session grouped by project, state, branch and engine, pin and settle on each row, a quiet search box, and a small Import link. */
 export function SessionsPanel({ agent }: { agent: Agent }) {
   const { toast } = useApp()
   const now = useNow(30_000)
@@ -72,11 +72,13 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       <div className="ss-hero">
         <CodingComposer agent={agent} onStarted={(item) => { openItem(itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} />
       </div>
-      {!quiet && <h3 className="ss-recent">Recent</h3>}
-      <div className="ss-top" hidden={quiet}>
-        <input className="input" type="search" placeholder="Search sessions" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
-        <Button variant="secondary" size="sm" icon="arrowIn" data-testid="sessions-import" onClick={() => setImporting(true)}>Import from Claude Code / Codex</Button>
-      </div>
+      {!quiet && (
+        <div className="ss-recent">
+          <h3 className="ss-recent-h">Recent</h3>
+          <input className="ss-search" type="search" placeholder="Search" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
+          <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-import" tip="Import sessions from Claude Code or Codex" onClick={() => setImporting(true)}>Import</Button>
+        </div>
+      )}
       {list === null && <Skeleton lines={4} />}
       {hits && (
         <section className="pane-section" aria-label="Search results" data-testid="sessions-hits">
@@ -98,7 +100,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         </section>
       )}
       {!hits && list !== null && !g.groups.length && !g.settled.length && q.trim() && <EmptyState title="No sessions match" />}
-      {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import-quiet" onClick={() => setImporting(true)}>Import from Claude Code / Codex</Button>}
+      {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>Import sessions</Button>}
       {!hits && g.groups.map((x) => (
         <section key={x.repoId} className="pane-section ss-group" aria-label={x.label} data-testid="sessions-group">
           <h3 className="pane-title ss-title"><Icon name="folder" size={13} /><span className="truncate">{x.label}</span><span className="hint">{x.rows.length}</span></h3>

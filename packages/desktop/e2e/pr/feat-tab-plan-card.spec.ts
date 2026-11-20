@@ -240,7 +240,7 @@ test('transcript: a plan nobody waits on stays, marked not answered', async ({ p
 })
 
 // feat/code-notify-keys: ⌘⇧A focuses the card itself, never a button inside it, so a bare Enter or Space answers nothing.
-const focusAsk = async (page: any, tab: any) => { await tab.getByRole('button', { name: 'Keyboard shortcuts' }).focus(); await page.keyboard.press('ControlOrMeta+Shift+KeyA') }
+const focusAsk = async (page: any, tab: any) => { await tab.getByLabel('Message to the session').focus(); await page.keyboard.press('ControlOrMeta+Shift+KeyA') }
 test('keys: ⌘⇧A on a plan focuses the card; Enter and Space leave it pending; ⌘↵ on the card accepts', async ({ page, env }, info) => {
   test.setTimeout(90_000); info.annotations.push(NOISE)
   const { tab } = await boot(page, env, { ask: 'shortplan', holder: 'bot' })
