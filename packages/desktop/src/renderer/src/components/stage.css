@@ -162,20 +162,20 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 /* A page's icon dragged over a Bot in the rail. */
 .rail [data-hand-over] { outline: 2px solid var(--text-2); outline-offset: 2px; }
 
-/* Full view: the Stage fills the window. The chat is a dock of Bots on the Stage's right edge (FullDock) that opens the real chat as a floating window beside it, resizable (ChatResize). cs-chat is static so the window positions against .cs-body (the Stage's width). */
+/* Full view: the Stage fills the window. The chat is a dock of Bots on the Stage's right edge (FullDock) that opens the real chat as a window that grows from the dock tile (top-right of the tile down to the Stage's bottom, left to its width), resizable from its left edge (ChatResize). cs-chat is static so the window positions against .cs-body (the Stage's width). */
 .cs-chat.strip { --fd-w: 56px; --fd-offset: 68px; flex: none; width: 0; overflow: visible; position: static; }
-.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; right: var(--fd-offset); bottom: var(--s-4); width: 420px; height: min(560px, calc(100% - 2 * var(--s-4))); max-width: calc(100% - var(--fd-offset) - var(--s-3)); overflow: hidden; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 100% 50%; visibility: hidden; transition: visibility 0s linear 160ms; } /* it stays up while the close morph runs (Stage.tsx morph()), then hides */
+.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; right: 0; top: var(--fd-top, 50%); bottom: var(--s-4); width: 380px; max-width: calc(100% - var(--s-3)); overflow: hidden; background: var(--bg); border: 1px solid var(--border-strong); border-right: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 100% 0; visibility: hidden; transition: visibility 0s linear 160ms; } /* it stays up while the close morph runs (Stage.tsx morph()), then hides */
 .cs-chat.strip.drawer .cs-chat-in { visibility: visible; transition: none; }
 .cs-chat-in { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .fp-pin { position: absolute; z-index: 7; top: var(--s-2); right: var(--s-2); width: 28px; height: 28px; transform: none; }
-.fp-pin[aria-pressed="true"] { color: var(--accent); background: var(--surface-hover); }
 .cr-h { position: absolute; z-index: 8; touch-action: none; }
 .cr-l { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
-.cr-t { top: 0; left: 12px; right: 44px; height: 6px; cursor: ns-resize; }
-.cr-b { bottom: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
-.cr-tl { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
-.cr-bl { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
 .chat-stage[data-full] .stage { flex: 1; border-left: 0; }
+/* Expanded: the chat is a full-height sidebar docked on the Stage's right (the Stage shrinks), not a window; width set inline, resized from its left edge. */
+.cs-chat.strip.expanded { flex: none; width: auto; order: 1; position: relative; border-left: 1px solid var(--border); }
+.chat-stage[data-side='left'] .cs-chat.strip.expanded { order: -1; border-left: 0; border-right: 1px solid var(--border); }
+.cs-chat.strip.expanded .cs-chat-in { position: static; flex: 1; width: auto; max-width: none; border: 0; border-radius: 0; box-shadow: none; }
+.cs-chat.strip.expanded .cr-l { top: 0; bottom: 0; left: -3px; }
 
 /* The dock: a solid tab flush with the Stage's right edge, vertically centred, rounded on its inner side with concave joins to the edge (masked squares above and below). Surface colour, no glow. */
 .fd { position: absolute; z-index: 16; right: 0; top: 50%; translate: 0 -50%; width: var(--fd-w, 56px); max-height: calc(100% - 96px); display: flex; -webkit-app-region: no-drag; }

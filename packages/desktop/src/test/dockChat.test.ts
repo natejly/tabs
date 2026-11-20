@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clampBox, defaultBox, foldsOnLeave, parseBox, parsePinned, resizeBox, MIN_BOX } from '../renderer/src/lib/dockChat'
+import { clampBox, defaultBox, foldsOnLeave, parseBox, parseExpanded, clampSide, parseSide, resizeBox, MIN_BOX, SIDE } from '../renderer/src/lib/dockChat'
 
 const B = { w: 1000, h: 700 }
 const start = { w: 420, h: 500, b: 50 }
@@ -12,10 +12,19 @@ test('parseBox rejects junk, accepts a stored box', () => {
   assert.equal(parseBox('{"w":-1,"h":400,"b":1}'), null)
   assert.deepEqual(parseBox('{"w":400,"h":500,"b":20}'), { w: 400, h: 500, b: 20 })
 })
-test('pinned parses only "1"', () => {
-  assert.equal(parsePinned('1'), true)
-  assert.equal(parsePinned(null), false)
-  assert.equal(parsePinned('true'), false)
+test('expanded parses only "1"', () => {
+  assert.equal(parseExpanded('1'), true)
+  assert.equal(parseExpanded(null), false)
+  assert.equal(parseExpanded('true'), false)
+})
+test('sidebar width: default, min, 60% max, junk', () => {
+  assert.equal(clampSide(null, 1500), SIDE.def)
+  assert.equal(clampSide(100, 1500), SIDE.min)
+  assert.equal(clampSide(5000, 1500), 900)
+  assert.equal(clampSide(5000, 400), SIDE.min)
+  assert.equal(parseSide('500'), 500)
+  assert.equal(parseSide('x'), null)
+  assert.equal(parseSide(null), null)
 })
 test('clampBox enforces min, max and the bottom gap', () => {
   assert.deepEqual(clampBox({ w: 10, h: 10, b: -5 }, B), { w: MIN_BOX.w, h: MIN_BOX.h, b: 0 })
