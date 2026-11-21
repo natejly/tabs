@@ -15,7 +15,7 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
   'core.choice', 'core.confirm', 'core.plan', 'core.questions', 'core.notice',
-  'computer.newfiles', 'computer.handoff', 'claude-code.allow_repo', 'claude-code.questions', 'claude-code.session', 'meetings.card',
+  'computer.newfiles', 'computer.handoff', 'claude-code.allow_repo', 'claude-code.questions', 'meetings.card',
 ])
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || pluginDecisionWidgets.has(type) || /purchase|checkout/i.test(type)
 
@@ -29,7 +29,7 @@ export function visibleEntry(e: Entry, dev: boolean): boolean {
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration
   if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
-  if (!dev && b.kind === 'approval' && b.folded) return false // the session card carries Approve and Deny
+  if (b.kind === 'widget' && b.type === 'claude-code.session') return false // a delegated session lives in the rail, side panel and Sessions list, not as a chat card
   if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
