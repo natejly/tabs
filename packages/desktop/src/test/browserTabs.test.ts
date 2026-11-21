@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isHeldTab, groupTabs, activeOf, foldSteps, lit, moveTab, pickActive, presentTense, wantsFromStep, rememberActive, rememberSplit, splitOf, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
+import { isHeldTab, groupTabs, activeOf, foldSteps, lit, moveTab, nudgeTab, planTabDrop, pickActive, presentTense, wantsFromStep, rememberActive, rememberSplit, splitOf, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
 import type { StageItem } from '../renderer/src/lib/stage'
 
 const it = (id: string, kind: string, botId: string): StageItem => ({ id, kind, botId, ref: id, title: id })
@@ -79,4 +79,20 @@ test('each Bot remembers its own split; clearing forgets it', () => {
   assert.equal(splitOf('a'), undefined)
   assert.deepEqual(splitOf('b'), ['x', 'y'])
   assert.deepEqual(JSON.parse(mem.get('boathouse.browser.splits')!), { b: ['x', 'y'] }, 'persisted')
+})
+test('planTabDrop and nudgeTab: reorder, swap inside a group, leave the group', () => {
+  const ids = ['a', 'b', 'c', 'd']
+  assert.deepEqual(planTabDrop(ids, null, 'c', 'a'), { order: ['c', 'a', 'b', 'd'], unsplit: false, swap: false })
+  assert.deepEqual(planTabDrop(ids, null, 'a', 'b', true).order, ['b', 'a', 'c', 'd'], 'far half: lands after')
+  assert.deepEqual(planTabDrop(ids, null, 'a', 'd', true).order, ['b', 'c', 'd', 'a'])
+  assert.deepEqual(planTabDrop(ids, ['b', 'c'], 'b', 'c'), { order: null, unsplit: false, swap: true }, 'on its partner: swap sides')
+  assert.deepEqual(planTabDrop(ids, ['b', 'c'], 'b', 'd', true), { order: ['a', 'c', 'd', 'b'], unsplit: true, swap: false }, 'out of the group: unsplit')
+  assert.deepEqual(planTabDrop(ids, ['b', 'c'], 'c', null), { order: ['a', 'b', 'd', 'c'], unsplit: true, swap: false })
+  assert.deepEqual(planTabDrop(ids, ['b', 'c'], 'd', 'b', true).order, ['a', 'b', 'c', 'd'], 'after a group lands past both chips')
+  assert.deepEqual(nudgeTab(ids, null, 'c', -1)?.order, ['a', 'c', 'b', 'd'])
+  assert.deepEqual(nudgeTab(ids, null, 'b', 1)?.order, ['a', 'c', 'b', 'd'])
+  assert.equal(nudgeTab(ids, null, 'a', -1), null); assert.equal(nudgeTab(ids, null, 'd', 1), null)
+  assert.deepEqual(nudgeTab(ids, ['b', 'c'], 'a', 1)?.order, ['b', 'c', 'a', 'd'], 'a group is one slot')
+  assert.deepEqual(nudgeTab(ids, ['b', 'c'], 'b', 1), { order: null, unsplit: false, swap: true })
+  assert.equal(nudgeTab(ids, ['b', 'c'], 'b', -1), null, 'leaving a group is a drag')
 })
