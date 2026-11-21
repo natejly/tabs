@@ -1,0 +1,298 @@
+import { quitOnSignal } from './signalQuit'
+import { existsSync, readdirSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
+import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
+import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
+import { stopAll } from './control'
+import { installCrashReporting } from './crashes'
+import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
+import { startEvents, startHaltedPoll, taps } from './events'
+import { registerIpc } from './ipc'
+import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } from './notify'
+import { meetingsMainPlugin } from './meetings'
+import type { Overlay } from './overlay'
+import { parseChatLink, parsePairLink } from './remote'
+import { clickTarget, validCodeNote } from './logic'
+import { createQuickEntry } from './quick-entry'
+import { createPopOuts } from './popout'
+import { codingMainPlugin } from './codingPlugin'
+import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
+import { notchMainPlugin } from './notchPlugin'
+import { dictationMainPlugin } from './dictationPlugin'
+import { voiceMainPlugin } from './voicePlugin'
+import { commandsMainPlugin } from './commandsPlugin'
+import { runScreenshots } from './screenshot'
+import { logsDir } from './paths'
+import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
+import { lifecycle } from './state'
+import { createTray } from './tray'
+import { startUpdater } from './updater'
+import { createWindow, lockDownSession } from './window'
+import { disableDnsPrefetch, installPreviewGuard } from './preview'
+import { appOrigins } from './previewGuard'
+import { installWebGuard } from './web'
+import { installDownloads } from './downloads'
+import { installAppKeys } from './appKeys'
+import { startBotRelay } from './botRelay'
+
+/** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
+function argvUserData(): string | undefined {
+  for (const a of process.argv) if (a.startsWith('--user-data-dir=')) return a.slice('--user-data-dir='.length)
+  const i = process.argv.indexOf('--user-data-dir')
+  const v = i >= 0 ? process.argv[i + 1] : undefined
+  return v && !v.startsWith('-') ? v : undefined
+}
+
+/** Dev userData followed the package name. Keep that folder when it already has files and Boathouse's does not. */
+function pinUserData(): void {
+  // e2e: keep the dir Chromium already selected (a throwaway --user-data-dir) so we never share the owner's lock.
+  const keep = argvUserData() || (process.env.BOATHOUSE_E2E === '1' ? app.getPath('userData') : '')
+  // The app is "Tabs" to the owner, but this internal name stays "Boathouse": Electron derives userData (cookies, web logins, partitions, window state), logs, crash dumps and the
+  // Chromium "Safe Storage" Keychain item from it. Renaming it would silently orphan all of that. Menu and About labels are set to Tabs explicitly below.
+  app.setName('Boathouse')
+  if (keep) { app.setPath('userData', keep); return }
+  const base = app.getPath('appData')
+  const next = join(base, 'Boathouse')
+  app.setPath('userData', next) // pinned outright, not left to the name: ~/Library/Application Support/Boathouse
+  const occupied = (p: string) => { try { return existsSync(p) && readdirSync(p).some((n) => n !== '.DS_Store') } catch { return false } }
+  if (occupied(next)) return
+  for (const n of ['@grokbot/desktop', 'grokbot']) {
+    const prev = join(base, n)
+    if (occupied(prev)) { app.setPath('userData', prev); return }
+  }
+}
+pinUserData()
+app.setAboutPanelOptions({ applicationName: 'Tabs', credits: 'Everything is a tab' })
+
+/** Throwaway Electron (Playwright). Must not take the owner's instance lock or boathouse:// handler. */
+const e2e = process.env.BOATHOUSE_E2E === '1'
+
+// Smoke and e2e set this so the window never becomes the key window.
+if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActivationPolicy('accessory')
+
+let mainWindow: BrowserWindow | null = null
+const quick = createQuickEntry()
+const popouts = createPopOuts({ onDock: (item) => dock(item) })
+const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
+
+async function syncDesktopPlugins() {
+  try {
+    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` } })
+    if (!r.ok) return
+    const s = (await r.json()) as { disabledPlugins?: string[] }
+    desktopPlugins.sync(enabledDesktopIds(desktopPlugins.ids(), s.disabledPlugins ?? []))
+  } catch (e) { console.error('[desktop] plugins:', e) }
+}
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'tabsdl', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]) // tabsdl: the download viewer (main/downloads.ts), served only in its own partition
+
+async function serveCanvas(url: string): Promise<Response> {
+  if (isKitUrl(url)) {
+    try { return new Response(await readFile(join(app.getAppPath(), 'out/canvas-kit/runtime.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'x-content-type-options': 'nosniff' } }) } catch { return new Response('Kit not built', { status: 404 }) }
+  }
+  const f = parseFileUrl(url)
+  if (f) {
+    try {
+      // ponytail: the version in the URL only busts the cache; the current text is served.
+      const res = await fetch(`${serverUrl()}/api/files/${f.id}`, { headers: { authorization: `Bearer ${serverToken()}` } })
+      if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
+      const { text } = (await res.json()) as { text?: unknown }
+      if (typeof text !== 'string') return new Response('Bad file', { status: 502 })
+      return new Response(withRtcStub(text) + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' } })
+    } catch { return new Response('Unavailable', { status: 502 }) }
+  }
+  const c = parseCanvasUrl(url)
+  if (!c) return new Response('Not found', { status: 404 })
+  try {
+    const res = await fetch(`${serverUrl()}/api/canvases/${c.id}/versions/${c.version}`, {
+      headers: { authorization: `Bearer ${serverToken()}` },
+    })
+    if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
+    const { html, format, js } = (await res.json()) as { html?: unknown; format?: unknown; js?: unknown }
+    if (format === 'tsx') {
+      if (typeof js !== 'string') return new Response('Bad canvas', { status: 502 })
+      return new Response(withRtcStub(tsxShell(js)) + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
+    }
+    if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
+    return new Response(withRtcStub(html) + HEIGHT_SCRIPT, {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
+    })
+  } catch {
+    return new Response('Unavailable', { status: 502 })
+  }
+}
+
+function open(): BrowserWindow {
+  const win = createWindow()
+  mainWindow = win
+  win.on('close', (e) => {
+    if (lifecycle.isQuitting) return
+    e.preventDefault()
+    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // a /talk call must release the mic
+    // While recording, ask first; "Stop and close" stops capture, then hides as usual.
+    void meetingsSlot.onClose().then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
+  })
+  // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
+  win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })
+  win.on('closed', () => { mainWindow = null })
+  win.on('focus', dismissAll)
+  return win
+}
+
+function showMain() {
+  if (!mainWindow) return void open()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  if (process.platform === 'darwin') app.focus({ steal: true }) // come to front from another app
+  mainWindow.focus()
+}
+
+function quit() {
+  lifecycle.isQuitting = true
+  app.quit()
+}
+
+/** A navigate request that arrived before the app or the renderer was ready (cold start from a phone-notification link). */
+let pendingNav: string | null = null
+function sendNav(view: string) {
+  const wc = mainWindow?.webContents
+  if (!wc) return void (pendingNav = view)
+  if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:navigate', view), 1500)) // let React subscribe
+  wc.send('desktop:navigate', view)
+}
+/** Re-dock: shows the main window and asks it to open the item in its viewer. */
+function dock(item: unknown) {
+  showMain()
+  const wc = mainWindow?.webContents
+  if (!wc) return
+  if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:dock', item), 1500)) // let React subscribe
+  wc.send('desktop:dock', item)
+}
+function navigate(view: string) {
+  if (!app.isReady()) return void (pendingNav = view)
+  showMain()
+  sendNav(view)
+}
+
+/** A boathouse://pair link that arrived before the app was ready. */
+let pendingPair: { url: string; code: string } | null = null
+/** The link's code is never used: the user reads the host here, then types the code in Settings > Devices, where pairWithHome asks for the final confirmation. */
+async function handlePairLink(p: { url: string; code: string }) {
+  if (!app.isReady()) return void (pendingPair = p)
+  showMain()
+  const host = new URL(p.url).host
+  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Tabs pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Devices.`, buttons: ['Open Devices', 'Cancel'], defaultId: 1, cancelId: 1 }
+  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:connections')
+}
+
+disableDnsPrefetch() // before ready: see previewGuard.ts BLINK_SETTINGS
+if (!e2e && !app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  if (!e2e) app.on('second-instance', showMain)
+  app.on('open-url', (e, url) => {
+    e.preventDefault()
+    const p = parsePairLink(url)
+    const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s)) // retired: an old push opens the chat
+    if (p) void handlePairLink(p)
+    else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
+    else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
+    else if (inbox) navigate('chat')
+    else showMain()
+  })
+  if (!e2e) for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
+
+  installCrashReporting()
+  void app.whenReady().then(() => {
+    lockDownSession()
+    installPreviewGuard(() => appOrigins(serverUrl()))
+    installWebGuard(() => [serverUrl()])
+    installAppKeys()
+    if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
+    protocol.handle('canvas', (req) => serveCanvas(req.url))
+    const ready = ensureServer()
+    ready.catch((e) => console.error('[desktop] server:', e))
+    const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
+    startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
+    desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
+    const commands = commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow })
+    desktopPlugins.add(commands)
+    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick, holdRoute: commands.route }))
+    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, navigate }))
+    desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
+    desktopPlugins.add(codingMainPlugin())
+    desktopPlugins.setEnabled('meetings', true)
+    desktopPlugins.setEnabled('voice', true)
+    desktopPlugins.setEnabled('notch', true)
+    desktopPlugins.setEnabled('commands', true)
+    desktopPlugins.setEnabled('dictation', true)
+    desktopPlugins.setEnabled('coding', true)
+    void ready.then(() => syncDesktopPlugins())
+    const win = open()
+    if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
+    if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
+    createTray(showMain, quit)
+    // Dev mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
+    const menu = Menu.getApplicationMenu()
+    if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ type: 'separator' }), () => new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('dev:toggle') }))) Menu.setApplicationMenu(menu)
+    // View > Toggle Sidebar: hides the rail (the renderer owns the state; the label can't track it).
+    if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+\\', registerAccelerator: false, click: () => navigate('rail:toggle') }))) Menu.setApplicationMenu(menu)
+    // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
+    const help = menu?.items.find((i) => i.role === 'help')?.submenu
+    if (menu && help) {
+      help.append(new MenuItem({ label: 'Reveal logs', click: () => shell.showItemInFolder(logsDir()) }))
+      Menu.setApplicationMenu(menu)
+    }
+    // Cmd+W belongs to the renderer (it closes the open chat thread, never the window): Close Window moves to Cmd+Shift+W. Rebuilt from the live menu so the Dev mode and Reveal logs items above survive.
+    const live = Menu.getApplicationMenu()
+    if (live) {
+      const tpl = (it: MenuItem): MenuItemConstructorOptions => ({ role: it.role as MenuItemConstructorOptions['role'], type: it.type, label: it.label.replace(/Boathouse/g, 'Tabs'), accelerator: it.accelerator ?? undefined, registerAccelerator: it.registerAccelerator, enabled: it.enabled, visible: it.visible, checked: it.checked, click: it.role ? undefined : (it.click as MenuItemConstructorOptions["click"]), submenu: it.submenu ? it.submenu.items.map(tpl) : undefined })
+      Menu.setApplicationMenu(Menu.buildFromTemplate(moveCloseAccelerator(live.items.map(tpl) as MenuTpl[]) as MenuItemConstructorOptions[]))
+    }
+    globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
+    const q = quick.start()
+    if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
+    const shots = process.env.BOATHOUSE_SCREENSHOT
+    // Screenshot runs must not supersede the owner's running daemon.
+    if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
+    void ready
+      .then(() => {
+        taps.codenote.add((raw) => { const n = validCodeNote(raw); if (n) notifyCode(n, () => mainWindow, navigate) })
+        startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
+        startHaltedPoll()
+      })
+      .catch(() => {})
+    if (shots) {
+      void runScreenshots(win, ready, shots, quick)
+        .catch((e) => console.error('[desktop] screenshot:', e))
+        .finally(() => { if (process.env.BOATHOUSE_SCREENSHOT_QUIT === '1') quit() })
+    }
+    app.on('activate', showMain)
+    app.on('browser-window-focus', clearBounces)
+    startUpdater()
+  })
+
+  app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
+  let quitTimer: NodeJS.Timeout | undefined
+  app.on('before-quit', () => {
+    lifecycle.isQuitting = true
+    // If something cancels the quit, will-quit never fires: undo the flag so the window hides to tray again.
+    clearTimeout(quitTimer)
+    quitTimer = setTimeout(() => { lifecycle.isQuitting = false }, 10_000)
+    quitTimer.unref()
+  })
+  // Electron skips before-quit/will-quit on a signal; route SIGTERM/SIGINT through a normal quit so children are stopped.
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig))
+  app.on('will-quit', () => {
+    clearTimeout(quitTimer)
+    desktopPlugins.release()
+    quick.release()
+    globalShortcut.unregisterAll()
+    stopHeartbeat()
+    stopDaemon()
+    stopSpawnedServer()
+  })
+}

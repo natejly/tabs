@@ -1,0 +1,50 @@
+/* Stage > Sessions: the T3-style list, and Import. Dots reuse .cs-dot from stagepanels.css. */
+.ss { display: flex; flex-direction: column; gap: var(--s-4); min-height: 0; }
+.ss-top { display: flex; flex-direction: column; gap: var(--s-2); }
+.ss-top .hint { margin: 0; }
+.ss-back { align-self: flex-start; }
+.ss-back .ui-btn-icon, .ss-back svg { transform: rotate(180deg); }
+.ss-group { gap: var(--s-1); }
+.ss-title { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
+.ss-title .hint { margin-left: auto; }
+.ss-tile { display: flex; align-items: center; }
+.ss-tile > .ss-row { flex: 1; min-width: 0; }
+.ss-row { display: flex; align-items: center; gap: var(--s-2); text-align: left; height: auto; padding-block: var(--s-2); }
+.ss-main { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+.ss-main .item-title, .ss-main .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-pinned { flex: none; color: var(--text-3); display: flex; }
+.ss-acts { display: flex; gap: var(--s-1); position: absolute; right: var(--s-2); top: 50%; transform: translateY(-50%); opacity: 0; background: var(--surface-2); border-radius: var(--radius-sm, 6px); }
+.ss-tile:hover .ss-acts, .ss-tile:focus-within .ss-acts { opacity: 1; }
+.ss-tile:hover .ss-pinned, .ss-tile:focus-within .ss-pinned { visibility: hidden; }
+.ss-tile[data-pinned] .ss-pinned { color: var(--text-2); }
+.cs-dot.ready { background: var(--info, var(--ok)); }
+.ss-snip { font-size: var(--t-12); color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.ss-snip mark { background: none; color: var(--text); font-weight: 600; }
+.ss-hit { align-items: flex-start; }
+.ss-settled { align-self: flex-start; color: var(--text-2); }
+.ss-imp { display: flex; flex-direction: column; gap: var(--s-2); align-items: stretch; }
+.ss-imp-head { display: flex; align-items: center; gap: var(--s-2); }
+.ss-view { display: flex; flex-direction: column; gap: var(--s-2); max-height: 320px; overflow-y: auto; padding: var(--s-2); border-radius: var(--radius-md, 8px); background: var(--surface-2); }
+.ss-msg { display: flex; flex-direction: column; gap: 2px; }
+.ss-role { font-size: var(--t-11, 11px); color: var(--text-3); }
+.ss-msg pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--t-12); color: var(--text); }
+.ss-msg[data-role='assistant'] pre { color: var(--text-2); }
+@media (prefers-reduced-motion: no-preference) { .ss-acts { transition: opacity var(--dur-hover) var(--ease); } }
+.stage-panel .ss-tile .ss-acts .ui-btn.icon { position: static; opacity: 1; background: none; } /* beats .pane-tile .ui-btn.icon, which floats a lone button top-right */
+.stage-panel .ss-tile:hover .pane-row .hint, .stage-panel .ss-tile:focus-within .pane-row .hint { visibility: visible; }
+.ss-tile:hover .ss-main, .ss-tile:focus-within .ss-main { padding-right: 60px; } /* the hover buttons sit over the row's right edge */
+/* The start page: the composer sits in a hero that fills the panel and centres it (a little above the middle); "Recent" starts under that, so it never pushes the composer up. */
+.ss { flex: 1 0 auto; gap: var(--s-4); }
+.ss-hero { --hero-h: max(280px, calc(100vh - 230px)); width: 100%; max-width: 640px; margin: 0 auto; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-start; padding-top: calc((var(--hero-h) - 182px) / 2); /* centred for the empty composer (~150px), anchored from the top: an attach strip grows the card downward instead of lifting it */ min-height: var(--hero-h); padding-bottom: var(--s-8); box-sizing: border-box; }
+.ss > :not(.ss-hero) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
+.ss[data-empty] .ss-hero { --hero-h: max(280px, calc(100vh - 200px)); }
+.ss-recent { display: flex; align-items: center; gap: var(--s-2); }
+.ss-recent-h { margin: 0; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
+.ss-search:not(#x) { margin-left: auto; width: 140px; flex: none; height: 28px; box-sizing: border-box; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm, 6px); background: transparent; box-shadow: none; color: var(--text); font: inherit; font-size: var(--fs-1); }
+.ss-search::placeholder { color: var(--text-3); }
+.ss-search:hover:not(:focus):not(#x), .ss-search:focus:not(#x) { background: var(--surface); }
+.ss-search:focus-visible:not(#x) { outline: none; box-shadow: inset 0 0 0 1px var(--control-border); }
+.ss-import, .ss-import-quiet { color: var(--text-3); }
+.ss-import-quiet { align-self: center; margin-top: calc(-1 * var(--s-6)); }
+.ss .ss-title { font-size: var(--fs-1); font-weight: 500; }
+.ss:not([data-empty]) .ss-group, .ss:not([data-empty]) .ss-top { color: var(--text-2); }

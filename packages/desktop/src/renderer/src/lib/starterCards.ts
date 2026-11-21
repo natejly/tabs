@@ -1,0 +1,12 @@
+/** The six starter prompts of an empty chat (and of first-run step 4). Each works with a fresh Bot and no connected tools: the ones that need Calendar or Mail say so and ask before using anything. */
+export interface StarterCard { id: string; tag: string; text: string }
+export const STARTER_CARDS: readonly StarterCard[] = [
+  { id: 'flight', tag: 'Uses the browser', text: 'Find me a cheaper flight on this page' },
+  { id: 'tabs', tag: 'Uses the browser', text: 'Summarize my open tabs' },
+  { id: 'watch', tag: 'Uses the browser', text: 'Watch this page for changes' },
+  { id: 'week', tag: 'Calendar', text: 'Plan my week from my calendar' },
+  { id: 'mail', tag: 'Mail', text: 'Draft replies to my unread email' },
+  { id: 'brief', tag: 'Uses the browser', text: 'Research a topic and write me a one-page brief' },
+]
+export const STARTER_HEADING = 'What can I do for you?'
+export const STARTER_SUB = 'Pick a starter or type your own. Nothing runs until you send.'

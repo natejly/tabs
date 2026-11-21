@@ -1,0 +1,27 @@
+import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
+import { openStagePanel } from '../stage'
+
+test('Session terminal defaults to Headless in Settings (structured mode is the default since #1075)', async ({ page }) => {
+  await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), true)
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
+  await page.getByRole('button', { name: /Claude Code/ }).click()
+  const sel = page.getByRole('combobox', { name: 'Session terminal' })
+  await expect(sel).toBeVisible()
+  await expect(sel).toHaveValue('headless')
+})
+
+test('switching from Computer to another tab while Screen is shown works', async ({ page, env }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await openStagePanel(page, 'Details')
+  await openStagePanel(page, 'Computer')
+  await expect(page.getByRole('region', { name: 'Live screen' })).toBeVisible()
+  // switching to Details must work even with screen view open
+  await openStagePanel(page, 'Details')
+  await expect(page.getByRole('region', { name: 'Live screen' })).toBeHidden()
+})
