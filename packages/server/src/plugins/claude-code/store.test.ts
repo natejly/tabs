@@ -111,3 +111,14 @@ test('a stored event never carries a token shape', () => {
     assert.ok(!JSON.stringify(out).includes(sk))
   } finally { cleanup() }
 })
+
+test('addEvent keeps the row valid JSON when text holds a citation-like or secret-like token', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    // redacting the serialized JSON let `entity:\S+` eat the closing quote and the rest of the object
+    addEvent(ctx, 'j', { kind: 'note', text: 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 see entity:foo' })
+    const [e] = events(ctx, 'j')
+    assert.equal(e!.kind, 'note')
+    assert.ok(!(e as { text: string }).text.includes('abcdefghijklmnopqrstuvwxyz0123456789'))
+  } finally { cleanup() }
+})
