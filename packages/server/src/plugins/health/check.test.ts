@@ -1,0 +1,418 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { FakeClaude, addMac, makeCtx } from '../../testutil.js'
+import { accounts, FULL_PERMS, scopesFor, sealRefresh } from '../google/client.js'
+import type { Ctx } from '../../ctx.js'
+import { clearErrors, recordError } from '../../errors.js'
+import { HttpError } from '../../util.js'
+import { disk } from '../../uploads/blobs.js'
+import { GB } from '../../uploads/limits.js'
+import { collectHealth, publishHealth, watchDisk, watchResume, watchUnattended } from './check.js'
+
+const bins = { cursor: true, claude: true }
+disk.free = () => Infinity // a nearly-full dev machine must not add a disk finding to the empty-inbox tests
+
+test('health stays out of the inbox until something is broken, then leaves when it is fixed', () => {
+  const saved = process.env.ANTHROPIC_API_KEY
+  const savedClaude = process.env.CLAUDE_KEY
+  process.env.ANTHROPIC_API_KEY = 'sk-test-health-1234'
+  delete process.env.CLAUDE_KEY
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    addMac(ctx)
+    const m0 = ctx.agents.ensureMain()
+    const main = ctx.agents.update(m0.id, { plugins: (m0.plugins ?? []).filter((p) => p !== 'google') }) // google is on by default; start without it
+    publishHealth(ctx, collectHealth(ctx, bins))
+    assert.equal(ctx.inbox.list().length, 0)
+
+    const broken = collectHealth(ctx, { cursor: false, claude: true })
+    assert.ok(broken.some((f) => /Cursor CLI/.test(f.title) && /Fix:/.test(f.summary)))
+    publishHealth(ctx, broken)
+    const item = ctx.inbox.list()[0]!
+    assert.equal(item.id, 'health:daily')
+    assert.match(item.title, /Cursor CLI/)
+    assert.match(item.summary, /Fix:/)
+    assert.equal(item.agentId, main.id)
+
+    publishHealth(ctx, collectHealth(ctx, bins))
+    assert.equal(ctx.inbox.list().length, 0)
+
+    ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'google'] })
+    const noAcct = collectHealth(ctx, bins)
+    assert.ok(noAcct.some((f) => f.id === 'gmail') && noAcct.some((f) => f.id === 'calendar'))
+
+    accounts(ctx).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, invalid: true, perms: FULL_PERMS, granted: scopesFor(FULL_PERMS) })
+    assert.ok(collectHealth(ctx, bins).some((f) => /expired/.test(f.title)))
+
+    accounts(ctx).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, perms: FULL_PERMS, granted: [] })
+    assert.ok(collectHealth(ctx, bins).some((f) => /about to break/.test(f.title)))
+
+    const m = ctx.bridge.listMachines()[0]!
+    ctx.bridge.hello(m.machineId, { label: m.label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
+    const row = ctx.bridge.machines.get(m.machineId)!
+    ctx.bridge.machines.put({ ...row, lastSeen: 1 })
+    assert.ok(collectHealth(ctx, bins).some((f) => /about to drop/.test(f.title)))
+  } finally {
+    if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
+    else process.env.ANTHROPIC_API_KEY = saved
+    if (savedClaude === undefined) delete process.env.CLAUDE_KEY
+    else process.env.CLAUDE_KEY = savedClaude
+    cleanup()
+  }
+})
+
+test('health reminds about routines left paused by Stop all, read-only, and not while halted', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const mk = (name: string) => ctx.scheduler.create(main.id, { name, prompt: 'p', cron: '0 9 * * 1' })
+    const ids = (f: ReturnType<typeof collectHealth>) => f.filter((x) => x.id === 'halt-paused-routines')
+    const a = mk('Weekly report')
+    const b = mk('Owner paused')
+    ctx.scheduler.update(a.id, { paused: true, pausedBy: 'halt' })
+    ctx.scheduler.update(b.id, { paused: true })
+
+    const one = ids(collectHealth(ctx, bins))
+    assert.equal(one.length, 1)
+    assert.equal(one[0]!.title, '1 routine is still paused by Stop all')
+    assert.match(one[0]!.summary, /Weekly report/)
+    assert.doesNotMatch(one[0]!.summary, /Owner paused/)
+    assert.match(one[0]!.summary, /Fix: resume them in Settings > Routines\./)
+
+    const before = JSON.stringify(ctx.scheduler.list())
+    collectHealth(ctx, bins)
+    assert.equal(JSON.stringify(ctx.scheduler.list()), before) // read-only
+
+    ctx.scheduler.update(a.id, { paused: true }) // owner-paused only: no finding
+    assert.equal(ids(collectHealth(ctx, bins)).length, 0)
+
+    ctx.scheduler.update(a.id, { paused: true, pausedBy: 'halt' })
+    for (const n of ['x', 'y']) ctx.scheduler.update(mk(n).id, { paused: true, pausedBy: 'halt' })
+    assert.equal(ids(collectHealth(ctx, bins))[0]!.title, '3 routines are still paused by Stop all')
+
+    ctx.settings.setHalted(true) // owner just pressed Stop all: they know
+    assert.equal(ids(collectHealth(ctx, bins)).length, 0)
+  } finally { cleanup() }
+})
+
+/** A ctx where the only findings are the ones the test makes: Google off, key set, a Mac connected, CLIs present. */
+const quiet = () => {
+  const saved = [process.env.ANTHROPIC_API_KEY, process.env.CLAUDE_KEY]
+  process.env.ANTHROPIC_API_KEY = 'sk-test-health-1234'
+  delete process.env.CLAUDE_KEY
+  const m = makeCtx(Object.assign(new FakeClaude([]), { runsUnattended: (model: string, src: string) => !(/haiku/.test(model) && src !== 'user') }))
+  addMac(m.ctx)
+  const main = m.ctx.agents.ensureMain()
+  m.ctx.agents.update(main.id, { plugins: (main.plugins ?? []).filter((p) => p !== 'google') })
+  const pass = (b: { cursor: boolean; claude: boolean } = bins) => publishHealth(m.ctx, collectHealth(m.ctx, b))
+  const mk = (name: string) => m.ctx.scheduler.create(main.id, { name, prompt: 'p', cron: '0 9 * * 1' })
+  const row = () => m.ctx.inbox.get('health:daily')
+  const read = () => m.ctx.inbox.markRead('health:daily', true)
+  const tick = () => new Promise((r) => setTimeout(r, 5))
+  const stopAll = (...ids: string[]) => { for (const id of ids) m.ctx.scheduler.update(id, { paused: true, pausedBy: 'halt' }) }
+  return { ...m, main, pass, mk, row, read, tick, stopAll, cleanup: () => { if (saved[0] === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved[0]; if (saved[1] !== undefined) process.env.CLAUDE_KEY = saved[1]; m.cleanup() } }
+}
+
+test('health row: a new finding re-alerts a read row and moves it up; unchanged or fewer findings leave it read', async () => {
+  const s = quiet()
+  try {
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.read, false)
+    s.read()
+    const t0 = s.row()!.createdAt
+    const rev0 = s.row()!.revision
+    s.pass({ cursor: false, claude: true }) // unchanged
+    assert.deepEqual([s.row()!.read, s.row()!.createdAt, s.row()!.revision], [true, t0, rev0])
+    await s.tick()
+    s.pass({ cursor: false, claude: false }) // new finding
+    assert.equal(s.row()!.read, false)
+    assert.ok(s.row()!.createdAt > t0)
+    s.read()
+    const rev1 = s.row()!.revision
+    s.pass({ cursor: false, claude: true }) // one removed
+    assert.deepEqual([s.row()!.read, s.row()!.revision], [true, rev1])
+    assert.match(s.row()!.summary, /Cursor/)
+    assert.doesNotMatch(s.row()!.summary, /Claude CLI/)
+  } finally { s.cleanup() }
+})
+
+test('health row: a finding fixed and later broken again with the same id alerts again', () => {
+  const s = quiet()
+  try {
+    s.pass({ cursor: false, claude: true }); s.read()
+    s.pass({ cursor: false, claude: false }); s.read() // two findings
+    s.pass({ cursor: false, claude: true }) // claude fixed, row stays read
+    assert.equal(s.row()!.read, true)
+    s.pass({ cursor: false, claude: false }) // claude broken again: same ids as before
+    assert.equal(s.row()!.read, false)
+  } finally { s.cleanup() }
+})
+
+test('an account with Calendar off is a health finding naming the account', () => {
+  const s = quiet()
+  try {
+    accounts(s.ctx).put({ id: 'school', email: 'school@x.co', color: '#000', refresh: sealRefresh(s.ctx, 'r'), connectedAt: 1, perms: { gmail: 'read', calendar: 'off', drive: 'off' } })
+    const f = collectHealth(s.ctx, bins).find((x) => x.id === 'calendar:school')
+    assert.match(f!.title, /Calendar is off for school@x\.co/)
+    assert.match(f!.summary, /in Settings › Connections/)
+  } finally { s.cleanup() }
+})
+
+test('a repeating soft error is one finding per scope, naming the scope and message', () => {
+  const s = quiet()
+  clearErrors()
+  try {
+    for (let i = 0; i < 50; i++) recordError(new Error('capture lost'), { source: 'test', scope: 'memory', level: 'soft' })
+    for (let i = 0; i < 3; i++) recordError(new Error('llama too old'), { source: 'test', scope: 'retrieval', level: 'soft' })
+    const f = collectHealth(s.ctx, bins).filter((x) => x.id.startsWith('repeat:'))
+    assert.deepEqual(f.map((x) => x.id).sort(), ['repeat:memory', 'repeat:retrieval'])
+    assert.match(f.find((x) => x.id === 'repeat:memory')!.summary, /capture lost.*50 times/)
+    clearErrors()
+    assert.equal(collectHealth(s.ctx, bins).filter((x) => x.id.startsWith('repeat:')).length, 0)
+  } finally { clearErrors(); s.cleanup() }
+})
+
+test('health row: all clear retracts, and the next finding is a fresh unread row', () => {
+  const s = quiet()
+  try {
+    s.pass({ cursor: false, claude: true }); s.read()
+    s.pass()
+    assert.equal(s.row(), undefined)
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.read, false)
+  } finally { s.cleanup() }
+})
+
+test('health row: a row from before revisions (no state, read) alerts once, then stays read', () => {
+  const s = quiet()
+  try {
+    s.ctx.inbox.publish({ id: 'health:daily', pluginId: 'health', agentId: s.main.id, kind: 'info', title: 't', summary: 's', actionable: false, href: `chat/${s.main.id}` })
+    s.read()
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.read, false)
+    s.read()
+    s.pass({ cursor: false, claude: true }) // same findings again (a restart)
+    assert.equal(s.row()!.read, true)
+  } finally { s.cleanup() }
+})
+
+test('health row: a second routine paused by Stop all re-alerts; resuming one of two does not', () => {
+  const s = quiet()
+  try {
+    const a = s.mk('A'), b = s.mk('B')
+    s.stopAll(a.id)
+    s.pass(); s.read()
+    s.stopAll(b.id)
+    s.pass()
+    assert.equal(s.row()!.read, false)
+    assert.match(s.row()!.title, /2 routines/)
+    s.read()
+    s.ctx.scheduler.update(a.id, { paused: false })
+    s.pass()
+    assert.equal(s.row()!.read, true)
+    assert.match(s.row()!.title, /1 routine /)
+  } finally { s.cleanup() }
+})
+
+test('health row: the Resume action exists only with the halt finding, is ownerOnly, and the halt finding sorts first', () => {
+  const s = quiet()
+  try {
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.actionable, false)
+    assert.equal(s.row()!.actions, undefined)
+    s.stopAll(s.mk('A').id)
+    assert.equal(collectHealth(s.ctx, { cursor: false, claude: true })[0]!.id, 'halt-paused-routines')
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.actionable, true)
+    assert.deepEqual(s.row()!.actions, [{ id: 'resume-halt-paused', label: 'Resume routines', style: 'primary', ownerOnly: true }])
+    s.pass({ cursor: true, claude: true }) // only the halt finding left
+    assert.equal(s.row()!.actions!.length, 1)
+  } finally { s.cleanup() }
+})
+
+test('health act: resumes only Stop-all pauses, audits, updates the row; refused while halted', async () => {
+  const s = quiet()
+  try {
+    const a = s.mk('A'), b = s.mk('B'), owner = s.mk('Owner')
+    s.ctx.scheduler.update(owner.id, { paused: true })
+    s.stopAll(a.id, b.id)
+    s.pass()
+    s.ctx.settings.setHalted(true)
+    await assert.rejects(s.ctx.inbox.act('health:daily', 'resume-halt-paused', { owner: true }), (e) => e instanceof HttpError && e.status === 409)
+    assert.equal(s.ctx.scheduler.get(a.id)!.paused, true)
+    s.ctx.settings.setHalted(false)
+    await assert.rejects(s.ctx.inbox.act('health:daily', 'nope', { owner: true }), { status: 400 })
+    assert.equal(await s.ctx.inbox.act('health:daily', 'resume-halt-paused', { owner: true }), true)
+    assert.deepEqual([a, b, owner].map((r) => s.ctx.scheduler.get(r.id)!.paused), [false, false, true])
+    const log = (s.ctx.db.prepare("SELECT data FROM audit WHERE kind='kill_switch'").all() as { data: string }[]).map((r) => JSON.parse(r.data))
+    assert.ok(log.some((d) => d.action === 'resume-routines' && d.resumedHaltPaused === 2 && d.via === 'inbox'))
+    assert.equal(s.row(), undefined) // nothing else wrong: all clear
+  } finally { s.cleanup() }
+})
+
+test('watchResume: runs once, debounced, after halted goes true to false; ignores the rest; unsubscribe cancels', async () => {
+  const s = quiet()
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  try {
+    let n = 0
+    const off = watchResume(s.ctx, () => n++, 30)
+    s.ctx.settings.setHalted(false) // false -> false
+    await wait(60); assert.equal(n, 0)
+    s.ctx.settings.setHalted(true)
+    s.ctx.settings.setHalted(false); s.ctx.settings.setHalted(true); s.ctx.settings.setHalted(false) // two resumes in a row: one run
+    await wait(80); assert.equal(n, 1)
+    s.ctx.settings.setHalted(true); s.ctx.settings.setHalted(false)
+    s.ctx.settings.setHalted(true) // halted again before it fires
+    await wait(80); assert.equal(n, 1)
+    s.ctx.settings.setHalted(false)
+    off() // pending run cancelled
+    await wait(80); assert.equal(n, 1)
+
+    // routine events count only while the row offers Resume
+    const r = s.mk('R')
+    const off2 = watchResume(s.ctx, () => n++, 30)
+    s.ctx.scheduler.update(r.id, { name: 'R2' })
+    await wait(80); assert.equal(n, 1)
+    s.stopAll(r.id); s.pass()
+    s.ctx.scheduler.update(r.id, { name: 'R3' })
+    await wait(80); assert.equal(n, 2)
+    off2()
+  } finally { s.cleanup() }
+})
+
+test('Stop all then Resume: a row that was already read is unread once the delayed check runs; a clean run is not published early', async () => {
+  const s = quiet()
+  try {
+    const a = s.mk('A'), b = s.mk('B')
+    s.stopAll(a.id)
+    s.pass(); s.read() // seen already
+    const run = () => s.pass()
+    const off = watchResume(s.ctx, run, 30)
+    s.ctx.settings.setHalted(true)
+    s.stopAll(b.id)
+    s.ctx.settings.setHalted(false) // Resume: routines stay paused (E29)
+    assert.equal(s.row()!.read, true) // nothing ran yet
+    await new Promise((r) => setTimeout(r, 90))
+    assert.equal(s.row()!.read, false)
+    assert.match(s.row()!.title, /2 routines/)
+    off()
+  } finally { s.cleanup() }
+})
+
+const HAIKU = 'claude-haiku-5-5'
+const unattended = (s: ReturnType<typeof quiet>) => collectHealth(s.ctx, bins).filter((f) => f.id === 'unattended')
+
+test('health: background jobs on a model that refuses them are one finding, naming each; paused, reminders and runnable models are not', () => {
+  const s = quiet()
+  try {
+    assert.equal(unattended(s).length, 0)
+    const r = s.mk('Weekly report')
+    const paused = s.mk('Paused one'); s.ctx.scheduler.update(paused.id, { paused: true })
+    const rem = s.ctx.scheduler.create(s.main.id, { name: 'Pay rent', prompt: 'p', cron: '0 9 * * 1', reminder: 'Pay rent' })
+    assert.equal(unattended(s).length, 0, 'a runnable model has nothing to report')
+    s.ctx.agents.update(s.main.id, { model: HAIKU })
+    const f = unattended(s)
+    assert.equal(f.length, 1)
+    assert.deepEqual(f[0]!.parts, [`routine:${r.id}`])
+    assert.match(f[0]!.title, /^1 background job can't run on its Bot's model$/)
+    assert.match(f[0]!.summary, /Weekly report/)
+    assert.doesNotMatch(f[0]!.summary, /Paused one|Pay rent/)
+    assert.match(f[0]!.summary, /Fix: pick an API-key model for that Bot in its settings, or turn the job off\.$/)
+    s.ctx.agents.update(s.main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 60 }, activeHours: { start: '09:00', end: '21:00' }, digestTime: null } })
+    const g = unattended(s)[0]!
+    assert.deepEqual(g.parts!.sort(), [`heartbeat:${s.main.id}`, `routine:${r.id}`].sort())
+    assert.match(g.title, /^2 background jobs can't run on their Bots' models$/)
+    void rem
+  } finally { s.cleanup() }
+})
+
+test('watchUnattended: a model change to a refusing one runs the check and posts one notice; no repeat; clears when moved away; unsubscribe cancels', async () => {
+  const s = quiet()
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const notices = () => s.ctx.tx.page(s.main.id, undefined, 50, s.ctx.agents.get(s.main.id)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+  try {
+    const r = s.mk('Weekly report')
+    let n = 0
+    const off = watchUnattended(s.ctx, () => n++, 20)
+    s.ctx.agents.update(s.main.id, { name: 'Renamed' })
+    await wait(60); assert.equal(n, 0, 'nothing refuses yet')
+    s.ctx.agents.update(s.main.id, { model: HAIKU })
+    await wait(80)
+    assert.equal(n, 1)
+    assert.deepEqual(notices(), ['This Bot\'s model can\'t run its routine "Weekly report" in the background, so it will be refused. Pick an API-key model in its settings, or turn it off.'])
+    s.ctx.agents.update(s.main.id, { name: 'Again' }) // same part: nothing new, and the notice itself did not loop
+    await wait(80); assert.equal(n, 1); assert.equal(notices().length, 1)
+    s.ctx.agents.update(s.main.id, { model: '' })
+    await wait(80); assert.equal(n, 2, 'cleared')
+    s.ctx.agents.update(s.main.id, { model: HAIKU })
+    await wait(80); assert.equal(n, 3); assert.equal(notices().length, 2, 'arming again is new again')
+    s.ctx.scheduler.update(r.id, { paused: true })
+    await wait(80); assert.equal(n, 4)
+    off()
+    s.ctx.scheduler.update(r.id, { paused: false })
+    await wait(80); assert.equal(n, 4)
+  } finally { s.cleanup() }
+})
+
+const withFree = <T>(free: () => number, f: () => T): T => { disk.free = free; try { return f() } finally { disk.free = () => Infinity } }
+
+test('disk finding: boundaries at 5 GB and 2 GB, statfs failure is silent', () => {
+  const s = quiet()
+  try {
+    const at = (n: number) => withFree(() => n, () => collectHealth(s.ctx, bins).find((f) => f.id === 'disk'))
+    assert.equal(at(5 * GB), undefined)
+    assert.deepEqual(at(5 * GB - 1)?.parts, ['low'])
+    assert.deepEqual(at(2 * GB)?.parts, ['low'])
+    const c = at(2 * GB - 1)!
+    assert.deepEqual(c.parts, ['critical'])
+    assert.match(c.summary, /2\.0 GB free\. Automatic backups are paused until 2 GB is free\. Fix:/)
+    assert.doesNotMatch(at(3 * GB)!.summary, /paused/)
+    assert.equal(withFree(() => { throw new Error('no statfs') }, () => collectHealth(s.ctx, bins).some((f) => f.id === 'disk')), false)
+  } finally { s.cleanup() }
+})
+
+test('disk finding sorts before the other findings, but after the halt-paused one', () => {
+  const s = quiet()
+  try {
+    const ids = () => withFree(() => 3 * GB, () => collectHealth(s.ctx, { cursor: false, claude: true }).map((f) => f.id))
+    const a = ids()
+    assert.ok(a.length > 1)
+    assert.equal(a[0], 'disk')
+    s.stopAll(s.mk('A').id)
+    assert.deepEqual(ids().slice(0, 2), ['halt-paused-routines', 'disk'])
+  } finally { s.cleanup() }
+})
+
+test('disk: low -> critical re-alerts, recovery retracts', () => {
+  const s = quiet()
+  try {
+    const pass = (n: number) => withFree(() => n, () => s.pass())
+    pass(3 * GB)
+    const low = s.row()!
+    assert.match(low.title, /Disk is almost full/)
+    pass(3 * GB)
+    assert.equal(s.row()!.revision, low.revision)
+    pass(1 * GB)
+    assert.notEqual(s.row()!.revision, low.revision)
+    pass(50 * GB)
+    assert.equal(s.row(), undefined)
+  } finally { s.cleanup() }
+})
+
+test('watchDisk runs the check only when the band changes, and stops', async () => {
+  const s = quiet()
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  try {
+    let n = 0
+    const stop = watchDisk(s.ctx, () => n++, 10)
+    await wait(50); assert.equal(n, 0)
+    disk.free = () => 3 * GB
+    await wait(50); assert.equal(n, 1)
+    await wait(50); assert.equal(n, 1, 'same band: no rerun')
+    disk.free = () => 1 * GB
+    await wait(50); assert.equal(n, 2)
+    stop()
+    disk.free = () => Infinity
+    await wait(50); assert.equal(n, 2)
+  } finally { disk.free = () => Infinity; s.cleanup() }
+})
