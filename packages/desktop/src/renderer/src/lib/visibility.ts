@@ -1,0 +1,218 @@
+import { noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
+import { botToolKind } from './exchanges'
+import { formatTokens, formatUsd } from './format'
+import { pluginDecisionWidgets } from '../plugins/registry'
+
+/** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
+const SIMPLE = new Set<EntryBody['kind']>([
+  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'event_line', 'plan',
+])
+
+/** Read and search tools: one collapsed line in the chat, never a card. */
+const READ_TOOL = /^(web_search|web_fetch|memory_recall|memory_zoom|conversation_search|canvas_read|canvas_list|file_read|file_list|routine_list|host_session_read)$|_(read_file|list_directory)$|^(Read|Grep|Glob|WebFetch)$/
+export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
+
+/** Cards the owner approves, edits, or sends. Everything else is a line. */
+const DECISION_WIDGET = new Set([
+  'core.choice', 'core.confirm', 'core.plan', 'core.questions', 'core.notice',
+  'computer.newfiles', 'computer.handoff', 'claude-code.allow_repo', 'claude-code.questions', 'claude-code.session', 'meetings.card',
+])
+export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || pluginDecisionWidgets.has(type) || /purchase|checkout/i.test(type)
+
+/** The one visibility rule for the transcript: Dev mode off = simple chat, on = everything. */
+/** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
+export const replyText = (b: { text: string; streaming?: boolean }): string => stripInjected(b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
+
+export function visibleEntry(e: Entry, dev: boolean): boolean {
+  const b = e.body
+  if (b.kind === 'notice' && b.fresh) return false // /clear's cut marker: the Show earlier messages button is the only trace, no sentence
+  if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
+  if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration
+  if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
+  if (!dev && b.kind === 'approval' && b.folded) return false // the session card carries Approve and Deny
+  if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
+  if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
+  if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
+  if (b.kind === 'tool_call') return dev // reads, searches, and other tool lines stay in Dev mode
+  if (!dev && b.kind === 'widget' && !decisionWidget(b.type)) return false // a non-decision widget is a tool line
+  if (!dev && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
+  if (dev) return true
+  if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, routine/task events
+  return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
+}
+
+/** Drops an event line identical (text and items) to the previous visible entry's, for transcripts that already hold a repeat. Input is already filtered by visibleEntry. */
+export function dedupeEventLines(entries: Entry[]): Entry[] {
+  const same = (a: EntryBody, b: EntryBody) => a.kind === 'event_line' && b.kind === 'event_line' && a.text === b.text && (a.items ?? []).join('\n') === (b.items ?? []).join('\n')
+  return entries.filter((e, i) => i === 0 || !same(e.body, entries[i - 1]!.body))
+}
+
+export const PLAIN_ERROR = 'Something went wrong.'
+/** A send that never reached the server. The Composer restores the draft on any failure, so "kept" is true; it does not auto-resend. Agrees with the "Reconnecting…" strip. */
+export const OFFLINE_ERROR = "Tabs can't reach its server. Your message is kept; send it again when it reconnects."
+/** fetch rejects with a TypeError when the connection fails (Chromium "Failed to fetch", undici "fetch failed"); an HTTP error is an ApiError instead. */
+export const isNetworkError = (e: unknown): boolean => e instanceof TypeError && /failed to fetch|fetch failed|network|load failed/i.test(e.message)
+
+/** Raw-looking text: multi-line, JSON, stack frames, Error:/provider/snake_case codes, errno codes, runtime messages, SQLite, HTTP statuses, the bare "Something went wrong; try again" of claude.ts. Keep in step with Swift `Visibility.errorText`. */
+export const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|^something went wrong; try again$|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b/i.test(raw)
+
+/** Error as shown: a plain sentence always; the raw message and code only in Dev mode. */
+export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean): { text: string; detail?: string; retry: boolean } {
+  const raw = b.message.trim()
+  const clean = raw.replace(/^(Lost connection[^(\n]*) \([^\n]*\)(;[^\n]*)?$/, '$1$2') // drop the raw cause
+  const generic = b.code === 'api_error' || technicalError(clean)
+  return dev ? { text: generic ? PLAIN_ERROR : raw.split('\n')[0]!, detail: b.code ? `${raw}\n(${b.code})` : raw, retry: false } : { text: generic ? PLAIN_ERROR : clean, retry: generic }
+}
+
+/** What a normal-mode banner shows. Dev mode keeps the raw message. */
+export function shownError(raw: string, dev: boolean): string {
+  return dev ? raw : errorView({ kind: 'error', message: raw }, false).text
+}
+
+/** A step's reason when it has none worth showing: the owner can't retry a step, so don't say "Try again". */
+export const STEP_ERROR = 'It hit an unexpected error.'
+/** A failed step in the failed form: toolLabel is past tense, as if it worked. stepPhrase carries safe args only. */
+const failedLabel = (name: string, input: unknown): string => {
+  const doing = stepPhrase(name, input)?.doing
+  return doing ? `Couldn't finish ${doing[0]!.toLowerCase()}${doing.slice(1)}` : `Couldn't finish: ${toolLabel(name, input)}`
+}
+
+export interface FailedStep { label: string; reason: string }
+const QUIET_TOOL = new Set(['pass', 'todo_write']) // not steps the owner should hear about
+
+/**
+ * Plain mode hides every tool_call, so a failed step reaches the owner only if the Bot says so. Per owner turn: tools whose newest call errored with no later success of the same tool,
+ * one row per tool (a retry storm is one step), keyed by the turn's last shown entry. Denied/cancelled are the owner's own doing. `live` drops the newest turn: a retry may still land.
+ */
+export function failedSteps(entries: Entry[], shown: Entry[], live = false): Map<string, FailedStep[]> {
+  const out = new Map<string, FailedStep[]>()
+  const turns: Entry[][] = [[]]
+  for (const e of entries) {
+    if (e.body.kind === 'user_message' && e.body.initiator === 'user') turns.push([])
+    turns.at(-1)!.push(e)
+  }
+  const ids = new Set(shown.map((e) => e.entryId))
+  turns.forEach((turn, i) => {
+    if (live && i === turns.length - 1) return
+    const anchor = [...turn].reverse().find((e) => ids.has(e.entryId))
+    if (!anchor) return
+    const bad = new Map<string, Extract<EntryBody, { kind: 'tool_call' }>>()
+    for (const { body: b } of turn) {
+      if (b.kind !== 'tool_call' || b.via || QUIET_TOOL.has(b.name) || botToolKind(b.name, b.input)) continue
+      if (b.status === 'done') bad.delete(b.name)
+      else if (b.status === 'error') { bad.delete(b.name); bad.set(b.name, b) }
+    }
+    if (!bad.size) return
+    out.set(anchor.entryId, [...bad.values()].map((b) => {
+      const raw = scrubSecrets((b.output ?? '').trim())
+      return { label: scrubSecrets(failedLabel(b.name, b.input)), reason: !raw || technicalError(raw) ? STEP_ERROR : raw }
+    }))
+  })
+  return out
+}
+
+/** The owner's last message, for a Try again button. */
+export function retryText(entries: { body: EntryBody }[]): string | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const b = entries[i]!.body
+    if (b.kind === 'user_message' && b.initiator === 'user' && b.text.trim()) return b.text
+  }
+  return null
+}
+
+const STOCK_ACK = new Set([
+  'on it', 'on it, checking now', 'working on it', 'working on it in the main chat', 'checking now',
+])
+
+/** A whole reply or status line that is only a stock acknowledgement. */
+export function isStockAck(text: string): boolean {
+  const parts = text.replace(/\s+/g, ' ').trim().split(/(?<=[.!])\s+/).map((s) => s.replace(/[.!…]+$/u, '').trim().toLowerCase()).filter(Boolean)
+  return parts.length > 0 && parts.every((p) => STOCK_ACK.has(p))
+}
+
+/** Shimmer status line. Blank or stock activity returns null; callers fall back to "Thinking". */
+export function presenceLine(busy: boolean, activity?: string): string | null {
+  if (!busy) return null
+  const line = activity?.trim()
+  if (!line || isStockAck(line)) return null
+  return line.replace(/[.…]{3}$|…$/u, '').trimEnd()
+}
+
+/** Voice status text. Normal mode drops a stock line; the status line already shows the wait. */
+export function statusLine(text: string, dev: boolean): string | null {
+  const t = text.trim()
+  if (!t || (!dev && isStockAck(t))) return null
+  return t
+}
+
+export const formatMs = (ms: number): string => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`)
+
+/** Newest-first turns that have stats: each turn is the last stamped reply before the next owner message (stats are cumulative per turn). */
+export function recentTurns(entries: Entry[], max = 8): { entryId: string; at: number; preview: string; turn: TurnStats }[] {
+  return allTurns(entries).reverse().slice(0, max)
+}
+
+function allTurns(entries: Entry[]): { entryId: string; at: number; preview: string; turn: TurnStats }[] {
+  const out: { entryId: string; at: number; preview: string; turn: TurnStats }[] = []
+  let cur: (typeof out)[number] | undefined
+  for (const e of entries) {
+    const b = e.body
+    if (b.kind === 'user_message' && b.initiator === 'user') { if (cur) out.push(cur); cur = undefined }
+    else if (b.kind === 'assistant_text' && b.turn && !b.streaming) cur = { entryId: e.entryId, at: e.createdAt, preview: b.text.replace(/\s+/g, ' ').trim().slice(0, 80), turn: b.turn }
+  }
+  if (cur) out.push(cur)
+  return out
+}
+
+export interface ConversationTotals { turns: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; usd: number; pricedTurns: number; unpricedTurns: number }
+
+/** Running total over the loaded conversation: the last stamped reply of every owner turn (stats are cumulative within a turn). */
+export function conversationTotals(entries: Entry[]): ConversationTotals {
+  const t: ConversationTotals = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, usd: 0, pricedTurns: 0, unpricedTurns: 0 }
+  for (const { turn: s } of allTurns(entries)) {
+    t.turns++
+    t.inputTokens += s.inputTokens; t.outputTokens += s.outputTokens; t.cacheReadTokens += s.cacheReadTokens; t.cacheWriteTokens += s.cacheWriteTokens
+    if (s.priced) { t.usd += s.usd; t.pricedTurns++ } else t.unpricedTurns++
+  }
+  return t
+}
+
+type Tok = Pick<TurnStats, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>
+/** "12k in · 3k out · 40k cache read · 2k cache write" (cache parts only when non-zero). */
+export function tokenParts(t: Tok): string[] {
+  return [`${formatTokens(t.inputTokens)} in`, `${formatTokens(t.outputTokens)} out`,
+    ...(t.cacheReadTokens > 0 ? [`${formatTokens(t.cacheReadTokens)} cache read`] : []),
+    ...(t.cacheWriteTokens > 0 ? [`${formatTokens(t.cacheWriteTokens)} cache write`] : [])]
+}
+
+/** Cost text for one turn or a total: dollars when priced, "unpriced" when nothing is, "$x + N unpriced" when mixed. */
+export function costLabel(usd: number, priced: number, unpriced: number): string {
+  if (unpriced === 0) return formatUsd(usd)
+  return priced === 0 ? 'unpriced' : `${formatUsd(usd)} + ${unpriced} unpriced`
+}
+
+export interface ThinkingView { label: string; preview: string; expandable: boolean }
+/** Collapsed thinking row: the first non-empty line as the preview; no readable text (redacted/omitted) keeps a bare "Thinking". */
+export function thinkingView(summary: string, streaming: boolean): ThinkingView {
+  const text = summary.trim()
+  if (!text) return { label: 'Thinking', preview: '', expandable: false }
+  return { label: 'Thinking', preview: text.split('\n').find((l) => l.trim())!.trim(), expandable: true }
+}
+
+type Proactive = { source: string; why: string } | undefined
+/** Routine plumbing (Routine badge, Held, Watch finished) is Dev-mode only; simple chat shows a plain Bot message with a small tag. */
+export const routineChrome = (p: Proactive, dev: boolean): boolean => dev || (!!p && p.source !== 'routine')
+
+/** The one small Dev-mode meta row under a routine message, e.g. "Routine · Held · Watch finished". Null when the message is not routine output. */
+export function routineMeta(b: { proactive?: Proactive; held?: boolean; done?: boolean; tag?: string }, kind: 'assistant_text' | 'routine_report'): { text: string; why?: string } | null {
+  if (kind === 'assistant_text' && b.proactive?.source !== 'routine') return null
+  const parts = ['Routine', ...(b.held ? ['Held'] : []), ...(b.done ? ['Watch finished'] : [])]
+  return { text: parts.join(' · '), why: b.proactive?.why }
+}
+
+/** A short one-line notice keeps the divider look; a multi-line or long one (a Claude Code report) becomes a header plus a body. Plain text only. */
+export function noticeBlock(text: string): { head: string; body: string } | null {
+  const i = text.indexOf('\n')
+  if (i < 0 && text.length <= 200) return null
+  return i < 0 ? { head: text.slice(0, 120).trimEnd() + '…', body: text } : { head: text.slice(0, i), body: text.slice(i + 1) }
+}

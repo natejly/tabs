@@ -1,0 +1,71 @@
+/*
+ * Ported from Astryx (MIT, Copyright (c) 2026 Meta Platforms, Inc.), commit 484f7afb:
+ *   packages/core/src/Tooltip/useTooltip.tsx, Tooltip.tsx   hover delay, keyboard focus shows at once, Escape dismisses without closing the layer under it (WCAG 1.4.13), aria-describedby
+ * Changes: React 18 (`cloneElement` ref via forwardRef composition, no `use()`), the hover delay is 400 ms (component sheet) not 200, no hover bridge or touch path,
+ * placement is JS (position.ts), skin is ui/primitives.css. See THIRD_PARTY_NOTICES.md.
+ */
+import { cloneElement, useCallback, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { usePlacement, type Side } from './position'
+import { cx, mergeRefs } from './util'
+
+export type TooltipProps = {
+  /** What the tooltip says. */
+  label: ReactNode
+  side?: 'top' | 'bottom' | 'right' | 'left'
+  /** Optional key hint drawn after the label, e.g. `⌘K`. */
+  shortcut?: string
+  /** Hover delay in ms before it appears (keyboard focus is immediate). Default 400. */
+  delay?: number
+  children: ReactElement
+}
+
+/**
+ * Tooltip for icon-only controls: appears after a hover delay or at once on keyboard focus, never on click, closes on Escape, scroll or blur, and names itself to the trigger with `aria-describedby`. Keep `aria-label` on the child.
+ * @example
+ * <Tooltip label="Rename" shortcut="⌘R"><Button icon="edit" aria-label="Rename" /></Tooltip>
+ */
+export function Tooltip({ label, side = 'bottom', shortcut, delay = 400, children }: TooltipProps) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const anchor = useRef<HTMLElement | null>(null)
+  const tip = useRef<HTMLDivElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const hide = useCallback(() => { clearTimeout(timer.current); setOpen(false) }, [])
+  const later = useCallback(() => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(true), delay) }, [delay])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  // Escape dismisses the tooltip and is consumed, so a dialog under it stays open until the next press (Astryx useTooltip).
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); hide() } }
+    const away = () => hide()
+    const moved = (e: PointerEvent) => { if (!anchor.current?.contains(e.target as Node)) hide() } // a missed pointerleave must not leave a tip stuck (fix/focus-copy found this on Tip)
+    document.addEventListener('keydown', key, true)
+    document.addEventListener('pointerdown', away, true)
+    document.addEventListener('pointermove', moved, true)
+    window.addEventListener('blur', away)
+    window.addEventListener('scroll', away, true)
+    return () => { document.removeEventListener('keydown', key, true); document.removeEventListener('pointerdown', away, true); document.removeEventListener('pointermove', moved, true); window.removeEventListener('blur', away); window.removeEventListener('scroll', away, true) }
+  }, [open, hide])
+  const place = usePlacement(tip, anchor, { active: open, side: side as Side, align: 'center', offset: 8 })
+  const p = children.props as Record<string, ((e: never) => void) | undefined>
+  const described = (children.props as { 'aria-describedby'?: string })['aria-describedby']
+  if (label === undefined || label === null || label === false || label === '') return children // no text, no tooltip (a conditional label)
+  return (
+    <>
+      {cloneElement(children as ReactElement<Record<string, unknown>>, {
+        ref: mergeRefs(anchor, (children as unknown as { ref?: never }).ref),
+        'aria-describedby': open ? [described, id].filter(Boolean).join(' ') : described,
+        onPointerEnter: (e: never) => { p.onPointerEnter?.(e); later() },
+        onPointerLeave: (e: never) => { p.onPointerLeave?.(e); hide() },
+        onFocus: (e: React.FocusEvent<HTMLElement>) => { p.onFocus?.(e as never); if (e.currentTarget.matches(':focus-visible')) { clearTimeout(timer.current); setOpen(true) } },
+        onBlur: (e: never) => { p.onBlur?.(e); hide() },
+        onClick: (e: never) => { hide(); p.onClick?.(e) },
+      })}
+      {open && createPortal(
+        <div ref={tip} id={id} role="tooltip" data-ui-layer className={cx('ui-tip', place?.side)} style={{ left: place?.x ?? 0, top: place?.y ?? 0 }}>
+          {label}{shortcut && <kbd className="ui-kbd">{shortcut}</kbd>}
+        </div>, document.body)}
+    </>
+  )
+}

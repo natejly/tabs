@@ -1,0 +1,75 @@
+{
+  "name": "three-running-one-needs",
+  "now": 1700000134000,
+  "state": {
+    "v": 2,
+    "op": "state",
+    "voice": {
+      "mode": "off"
+    },
+    "meeting": {
+      "recording": false,
+      "transcribing": false,
+      "startedAt": null
+    },
+    "crew": [
+      {
+        "id": "b4",
+        "name": "Ada",
+        "shape": "triangle",
+        "color": "#5ED3A6",
+        "mood": "waiting",
+        "state": "needs",
+        "phrase": "Run a command on your computer",
+        "startedAt": 1699999834000,
+        "endedAt": null,
+        "workers": 0,
+        "approvalId": "ap_1",
+        "approvals": 2
+      },
+      {
+        "id": "b1",
+        "name": "Sage",
+        "shape": "blob",
+        "color": "#FF8A6B",
+        "mood": "working",
+        "state": "running",
+        "phrase": "Searching the web",
+        "startedAt": 1700000000000,
+        "endedAt": null,
+        "workers": 1,
+        "approvalId": null,
+        "approvals": 0
+      },
+      {
+        "id": "b2",
+        "name": "Juniper",
+        "shape": "circle",
+        "color": "#F4C64E",
+        "mood": "working",
+        "state": "running",
+        "phrase": "Writing a document",
+        "startedAt": 1700000073000,
+        "endedAt": null,
+        "workers": 0,
+        "approvalId": null,
+        "approvals": 0
+      },
+      {
+        "id": "b3",
+        "name": "Moss",
+        "shape": "squircle",
+        "color": "#5DB4F6",
+        "mood": "working",
+        "state": "running",
+        "phrase": "Thinking",
+        "startedAt": 1700000125000,
+        "endedAt": null,
+        "workers": 0,
+        "approvalId": null,
+        "approvals": 0
+      }
+    ]
+  },
+  "hoverStop": "b2"
+}

@@ -1,0 +1,159 @@
+import { CODE_ENGINE_LABELS, type CodeEngineId, type CodeSession, type CodeSessionState } from './index.js'
+
+/** Participants (docs/t3-parity.md section 3): the Bots that may see, message, steer, wait on, finish and stop a session. A Bot-started session starts with that Bot; an owner-started one (the New tab) may start with none. Records from before this field read as the starting Bot. */
+export const codeBotsOf = (s: Pick<CodeSession, 'agentId'> & { bots?: string[] }): string[] => s.bots ?? [s.agentId]
+/** POST /api/claude-code/sessions/:id/bots { botId }: the owner (or a paired phone) hands the session to a Bot, no card. DELETE /sessions/:id/bots/:botId removes one. Both answer the participant list. */
+export interface CodeBotsReq { botId: string }
+export type CodeBotsRes = { bots: string[] }
+
+/** `code_status` blocks until one (`any`) or every (`all`) listed session reaches needs_you, ready, failed or done, or a capped timeout. */
+export type CodeStatusWait = 'any' | 'all'
+
+/** Co-input (docs/t3-parity.md section 3): the owner and the starting Bot may both send, queue and steer a session at any time; there is no holder. Old records may carry a `control` field; nothing reads it. */
+/** POST /api/claude-code/sessions/:id/send: owner-typed message (the owner's Mac or a paired phone); `steer` interrupts the running turn, else it queues behind it. */
+export interface CodeOwnerSendReq { text: string; steer?: boolean }
+export type CodeOwnerSendRes = { ok: true; queued: boolean }
+/** POST /api/claude-code/sessions/:id/plan: the owner answers a proposed plan. `approvalId` names the ask the card showed (a late click never answers the next one); missing for an engine that does not wait on its plan (the answer is then a message to the session). `plan` is the owner's edited text with accept. */
+export interface CodePlanAnswerReq { decision: 'accept' | 'reject'; approvalId?: string; /** sha256 (hex) of the exact plan text the owner saw. A plain Accept of a waiting plan needs it to match the plan; a plan too long to show whole is accepted only through Edit. */ textHash?: string; plan?: string; reason?: string }
+/** `how`: 'gate' settled the waiting approval; 'message' sent the answer to a session that was not waiting on it . */
+export type CodePlanAnswerRes = { ok: true; how: 'gate' | 'message'; queued?: boolean }
+/** One pending question of a session (a Claude AskUserQuestion, a Codex question, or a post-restart resume card), as the tab draws it. */
+export interface CodeQuestionCard { entryId: string; title: string; questions: { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }[]; /** The Bot answered for the owner; the owner may override or keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
+/** POST /api/claude-code/sessions/:id/question: `answers` is the card's JSON (Record<questionId, { options?: string[]; other?: string }>); `dismiss` closes it without answering. */
+export interface CodeQuestionAnswerReq { entryId: string; answers?: string; dismiss?: boolean }
+/** Plan and todo limits shared by the server's event cap and the tab. */
+export const CODE_PLAN_MAX = 20_000
+
+/** A session-start ask (`mcp__<engine>__start_session`, e.g. the Cursor "cannot prove every path is gated" card) carries no command, so the whole-command rule does not apply to it. Unknown tools stay under the rule. */
+export const isSessionStartAsk = (toolName?: string): boolean => /^mcp__[\w-]+__start_session$/.test(toolName ?? '')
+
+/**
+ * A command may be approved from a card (chat card, phone, any client) only when the whole of it is on that card: at most 240 characters and 4 lines, not cut by the server,
+ * and printable ASCII plus tab and newline. Anything else (a homoglyph like a Cyrillic i, a combining mark, a variation selector, U+034F, U+180E, U+2800, NEL, a C0 control)
+ * The rule runs on the structured `command` (the raw command; `detail` only for records that have none). It can look like something else, so it is read in the session tab first. The server enforces the same rule on the widget's approve action.
+ */
+export const wholeCommandShown = (w: { command?: string; detail?: string; detailCut?: boolean; toolName?: string }): boolean => {
+  if (isSessionStartAsk(w.toolName)) return true // the card's text is Tabs's own wording, not a command: judged as before #1066
+  const d = w.command ?? w.detail ?? '' // the raw command, never the detail's derived lines (`In <dir>`, `Steps:`)
+  return !w.detailCut && d.length <= 240 && d.split('\n').length <= 4 && /^[\t\n\x20-\x7E]*$/.test(d)
+}
+/** What the server answers when the rule above fails. */
+export const OPEN_SESSION_TO_APPROVE = 'Open the session to approve this command'
+
+/** Outside agents (T3 row 42): a coding agent elsewhere on this Mac (Claude Code, Codex or Cursor in the owner's own terminal) that reaches Boathouse's loopback `/mcp` with a token the owner made. Never the owner: an untrusted participant with its own name. */
+export const OUTSIDE_CLIENTS = ['claude', 'codex', 'cursor', 'other'] as const
+export type OutsideClient = (typeof OUTSIDE_CLIENTS)[number]
+export const OUTSIDE_CLIENT_LABELS: Record<OutsideClient, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', other: 'Another MCP client' }
+/** Whether it may start sessions: never, with the owner's card each time, or without asking (engines that must be attended still refuse). */
+export const OUTSIDE_START_MODES = ['off', 'ask', 'auto'] as const
+export type OutsideStart = (typeof OUTSIDE_START_MODES)[number]
+export const OUTSIDE_START_LABELS: Record<OutsideStart, string> = { off: 'Not allowed', ask: 'Ask me each time', auto: 'Start without asking' }
+export interface OutsideScopes { /** Repo ids it may use, or every repo. */ repos: 'all' | string[]; start: OutsideStart; message: boolean; finish: boolean; stop: boolean }
+export const OUTSIDE_DEFAULT_SCOPES: OutsideScopes = { repos: 'all', start: 'ask', message: true, finish: false, stop: true }
+export interface OutsideActivity { at: number; tool: string; ok: boolean; note: string; sessionId?: string }
+/** One connected agent as Settings shows it. The token itself is shown once, at creation; the server keeps only its hash. */
+export interface OutsideAgent { id: string; name: string; client: OutsideClient; /** The token's last 4 characters, to tell tokens apart. */ hint: string; createdAt: number; lastUsedAt?: number; scopes: OutsideScopes; activity: OutsideActivity[] }
+export interface OutsideAgentsRes { agents: OutsideAgent[]; /** The MCP endpoint, e.g. http://127.0.0.1:4100/mcp. */ url: string }
+export interface OutsideAgentCreated { agent: OutsideAgent; token: string; url: string }
+/** Where each client's snippet goes. */
+export const OUTSIDE_SNIPPET_WHERE: Record<OutsideClient, string> = { claude: 'Run this in a terminal.', codex: 'Add this to ~/.codex/config.toml.', cursor: 'Add this to ~/.cursor/mcp.json (or the project\'s .cursor/mcp.json).', other: 'Add a Streamable HTTP MCP server with this URL and header.' }
+/** The ready-to-paste setup for each client. `token` is the raw token (only known right after creation). */
+export function outsideSnippet(client: OutsideClient, url: string, token: string, name = 'boathouse'): string {
+  if (client === 'claude') return `claude mcp add --transport http ${name} ${url} --header "Authorization: Bearer ${token}"`
+  if (client === 'codex') return `[mcp_servers.${name}]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${token}" }`
+  return JSON.stringify({ mcpServers: { [name]: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)
+}
+
+// ---- switch engine and fork (docs/t3-parity.md rows 7 and 15) ----
+
+/** A link between two sessions: the one a session was continued on, came from, or forked from. Stored on the record, so it survives a restart. */
+export interface CodeLink { sessionId: string; engine?: CodeEngineId; title?: string; at: number }
+
+/** One engine as the "Continue on..." menu lists it: only engines that are installed, turned on and signed in. `models` is the engine's own list (empty = it picks its own). */
+export interface CodeEngineOption { id: CodeEngineId; label: string; models: { id: string; label: string }[]; /** The agent decides what it asks (no enforced Ask first): the tab says so. */ enforcesAsk: boolean }
+export interface CodeEnginesRes { engines: CodeEngineOption[] }
+
+/** POST /api/claude-code/sessions/:id/continue: end this session and start a new one in the same worktree on another engine, seeded with a handoff digest. `prompt` is what to tell it first (default: carry on). */
+export interface CodeContinueReq { engine: CodeEngineId; model?: string; /** An account of that engine (engineProfiles.ts id). Omitted: the same account when the engine is unchanged, else that engine's Default. */ profile?: string; prompt?: string }
+/** POST /api/claude-code/sessions/:id/fork: a new worktree from this session's HEAD (or the end of `turn`, a checkpoint), seeded the same way. The original keeps running. `engine` defaults to the original's. */
+export interface CodeForkReq { turn?: number; engine?: CodeEngineId; model?: string; profile?: string; prompt?: string }
+/** Both answer the new session's id (the tab opens it). */
+export interface CodeHandoffRes { sessionId: string; session: CodeSession }
+
+/** Review guide (docs/t3-parity.md row 23). The facts are measured by the server from git; the narrative is a model's, written only when the owner presses "Write guide". */
+export const CODE_REVIEW_FLAGS = ['auth', 'policy', 'migration', 'secrets', 'ci', 'lockfile', 'scripts'] as const
+export type CodeReviewFlag = (typeof CODE_REVIEW_FLAGS)[number]
+export interface CodeReviewFile { path: string; status: string; add: number; del: number; area: string; test: boolean; flags: CodeReviewFlag[]; /** A plan exists and neither this path nor its file name appears in it. */ unplanned?: boolean }
+export interface CodeReviewFacts {
+  base?: string
+  branch?: string
+  commits: { sha: string; subject: string }[]
+  commitsMore: number
+  files: CodeReviewFile[]
+  filesMore: number
+  areas: { name: string; files: number; add: number; del: number }[]
+  add: number
+  del: number
+  /** Changed test files (paths). */
+  tests: string[]
+  /** Paths the agent edited that the latest plan does not mention. Missing when the session has no plan. */
+  unplanned?: string[]
+  /** Why part of the facts is missing (no base, folder gone, git failed). */
+  note?: string
+}
+export interface CodeReviewNarrative { summary: string; order: string[]; checks: string[]; model: string; /** USD; missing when the call was not priced (subscription, local). */ costUsd?: number; at: number }
+/** GET /api/claude-code/sessions/:id/review (owner only). `narrative` is the last one written for the same changes. */
+export interface CodeReviewRes { facts: CodeReviewFacts; narrative?: CodeReviewNarrative }
+
+// ---- attachments, @file and /goal (docs/t3-parity.md rows 30 and 35) ----
+
+/** What a composer may attach to a coding session, by sniffed type (never the file's name or the client's content type). */
+export type CodeAttachKind = 'image' | 'pdf' | 'text'
+/** A stored attachment as the tab and the transcript see it. */
+export interface CodeAttachmentRef { id: string; name: string; kind: CodeAttachKind; mime: string; size: number }
+/** Caps per file, per message and per session. The server enforces them; the composer shows them. */
+export const CODE_ATTACH_LIMITS = { fileBytes: 10 * 1024 * 1024, textBytes: 1024 * 1024, perMessage: 6, messageBytes: 20 * 1024 * 1024, perSession: 60, sessionBytes: 256 * 1024 * 1024, globalBytes: 2 * 1024 * 1024 * 1024, unsentMs: 24 * 3600_000, imageBytes: 3 * 1024 * 1024 + 768 * 1024, imagePx: 7900, messageText: 300_000, fileRefs: 8, fileRefBytes: 100 * 1024 } as const
+/** POST /api/claude-code/sessions/:id/send also takes these (all optional): ids from the upload route, and worktree paths for @file. */
+export interface CodeSendExtras { attachments?: string[]; files?: string[]; /** `@session` mentions: ids of other sessions of the same repo; their record rides the message as context (owner only). */ sessions?: string[] }
+/** One row of the `@` list's second group: another coding session of the same repo. */
+export interface CodeMentionSession { id: string; title: string; engine: CodeEngineId }
+export interface CodeMentionsRes { files: string[]; sessions?: CodeMentionSession[] }
+
+/** The pinned goal. `native`: the engine owns it (Claude Code `/goal`, Codex thread goal); otherwise Boathouse re-sends it as context each message. */
+export interface CodeGoal { text: string; native: boolean; setAt: number; /** Who set it: the Mac, a paired phone, or the agent itself (it rewrote the goal). A Bot cannot. */ by?: 'owner' | 'phone' | 'agent'; /** Engine-reported progress, native goals only. */ status?: string; iterations?: number; reason?: string }
+export interface CodeGoalReq { text: string | null }
+
+/** What each engine takes in a message and how it handles /goal. ACP images depend on the agent, so they are tried and the agent's own refusal is shown. */
+export const CODE_ENGINE_ATTACH: Record<CodeEngineId, { images: boolean | 'agent'; pdf: boolean; goal: 'native' | 'pinned'; compact: boolean }> = {
+  'claude-code': { images: true, pdf: true, goal: 'native', compact: true },
+  codex: { images: true, pdf: false, goal: 'native', compact: false },
+  opencode: { images: false, pdf: false, goal: 'pinned', compact: false },
+  cursor: { images: false, pdf: false, goal: 'pinned', compact: false },
+  acp: { images: 'agent', pdf: false, goal: 'pinned', compact: false },
+}
+/** Can the engine's worker commit and push itself? Mirrors the server (engines.ts shipsItself): Codex's sandbox has .git read-only and no network, so Boathouse does its git. */
+export const engineShipsItself = (engine: CodeEngineId | undefined): boolean => engine !== 'codex'
+/** Why this engine cannot take these kinds, in plain words; undefined when it can. */
+export function attachRefusal(engine: CodeEngineId | undefined, kinds: readonly CodeAttachKind[]): string | undefined {
+  const id = engine ?? 'claude-code', c = CODE_ENGINE_ATTACH[id]
+  const name = CODE_ENGINE_LABELS[id]
+  if (kinds.includes('image') && c.images === false) return `${name} can't take images. Remove the picture or switch agent.`
+  if (kinds.includes('pdf') && !c.pdf) return `${name} can't take PDFs. Remove the file, or paste its text.`
+  return undefined
+}
+
+export interface SlashCommand { name: string; desc: string; arg?: string }
+/** The "/" menu for an engine: only commands that mean something there. */
+export function slashFor(engine: CodeEngineId | undefined): SlashCommand[] {
+  const c = CODE_ENGINE_ATTACH[engine ?? 'claude-code']
+  return [
+    { name: 'goal', arg: '<what done looks like>', desc: c.goal === 'native' ? 'Keep working until this is true (the agent checks it)' : 'Pin a goal; sent with every message' },
+    ...(c.compact ? [{ name: 'compact', desc: 'Summarise the conversation to free up context' }] : []),
+  ]
+}
+/** `/goal <text>` or `/goal clear` as a whole message; undefined for anything else (a bare `/goal` too). */
+export function parseGoal(text: string): { text: string | null } | undefined {
+  const m = /^\/goal\s+([\s\S]*\S)\s*$/.exec(text.trim())
+  if (!m) return undefined
+  return { text: /^(clear|off|none)$/i.test(m[1]!) ? null : m[1]! }
+}

@@ -1,0 +1,40 @@
+/* Terminal and Files views of the coding tab (Terminal.tsx, Files.tsx). Flat, tokens only; the terminal sits on --surface like T3's panel. */
+.tv { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.tv-bar { flex: none; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-3); border-bottom: 1px solid var(--border); min-width: 0; overflow-x: auto; }
+.tv-bar > [role='tablist'] { flex: 0 1 auto; min-width: 0; overflow-x: auto; }
+.tv-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--surface); }
+.tv-exit { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-top: 1px solid var(--border); background: var(--bg); font-size: var(--t-13); color: var(--text-2); }
+.code-term.surface { background: var(--surface); padding: var(--s-2) 0 0 var(--s-3); box-sizing: border-box; }
+
+.fv { flex: 1; min-width: 0; min-height: 0; display: flex; background: var(--bg); container-type: inline-size; }
+.fv-tree { flex: none; width: 240px; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
+.fv-bar { flex: none; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3); border-bottom: 1px solid var(--border); font-size: var(--t-13); min-width: 0; }
+.fv-root { flex: 1; min-height: 0; overflow: auto; padding: var(--s-1) 0; }
+.fv-list { list-style: none; margin: 0; padding: 0; }
+.fv-row.ui-btn, .fv-row { width: 100%; justify-content: flex-start; gap: var(--s-1); font-weight: 400; font-size: var(--t-13); border-radius: 0; color: var(--text-2); min-width: 0; }
+.fv-row[data-kind='dir'] { color: var(--text); }
+.fv-row[data-ignored] { opacity: 0.55; }
+.fv-row[data-selected] { background: var(--surface-hover); color: var(--text); }
+.fv-row:disabled { opacity: 0.5; }
+.fv-chev { flex: none; display: grid; place-items: center; width: 12px; }
+.fv-row[aria-expanded='true'] .fv-chev svg { transform: rotate(90deg); }
+.fv-sub { padding: var(--s-1) var(--s-3); font-size: var(--t-12); }
+.fv-preview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.fv-empty { justify-content: center; }
+.fv-head { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3); border-bottom: 1px solid var(--border); min-width: 0; }
+.fv-path { flex: 1; min-width: 0; font: var(--t-12)/var(--lh-1) var(--mono); color: var(--text-2); }
+.fv-back { display: none; }
+.fv-note { flex: none; margin: 0; padding: var(--s-3); }
+.fv-preview > .fr-code { border-top: 0; }
+/* Narrow: one pane at a time, the tree until a file is picked, then the file with a Files button back. */
+@container (max-width: 560px) {
+  .fv-tree { width: 100%; border-right: 0; }
+  .fv[data-open='file'] .fv-tree, .fv[data-open='tree'] .fv-preview { display: none; }
+  .fv-back { display: inline-flex; }
+}
+
+/* Script confirm sheet */
+.tv-confirm { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.tv-confirm p { margin: 0; }
+.tv-cmd { font: var(--t-13)/var(--lh-2) var(--mono); overflow-wrap: anywhere; color: var(--text); }
+.tv-body { margin: 0; padding: var(--s-2) var(--s-3); max-height: 160px; overflow: auto; font: var(--t-12)/var(--lh-1) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }

@@ -1,0 +1,78 @@
+/* The top rail (TopRail.tsx): the window row's content, portalled into #top-rail-slot (App.tsx). It sits on the frame, right of the traffic lights and the sidebar toggle. Empty space drags the window; every control opts out. */
+.top-rail { flex: none; height: 40px; box-sizing: border-box; display: grid; align-items: center; -webkit-app-region: drag; position: relative; z-index: 6; grid-template-rows: minmax(0, 1fr); } /* a definite row: the Stage column's height:100% was resolving to its content (48px), so the tabs hung 8px under the rail */
+/* The row is above the panel now, not over the chat: the transcript starts with a normal top pad. */
+.cs-chat .transcript.transcript { padding-top: var(--s-4); scroll-padding-top: var(--s-4); }
+/* The first column clears the lights + toggle (--lead-end) when the sidebar is too narrow to; the main panel's inner left edge is --rail-live-w + 9px (8px margin, 1px border). */
+.top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2) - 1px)); }
+.top-rail button, .top-rail input, .top-rail [role='tab'], .top-rail .bs-tab, .top-rail .bs-list { -webkit-app-region: no-drag; } /* a tab drags as a tab (reorder, hand off), never as the window */
+.tr-chat { max-width: clamp(136px, 16vw, 276px); /* a very long Bot name truncates (full name in the tooltip) instead of widening the pill's column and squeezing the tabs; a % max-width on the pill would not count in the auto column's size */ min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
+.tr-chat.left { justify-content: flex-start; }
+.tr-chat .chat-id { position: static; transform: none; max-width: 100%; height: 28px; border: 0; background: var(--bg); border-radius: var(--radius-md); pointer-events: auto; padding: 0 var(--s-2) 0 var(--s-1); cursor: pointer; -webkit-app-region: no-drag; }
+.tr-stage { min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-2) 0 var(--s-1); box-sizing: border-box; }
+.tr-tabs { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: flex-end; gap: 2px; } /* tabs sit on the rail's foot */
+.top-rail .bs { flex: 1 1 auto; min-width: 0; } /* the strip shrinks (tabs to 32px, then scroll) so Open never runs under the controls */
+.tr-tab { height: 32px; box-sizing: border-box; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: transparent; color: var(--text-3); font: inherit; font-size: var(--t-13); font-weight: 500; display: inline-flex; align-items: center; gap: var(--s-2); cursor: pointer; flex: none; }
+.tr-tab:hover { background: var(--tab-hover-bg); }
+.tr-tab.on { background: var(--tab-raised-bg); box-shadow: var(--tab-highlight), var(--tab-shadow); color: var(--text); }
+.tr-pin { width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: var(--radius-sm); align-self: center; margin-bottom: 0; }
+.tr-tab.tr-pin.on { background: var(--tab-raised-bg); color: var(--text); } /* the frosted raised layer */
+.tr-div { flex: none; width: 1px; height: 16px; margin: 0 var(--s-2); align-self: center; background: var(--border-strong); }
+.tr-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tr-right { margin-left: auto; flex: none; height: 100%; display: flex; align-items: center; gap: 2px; }
+.tr-right .ui-btn { width: 28px; height: 28px; padding: 0; }
+.top-rail .stage-open { align-self: center; flex: none; }
+.top-rail .ui-btn.stage-open { width: 28px; height: 28px; padding: 0; } /* icon-only, the size of the other rail icon buttons */
+.top-rail .bs-scroll .stage-open { position: sticky; right: 0; margin-left: 2px; align-self: flex-end; margin-bottom: 6px; /* the chips sit on the rail's foot; the + is on the rail's centreline with back, forward and full screen (40px rail, 28px button) */ } /* Open follows the last chip, and stays at the edge once they overflow */
+/* The tab strip lives in the rail: no row of its own. */
+.top-rail .bs { height: 100%; padding: 0; background: transparent; min-width: 0; align-items: center; }
+.top-rail .bs-list { align-items: center; flex: 0 1 auto; min-width: 0; }
+.top-rail .bs-tab:hover { background: var(--tab-hover-bg); }
+/* No backdrop-filter, or reduced transparency: solid surfaces. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .top-rail { background: var(--bg-sunk); } .top-rail .bs-tab.on, .tr-tab.on { background: var(--surface); } }
+@media (prefers-reduced-transparency: reduce) { .top-rail { background: var(--bg-sunk); -webkit-backdrop-filter: none; backdrop-filter: none; } .top-rail .bs-tab.on, .tr-tab.on { background: var(--surface); } }
+.top-rail .bs-more { width: 28px; height: 28px; padding: 0; flex: none; }
+/* A narrow window: every tab but the active one is an icon. */
+.chat-stage[data-narrow] .tr-tab:not(.on):not(.tr-pin) .tr-tab-t { display: none; }
+.chat-stage[data-narrow] .tr-tab:not(.on):not(.tr-pin) { padding: 0 var(--s-2); }
+
+.top-rail[data-layout='hidden'] .tr-stage { position: absolute; right: 0; top: 0; height: 100%; }
+/* Panel side: left. The Stage tabs sit over the Stage column on the left, the pill and chat over the chat. */
+.top-rail[data-side='left'] .tr-stage { order: -1; }
+.top-rail[data-side='left'][data-layout='hidden'] .tr-stage { right: auto; left: 0; }
+.top-rail[data-side='left'][data-layout='full'] .tr-stage { order: 0; }
+
+/* "N pages": the Bot's open pages, beside its pill; it opens the newest. */
+.tr-pages { flex: none; height: 24px; margin-left: var(--s-2); padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); color: var(--text); font: inherit; font-size: var(--t-12); font-weight: 600; cursor: pointer; -webkit-app-region: no-drag; }
+.tr-pages:hover { background: var(--surface-hover); }
+
+/* One row (option K): pins, back and forward, the active tab as the address field, the other tabs as chips that shrink to their icon, +, then Hand to the Bot, more, full screen and the layout. */
+.tr-tabs > .tr-pin { margin: 0; }
+.top-rail .bs-tab { flex: 0 1 160px; width: 160px; min-width: 32px; max-width: 160px; /* one width for every chip, active or not: they shrink together as tabs are added */ /* the full name while there is room; as the strip runs out it truncates, then is the favicon alone */ height: 28px; margin: 0; border-radius: var(--radius-md); overflow: hidden; }
+.top-rail:not([data-layout='hidden']) .tr-right { min-width: 164px; justify-content: flex-end; } /* room for Hand to, More, full screen, layout and close even when the page is not a web page: the strip never gets wider or narrower when the front tab changes */
+.top-rail .bs-body { padding: 0 var(--s-2); gap: var(--s-2); font-size: 13px; }
+.bs-path { color: var(--text-3); }
+.top-rail .bs-more svg { transform: rotate(90deg); }
+
+/* Chips: 6px between them, 8px before whatever follows the last one (the chevron, +, the right group). The × has its own 20px slot at the end of the chip, so the label truncates before it; it shows on hover or keyboard focus only. */
+.top-rail .bs-list { gap: 6px; }
+.top-rail .bs { gap: 8px; }
+.tr-stage { gap: 8px; }
+/* The × slot shrinks to nothing in a chip too narrow for it (an icon-only chip). A web chip shows the site's name, not the page's title (the title stays in the DOM and the tooltip). */
+.top-rail .bs-x { position: static; flex: 0 1 auto; width: 20px; min-width: 0; height: 20px; margin: 0 4px 0 0; padding: 0; overflow: hidden; opacity: 0; }
+.top-rail .bs-tab.on .bs-x { opacity: 0; }
+.top-rail .bs-tab:hover .bs-x, .top-rail .bs-tab:has(:focus-visible) .bs-x, .top-rail .bs-x:focus-visible { opacity: 1; }
+.top-rail .bs-site { display: block; flex: 1 1 auto; min-width: 0; }
+.top-rail .bs-body, .top-rail .bs-title { flex: 1 1 auto; } /* size to the content (a basis of 0 made a chip as wide as its icon), then shrink with the strip */
+.top-rail .bs-title:has(+ .bs-site) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* The chips and the + scroll together: the list is transparent to layout (display: contents), so the chips size to their names and shrink with the strip, and the + sits right after the last chip (sticky at the edge once they overflow). */
+.top-rail .bs-scroll { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.top-rail .bs-scroll::-webkit-scrollbar { display: none; }
+.top-rail .bs-list { display: contents; }
+/* Connected tabs (as in Chrome): the active tab has the Stage's own surface, no border or gap at its foot, round top corners; the rest stay on the bar. */
+.top-rail .bs-tab, .tr-tabs > .tr-pin { align-self: flex-end; margin-bottom: 2px; border-radius: var(--radius-sm); }
+.top-rail .bs { align-items: flex-end; }
+.top-rail .bs-scroll { align-items: flex-end; } /* the chips sit on the rail's foot */
+.top-rail .bs-more { align-self: center; }
+.tr-div { align-self: center; }
+.top-rail .bs-tab.on, .tr-tabs > .tr-tab.tr-pin.on { height: 32px; align-self: flex-end; margin-bottom: 0; background: var(--stage-bg, var(--bg)); box-shadow: none; position: relative; z-index: 1; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }

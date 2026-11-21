@@ -1,0 +1,72 @@
+import type { Context, Hono } from 'hono'
+import { denyNonOwner } from '../../auth.js'
+import type { Ctx } from '../../ctx.js'
+import { HttpError, errMsg } from '../../util.js'
+import { applyMove, canCheckpoint, diffTurn, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
+import { sharedWorktree } from './finish.js'
+import { commitsSince, diffCommit } from './git.js'
+import { addEvent, repoOf, sessions } from './store.js'
+
+/** Diff v2 owner routes: the turn list, one turn's diff, the commits list and one commit's diff, and Undo / Redo turn with a dry run (owner only: the Bot's `code` tool does not offer them). */
+export function checkpointRoutes(app: Hono, ctx: Ctx): void {
+  const B = '/api/claude-code/sessions/:id'
+  const own = (id: string) => {
+    const s = sessions(ctx).get(id)
+    if (!s) throw new HttpError(404, 'No such session')
+    if (!canCheckpoint(ctx, s)) throw new HttpError(409, 'This session has no worktree of its own that Tabs made, so there are no checkpoints.')
+    return s
+  }
+  const read = async <T>(f: () => Promise<T>, what: string): Promise<T> => { try { return await f() } catch (e) { throw new HttpError(409, `${what}: ${errMsg(e).slice(0, 300)}`) } }
+  const opts = (id: string): Opts => ({ isLive: () => !!sessions(ctx).get(id)?.live, isShared: () => { const s = sessions(ctx).get(id); return !s || sharedWorktree(ctx, s) } })
+  const turnOf = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'Bad turn'); return n }
+  app.get(`${B}/checkpoints`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const known = sessions(ctx).get(c.req.param('id'))
+    // A read, not an error: the tab asks for every session. `none` says why the list is empty.
+    if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: 'This session has no worktree of its own that Tabs made, so no turns are recorded.' })
+    const s = own(c.req.param('id'))
+    const rs = await read(() => refs(s.cwd, s.id), 'Checkpoints could not be read')
+    const done = turnsOf(rs).filter((t) => t.pre && t.end)
+    const r = redoOf(rs)
+    return c.json({ turns: done.map((t) => ({ turn: t.turn, at: t.end!.at })), latest: done.length ? done[done.length - 1]!.turn : null, redo: r ? { at: r.at, turn: r.turn } : null })
+  })
+  app.get(`${B}/diff/turn/:n`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = own(c.req.param('id'))
+    const n = turnOf(c.req.param('n'))
+    return c.json({ base: `Turn ${n}`, files: await read(() => diffTurn(s.cwd, s.id, n), 'The turn diff could not be read') })
+  })
+  app.get(`${B}/commits`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = own(c.req.param('id'))
+    const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
+    return c.json({ commits: await read(() => commitsSince(s.cwd, base), 'The commits could not be read') })
+  })
+  app.get(`${B}/diff/commit/:sha`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = own(c.req.param('id'))
+    const sha = c.req.param('sha')
+    if (!/^[0-9a-f]{7,64}$/.test(sha)) throw new HttpError(400, 'Bad commit')
+    return c.json({ base: sha.slice(0, 7), files: await read(() => diffCommit(s.cwd, sha), 'The commit diff could not be read') })
+  })
+  // Dry run: exactly which files an undo (or redo) would restore, remove, leave alone, or be blocked by.
+  app.get(`${B}/undo-plan`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = own(c.req.param('id'))
+    const redo = c.req.query('kind') === 'redo'
+    return c.json(await read(() => previewMove(s.cwd, s.id, redo ? 'redo' : 'undo', redo ? undefined : turnOf(c.req.query('turn')), opts(s.id)), 'Undo cannot run'))
+  })
+  const apply = (kind: 'undo' | 'redo') => async (c: Context) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = own(c.req.param('id') ?? '')
+    const n = kind === 'undo' ? turnOf(((await c.req.json().catch(() => ({}))) as { turn?: unknown }).turn) : undefined
+    const r = await read(() => applyMove(s.cwd, s.id, kind, n, opts(s.id)), kind === 'undo' ? 'Undo failed' : 'Redo failed')
+    const text = noteFor(kind, n, r)
+    addEvent(ctx, s.id, { kind: 'note', text }) // the log; the next turn's brief starts with it too
+    setUndoNote(s.id, text)
+    return c.json({ restore: r.restore, remove: r.remove, skipped: r.skipped, notes: r.notes })
+  }
+  app.post(`${B}/undo-turn`, apply('undo') as never)
+  app.post(`${B}/redo-turn`, apply('redo') as never)
+}

@@ -1,0 +1,28 @@
+import { test, expect, boxOf } from './fixtures'
+import { openSettingsPage } from './settingsNav'
+
+// Regression: ISSUE-003 — `.list { margin: 0 }` cancelled the page column's `margin-inline: auto`, so a list placed directly in a page
+// (Routines, Tasks) sat flush left, out of line with its title. Found by /qa on 2026-10-21
+test('Routines: the list lines up with the page title', async ({ page, env, boot }) => {
+  const r = await fetch(`${env.url}/api/routines`, {
+    method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ agentId: env.throwaway, name: 'Digest', prompt: 'summarize', trigger: { kind: 'cron', cron: '0 9 * * *' } }),
+  })
+  expect(r.status).toBe(201)
+  const { id } = await r.json() as { id: string }
+  try {
+    await boot()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await openSettingsPage(page, 'Routines')
+    const sec = page.locator('section.sec[aria-label="Routines"]') // Routines is a section of the Bots page now
+    const title = sec.locator('.sec-title')
+    const list = sec.locator('> ul.routine-cards').first() // RoutineCard list (00f984cc) replaced ul.list
+    await expect(list).toBeVisible()
+    const t = await boxOf(title)
+    const l = await boxOf(list)
+    expect(Math.abs(l.x - t.x), 'list left edge matches the title').toBeLessThanOrEqual(1)
+    await page.getByRole('button', { name: 'Add routine' }).click()
+    const form = await boxOf(page.getByRole('form', { name: 'Add routine' }))
+    expect(Math.abs(form.x - t.x), 'the Add routine form lines up with the title too').toBeLessThanOrEqual(1)
+  } finally { await fetch(`${env.url}/api/routines/${id}`, { method: 'DELETE', headers: { authorization: `Bearer ${env.token}` } }) } // the worker's server is shared: other specs expect the Bot to have no routines
+})

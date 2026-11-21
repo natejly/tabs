@@ -1,0 +1,34 @@
+{
+  "name": "call-muted",
+  "now": 1700000134000,
+  "state": {
+    "v": 2,
+    "op": "state",
+    "voice": {
+      "mode": "call",
+      "muted": true,
+      "level": 0.0
+    },
+    "meeting": {
+      "recording": false,
+      "transcribing": false,
+      "startedAt": null
+    },
+    "crew": [
+      {
+        "id": "b1",
+        "name": "Sage",
+        "shape": "squircle",
+        "color": "#8E8CF8",
+        "mood": "working",
+        "state": "running",
+        "phrase": "Reading the web",
+        "startedAt": 1700000114000,
+        "endedAt": null,
+        "workers": 0,
+        "approvalId": null,
+        "approvals": 0
+      }
+    ]
+  }
+}

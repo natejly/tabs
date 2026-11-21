@@ -1,0 +1,75 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Agent } from '@boathouse/protocol'
+import { useApp } from '../context'
+import { botStyleOf } from '../lib/botColor'
+import { webTarget } from '../../../shared/webUrl'
+import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { DownloadsButton } from './DownloadsButton'
+import { AddressBar, addressPlaceholder } from './AddressBar'
+import './addressbar.css'
+
+/**
+ * The web tab's one toolbar row (as Chrome's): back, forward and reload, the address and search pill filling the rest, then the agent button.
+ * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
+ * or picks another Bot. While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
+ */
+export function WebToolbar({ botId, url, loading, nav, focusToken, bots, bot, onBot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+  /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
+  botId: string
+  url: string
+  loading: boolean
+  nav: { back: boolean; fwd: boolean }
+  /** Bump to focus and select the address (⌘L, a new blank page). */
+  focusToken: number
+  bots: Agent[]
+  bot?: Agent
+  onBot(id: string): void
+  driver?: Agent
+  /** The owner is using the tab right now: the mark reads "You're driving". */
+  paused?: boolean
+  act: { back(): void; forward(): void; reload(): void; stop(): void; go(url: string): void }
+  /** Point-at mode is on. */
+  picking?: boolean
+  onPick(): void
+  onAsk(): void
+  onHand(): void
+  onTakeBack(): void
+}) {
+  const { settings } = useApp()
+  const input = useRef<HTMLInputElement>(null)
+  const [text, setText] = useState(url)
+  useEffect(() => { if (document.activeElement !== input.current) setText(url) }, [url]) // a page that navigates on its own updates the field, never what is being typed
+  useEffect(() => { if (focusToken) input.current?.focus() }, [focusToken])
+  const submit = () => {
+    const t = webTarget(text, settings.searchEngine)
+    if (!t) return
+    act.go(t.url); input.current?.blur()
+  }
+  const items: MenuEntry[] = bot ? [
+    { label: `Ask ${bot.name} about this page`, icon: 'chat', disabled: !url, onSelect: onAsk },
+    { label: `Hand this tab to ${bot.name}`, icon: 'share', disabled: !url, onSelect: onHand },
+    ...(bots.length > 1 ? ['sep' as const, { label: 'Choose another Bot', icon: 'user' as const, sub: bots.map((b): MenuEntry => ({ label: b.name, checked: b.id === bot.id, onSelect: () => onBot(b.id) })) }] : []),
+  ] : []
+  return (
+    <div className="wtb" role="toolbar" aria-label="Browser">
+      <Button variant="ghost" icon="chevron" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} />
+      <Button variant="ghost" icon="chevron" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} />
+      <Button variant="ghost" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
+      <AddressBar value={text} onChange={setText} page={url || undefined} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
+          else if (e.key === 'Escape') { e.preventDefault(); setText(url); input.current?.blur() }
+        }} />
+      <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url} onClick={onPick} />
+      <DownloadsButton botId={botId} />
+      {driver
+        ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={paused ? `You are driving, ${driver.name} is paused` : `${driver.name} is driving`}>
+            <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate" title={paused ? `You're driving. ${driver.name} is paused.` : undefined}>{paused ? `You're driving. ${driver.name} is paused.` : `${driver.name} is driving`}</span>
+            <Button size="sm" onClick={onTakeBack}>Take back</Button>
+          </div>
+        : bot && <MenuTrigger label={`${bot.name}: hand off or ask about this page`} items={items} side="bottom" align="end">{(p) => (
+            <Button {...p} variant="ghost" className="wtb-agent bot-scope" style={botStyleOf(bot)} aria-label={`${bot.name}: hand off or ask about this page`} tip={`${bot.name}: hand off or ask about this page`}><Avatar agent={bot} size={20} /><span className="wtb-agent-t truncate">{bot.name}</span></Button>
+          )}</MenuTrigger>}
+    </div>
+  )
+}

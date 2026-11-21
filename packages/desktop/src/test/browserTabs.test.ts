@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { isHeldTab, groupTabs, activeOf, foldSteps, lit, moveTab, pickActive, presentTense, wantsFromStep, rememberActive, rememberSplit, splitOf, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
+import type { StageItem } from '../renderer/src/lib/stage'
+
+const it = (id: string, kind: string, botId: string): StageItem => ({ id, kind, botId, ref: id, title: id })
+const mem = new Map<string, string>()
+;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
+
+test('strip: pages, files and canvases; yours plus this Bot; a followed browser item hides behind its Bot pages', () => {
+  const items = [it('w1', 'web', 'a'), it('p1', 'botweb', 'a'), it('p2', 'botweb', 'b'), it('f', 'file', 'a'), it('br', 'browser', 'a'), it('br2', 'browser', 'b'), it('c', 'canvas', 'a')]
+  assert.deepEqual(stripTabs(items, new Set(['a'])).map((i) => i.id), ['w1', 'p1', 'f', 'c'])
+  assert.deepEqual(stripTabs(items, new Set(['b'])).map((i) => i.id), ['p2'], 'a web page belongs to the Bot it was opened in')
+  assert.deepEqual(stripTabs(items, new Set(['a']), (id) => id === 'br').map((i) => i.id), ['w1', 'p1', 'f', 'br', 'c'])
+  assert.deepEqual(stripTabs(items, new Set(['a', 'b'])).map((i) => i.id), ['w1', 'p1', 'p2', 'f', 'c'])
+  assert.equal(visibleFor(it('x', 'web', 'z'), new Set(['a'])), false)
+  assert.equal(visibleFor(it('x', 'web', 'a'), new Set(['a'])), true)
+  assert.equal(visibleFor(it('x', 'file', 'z'), new Set(['a'])), false)
+  const tabs = stripTabs(items, new Set(['a']))
+  assert.equal(lit('br', items, tabs, () => undefined), 'p1')
+  assert.equal(lit('w1', items, tabs, () => undefined), 'w1')
+  assert.equal(lit('f', items, tabs, () => undefined), 'f', 'a file is a tab of its own')
+})
+test('the pinned panels (Details, Computer, Library) are never tabs; Context and the other panels are, with this Bot', () => {
+  const pane = (id: string, ref: string, bot: string) => ({ ...it(id, 'pane', bot), ref })
+  const items = [it('w1', 'web', 'a'), pane('pl', 'Library', 'a'), pane('pd', 'Details', 'a'), pane('pc', 'Computer', 'a'), pane('px', 'Context', 'a'), pane('pxb', 'Context', 'b')]
+  assert.deepEqual(stripTabs(items, new Set(['a'])).map((i) => i.id), ['w1', 'px'])
+})
+test('switching Bots: the owner keeps its own front item; none falls back, then restores', () => {
+  resetBrowserTabs()
+  const items = [it('w1', 'web', 'a'), it('p1', 'botweb', 'a'), it('p2', 'botweb', 'b'), it('f2', 'file', 'b')]
+  rememberActive('b', 'f2')
+  assert.equal(activeOf('b'), 'f2')
+  assert.equal(pickActive(items, new Set(['b']), 'p1', 'b'), 'f2', 'A page of Bot a is not in front for b: its remembered file is')
+  assert.equal(pickActive(items, new Set(['b']), 'w1', 'b'), 'f2', 'another Bot\'s page in front does not hide what this Bot last had')
+  resetBrowserTabs()
+  assert.equal(pickActive(items, new Set(['b']), 'w1', 'b'), 'p2', 'nothing remembered: another Bot\'s web page is not in front for b, its first page is')
+  assert.equal(pickActive(items, new Set(['b']), 'p2', 'b'), 'p2', 'an item of this Bot already in front stays (a toast just opened it)')
+  assert.equal(pickActive(items, new Set(['a']), 'f2', 'a'), 'w1')
+  assert.equal(pickActive([it('p1', 'botweb', 'a')], new Set(['b']), 'p1', 'b'), undefined)
+})
+test('order, reorder, stepping and width', () => {
+  assert.deepEqual(moveTab(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b'])
+  assert.deepEqual(moveTab(['a', 'b', 'c'], 'a', null), ['b', 'c', 'a'])
+  assert.deepEqual(moveTab(['a', 'b', 'c'], 'a', 'a'), ['a', 'b', 'c'])
+  assert.deepEqual(sortByOrder([{ id: 'x' }, { id: 'y' }, { id: 'z' }], ['z', 'x']).map((t) => t.id), ['z', 'x', 'y'])
+  assert.equal(stepTab(['a', 'b', 'c'], 'c', 1), 'a'); assert.equal(stepTab(['a', 'b', 'c'], 'a', -1), 'c'); assert.equal(stepTab([], null, 1), undefined)
+})
+test('steps fold repeats and read in the present tense', () => {
+  const s = (id: string, text: string, state: 'done' | 'current' | 'error' = 'done') => ({ id, text, state })
+  assert.deepEqual(foldSteps([s('1', 'Opened a.com'), s('2', 'Reading a.com'), s('3', 'Reading a.com'), s('4', 'Reading a.com', 'current'), s('5', 'Clicked Buy')]).map((l) => [l.text, l.n, l.state]), [['Opened a.com', 1, 'done'], ['Reading a.com', 3, 'current'], ['Clicked Buy', 1, 'done']])
+  assert.equal(foldSteps([s('1', 'x', 'error'), s('2', 'x', 'error')]).length, 2)
+  assert.equal(presentTense('Clicked Add to cart'), 'Clicking Add to cart'); assert.equal(presentTense('Opened a.com in a new tab'), 'Opening a.com in a new tab'); assert.equal(presentTense('Typing into the page'), 'Typing into the page')
+  assert.equal(wantsFromStep('Clicked Add to cart'), 'click Add to cart'); assert.equal(wantsFromStep('Typing into the page'), 'type into the page'); assert.equal(wantsFromStep('Reading a.com'), null)
+})
+
+test('the strip groups your tabs first, then the chat\'s Bot pages, each keeping its order', () => {
+  const tabs = [it('p1', 'botweb', 'a'), it('w1', 'web', 'a'), it('p2', 'botweb', 'a'), it('f', 'file', 'a'), it('w2', 'web', 'a')]
+  assert.deepEqual(groupTabs(tabs).map((i) => i.id), ['w1', 'f', 'w2', 'p1', 'p2'])
+})
+
+test('held: a hold only reads as yours while the feed is up, and per tab', () => {
+  const st = { held: false, heldTabs: ['t7'], tabId: 't3' }
+  assert.equal(isHeldTab(st, 't7', true), true)
+  assert.equal(isHeldTab(st, 't3', true), false)
+  assert.equal(isHeldTab({ held: true, heldTabs: [], tabId: 't3' }, 't3', true), true, 'a hold with no tab reads as the tab the Bot last acted on')
+  assert.equal(isHeldTab({ held: true, heldTabs: [], tabId: 't3' }, undefined, true), true)
+  assert.equal(isHeldTab(st, 't7', false), false, 'the feed dropped: the bar must not stay frozen on a Give back that goes nowhere')
+  assert.equal(isHeldTab(undefined, 't7', true), false)
+})
+
+test('each Bot remembers its own split; clearing forgets it', () => {
+  resetBrowserTabs()
+  assert.equal(splitOf('a'), undefined)
+  rememberSplit('a', ['w1', 'w2']); rememberSplit('b', ['x', 'y'])
+  assert.deepEqual(splitOf('a'), ['w1', 'w2'])
+  assert.deepEqual(splitOf('b'), ['x', 'y'])
+  rememberSplit('a', null)
+  assert.equal(splitOf('a'), undefined)
+  assert.deepEqual(splitOf('b'), ['x', 'y'])
+  assert.deepEqual(JSON.parse(mem.get('boathouse.browser.splits')!), { b: ['x', 'y'] }, 'persisted')
+})

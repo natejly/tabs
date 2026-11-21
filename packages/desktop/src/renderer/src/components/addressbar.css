@@ -1,0 +1,28 @@
+/* The address and search pill (AddressBar.tsx): Chrome's omnibox look, 36px, fully round, a subtle border. */
+.ab { flex: 1; min-width: 200px; height: 36px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text-3); box-sizing: border-box; }
+.ab:hover { background: var(--surface-hover); }
+.ab.focus { background: var(--surface); color: var(--text); outline: 2px solid var(--info); outline-offset: -1px; }
+.ab-ico { flex: none; display: inline-flex; }
+.ab-ico.ok { color: var(--ok); }
+.ab-field { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; }
+.ab-input:not(#x) { flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; color: var(--text); font: inherit; font-size: 14px; text-overflow: ellipsis; }
+.ab-input::placeholder { color: var(--text-3); }
+.ab[data-idle] .ab-input:not(#x) { color: transparent; caret-color: transparent; } /* the real text is under the clean view */
+.ab-shown { position: absolute; inset: 0; display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 14px; color: var(--text-3); pointer-events: none; }
+.ab-shown strong { font-weight: 500; color: var(--text); }
+
+/* The web tab's toolbar row. Buttons collapse (labels first, then the driving text) before the pill shrinks below 200px. */
+.wtb { flex: none; height: 48px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3); border-bottom: 1px solid var(--border); box-sizing: border-box; background: var(--bg); container-type: inline-size; }
+.wtb .ui-btn.icon { width: 32px; flex: none; }
+.wtb-back svg { transform: rotate(180deg); }
+.wtb-back:disabled, .wtb-fwd:disabled { opacity: .35; }
+.wtb .ab { margin: 0 var(--s-1); min-width: 72px; } /* the address field gives way first: in a split pane the icons and the Bot chip stay in view */
+.wtb-agent { flex: none; gap: var(--s-2); padding: 0 var(--s-2); }
+.wtb-agent { max-width: 160px; min-width: 0; overflow: hidden; }
+.wtb-agent .ui-btn-label { min-width: 0; overflow: hidden; } /* the name ellipsizes inside the chip, never over the icons beside it */
+.wtb-agent-t { overflow: hidden; text-overflow: ellipsis; }
+.wtb-agent-t { min-width: 0; font-size: var(--t-13); font-weight: 600; }
+.wtb-drive { flex: none; display: flex; align-items: center; gap: var(--s-2); max-width: 280px; padding: 0 var(--s-1) 0 var(--s-2); height: 32px; border-radius: var(--radius-full); background: var(--bot-tint, var(--surface)); font-size: var(--t-13); font-weight: 600; }
+.wtb-drive-t { min-width: 0; }
+@container (max-width: 560px) { .wtb-agent-t { display: none; } .wtb-drive-t { display: none; } }
+.ntp-col > .ab { margin-bottom: var(--s-4); }
