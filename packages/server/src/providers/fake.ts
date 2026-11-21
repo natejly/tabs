@@ -1,0 +1,77 @@
+import fs from 'node:fs'
+import type { BetaMessage, ClaudeClient, Msg } from '../claude.js'
+
+const lastUserText = (ms: Msg[]): string => {
+  const m = [...ms].reverse().find((x) => x.role === 'user')
+  if (!m) return ''
+  return typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
+}
+
+type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string }
+/** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
+function loadScript(): [string, ScriptEntry][] {
+  const f = process.env.BOATHOUSE_FAKE_SCRIPT
+  if (!f) return []
+  const j = JSON.parse(fs.readFileSync(f, 'utf8')) as Record<string, ScriptEntry> | ScriptEntry[]
+  return Object.entries(j)
+}
+const hasToolResult = (ms: Msg[]): boolean => {
+  const m = [...ms].reverse().find((x) => x.role === 'user')
+  return !!m && Array.isArray(m.content) && (m.content as any[]).some((b) => b.type === 'tool_result')
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const hold = (ms: number, signal?: AbortSignal) => new Promise<void>((r) => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r() }, { once: true }) })
+const msg = (req: { model: string }, content: unknown[], stop_reason: string, out: number) =>
+  ({
+    id: 'msg_fake', type: 'message', role: 'assistant', model: req.model, stop_reason, content,
+    usage: { input_tokens: 10, output_tokens: out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+  }) as unknown as BetaMessage
+
+/** Offline stand-in for the model (BOATHOUSE_FAKE_PROVIDER=1, used by the e2e harness): echoes the last user text in a few streamed chunks. */
+export function createFakeClaude(): ClaudeClient {
+  return {
+    async stream(req, h) {
+      const script = loadScript()
+      if (script.length) {
+        if (hasToolResult(req.messages)) {
+          const said = [...req.messages].reverse().map((m) => (m.role === 'user' ? lastUserText([m]) : '')).find((t) => t.trim())?.toLowerCase() ?? '' // the prompt behind the tool result
+          const ms = script.find(([, e]) => e.match && said.includes(e.match.toLowerCase()))?.[1].holdMs
+          if (ms) await hold(ms, req.signal)
+          h.start('text'); h.delta('text', 'Done.')
+          return msg(req, [{ type: 'text', text: 'Done.', citations: null }], 'end_turn', 1)
+        }
+        const said = lastUserText(req.messages).toLowerCase()
+        const hit = script.find(([, e]) => e.match && said.includes(e.match.toLowerCase()))
+        if (hit) {
+          const [key, e] = hit
+          if (e.failWith) throw new Error(e.failWith)
+          if (e.reply) { if (e.holdMs) await hold(e.holdMs, req.signal); h.start('text'); h.delta('text', e.reply); return msg(req, [{ type: 'text', text: e.reply, citations: null }], 'end_turn', 1) }
+          const id = `toolu_fake_${key.replace(/\W/g, '').slice(0, 24)}_${req.messages.length}`
+          if (req.streamTools?.includes(e.tool)) {
+            const j = JSON.stringify(e.input), step = Math.ceil(j.length / 4)
+            for (let i = 0; i < j.length; i += step) { h.toolInput?.(id, e.tool, j.slice(i, i + step)); await sleep(30) }
+          }
+          return msg(req, [{ type: 'tool_use', id, name: e.tool, input: e.input }], 'tool_use', 50)
+        }
+      }
+      const words = `Mock reply: ${lastUserText(req.messages).trim().slice(0, 1000)}`.split(' ')
+      h.start('text')
+      for (const w of words) {
+        h.delta('text', w + ' ')
+        await new Promise((r) => setTimeout(r, 30))
+      }
+      return {
+        id: 'msg_fake', type: 'message', role: 'assistant', model: req.model, stop_reason: 'end_turn',
+        content: [{ type: 'text', text: words.join(' ') + ' ', citations: null }],
+        usage: { input_tokens: 10, output_tokens: words.length, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      } as unknown as BetaMessage
+    },
+    review: async () => ({ verdict: 'allow', reason: 'fake provider' }),
+  }
+}
+
+/** Long, deterministic model lists for the e2e harness (overflow coverage); only used when BOATHOUSE_FAKE_PROVIDER=1. */
+export function fakeModels(p: string): { id: string; label: string; hint?: string }[] {
+  const real = p === 'anthropic' ? [{ id: 'anthropic:claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'anthropic:claude-haiku-5-5', label: 'Claude Haiku 5.5' }] : []
+  return [...real, ...Array.from({ length: 30 }, (_, i) => ({ id: `${p}:fake-model-${String(i + 1).padStart(2, '0')}`, label: `${p} fake model ${i + 1}, with a rather long descriptive name`, hint: i % 3 ? 'long context' : undefined }))]
+}
