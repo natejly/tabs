@@ -1,0 +1,52 @@
+import type { VoiceInfo } from '@boathouse/protocol'
+import { useEffect, useState } from 'react'
+import { api, errText, installWhisper, setWhisperModel, voiceLocal } from '../api'
+import { Field } from '../ui'
+
+/** The Transcription engine select and, for local whisper, install / Model size / download progress. Shared by Settings > Voice and Apps > Meetings. */
+export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, setting }: { /** Registry id: marks the first row it renders. */ setting?: string; info: VoiceInfo | null; setInfo: (f: (i: VoiceInfo | null) => VoiceInfo | null) => void; refresh(): void; hideSelect?: boolean }) {
+  const [err, setErr] = useState<string | null>(null)
+  const local = info?.local
+  const working = !!(local?.installing || local?.download)
+  // Poll the local engine while it installs or downloads (every 1 s), then refresh the whole panel once.
+  useEffect(() => {
+    if (!working) return
+    const t = setInterval(() => { voiceLocal().then((l) => { setInfo((i) => (i ? { ...i, local: l } : i)); if (!l.installing && !l.download) refresh() }).catch(() => {}) }, 1000)
+    return () => clearInterval(t)
+  }, [working, refresh, setInfo])
+  const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } refresh() }
+  return (
+    <>
+      {!hideSelect && <Field setting={setting} label="Transcription">
+        {(id) => (
+          <select id={id} value={info?.transcriber.chosen ?? 'openai'} onChange={(e) => void act(() => api.setCapability('transcriber', e.target.value))}>
+            <option value="local" disabled={!local?.ready && info?.transcriber.chosen !== 'local'}>Local (whisper.cpp){local?.ready ? '' : ' - not set up'}</option>
+            <option value="openai" disabled={!info?.transcriber.openaiReady && info?.transcriber.chosen !== 'openai'}>OpenAI{info?.transcriber.openaiReady ? '' : ' - needs an OpenAI key'}</option>
+          </select>
+        )}
+      </Field>}
+      {local && !local.binary && (
+        <div className="field" data-setting={setting}>
+          {local.brew
+            ? <div className="row gap"><button className="btn sm" disabled={local.installing} aria-busy={local.installing} onClick={() => void act(installWhisper)}>{local.installing ? 'Installing…' : 'Install with Homebrew'}</button><span className="hint">Installs whisper.cpp for local dictation.</span></div>
+            : <span className="hint">Local dictation needs whisper.cpp: run <code>brew install whisper-cpp</code> in Terminal.</span>}
+          {local.error && <div className="error-text" role="alert">{errText(local.error)}</div>}
+        </div>
+      )}
+      {local?.binary && (
+        <Field setting={setting} label="Model size" error={local.error}>
+          {(id) => (
+            <>
+              <select id={id} value={local.model} disabled={!!local.download} onChange={(e) => void act(() => setWhisperModel(e.target.value))}>
+                {local.models.map((m) => <option key={m.id} value={m.id}>{m.label} ({m.mb} MB){m.ready ? ' - downloaded' : ''}</option>)}
+              </select>
+              {!local.ready && !local.download && <button className="btn sm" onClick={() => void act(() => setWhisperModel(local.model))}>Download</button>}
+              {local.download && <div className="row gap"><progress className="grow" max={local.download.total ?? undefined} value={local.download.total ? local.download.received : undefined} /><span className="hint">{Math.round(local.download.received / 1e6)}{local.download.total ? ` / ${Math.round(local.download.total / 1e6)}` : ''} MB</span></div>}
+            </>
+          )}
+        </Field>
+      )}
+      {err && <div className="error-text" role="alert">{err}</div>}
+    </>
+  )
+}
