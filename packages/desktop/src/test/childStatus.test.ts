@@ -17,3 +17,6 @@ test('childStatus: running subagent progress line wins', () => {
 test('childStatus: skips other chats', () => {
   assert.equal(childStatus([t({ sessionId: 's2' })], 'a', 's1'), null)
 })
+test('childStatus: a delegated coding session (cli) is not the Bot working', () => {
+  assert.equal(childStatus([t({ kind: 'cli', title: 'hello' })], 'a'), null)
+})
