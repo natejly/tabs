@@ -111,3 +111,24 @@ test('a stored event never carries a token shape', () => {
     assert.ok(!JSON.stringify(out).includes(sk))
   } finally { cleanup() }
 })
+
+test('addEvent keeps the row valid JSON when text holds a citation-like or secret-like token', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    // redacting the serialized JSON let `entity:\S+` eat the closing quote and the rest of the object
+    addEvent(ctx, 'j', { kind: 'note', text: 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 see entity:foo' })
+    const [e] = events(ctx, 'j')
+    assert.equal(e!.kind, 'note')
+    assert.ok(!(e as { text: string }).text.includes('abcdefghijklmnopqrstuvwxyz0123456789'))
+  } finally { cleanup() }
+})
+
+test('events skips a corrupt stored row instead of failing the whole read (empty job view)', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    addEvent(ctx, 'k', { kind: 'note', text: 'one' })
+    ctx.db.prepare('INSERT INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)').run('k', 2, '{"kind":"note","text":"cut')
+    addEvent(ctx, 'k', { kind: 'note', text: 'three' })
+    assert.deepEqual(events(ctx, 'k').map((e) => (e as { text: string }).text), ['one', 'three'])
+  } finally { cleanup() }
+})
