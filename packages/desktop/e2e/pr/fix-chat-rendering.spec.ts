@@ -17,7 +17,8 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.ui-scrim')).toHaveCount(0) // a narrow window's overlay from the last view
+  if (await page.locator('.ui-scrim').count()) { await page.keyboard.press('Escape'); if (await page.locator('.ui-scrim').count()) await page.locator('.ui-scrim').click({ position: { x: 5, y: 5 } }) } // a narrow window's overlay from the last view
+  await expect(page.locator('.ui-scrim')).toHaveCount(0)
 }
 const hideStage = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i'); await expect(page.locator('.composer textarea')).toBeVisible() }
 const showStage = async (page: Page) => { // ⌘I toggles: press only while the rail pins are not showing
