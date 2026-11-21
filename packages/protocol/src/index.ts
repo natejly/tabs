@@ -2582,7 +2582,8 @@ interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
   (
     | { kind: 'text'; text: string }
-    | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string }
+    | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string; /** The Task/Agent call (its tool_use id) this call ran inside; with `agent`, how the tab nests it under that subagent's card. */ parent?: string }
+    | { kind: 'thinking'; text: string; /** The subagent that thought (see tool_use.agent). */ agent?: string; parent?: string }
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }

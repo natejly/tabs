@@ -133,6 +133,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'tool_use': return `tool: ${e.name} ${JSON.stringify(e.input).slice(0, 100)}`
     case 'tool_result': return `${e.isError ? 'error' : 'result'}: ${e.tail.slice(0, 100)}`
     case 'result': return `turn done · $${e.costUsd.toFixed(2)} · ${e.subtype}`
+    case 'thinking': return 'thinking' // the reasoning text stays in the tab
     case 'status': return `state: ${e.state}`
     case 'note': return `note: ${e.text.slice(0, 160)}`
   }
