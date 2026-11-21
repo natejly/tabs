@@ -157,5 +157,6 @@ export function addEvent(ctx: Ctx, sessionId: string, ev: EventBody): CodeEvent 
   codeBus.emit('event', sessionId, full)
   return full
 }
+/** A row an older build corrupted (redaction cut its JSON) is skipped: one bad row must not blank the whole session. */
 export const events = (ctx: Ctx, sessionId: string, after = 0, limit = 200): CodeEvent[] =>
-  (ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?').all(sessionId, after, limit) as { data: string }[]).map((r) => JSON.parse(r.data))
+  (ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?').all(sessionId, after, limit) as { data: string }[]).flatMap((r) => { try { return [JSON.parse(r.data) as CodeEvent] } catch { return [] } })
