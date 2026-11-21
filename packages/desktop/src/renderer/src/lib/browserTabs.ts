@@ -47,6 +47,27 @@ export function moveTab(ids: readonly string[], from: string, before: string | n
   const at = before === null ? rest.length : rest.indexOf(before)
   return from === before || !ids.includes(from) ? [...ids] : [...rest.slice(0, at < 0 ? rest.length : at), from, ...rest.slice(at < 0 ? rest.length : at)]
 }
+/** What a tab dropped on the strip does. `over` is the tab it landed on (null: empty strip, or outside it); `after` is the far half of `over`. Inside a split group a drop on its partner swaps sides; a tab dragged out of the group leaves it (unsplit). `vis` is the strip as drawn (a group is one slot, at its first chip). */
+export type TabDrop = { order: string[] | null; unsplit: boolean; swap: boolean }
+export function planTabDrop(ids: readonly string[], split: readonly string[] | null, from: string, over: string | null, after = false): TabDrop {
+  const grouped = !!split?.includes(from), overIn = over !== null && !!split?.includes(over)
+  if (grouped && overIn) return { order: null, unsplit: false, swap: over !== from }
+  let before: string | null = over
+  if (over !== null && after) { // the id after `over` (after its whole group), skipping the dragged tab
+    const rest = ids.filter((x) => x !== from)
+    const i = overIn ? Math.max(...rest.map((x, k) => (split!.includes(x) ? k : -1))) : rest.indexOf(over)
+    before = rest[i + 1] ?? null
+  }
+  return { order: moveTab(ids, from, before), unsplit: grouped, swap: false }
+}
+/** Keyboard reorder: move `id` one slot left or right along the strip as drawn. */
+export function nudgeTab(ids: readonly string[], split: readonly string[] | null, id: string, dir: 1 | -1): TabDrop | null {
+  if (split?.includes(id)) return (id === split[1]) === (dir < 0) ? { order: null, unsplit: false, swap: true } : null // leaving a group is a drag, not a nudge
+  const vis = ids.filter((x) => !(split?.includes(x) && x !== ids.find((y) => split.includes(y))))
+  const at = vis.indexOf(id), to = at + dir
+  if (at < 0 || to < 0 || to >= vis.length) return null
+  return { order: moveTab(ids, id, dir < 0 ? vis[to]! : (vis[to + 1] ?? null)), unsplit: false, swap: false }
+}
 const ordSubs = new Set<() => void>()
 export function setOrder(ids: readonly string[]): void {
   const keep = orderNow().filter((x) => !ids.includes(x))
