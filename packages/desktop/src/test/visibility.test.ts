@@ -44,11 +44,10 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   assert.equal(decisionWidget('shop.purchase'), true)
   assert.equal(decisionWidget('claude-code.allow_repo'), true)
   assert.equal(decisionWidget('claude-code.questions'), true)
-  assert.equal(decisionWidget('claude-code.session'), true) // the card carries Stop and Open
   assert.equal(decisionWidget('computer.handoff'), true)
   const session = e({ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'Coding', state: 'active' })
-  assert.equal(visibleEntry(session, false), true) // Stop and Open live on the card
-  assert.equal(visibleEntry(session, true), true)
+  assert.equal(visibleEntry(session, false), false) // a delegated session is never a chat card
+  assert.equal(visibleEntry(session, true), false)
   const partial = e({ kind: 'assistant_text', text: 'Hel', streaming: true })
   assert.equal(visibleEntry(partial, false), false)
   assert.equal(visibleEntry(partial, true), true)
