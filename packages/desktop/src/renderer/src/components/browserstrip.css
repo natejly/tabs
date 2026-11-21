@@ -53,3 +53,7 @@
 .top-rail .bs-tab.on::after, .top-rail .bs-tab:hover::after, .top-rail .bs-tab:last-child::after, .top-rail .bs-tab:has(+ .bs-tab:hover)::after, .top-rail .bs-tab:has(+ .bs-tab.on)::after, .top-rail .bs-tab:has(+ .bs-group)::after { opacity: 0; }
 .top-rail .bs-tab:has(+ .bs-tab.on)::after { opacity: 0; }
 .bs-group .bs-tab::after { display: none; }
+
+/* Drop indicator while a tab is dragged along the strip */
+.bs-tab[data-drop="before"] { box-shadow: inset 2px 0 0 var(--accent, currentColor); }
+.bs-tab[data-drop="after"] { box-shadow: inset -2px 0 0 var(--accent, currentColor); }
