@@ -464,7 +464,8 @@ function SplitDrop({ target, stacked }: { target: React.RefObject<HTMLDivElement
   const drop = (e: React.DragEvent, s: 'left' | 'right') => {
     const id = e.dataTransfer.getData(BS_MIME)
     e.preventDefault(); setSide(null)
-    if (id) withMotion(() => stageDispatch({ t: 'split', id, side: s }))
+    if (!id) return
+    withMotion(() => stageDispatch(stageGet().split?.includes(id) ? { t: 'unsplit' } : { t: 'split', id, side: s })) // a tab dragged out of its group onto the Stage leaves the group
   }
   const zone = (s: 'left' | 'right') => (
     <div key={s} className="split-zone" data-side={s} data-over={side === s || undefined} data-testid={`split-zone-${s}`}
