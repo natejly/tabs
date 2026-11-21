@@ -12,7 +12,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, outsideSandbox, parseSteps, segments, steps, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
-import { brief, classify, judgeTool, localCheck, outbound, policyEnv, taintedAllows, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
+import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
 import { isBrowserCall } from './browsermcp.js'
@@ -150,13 +150,11 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
 const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean }>()
 /**
  * The owner's Skip permissions on the Bot that owns this attended session: everything but rule denies and the floors (force-push/hard reset, sends, payments,
- * vault). Deletes and host actions are waived. In a tainted session only calls the rules rate `allow` are waived (taintedAllows); the rest asks. WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
+ * vault). Deletes, host actions, MCP tools and a tainted session's calls are waived (Skip waives taint). WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
-  if (toolName.startsWith('mcp__')) return false // MCP tools are unknown code (the owner's servers, plugins): Skip never waives them, like Act (the Tabs browser MCP returned earlier through isBrowserCall)
   if (rec.source !== 'user' || !skipOn(ctx, rec) || dangerous(toolName, input) || outsideSandbox(input)) return false
-  if (rec.tainted && (!taintedAllows(policyInput(ctx, rec, toolName, input)) || webLeak(policyInput(ctx, rec, toolName, input), getSites(ctx)))) return false // a tainted session has read untrusted content: Skip waives only what the rules rate allow
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
@@ -218,7 +216,6 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return allow('owner', 'approved on the resume card')
   }
   if (!plan && skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
-  const taintFloor = !!rec.tainted && rec.source === 'user' && (!!ctx.agents.get(rec.agentId)?.skipPermissions || rec.startMode === 'skip') && (!taintedAllows(pi) || webLeak(pi, getSites(ctx))) // Skip is on and taint is what keeps this card
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
   const level = levelOf(ctx, rec)
@@ -269,11 +266,10 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
     input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome, rec.cwd), ...(outside ? { floor: 'force-push' as const } : {}), // floor: Skip, Auto and an always-allow surface never waive it (the gate reads only whether it is set)
-    ...(keys.length && !taintFloor ? { remember: 'Always allow for this session' } : {}), // a taint-floor card never offers it: one tap would whitelist e.g. Bash:curl for the whole tainted session
+    ...(keys.length ? { remember: 'Always allow for this session' } : {}), // a taint-floor card never offers it: one tap would whitelist e.g. Bash:curl for the whole tainted session
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
-    ...(taintFloor ? { taint: true } : {}), // the gate's Skip floor: a tainted call the rules do not rate allow still gets its card
-    ...(plan || toolName.startsWith('mcp__') || (skipBlocked(rec) && rec.startMode !== 'skip') ? { skip: false } : rec.startMode === 'skip' ? { skip: true } : {}), // the Bot's Skip never accepts a plan; a picked mode beats the Bot's Skip, and the session's own Skip permissions waives everything but the gate's floors
+    ...(plan || rec.taintSources?.includes('import') || (skipBlocked(rec) && rec.startMode !== 'skip') ? { skip: false } : rec.startMode === 'skip' ? { skip: true } : {}), // the Bot's Skip never accepts a plan or an adopted session's calls; a picked mode beats the Bot's Skip, and the session's own Skip permissions waives everything but the gate's floors
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source,
     onAsk: (approvalId) => {

@@ -343,38 +343,30 @@ test('mac carryover: a clean chat does not ask; gateWhenTainted tools (computer,
   } finally { cleanup() }
 })
 
-test('mac carryover: taint is a Skip floor, only on the new-source call; untainted Skip still skips; a restart drops the grant and the taint stays', async () => {
-  const { ctx, main, cleanup } = macSetup([
-    sh('a'), [text('x')], // untainted Skip: no card
-    [toolUse('r', 'acme_read', {})], [text('read')],
-    sh('b'), [text('x')], // carded
-    sh('c'), [text('x')], // not carded after approval
-    sh('d'), [text('x')], // after restart
-  ] as Script, true)
-  try {
-    assert.equal(await turnWith(ctx, main.id, 'allow-once'), 0)
-    await turnWith(ctx, main.id, 'allow-once')
-    assert.equal(await turnWith(ctx, main.id, 'allow-once'), 1)
-    assert.match(String(cards(ctx, main.id).at(-1) && (ctx.tx.page(main.id).map((e) => e.body).filter((b) => b.kind === 'approval').at(-1) as { note?: string }).note), /read outside content/)
-    assert.equal(await turnWith(ctx, main.id, 'allow-once'), 0)
-    ;(ctx.loop as unknown as { chatTaint: Map<string, Set<string>> }).chatTaint.clear()
-    ;(ctx.approvals as unknown as { macChats: Map<string, unknown> }).macChats.clear()
-    assert.equal(await turnWith(ctx, main.id, 'allow-once'), 1, 'taint reloaded from kv; no grant, so it asks')
-  } finally { cleanup() }
+test('mac carryover: Skip waives taint, so a read then a Mac call never cards; without Skip the first call after the read does', async () => {
+  for (const skip of [true, false]) {
+    const { ctx, main, cleanup } = macSetup([[toolUse('r', 'acme_read', {})], [text('read')], sh('b'), [text('x')]] as Script, skip)
+    try {
+      await turnWith(ctx, main.id, 'allow-once')
+      assert.equal(await turnWith(ctx, main.id, 'allow-once'), skip ? 0 : 1, `skip=${skip}`)
+    } finally { cleanup() }
+  }
 })
 
-// Skip floor for taint: only the owner's Mac and outbound calls; a box or notify-style gateWhenTainted tool is waived by Skip.
-test('same-turn taint under Skip: a Mac call and an outbound call still card, a box gateWhenTainted tool does not; without Skip all three card', async () => {
+// Skip waives taint everywhere (Mac, outbound-when-tainted, box); only the floors (force-push, send) still card. Without Skip every one cards.
+test('same-turn taint under Skip: Mac, outbound and box calls are waived; a force push and a send still card; without Skip all card', async () => {
   const cases: [string, ReturnType<typeof toolUse>[], boolean][] = [
     ['box tool', [toolUse('g', 'acme_gate', {})], false],
-    ['Mac tool', sh('h'), true],
-    ['outbound tool', [toolUse('s', 'acme_start', {})], true],
+    ['Mac tool', sh('h'), false],
+    ['outbound tool', [toolUse('s', 'acme_start', {})], false],
+    ['force push', [toolUse('f', 'host_shell', { command: 'git push --force origin x' })], true],
+    ['send', [toolUse('m', 'host_shell', { command: 'mail -s hi a@b.co' })], true],
   ]
-  for (const skip of [true, false]) for (const [label, call, carded] of cases) {
+  for (const skip of [true, false]) for (const [label, call, floor] of cases) {
     const { ctx, main, cleanup } = setup([[toolUse('r', 'acme_read', {})], call, [text('x')]] as Script, { skip, allow: ['host_shell', 'acme_gate', 'acme_start'], mac: 'always' })
     try {
       ctx_allowMac({ ctx, main } as never)
-      assert.equal(await turnWith(ctx, main.id, 'deny'), skip && !carded ? 0 : 1, `${label} skip=${skip}`)
+      assert.equal(await turnWith(ctx, main.id, 'deny'), skip && !floor ? 0 : 1, `${label} skip=${skip}`)
     } finally { cleanup() }
   }
 })
