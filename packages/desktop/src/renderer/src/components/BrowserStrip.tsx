@@ -7,7 +7,7 @@ import { HAND_MIME, PAGE_MIME } from '../lib/pageAttach'
 import { usePendingApprovals } from '../lib/botApprovals'
 import { pendingForTab, useBrowserStates } from '../lib/browserStates'
 import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
-import { groupTabs, isBotPage, lit, moveTab, orderSnapshot, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
+import { groupTabs, isBotPage, lit, nudgeTab, orderSnapshot, planTabDrop, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { emit } from '../lib/bus'
@@ -37,7 +37,7 @@ export const BS_MIME = 'application/x-boathouse-tab'
 export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
-function Tab({ item, on, peer, onDropTab, onClose, onMenu }: { item: StageItem; on: boolean; /** The other half of a split that is on show. */ peer?: boolean; onDropTab(from: string, before: string): void; onClose(): void; onMenu(el: HTMLElement): void }) {
+function Tab({ item, on, peer, onDropTab, onNudge, onClose, onMenu }: { item: StageItem; on: boolean; /** The other half of a split that is on show. */ peer?: boolean; onDropTab(from: string, over: string, after: boolean): void; onNudge(dir: 1 | -1): void; onClose(): void; onMenu(el: HTMLElement): void }) {
   const { agents } = useApp()
   const bot = item.kind === 'botweb' || item.kind === 'browser' ? agents.find((a) => a.id === item.botId) : undefined
   const { state } = useBrowserFeed(item.botId, !!bot)
@@ -53,14 +53,16 @@ function Tab({ item, on, peer, onDropTab, onClose, onMenu }: { item: StageItem; 
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   const title = tabTitle(item)
   const site = url ? tabSite(url) : ''
+  const [mark, setMark] = useState<'before' | 'after' | null>(null) // the drop indicator: which edge the dragged tab would land on
   return (
-    <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined}
+    <div className={`bs-tab bot-scope${on ? ' on' : ''}${peer ? ' peer' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-drop={mark ?? undefined} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }}
       draggable onDragStart={(e) => { e.dataTransfer.setData(BS_MIME, item.id); e.dataTransfer.setData(PAGE_MIME, item.id); if (item.kind === 'web') e.dataTransfer.setData(HAND_MIME, item.id); e.dataTransfer.effectAllowed = 'copyMove' }}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
-      onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from) { e.preventDefault(); onDropTab(from, item.id) } }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const r = e.currentTarget.getBoundingClientRect(); setMark(e.clientX > r.left + r.width / 2 ? 'after' : 'before') } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMark(null) }} onDragEnd={() => setMark(null)}
+      onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
-      <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={item.hint ?? title} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
+      <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={item.hint ?? title} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'dlview' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{title}</span>{site && <span className="bs-site truncate">{site}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
@@ -93,11 +95,17 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const st = useStage()
   const pair = st.split && st.split.every((id) => ids.includes(id)) ? st.split : null // a split is one joined group of two chips, drawn where the first of them sits
   const first = pair ? ids.find((id) => pair.includes(id)) : undefined
-  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} />
+  const apply = (d: { order: string[] | null; unsplit: boolean; swap: boolean } | null) => {
+    if (!d) return
+    withMotion(() => { if (d.unsplit) stageDispatch({ t: 'unsplit' }); else if (d.swap) stageDispatch({ t: 'swap' }) })
+    if (d.order) setOrder(d.order)
+  }
+  const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir)); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
+  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => apply(planTabDrop(ids, pair, from, over, after))} onNudge={(dir) => nudge(t.id, dir)} />
   return (
     <div className="bs" data-testid="browser-strip">
-      <div className="bs-scroll" ref={list} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
-      {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs" onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
+      <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
+      {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">
         {tabs.map((t, i) => pair && pair.includes(t.id) && t.id !== first ? null : <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}{pair && t.id === first
           ? <div className="bs-group" role="group" aria-label="Split tabs" data-testid="split-group" data-on={pair.includes(st.current ?? '') || undefined}>{pair.map((id) => chip(tabs.find((x) => x.id === id)!))}</div>
           : chip(t)}</Fragment>)}
