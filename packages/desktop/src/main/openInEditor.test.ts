@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { openInEditor, vscodeUrl, type EditorIo } from './openInEditor'
+
+const io = (o: Partial<EditorIo> & { log?: string[] } = {}): EditorIo => ({
+  exists: () => true,
+  isDir: () => false,
+  reveal: (f) => { o.log?.push(`reveal ${f}`) },
+  openExternal: async (u) => { o.log?.push(`ext ${u}`) },
+  openPath: async (f) => { o.log?.push(`path ${f}`); return '' },
+  ...o,
+})
+
+test('vscode url encodes each segment but keeps the slashes', () => {
+  assert.equal(vscodeUrl('/Users/me/My Files/a#b.ts'), 'vscode://file/Users/me/My%20Files/a%23b.ts')
+})
+
+test('opens in VS Code, then Cursor; a file with no editor is revealed, never opened by the OS; a folder opens in Finder; refuses relative or missing paths', async () => {
+  const log: string[] = []
+  assert.equal(await openInEditor('/a/b.ts', io({ log })), 'vscode')
+  assert.deepEqual(log, ['ext vscode://file/a/b.ts'])
+  const log2: string[] = []
+  assert.equal(await openInEditor('/a/b.ts', io({ log: log2, openExternal: async (u) => { if (u.startsWith('vscode')) throw new Error('no handler'); log2.push(`ext ${u}`) } })), 'cursor')
+  assert.deepEqual(log2, ['ext cursor://file/a/b.ts'])
+  const log3: string[] = []
+  assert.equal(await openInEditor('/w/run.command', io({ log: log3, openExternal: async () => { throw new Error('no handler') } })), 'default')
+  assert.deepEqual(log3, ['reveal /w/run.command']) // never `path /w/run.command`: that would run it
+  const log4: string[] = []
+  assert.equal(await openInEditor('/w', io({ log: log4, isDir: () => true, openExternal: async () => { throw new Error('x') } })), 'default')
+  assert.deepEqual(log4, ['path /w'])
+  assert.equal(await openInEditor('/w', io({ isDir: () => true, openExternal: async () => { throw new Error('x') }, openPath: async () => 'failed' })), false)
+  assert.equal(await openInEditor('rel/b.ts', io()), false)
+  assert.equal(await openInEditor('/missing', io({ exists: () => false })), false)
+  assert.equal(await openInEditor(42, io()), false)
+})

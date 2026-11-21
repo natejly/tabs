@@ -1,0 +1,72 @@
+/* First run: full-window shell over the app. Scale: radius 8/12/16, spacing 4/8/12/16/24/32/48, type 11/12/13/15/17/22/28; focus is the global 2px outline. */
+.setup-shell { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--glass-rail-bg); color: var(--text); }
+.setup-top { height: 48px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 24px 0 88px; -webkit-app-region: drag; }
+.setup-top button { -webkit-app-region: no-drag; }
+.setup-steps { display: flex; align-items: center; gap: 12px; }
+.setup-dots { display: flex; gap: 4px; }
+.setup-dots span { width: 24px; height: 4px; border-radius: 4px; background: var(--border-strong); }
+.setup-dots span.on { background: var(--text); }
+.setup-main { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 0 24px 24px; }
+.setup-main > * { margin: auto; } /* centred when it fits, scrolls from the top when it does not */
+.setup-col { max-width: 100%; display: flex; flex-direction: column; gap: 16px; }
+.setup-title { display: flex; flex-direction: column; gap: 4px; }
+.setup-title h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; }
+.setup-title p { margin: 0; font-size: 13px; line-height: 20px; color: var(--text-3); }
+.setup-welcome { align-items: center; text-align: center; gap: 24px; }
+.setup-welcome .setup-title { gap: 8px; }
+.setup-welcome h1 { font-size: 28px; line-height: 32px; }
+.setup-title p.lg { font-size: 15px; line-height: 22px; }
+.setup-trio { display: flex; gap: 12px; }
+.setup-cta { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.setup-note { font-size: 12px; line-height: 16px; color: var(--text-3); }
+.setup-rows { display: flex; flex-direction: column; gap: 8px; }
+.setup-row { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.setup-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.setup-row-text strong { font-size: 13px; line-height: 20px; font-weight: 600; }
+.setup-row-text span { font-size: 12px; line-height: 16px; color: var(--text-3); }
+.setup-row-text span.on { color: var(--text); }
+.setup-check { display: inline-flex; color: var(--ok); }
+.setup-panel { display: flex; gap: 8px; align-items: center; padding: 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.setup-key select { width: auto !important; height: 32px; padding: 0 32px 0 8px !important; border-radius: 8px !important; font-size: 13px; }
+.setup-key input { flex: 1; min-width: 0; height: 32px; padding: 0 8px !important; border-radius: 8px !important; font-size: 13px; }
+.setup-bad { margin: 0; font-size: 12px; line-height: 16px; color: var(--bad); }
+.setup-nav { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.setup-primary { height: 40px; padding: 0 24px; border: 0; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 600; cursor: pointer; }
+.setup-primary:hover:not(:disabled) { opacity: 0.88; }
+.setup-primary:disabled { opacity: 0.4; cursor: default; }
+.setup-quiet { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font-size: 13px; font-weight: 500; cursor: pointer; }
+.setup-quiet:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.setup-quiet:disabled { opacity: 0.4; cursor: default; }
+.setup-who { display: flex; align-items: center; gap: 16px; }
+.setup-who-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.setup-name { display: flex; align-items: center; gap: 12px; }
+.setup-name label { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-3); flex: none; }
+.setup-shell .setup-name input { width: 160px !important; flex: none; height: 32px; padding: 0 8px !important; border-radius: 8px !important; background: var(--surface); font-size: 13px; font-weight: 600; } /* !important: the global input rule's :not() chain outranks any scoped selector */
+.setup-faces { display: flex; gap: 8px; }
+.setup-faces button { width: 40px; height: 40px; padding: 0; border-radius: 12px; border: 2px solid transparent; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.setup-faces button:hover { background: var(--surface-hover); }
+.setup-faces button[aria-pressed='true'] { border-color: var(--text); background: var(--surface); }
+.setup-composer { height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-radius: 16px; border: 1px solid var(--border-strong); background: var(--surface); }
+.setup-shell .setup-composer input { border: 0 !important; border-radius: 0 !important; background: transparent !important; padding: 0 !important; box-shadow: none; flex: 1; min-width: 0; height: 32px; border: 0; background: transparent; color: var(--text); font-size: 15px; outline: none; padding: 0; }
+.setup-composer input:focus-visible { outline: none; }
+.setup-composer:focus-within { border-color: var(--text-2); } /* focus = the composer's own border, no outline or ring around it */
+.setup-send { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: var(--text); color: var(--bg); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.setup-send:disabled { opacity: 0.4; cursor: default; }
+@media (max-width: 900px), (max-height: 700px) {
+  .setup-bot { gap: 12px; }
+  .setup-bot .starter-head p { display: none; }
+  .setup-bot .starter-head h2 { font-size: 22px; line-height: 28px; }
+  .setup-bot .starter-card { min-height: 48px; padding: 8px 16px; }
+}
+
+/* Step 3 reuses the import sheet body: checkboxes sit beside their text, rows stay compact. */
+.setup-shell .cis-want { align-items: flex-start; }
+.setup-shell .cis-want input[type='checkbox'] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; padding: 0; border-radius: 4px; }
+.setup-shell .cis-field select { width: 100%; }
+@media (max-width: 900px), (max-height: 700px) {
+  .setup-shell .cis-s, .setup-shell .cis-note:last-of-type { display: none; }
+  .setup-shell .cis-want { padding: 4px 12px; }
+}
+
+.setup-shell .btn, .setup-shell .ui-btn { border-radius: 8px; }
+.setup-shell select:focus-visible, .setup-shell input:focus-visible { border-color: var(--control-border); } /* one ring: the 2px outline, not outline plus a recoloured border */

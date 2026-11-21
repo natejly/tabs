@@ -1,0 +1,134 @@
+/* Motion tokens. Liquid Glass: springs (linear() easing, one small overshoot) for panels and presses, short durations.
+   Loaded after styles.css. prefers-reduced-motion collapses the tokens; styles.css also kills animation. */
+:root {
+  --dur-press: 90ms;
+  --dur-btn-press: 50ms;
+  --dur-btn-release: 220ms;
+  --dur-btn-launch: 200ms;
+  --dur-hover: 140ms;
+  --dur-snap: 160ms;
+  --dur-spring: 280ms;
+  --dur-window: 200ms;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* damped springs sampled as linear(): bouncy zeta 0.7 (4.6% overshoot), snappy 0.85 (0.6%) */
+  --spring-bouncy: linear(0, 0.043, 0.146, 0.28, 0.423, 0.561, 0.685, 0.79, 0.874, 0.938, 0.984, 1.015, 1.034, 1.043, 1.046, 1.044, 1.039, 1.033, 1.027, 1.02, 1.014, 1.01, 1);
+  --spring-snappy: linear(0, 0.041, 0.138, 0.26, 0.388, 0.509, 0.618, 0.71, 0.786, 0.847, 0.895, 0.93, 0.956, 0.975, 0.988, 0.996, 1.002, 1.005, 1.006, 1.006, 1.006, 1.005, 1);
+  --spring: var(--spring-bouncy);
+  --spring-gentle: var(--ease-out);
+
+  --press-sink: 1px;
+
+  /* Playful-motion durations. Pointer-opened surfaces, a card's reveal, a Library tile. */
+  --dur-pop: 160ms;
+  --dur-reveal: 240ms;
+  --dur-tile: 180ms;
+
+  /* Existing transitions read these. Point them at the Grain curve. */
+  --ease: var(--ease-out);
+  --dur-1: var(--dur-hover);
+  --dur-2: var(--dur-snap);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-press: 0.01ms; --dur-hover: 0.01ms; --dur-snap: 0.01ms; --dur-spring: 0.01ms; --dur-window: 0.01ms;
+    --dur-btn-press: 0.01ms; --dur-btn-release: 0.01ms; --dur-btn-launch: 0.01ms;
+    --press-sink: 0px;
+    --dur-pop: 120ms; --dur-reveal: 120ms; --dur-tile: 120ms; /* gentler, not zero: the fades stay */
+  }
+}
+
+@keyframes msg-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes card-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes send-launch { 0% { translate: 0 0; } 35% { translate: 0 -5px; } 100% { translate: 0 0; } }
+
+/* View change: fade the surface, not the chrome. */
+.chat, .page { animation: fade var(--dur-window) var(--ease-out); }
+
+/* Overlays. Scale stays on the container. */
+.modal-backdrop { animation: fade var(--dur-snap) var(--ease-out); }
+.palette { animation: pop-in var(--dur-spring) var(--spring-snappy); }
+
+/* Messages that arrived with this view. History is not .enter, so opening a chat does not replay it. */
+.transcript-col > .enter > * { animation: msg-rise var(--dur-spring) var(--spring-snappy) backwards; }
+.approval.pending { animation: card-rise var(--dur-spring) var(--spring-snappy); }
+
+/* No hover lift. Press sinks on `translate` and squeezes on `scale` (glass.css) so a transform elsewhere still composes. */
+.btn, .chip, .card.interactive {
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy);
+}
+.btn:active:not(:disabled), .chip:active:not(:disabled), .card.interactive:active {
+  transform: none; /* styles.css sinks with transform; press lives on translate */
+  translate: 0 var(--press-sink);
+  transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-hover), var(--dur-hover), var(--dur-btn-press);
+  transition-timing-function: var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-out);
+}
+
+/* Send: the button sinks, the arrow nudges, then launches on the spring. */
+.btn.send svg, .ui-btn.send svg { transition: translate var(--dur-btn-release) var(--spring-snappy); }
+.btn.send:active:not(:disabled) svg, .ui-btn.send:active:not(:disabled) svg { translate: 0 -2px; transition-duration: var(--dur-btn-press); transition-timing-function: var(--ease-out); }
+.btn.send svg.launch, .ui-btn.send svg.launch { animation: send-launch var(--dur-btn-launch) var(--spring-snappy); }
+
+
+.chev { transition: transform var(--dur-snap) var(--spring-snappy); }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled), .chip:active, .card.interactive:active, .btn.send:active svg, .ui-btn.send:active svg { translate: none; }
+}
+
+/* ---------- Playful motion ----------
+ * The Bot's character carries the play (see lib/moments.ts); the chrome stays fast.
+ * transform/opacity only, via the individual `scale`/`translate` properties so they compose with the presses above.
+ * html[data-input] (lib/inputMode.ts) is how the owner last acted: keyboard-opened surfaces never animate. */
+
+/* 1. Keyboard-opened surfaces and keyboard navigation (⌘N, ⌘, shortcuts, Enter on a button): instant. */
+html[data-input='key'] :is(.chat, .page, .modal-backdrop, .palette) { animation: none !important; }
+
+/* 2. Pointer-opened popovers scale out of their trigger. Entry only (they unmount on close); a transition, so a quick re-open retargets. */
+.thread-menu { transform-origin: top left; }
+.bar-pop { transform-origin: top right; }
+.ctx-pop, .approval-more > .bar-pop { transform-origin: bottom right; }
+html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
+@starting-style {
+  html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { opacity: 0; scale: 0.96; }
+}
+
+
+/* 4. An approval the owner just answered: the "✓ Approved" line settles in with a small overshoot. History opened later has no .settled, so it stays still. */
+@keyframes tick-pop { from { opacity: 0; scale: 0.94; } }
+.approval.settled .approval-line { transform-origin: left center; animation: tick-pop var(--dur-reveal) var(--spring-bouncy) backwards; }
+
+/* 5. Library: the first grid of a visit staggers in (decorative; every tile is clickable at once). The preview fades in over the skeleton. */
+@keyframes tile-in { from { opacity: 0; translate: 0 8px; } }
+.lib-grid[data-intro] > .lib-card { animation: tile-in var(--dur-tile) var(--ease-out) backwards; animation-delay: var(--d, 0ms); }
+.lib-img { opacity: 0; transition: opacity var(--dur-reveal) var(--ease-out); }
+.lib-img.on { opacity: 1; }
+.lib-card, .lib-chip, .lib-row, .mp-trigger { transition: scale var(--dur-btn-release) var(--spring-snappy), color var(--dur-hover) var(--ease-out); }
+.lib-card:has(.lib-card-main:active) { scale: 0.985; transition-duration: var(--dur-btn-press), var(--dur-hover); }
+.lib-chip:active { scale: 0.96; transition-duration: var(--dur-btn-press), var(--dur-hover); }
+.lib-row:active, .mp-trigger:active:not(:disabled) { scale: 0.98; transition-duration: var(--dur-btn-press), var(--dur-hover); }
+
+/* 6. A Bot's first greeting in an empty thread: a rare, first-time moment, so it gets the delight budget. The character leads (spring), the words follow, the suggestions wave in with shrinking steps. */
+@keyframes pop-spring { from { opacity: 0; scale: 0.88; } }
+@keyframes rise-in { from { opacity: 0; translate: 0 6px; } }
+.greet-ava { animation: pop-spring var(--dur-spring) var(--spring-bouncy) backwards; }
+.greet-body > .assistant, .greet-role { animation: rise-in var(--dur-reveal) var(--ease-out) 60ms backwards; }
+.greet-opt { animation: rise-in var(--dur-reveal) var(--ease-out) 100ms backwards; }
+.greet-list > li:nth-child(2) .greet-opt { animation-delay: 130ms; }
+.greet-list > li:nth-child(3) .greet-opt { animation-delay: 156ms; }
+.greet-list > li:nth-child(4) .greet-opt { animation-delay: 178ms; }
+.greet-list > li:nth-child(n + 5) .greet-opt { animation-delay: 196ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  @starting-style { html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { scale: none; } }
+  .approval.settled .approval-line { animation-name: fade; }
+  .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation-name: fade; animation-delay: 0ms; }
+  .lib-card:has(.lib-card-main:active), .lib-chip:active, .lib-row:active, .mp-trigger:active { scale: none; }
+}
+
+/* Viewer shell: pointer-opened surfaces ease in; keyboard-opened ones never animate (html[data-input]). */
+html[data-input='pointer'] .fullview { animation: fade var(--dur-window) var(--ease-out); }
+html[data-input='pointer'] .sel-bar { animation: pop-in var(--dur-pop) var(--ease-out); }
+.viewer-state { animation: fade var(--dur-reveal) var(--ease-out); }

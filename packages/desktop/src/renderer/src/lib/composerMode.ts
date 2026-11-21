@@ -1,0 +1,46 @@
+import { chatStep, chatStepPatch, skipPatch, type Autonomy, type PermissionStep } from '@boathouse/protocol'
+import type { MenuEntry } from '../ui/Menu'
+
+/** What the composer's mode chip shows: one of the three permission levels, or Skip permissions. Plan first is separate and combines with any of them. */
+export type ComposerMode = PermissionStep | 'skip'
+
+/** Chip labels. The level names match the menu; Settings keeps the longer PERMISSION_STEPS labels. */
+export const MODE_LABEL: Record<ComposerMode, string> = { ask: 'Ask first', review: 'Auto', act: 'Act on its own', skip: 'Skip permissions' }
+
+/** The three levels in menu order, with the menu copy. */
+export const LEVEL_ITEMS: { id: PermissionStep; label: string; desc: string }[] = [
+  { id: 'ask', label: 'Ask first', desc: 'Asks before every write or send' },
+  { id: 'review', label: 'Auto (review, then act)', desc: 'A reviewer checks writes and sends' },
+  { id: 'act', label: 'Act on its own', desc: 'Runs without asking, except sending as you, payments, force pushes and saved secrets' },
+]
+export const PLAN_DESC = 'Writes a plan for you to approve before acting'
+export const SKIP_DESC = 'Never asks. Dangerous'
+export const SKIP_CONFIRM_COPY = 'Skip permissions turns off every approval card in this chat. The Bot will write files, run commands and use your accounts without asking, and it can delete or overwrite things. Only sending as you, payments, force pushes and saved secrets still ask. Routines and background runs still ask. It resets when Tabs restarts.'
+
+/** The mode a Bot's chat is in: Skip when its flag is on, else its level (own override, else the global one). */
+export const modeOf = (a: { autonomy?: Autonomy; skipPermissions?: boolean; autoMode?: boolean } | undefined, global: Autonomy): ComposerMode =>
+  a?.skipPermissions ? 'skip' : chatStep(a, global)
+
+/** The chip text: the mode, plus " · Plan" when Plan first is on. */
+export const modeLabel = (mode: ComposerMode, plan: boolean): string => MODE_LABEL[mode] + (plan ? ' · Plan' : '')
+
+/** Next level for the cycle shortcut: Ask -> Auto -> Act -> Ask. Never enters Skip; from Skip it drops back to Ask. */
+export const nextMode = (mode: ComposerMode): PermissionStep => mode === 'ask' ? 'review' : mode === 'review' ? 'act' : 'ask'
+
+/** Agent patch that sets a mode (the same storage as the Bot editor and Settings). */
+export const modePatch = (mode: ComposerMode): ReturnType<typeof chatStepPatch> => mode === 'skip' ? skipPatch() : chatStepPatch(mode)
+
+/** Mod+Shift+M cycles the level (composer only). Shift+Tab is left alone: it is focus navigation. */
+export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
+  e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
+
+/** Skip permissions in a coding session: this session only, owner only, asked every time, never remembered. The floors still ask. */
+export const CODE_SKIP_CONFIRM_COPY = 'Skip permissions turns off the approval cards in this coding session. The agent will write files and run commands without asking, and it can delete or overwrite things in the project. Only sending as you, payments, force pushes and saved secrets still ask. It applies to this session only.'
+
+/** The menu both coding mode chips show: the three levels, then Skip permissions (`withSkip` false where it cannot apply). */
+export function codeModeEntries(mode: ComposerMode, pick: (m: ComposerMode) => void, withSkip = true): MenuEntry[] {
+  return [
+    ...LEVEL_ITEMS.map((l): MenuEntry => ({ label: l.label, desc: l.desc, checked: mode === l.id, onSelect: () => pick(l.id) })),
+    ...(withSkip ? ['sep' as const, { label: MODE_LABEL.skip, desc: SKIP_DESC, icon: 'warn' as const, danger: true, checked: mode === 'skip', onSelect: () => pick('skip') }] : []),
+  ]
+}

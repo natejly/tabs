@@ -1,0 +1,90 @@
+import { z } from 'zod'
+import { denyNonOwner } from '../../auth.js'
+import { actorOf } from '../../scheduler.js'
+import { routineIntent } from '../../gateapi.js'
+import { routineTools } from '../../tools/routines.js'
+import { errMsg, HttpError } from '../../util.js'
+import type { PluginManifest } from '../types.js'
+import { actOn, liveItems } from './failures.js'
+import { outcomeContext, outcomeTools } from './outcomes.js'
+import { runWatches, watchRoutes } from './watch.js'
+import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
+
+const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
+Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch. The prompt must be a self-contained task written from context, never "that"/"it" or the owner's words copied ("Search LinkedIn for new-grad SWE roles in NYC; send the new ones").
+A triggered run is silent unless you call routine_report, only on a change, decision, or blocker. Speak directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked"). For a watch, pass done:true when what you waited for has happened. Write the report so your next run can pick up from it.
+Outcomes: outcome_set {goal, check} makes you own a standing result: a routine that runs the check, fixes what is in scope and tightens it with outcome_update.`
+
+const routines: PluginManifest = {
+  id: 'routines',
+  name: 'Routines',
+  icon: 'clock',
+  version: '1.0.0',
+  description: 'Recurring tasks on a schedule',
+  tools: [...routineTools, ...outcomeTools],
+  collections: ['outcomes', 'pagewatch'],
+  halt: () => 0, // the page-watch job's signal aborts on Stop all; nothing else of ours runs in the background
+  jobs: [{ id: 'page-watch', every: 5 * 60_000, run: runWatches }],
+  hot: [],
+  outbound: [],
+  defaultEnabled: true,
+  partOfCore: true,
+  childExcluded: true,
+  guide: GUIDE,
+  notes: async (ctx, agent, m) => {
+    const intent = routineIntent(m.text, Date.now(), ctx.settings.timezone())
+    if (intent?.action !== 'create') return undefined // an offer or a statement creates nothing
+    if (ctx.scheduler.list(agent.id).some((r) => r.name === intent.name && r.state === 'active')) return { text: `<notice>Routine "${intent.name}" already exists. Do not create another.</notice>` }
+    try {
+      const trigger = intent.onceAt ? { kind: 'once' as const, at: intent.onceAt } : { kind: 'cron' as const, cron: intent.cron }
+      const r = ctx.scheduler.create(agent.id, { name: intent.name, prompt: intent.reminder ? 'Reminder' : intent.prompt, ...(intent.reminder ? { reminder: intent.reminder } : {}), trigger, until: intent.until })
+      return { text: `<notice>Created routine "${r.name}" (${intent.onceAt ? 'once' : intent.cron}). Tell the owner in one sentence that you made it (they can delete it). Do not create another and do not ask them to confirm it.</notice>` }
+    } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>` } }
+  },
+  context: (ctx, agent) => outcomeContext(ctx, agent.id),
+  onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id) },
+  migrate: migrateRoutines,
+  // Failure items stay while their routine exists; "Run now" runs it again.
+  inbox: { act: (ctx, item, action) => actOn(ctx, item, action.id), reconcile: liveItems },
+  routes: (app, ctx) => {
+    watchRoutes(app, ctx)
+    const mine = (id: string): Stored => ctx.scheduler.get(id) ?? (() => { throw new HttpError(404, 'No such routine') })()
+    const hook = (id: string) => {
+      const r = mine(id)
+      if (r.trigger.kind !== 'webhook') throw new HttpError(404, 'Not a webhook routine')
+      return r
+    }
+    app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).filter((r) => !r.internal).map((r) => pub(ctx, r))))
+    app.patch('/api/routines/:id', async (c) => {
+      // Unknown keys (feed, agentId, trigger...) are dropped by zod: a client cannot set or clear `feed`.
+      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional() }).parse(await c.req.json())
+      if (Object.entries(b).some(([k, v]) => k !== 'paused' && v !== undefined)) { const no = denyNonOwner(c); if (no) return no } // a phone pauses and resumes; the prompt, schedule and name are the owner's
+      const r = mine(c.req.param('id'))
+      if (b.cron !== undefined && r.trigger.kind !== 'cron') throw new HttpError(400, 'Only a scheduled routine has a cron')
+      if (b.prompt !== undefined && r.reminder) throw new HttpError(400, 'A reminder has a message, not a prompt')
+      return c.json(pub(ctx, ctx.scheduler.update(r.id, { ...b, ...(b.reminder ? { reminderUntrusted: false } : {}) }, actorOf(c)) as Stored))
+    })
+    app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
+    app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
+    // Owner-created routine (no approval card: the owner is the one asking).
+    app.post('/api/routines', async (c) => {
+      const b = z.object({
+        agentId: z.string(), name: z.string().min(1).max(100), prompt: z.string().min(1).max(20_000).optional(), reminder: z.string().min(1).max(500).optional(),
+        trigger: triggerSchema, until: z.boolean().optional(), timezone: z.string().optional(),
+      }).parse(await c.req.json())
+      if (ctx.agents.get(b.agentId)?.kind !== 'bot' && !ctx.plugins.threadDriver(b.agentId)) throw new HttpError(404, 'No such Bot or crew')
+      if (!b.prompt && !b.reminder) throw new HttpError(400, 'A routine needs a prompt or a reminder')
+      return c.json(pub(ctx, ctx.scheduler.create(b.agentId, { ...b, prompt: b.reminder ? 'Reminder' : b.prompt! }, actorOf(c)) as Stored), 201)
+    })
+    // The secret URL path (owner auth). The desktop prefixes its own server address.
+    app.get('/api/routines/:id/webhook', (c) => denyNonOwner(c) ?? c.json({ path: webhookPath(ctx, hook(c.req.param('id'))) }))
+    app.post('/api/routines/:id/webhook/regenerate', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const r = hook(c.req.param('id'))
+      ctx.scheduler.put({ ...r, ...newSecret(ctx) })
+      ctx.audit.log('webhook_regenerated', r.agentId, { routineId: r.id })
+      return c.json({ path: webhookPath(ctx, mine(r.id)) })
+    })
+  },
+}
+export default routines

@@ -1,0 +1,54 @@
+/* Bot editor per App-BotEditor. Scoped by the form id so nothing else changes. --ed is the chosen Crewmate color (set inline on the form and the Save button); the surfaces (opaque modal, scrim) are untouched. */
+.ui-dialog:has(#bot-editor) { width: min(1000px, 100%); max-height: min(92vh, 760px); padding: 0; gap: 0; } /* the form pads its own head, body and foot */
+.ui-dialog:has(#bot-editor) .ui-dialog-head { padding: 32px 36px 16px; }
+.ui-dialog:has(#bot-editor) .ui-dialog-head > h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-family: 'Space Grotesk', var(--font); font-weight: 600; font-size: var(--t-28); line-height: 36px; letter-spacing: 0; }
+.ed-sub { font-family: var(--font); font-weight: 400; font-size: var(--t-13); letter-spacing: 0; color: var(--text-3); }
+.ui-dialog:has(#bot-editor) .ui-dialog-body { padding: 24px 36px 20px; }
+.ui-dialog:has(#bot-editor) .ui-dialog-foot { padding: 16px 36px 28px; margin: 0 36px; padding-inline: 0; border-top: 1px solid var(--border); gap: 8px; }
+.ui-dialog:has(#bot-editor) .ui-dialog-foot .btn, .ui-dialog:has(#bot-editor) .ui-dialog-foot .ui-btn { min-height: 44px; padding: 0 24px; border-radius: var(--radius-md); font-size: 15px; font-weight: 600; }
+.ui-dialog:has(#bot-editor) .ui-dialog-foot .ed-cancel { background: transparent; border: 1px solid var(--border-strong); color: var(--text); }
+.ui-dialog:has(#bot-editor) .ui-dialog-foot .ed-save { padding: 0 26px; border: 0; background: var(--ed, var(--bot, var(--accent))); color: var(--bot-contrast); }
+.ui-dialog:has(#bot-editor) .ui-dialog-foot .ed-save:disabled { opacity: .5; }
+
+.ed { --ed-gap: color-mix(in srgb, var(--ed, var(--accent)) 13%, transparent); }
+.ed-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; align-items: start; }
+.ed-card { position: sticky; top: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 380px; padding: 20px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border); }
+.ed .crew-preview { width: auto; height: auto; background: none; border-radius: 0; }
+.ed-card-id { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.ed-card-name { font-family: 'Space Grotesk', var(--font); font-weight: 600; font-size: var(--t-22); line-height: 28px; overflow-wrap: anywhere; }
+.ed-card-call { font-size: var(--t-13); color: var(--text-3); }
+.ed-fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.ed-group { display: flex; flex-direction: column; gap: 8px; }
+.ed-label, .ed .field > label, .ed fieldset > legend { font-size: var(--t-12); font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+
+/* Inputs: radius 12, 44px; the name field is 48px with the Bot-color border and ring. */
+.ed .field :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='time']), select) { height: 44px; border-radius: 12px; background: var(--surface-2); }
+.ed .field textarea { border-radius: 12px; background: var(--surface-2); }
+.ed .field input.ed-name { height: 48px; padding: 0 16px; font-size: var(--t-15); border-color: color-mix(in srgb, var(--ed) 60%, transparent); box-shadow: none; }
+
+/* Shape: 4x2 tiles of 64px, radius 16. Selected = Bot border, 13% fill. */
+.ed .crew-row.ed-shapes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ed .crew-opt { height: 64px; padding: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
+.ed .crew-opt.on { border-color: var(--ed); background: var(--ed-gap); box-shadow: none; }
+
+/* Color: six 44px circles; selected = 3px gap then a 2px text ring. */
+.ed .ed-colors { gap: 12px; }
+.ed .crew-swatch { width: 44px; height: 44px; border: 0; box-shadow: none; }
+.ed .crew-swatch.on { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--text); }
+.ed .crew-swatch:focus-visible { outline-offset: 6px; }
+
+/* Mood preview: text pills, 36px, radius 18. */
+.ed .crew-moods { gap: 8px; }
+.ed .crew-mood { flex-direction: row; min-width: 0; min-height: 36px; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-2); font-size: var(--t-13); font-weight: 500; color: var(--text); }
+.ed .crew-mood.on { border-color: var(--ed); background: var(--ed-gap); box-shadow: none; }
+
+/* Everything the mockup omits (role, instructions, tools, model, ...) lives in More. */
+.ed-more { border-top: 1px solid var(--border); padding-top: 16px; }
+.ed-more > summary { cursor: pointer; font-size: var(--t-12); font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+.ed-more-body { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+
+@media (max-width: 760px) { .ed-grid { grid-template-columns: 1fr; } .ed-card { position: static; min-height: 0; } }
+
+/* A short window scrolls the body (More sits below the fold). A sticky fade at the bottom says there is more; it eases out over the last 48px of scroll. */
+@keyframes ed-fade-out { from { opacity: 1 } to { opacity: 0 } }
+.ui-dialog:has(#bot-editor) .ui-dialog-body::after { content: ''; flex: none; position: sticky; bottom: 0; height: 40px; margin: -56px -36px 0; background: linear-gradient(transparent, var(--overlay-bg)); pointer-events: none; opacity: 0; animation: ed-fade-out linear both; animation-timeline: scroll(nearest block); animation-range: 0 calc(100% - 48px); }

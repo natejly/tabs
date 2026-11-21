@@ -1,0 +1,574 @@
+import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { AGENT_DECIDES_CHIP, ENGINES_THAT_DECIDE } from '@boathouse/protocol'
+import type { CapabilitySlot, Device } from '@boathouse/protocol'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+
+import { api, errText, type BotIdSuggestion } from '../api'
+import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
+import { agentBoxLabel } from '../plugins/devices/devices'
+import { roleFields } from '../lib/botIdForm'
+import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
+import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
+import './editor-fidelity.css'
+import { OverlapDialog } from './OverlapDialog'
+import { useApp } from '../context'
+import { intervalLabel, isValidHHMM } from '../lib/format'
+import { Crewmate } from './crewmate/Crewmate'
+import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
+import { askConfirm, Field, Modal, Spinner, Switch, Button, Tip, Checkbox, Tabs } from '../ui'
+import { ModelField } from './ModelSelect'
+import { overrideOf } from '../lib/context'
+import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
+import { MemoryPage } from '../plugins/memory/SettingsMemory'
+import { Jobs } from '../plugins/insight/settings'
+import { BotComputers } from '../plugins/computer/SettingsComputer'
+import { ProactiveCheckins } from '../plugins/routines/ScheduleSettings'
+import { AddRoutine } from './AddRoutine'
+import { RoutineList } from './Lists'
+import { RecoveryPanel } from './Recovery'
+import { Sec } from '../pages/common'
+import { formatUsd } from '../lib/format'
+import { groupPage } from '../lib/plugins'
+import type { BotTab } from '../lib/nav'
+import type { AppRow } from '@boathouse/protocol'
+
+const TAB_LABEL: Record<BotTab, string> = { general: 'General', proactivity: 'Proactivity', memory: 'Memory', routines: 'Routines', spending: 'Spending', computer: 'Computer', context: 'Context' }
+const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love' }
+/** The status word per mood; the preview card reads "Idle · Ready". */
+const MOOD_CALL: Record<Mood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love' }
+const moodLine = (m: Mood) => (MOOD_LABEL[m] === MOOD_CALL[m] ? MOOD_CALL[m] : `${MOOD_LABEL[m]} · ${MOOD_CALL[m]}`)
+const MATE_COLOR_IDS = Object.keys(MATE_COLORS) as MateColor[]
+
+const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
+const MIN_INTERVAL = 30
+
+/** Dev mode: per-Bot engine overrides, saved as soon as they change (the server validates). */
+function BotEngines({ agentId, current, onSaved }: { agentId: string; current: Record<string, string>; onSaved(): Promise<void> | void }) {
+  const [slots, setSlots] = useState<CapabilitySlot[] | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [mine, setMine] = useState(current)
+  const load = () => { if (!slots) api.capabilities().then(setSlots).catch((e) => setErr(errText(e))) }
+  const set = async (s: CapabilitySlot, v: string) => {
+    setErr(null)
+    const warn = confirmText(s.id, labelOf(s, mine[s.id] ?? s.global) ?? '', labelOf(s, v || s.global) ?? '')
+    if (warn && !await askConfirm({ title: 'Switch engine?', body: warn })) return
+    try { await api.setCapability(s.id, v || null, agentId); setMine((m) => { const n = { ...m }; if (v) n[s.id] = v; else delete n[s.id]; return n }); await onSaved() } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <details className="card" onToggle={load}>
+      <summary><strong>Engines</strong></summary>
+      <div className="stack gap">
+        {!slots && !err && <Spinner label="Loading engines" />}
+        {err && <span className="hint" role="alert">{err}</span>}
+        {slots && visibleSlots(slots).filter((s) => !s.appWide).map((s) => (
+          <Field key={s.id} label={s.label}>{(id) => (
+            <select id={id} value={mine[s.id] ?? ''} onChange={(e) => set(s, e.target.value)}>
+              <option value="">{defaultLabel(s)}</option>
+              {s.providers.map((p) => <option key={p.id} value={p.id} disabled={optionDisabled(p) && p.id !== mine[s.id]}>{optionLabel(p)}</option>)}
+            </select>
+          )}</Field>
+        ))}
+      </div>
+    </details>
+  )
+}
+
+/** Dev mode: which device this Bot's tools run on; empty = the Settings default. */
+function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: string | null | undefined; onSaved(): Promise<void> | void }) {
+  const { settings } = useApp()
+  const [devices, setDevices] = useState<Device[]>([])
+  const [mine, setMine] = useState(current ?? '')
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { api.devices().then(setDevices).catch((e) => setErr(errText(e))) }, [])
+  const set = async (v: string) => {
+    setErr(null)
+    try { await api.updateAgent(agentId, { agentBox: v || null }); setMine(v); await onSaved() } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <Field label="Agent box" error={err}>{(id) => (
+      <select id={id} value={mine} onChange={(e) => set(e.target.value)}>
+        <option value="">Default ({agentBoxLabel(settings, devices)})</option>
+        {devices.filter((d) => d.canRunAgents).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+      </select>
+    )}</Field>
+  )
+}
+
+/** Per-Bot permission scale and standing approvals. Saves at once. */
+function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allowTools?: string[]; autonomy?: 'careful' | 'balanced' | 'high'; skipPermissions?: boolean; autoMode?: boolean }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
+  const { settings } = useApp()
+  const [err, setErr] = useState<string | null>(null)
+  const run = (patch: { allowTools?: string[] } | ReturnType<typeof chatStepPatch>) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
+  const tools = agent.allowTools ?? []
+  const step = chatStep(agent, settings.autonomy)
+  const setStep = async (next: typeof step) => {
+    if (needsActConfirmation(step, next) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return
+    await run(chatStepPatch(next))
+  }
+  return (
+    <>
+      {err && <div className="error-text" role="alert">{err}</div>}
+      <Field setting="autonomy.skip-permissions" label="Permission level">{(id) => <select id={id} value={step} onChange={(e) => void setStep(e.target.value as typeof step)}>{PERMISSION_STEPS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>}</Field>
+      <fieldset data-setting="autonomy.standing">
+        <legend>Always allowed</legend>
+        {tools.length === 0 && <span className="hint">Nothing yet. Choose Always allow on an approval card to add one.</span>}
+        {tools.map((t) => (
+          <div key={t} className="row gap">
+            <span className="grow">{devMode ? <code>{t}</code> : <>{toolAction(t) ?? toolLabel(t, {})}</>}</span>
+            <Button type="button" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })} variant="ghost" size="sm">Remove</Button>
+          </div>
+        ))}
+      </fieldset>
+      <BotApps agentId={agent.id} />
+    </>
+  )
+}
+
+/** The apps this Bot may use: one switch each (was "Used by" on every app's page). */
+function BotApps({ agentId }: { agentId: string }) {
+  const [rows, setRows] = useState<AppRow[] | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const load = () => api.managePlugins().then(setRows).catch((e) => setErr(errText(e)))
+  useEffect(() => { void load() }, [])
+  const apps = groupPage(rows ?? [], '', false).apps.filter((r) => !r.alwaysOn)
+  const toggle = (r: AppRow, v: boolean) => api.setAppAgent(r.id, agentId, v).then(load).catch((e) => setErr(errText(e)))
+  return (
+    <fieldset data-setting="apps.used-by">
+      <legend>Apps this Bot can use</legend>
+      {err && <span className="error-text" role="alert">{err}</span>}
+      {rows && apps.length === 0 && <span className="hint">No apps connected.</span>}
+      {apps.map((r) => (
+        <Checkbox key={r.id} checked={r.usedBy.includes(agentId)} onChange={(v) => void toggle(r, v)} label={<>{r.name}</>} />
+      ))}
+    </fieldset>
+  )
+}
+
+/** This Bot's day: the daily limit that applies to it (set in Settings > Models), and what it has spent today. */
+function BotSpending({ agentId }: { agentId: string }) {
+  const { settings } = useApp()
+  const [today, setToday] = useState<number | null>(null)
+  useEffect(() => { api.usage(1).then((d) => setToday(d.today.perBot?.[agentId] ?? 0)).catch(() => {}) }, [agentId])
+  const cap = settings.budget.dailyUsdPerBot
+  return (
+    <div className="stack gap">
+      <div className="row gap"><span className="grow item-title">Today</span><span className="tnum">{today === null ? '' : formatUsd(today)}</span></div>
+      <div className="row gap">
+        <span className="grow stack"><span className="item-title">Daily limit</span><span className="hint">{cap > 0 ? `${formatUsd(cap)} a day for every Bot.` : 'No limit.'} It is the same for every Bot and is changed in Settings, Models.</span></span>
+      </div>
+    </div>
+  )
+}
+
+export function BotEditor() {
+  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, patchSettings } = useApp()
+  const existing = editor?.agent
+  const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
+  const [tab, setTab] = useState<BotTab>(editor?.tab ?? 'general')
+  const [name, setName] = useState(existing?.name ?? '')
+  const [instructions, setInstructions] = useState(existing?.instructions ?? '')
+  const [model, setModel] = useState(existing?.model ?? '')
+  const [ambition, setAmbition] = useState<AmbitionLevel>(existing?.ambition ?? 'high')
+  const [codeRunsOn, setCodeRunsOn] = useState<CodeRunsOn>(existing?.codeRunsOn ?? 'mac')
+  const [codingEngine, setCodingEngine] = useState<CodeEngineId | ''>(existing?.codingEngine ?? '')
+  const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
+  const [hbGate, setHbGate] = useState(!!initialPro.heartbeat.decisionsGate)
+  const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
+  const [ahOn, setAhOn] = useState(initialPro.activeHours !== null)
+  const [ahStart, setAhStart] = useState(initialPro.activeHours?.start ?? DEFAULT_PROACTIVITY.activeHours!.start)
+  const [ahEnd, setAhEnd] = useState(initialPro.activeHours?.end ?? DEFAULT_PROACTIVITY.activeHours!.end)
+  const [dgOn, setDgOn] = useState(initialPro.digestTime !== null)
+  const [dgTime, setDgTime] = useState(initialPro.digestTime ?? DEFAULT_PROACTIVITY.digestTime!)
+  const global = resolvedGlobal(settings)
+  const [ctxOn, setCtxOn] = useState(Object.keys(existing?.context ?? {}).length > 0)
+  const [ctxVal, setCtxVal] = useState<ResolvedContext>({ ...global, ...existing?.context })
+  const [busy, setBusy] = useState(false)
+  // New Bots: recommended tools, pre-checked for review. Recomputed from the text until the user touches one.
+  const [tools, setTools] = useState<string[] | null>(null)
+  const [tplTools, setTplTools] = useState<string[]>([])
+  const [err, setErr] = useState<string | null>(null)
+  // Identity: look, role line, badge. New Bots start from the least-used look.
+  const [step, setStep] = useState<'describe' | 'form'>(!existing && editor ? 'describe' : 'form')
+  const [desc, setDesc] = useState('')
+  const [overlap, setOverlap] = useState<BotIdSuggestion['overlap'] | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [startLook] = useState(() => pickLook(agents.filter((a) => a.kind === 'bot')))
+  const [color, setColor] = useState(existing?.color ?? startLook.color)
+  const [blade, setBlade] = useState<BladePattern>(existing?.blade ?? (existing ? 'solid' : startLook.blade))
+  const [role, setRole] = useState(existing?.roleBy === 'owner' ? existing.role ?? '' : '')
+  const [roleOwner, setRoleOwner] = useState(existing?.roleBy === 'owner')
+  const [regen, setRegen] = useState(false)
+  // Avatar parts: null = untouched (new Bots preview the server's fallback; nothing is sent unless the owner picks).
+  const [avBase, setAvBase] = useState<AvatarSpec | null>(existing?.avatar ?? null)
+  // A new Bot gets an explicit random Crewmate so the id it is given later cannot change how it looks.
+  const [av, setAv] = useState<AvatarSpec | null>(() => existing?.avatar ?? cleanAvatar({ mate: { shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] } }))
+  const [previewMood, setPreviewMood] = useState<Mood>('idle')
+  const [badge, setBadge] = useState<BadgeId | 'none' | ''>(existing?.badge ?? '')
+
+  if (!editor) return null
+  const close = () => setEditor(null)
+  // A template fills the form so its tools can be reviewed before the Bot is created.
+  const useTemplate = (t: BotTemplate) => {
+    setErr(null)
+    setName(t.input.name ?? '')
+    setInstructions(t.input.instructions ?? '')
+    if (t.input.color) setColor(t.input.color)
+    if (t.input.badge && t.input.badge !== 'auto') setBadge(t.input.badge)
+    setTplTools(t.input.plugins ?? [])
+    setTools(null)
+    setStep('form')
+  }
+  const shownTools = tools ?? recommendTools(`${name}\n${instructions}`, tplTools)
+  const toggleTool = (id: string, on: boolean) => setTools(on ? [...new Set([...shownTools, id])] : shownTools.filter((x) => x !== id))
+  const intervals = INTERVALS.includes(hbMin) ? INTERVALS : [...INTERVALS, hbMin].sort((a, b) => a - b)
+
+  const pro: Proactivity = {
+    heartbeat: { enabled: hbOn, everyMinutes: hbMin, ...(hbGate ? { decisionsGate: true } : {}) },
+    activeHours: ahOn ? { start: ahStart, end: ahEnd } : null,
+    digestTime: dgOn ? dgTime : null,
+  }
+  const ctxOverride = ctxOn ? overrideOf(ctxVal, global) : {}
+  const ctxChanged = JSON.stringify(ctxOverride) !== JSON.stringify(existing?.context ?? {})
+  const proChanged = JSON.stringify(pro) !== JSON.stringify(initialPro)
+  const proError = (): string | null => {
+    if (!(hbMin >= MIN_INTERVAL)) return `Heartbeat interval must be at least ${MIN_INTERVAL} minutes`
+    if (ahOn && !(isValidHHMM(ahStart) && isValidHHMM(ahEnd))) return 'Enter valid active hours'
+    if (dgOn && !isValidHHMM(dgTime)) return 'Enter a valid digest time'
+    return null
+  }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const pe = proError()
+    if (pe) { setTab('proactivity'); setErr(pe); return }
+    setBusy(true)
+    setErr(null)
+    try {
+      const input = {
+        name: name.trim(), instructions, model,
+        ...(existing ? {} : { color, blade }),
+        ...(existing && color !== existing.color ? { color } : {}),
+        ...(existing && blade !== (existing.blade ?? 'solid') ? { blade } : {}),
+        ...(badge !== (existing?.badge ?? '') ? { badge: badge || ('auto' as const) } : {}),
+        ...(av && JSON.stringify(av) !== JSON.stringify(avBase) ? { avatar: av, avatarBy: 'owner' as const } : {}),
+        ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
+      }
+      let saved
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine !== (existing.codingEngine ?? '') ? { codingEngine } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
+      else {
+        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(codeRunsOn !== 'mac' ? { codeRunsOn } : {}), ...(codingEngine ? { codingEngine } : {}) })
+        const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
+        if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
+        if (proChanged) {
+          try { await api.updateAgent(saved.id, { proactivity: pro }) } catch (e3) { setErr(`Bot created, but proactivity was not saved: ${errText(e3)}`) }
+        }
+      }
+      await refreshAgents()
+      close()
+      if (!existing) select(saved.id)
+    } catch (e2) {
+      setErr(errText(e2))
+      setBusy(false)
+    }
+  }
+
+  const del = async () => {
+    if (!existing || !await askConfirm({ title: `Delete ${existing.name}?`, body: 'Its transcript will be removed.', confirmLabel: 'Delete', danger: true })) return
+    try {
+      await api.deleteAgent(existing.id)
+      removeAgent(existing.id)
+      await refreshAgents()
+      close()
+    } catch (e) {
+      setErr(errText(e))
+    }
+  }
+
+  const title = `${existing ? 'Edit' : 'New'} Bot`
+  const tint = MATE_COLORS[mateFor(existing?.id, av, existing?.isMain).color] // the chosen Crewmate color: Save, focus ring, selected tiles
+
+  // New-Bot step 1: describe the job, get a suggested name, role and look, and a duplicate check.
+  const describe = async (e: FormEvent) => {
+    e.preventDefault()
+    const d = desc.trim()
+    if (!d) return
+    setBusy(true)
+    setErr(null)
+    let sug: BotIdSuggestion | null = null
+    try { sug = await api.botidSuggest(d) } catch { /* no suggestion: the plain form still works */ }
+    setBusy(false)
+    setInstructions(d)
+    if (sug) { setName(sug.name); setRole(sug.role); setRoleOwner(false); setColor(sug.color); setBlade(sug.blade) }
+    if (sug?.overlap) setOverlap(sug.overlap)
+    else setStep('form')
+  }
+  const addJob = async () => {
+    if (!overlap) return
+    setBusy(true)
+    setErr(null)
+    try {
+      await api.botidAppend(overlap.agentId, desc.trim())
+      await refreshAgents()
+      select(overlap.agentId)
+      close()
+    } catch (e2) {
+      setErr(errText(e2))
+      setBusy(false)
+    }
+  }
+  if (overlap) {
+    const o = overlap
+    return adding ? (
+      <Modal title={`Add this job to ${o.name}`} onClose={() => setAdding(false)} footer={
+        <>
+          <span className="spacer" />
+          <Button type="button" onClick={() => setAdding(false)}>Back</Button>
+          <Button type="button" disabled={busy} loading={busy} onClick={() => void addJob()} variant="primary">Add to {o.name}</Button>
+        </>
+      }>
+        <div className="stack gap-3">
+          <p>This will be added to {o.name}&apos;s instructions:</p>
+          <pre className="append-preview">{desc.trim()}</pre>
+          {err && <div className="error-text" role="alert">{err}</div>}
+        </div>
+      </Modal>
+    ) : (
+      <OverlapDialog name={o.name} role={o.role} onClose={() => setOverlap(null)} onUse={() => { select(o.agentId); close() }} onAdd={() => setAdding(true)} onCreate={() => { setOverlap(null); setStep('form') }} />
+    )
+  }
+  if (step === 'describe') {
+    return (
+      <Modal title={title} onClose={close} footer={
+        <>
+          <Button type="button" onClick={() => setStep('form')}>Skip, I&apos;ll fill it in</Button>
+          <span className="spacer" />
+          <Button type="button" onClick={close}>Cancel</Button>
+          <Button type="submit" form="bot-describe" disabled={busy || !desc.trim()} loading={busy} variant="primary">Continue</Button>
+        </>
+      }>
+        <form id="bot-describe" className="stack gap-3" onSubmit={(e) => void describe(e)}>
+          <div className="row wrap gap-3">
+            {BOT_TEMPLATES.map((t) => (
+              <Tip key={t.id} label={t.description}><button type="button" className="chip" disabled={busy} onClick={() => useTemplate(t)}>{t.label}</button></Tip>
+            ))}
+          </div>
+          <Field label="What is this Bot for?">
+            {(id) => <textarea id={id} rows={4} autoFocus value={desc} placeholder="Keep my inbox tidy and draft replies" onChange={(e) => setDesc(e.target.value)} />}
+          </Field>
+          <span className="hint">Start from a template, or describe the job. Tabs suggests a name, role and look, and checks whether a Bot already does this.</span>
+          {err && <div className="error-text" role="alert">{err}</div>}
+        </form>
+      </Modal>
+    )
+  }
+  const autoRole = existing?.roleBy === 'auto' && existing.role ? existing.role : fallbackRole(name, instructions, existing?.plugins ?? [])
+  const shownAv: FullAvatar = cleanAvatar(av) ?? fallbackAvatar({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : undefined, instructions, plugins: existing?.plugins })
+  const setPart = (k: keyof FullAvatar, v: unknown) => setAv({ ...shownAv, [k]: v } as AvatarSpec)
+  const crew = mateFor(existing?.id, shownAv, existing?.isMain)
+  const setCrew = (c: Partial<typeof crew>) => setAv({ ...shownAv, mate: { ...crew, ...c } })
+  const upload = (f: File | undefined) => { // downscale to a 256px square so the stored photo stays small
+    if (!f) return
+    const img = new Image(), url = URL.createObjectURL(f)
+    img.onload = () => {
+      const c = document.createElement('canvas'), n = 256, s = Math.min(img.width, img.height)
+      c.width = c.height = n
+      c.getContext('2d')?.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, n, n)
+      URL.revokeObjectURL(url)
+      setPart('photo', c.toDataURL('image/jpeg', 0.82))
+    }
+    img.onerror = () => { URL.revokeObjectURL(url); setErr('That image could not be read.') }
+    img.src = url
+  }
+  return (
+    <Modal
+      title={<>{title}<span className="ed-sub" aria-hidden="true">Changes show live. Nothing is saved until you press {existing ? 'Save' : 'Create'}.</span></>}
+      onClose={close}
+      footer={
+        <>
+          {existing && !existing.isMain && <Button type="button" onClick={del} variant="danger">Delete</Button>}
+          <span className="spacer" />
+          <Button type="button" onClick={close} className="ed-cancel">Cancel</Button>
+          <Button type="submit" form="bot-editor" style={{ '--ed': tint } as CSSProperties} disabled={busy || !name.trim()} loading={busy} variant="primary" className="ed-save">{existing ? 'Save' : 'Create'}</Button>
+        </>
+      }
+    >
+      <form id="bot-editor" className="stack gap-4 ed" style={{ '--ed': tint } as CSSProperties} onSubmit={submit}>
+        <Tabs label="Bot sections" value={tab} onChange={setTab} tabs={(['general', 'proactivity', ...(existing ? (['memory', 'routines', 'spending'] as const) : []), ...(devMode && existing ? (['computer', 'context'] as const) : [])] as const).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
+
+        {tab === 'general' && (
+          <>
+            <div className="ed-grid">
+              <div className="ed-card" data-testid="editor-preview">
+                <div className="crew-preview"><Crewmate shape={crew.shape} color={crew.color} mood={previewMood} size={220} seed={seedFromId(existing?.id ?? 'new-bot')} photo={shownAv.photo} label={`${name || 'New Bot'}, ${previewMood}`} /></div>
+                <div className="ed-card-id">
+                  <div className="ed-card-name">{name || 'Unnamed'}</div>
+                  <div className="ed-card-call">{moodLine(previewMood)}</div>
+                </div>
+              </div>
+              <div className="ed-fields">
+                <Field label="Name">{(id) => <input id={id} className="ed-name" required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+                {!existing?.isMain && (
+                  <>
+                    <div className="ed-group">
+                      <div className="ed-label">Shape</div>
+                      <div className="crew-row ed-shapes" role="radiogroup" aria-label="Avatar shape">
+                        {MATE_SHAPES.map((sh, i) => (
+                          <Tip key={sh} label={MATE_SHAPE_LABELS[sh]}><button type="button" role="radio" aria-checked={crew.shape === sh} aria-label={MATE_SHAPE_LABELS[sh]} className={crew.shape === sh ? 'crew-opt on' : 'crew-opt'} onClick={() => setCrew({ shape: sh })}>
+                            <Crewmate shape={sh} color={crew.color} size={40} seed={i + 3} track={false} label="" />
+                          </button></Tip>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="ed-group">
+                      <div className="ed-label">Color</div>
+                      <div className="crew-row ed-colors" role="radiogroup" aria-label="Avatar color">
+                        {MATE_COLOR_IDS.map((c) => <Tip key={c} label={c[0].toUpperCase() + c.slice(1)}><button type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} /></Tip>)}
+                      </div>
+                    </div>
+                    <div className="av-actions ed-photo">
+                      <Button type="button" onClick={() => setCrew({ shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] })}>Randomize</Button>
+                      <label className="btn" style={{ cursor: 'pointer' }}>Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
+                      {shownAv.photo && <Button type="button" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>Remove photo</Button>}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            {!existing?.isMain && (
+              <div className="ed-group">
+                <div className="ed-label" id="crew-moods-h">Preview a mood</div>
+                <div className="crew-row crew-moods" role="group" aria-labelledby="crew-moods-h">
+                  {MOOD_IDS.map((m) => (
+                    <Tip key={m} label={MOOD_CALL[m]}><button type="button" aria-pressed={previewMood === m} aria-label={MOOD_LABEL[m]} className={previewMood === m ? 'crew-mood on' : 'crew-mood'} onClick={() => setPreviewMood(m)}>
+                      <span aria-hidden="true">{MOOD_LABEL[m]}</span>
+                    </button></Tip>
+                  ))}
+                </div>
+              </div>
+            )}
+            <details className="ed-more" open={!existing || !!editor?.more}>
+              <summary>More</summary>
+              <div className="ed-more-body">
+                <Field label="Role">
+                  {(id) => (
+                    <div className="role-row">
+                      <input id={id} maxLength={ROLE_MAX} value={role} placeholder={autoRole} onChange={(e) => { setRole(e.target.value); setRoleOwner(true); setRegen(false) }} />
+                      {(roleOwner || role) && <Button type="button" onClick={() => { setRole(''); setRoleOwner(false); setRegen(true) }}>Regenerate</Button>}
+                    </div>
+                  )}
+                </Field>
+                <Field label="Instructions">
+                  {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
+                </Field>
+                {!existing && (
+                  <fieldset className="tool-picks" aria-label="Tools">
+                    <legend className="hint">Tools</legend>
+                    {[...new Set(TOOL_CHOICES.map((c) => c.section))].map((s) => (
+                      <div key={s} className="stack"><span className="hint">{s === 'Apps' ? 'Apps' : `Core: ${s}`}</span>
+                        {TOOL_CHOICES.filter((c) => c.section === s).map((c) => (
+                          <Checkbox key={c.id} checked={shownTools.includes(c.id)} onChange={(v) => toggleTool(c.id, v)} label={<>{c.label}</>} />
+                        ))}</div>
+                    ))}
+                  </fieldset>
+                )}
+                <fieldset>
+                  <legend>Accent color</legend>
+                  <div className="ob-swatches" role="radiogroup" aria-label="Color">
+                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <Tip key={n} label={n}><button type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} /></Tip>)}
+                  </div>
+                </fieldset>
+                <Field setting="models.per-bot" label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
+                <Field setting="models.per-bot-coding-engine" label="Coding engine">{(id) => <><select id={id} value={codingEngine} onChange={(e) => setCodingEngine(e.target.value as CodeEngineId | '')}><option value="">Use default</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select>{ENGINES_THAT_DECIDE.includes(codingEngine) && <span className="badge" data-chip="agent-decides">{AGENT_DECIDES_CHIP}</span>}<span className="hint desc">Which CLI runs this Bot's coding sessions. The default is in Settings, Models.</span></>}</Field>
+                <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
+                <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
+                {existing && <BotPermissions agent={agents.find((a) => a.id === existing.id) ?? existing} devMode={devMode} onSaved={refreshAgents} />} {/* live row: the editor's own copy is from when it opened, so a Remove would not show */}
+                {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
+                {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
+              </div>
+            </details>
+          </>
+        )}
+
+        {tab === 'proactivity' && (
+          <>
+            <div className="pro-row">
+              <div className="grow item-title">Heartbeat</div>
+              <Switch checked={hbOn} onChange={setHbOn} label="Heartbeat" />
+            </div>
+            {hbOn && (
+              <Field label="How often" error={hbMin < MIN_INTERVAL ? `At least ${MIN_INTERVAL} minutes` : undefined}>
+                {(id) => (
+                  <select id={id} value={hbMin} onChange={(e) => setHbMin(Number(e.target.value))}>
+                    {intervals.map((m) => <option key={m} value={m} disabled={m < MIN_INTERVAL}>{intervalLabel(m)}</option>)}
+                  </select>
+                )}
+              </Field>
+            )}
+            {hbOn && (
+              <div className="pro-row">
+                <div className="grow">
+                  <div className="item-title">Skip quiet checks with OpenAI</div>
+                  <span className="hint">Sends the heartbeat summary text to OpenAI to skip turns when nothing needs you. Needs an OpenAI key.</span>
+                </div>
+                <Switch checked={hbGate} onChange={setHbGate} label="Skip quiet checks with OpenAI" />
+              </div>
+            )}
+            <div className="pro-row">
+              <div className="grow item-title">Active hours</div>
+              <Switch checked={ahOn} onChange={setAhOn} label="Active hours" />
+            </div>
+            {ahOn && (
+              <div className="row gap-3">
+                <Field label="From">{(id) => <input id={id} type="time" value={ahStart} aria-invalid={!isValidHHMM(ahStart)} onChange={(e) => setAhStart(e.target.value)} />}</Field>
+                <Field label="Until">{(id) => <input id={id} type="time" value={ahEnd} aria-invalid={!isValidHHMM(ahEnd)} onChange={(e) => setAhEnd(e.target.value)} />}</Field>
+              </div>
+            )}
+            <div className="pro-row">
+              <div className="grow item-title">Daily digest</div>
+              <Switch checked={dgOn} onChange={setDgOn} label="Daily digest" />
+            </div>
+            {dgOn && <Field label="Digest time">{(id) => <input id={id} type="time" value={dgTime} aria-invalid={!isValidHHMM(dgTime)} onChange={(e) => setDgTime(e.target.value)} />}</Field>}
+          </>
+        )}
+
+        {tab === 'context' && existing && (
+          <>
+            <div className="pro-row">
+              <div className="grow stack">
+                <span className="item-title">Custom context for this Bot</span>
+                <span className="hint">Off: follows Settings › Context.</span>
+              </div>
+              <Switch checked={ctxOn} onChange={(v) => { setCtxOn(v); if (!v) setCtxVal(global) }} label="Custom context for this Bot" />
+            </div>
+            {ctxOn && <ContextFields value={ctxVal} onChange={setCtxVal} />}
+            <ContextPreview agentId={existing.id} value={ctxOn ? ctxVal : global} />
+          </>
+        )}
+
+        {err && <div className="error-text" role="alert">{err}</div>}
+      </form>
+      {/* outside the form: their buttons are their own, and must not submit the editor */}
+      <div className="stack gap-4 ed">
+        {tab === 'memory' && existing && <MemoryPage botId={existing.id} />}
+
+        {tab === 'routines' && existing && (
+          <>
+            <RecoveryPanel setting="routines.recovery" />
+            <Sec title="Routines" setting="routines.list">
+              <p className="hint">Things this Bot does on a schedule.</p>
+              <AddRoutine agentId={existing.id} setting="routines.add" />
+              <RoutineList routines={routines.filter((r) => r.agentId === existing.id)} tasks={tasks.filter((t) => t.agentId === existing.id)} />
+            </Sec>
+            <Jobs botId={existing.id} />
+            <Sec title="Check-ins"><p className="hint">This switch covers every Bot. The Proactivity tab sets this Bot's own heartbeat.</p><ProactiveCheckins saveSettings={patchSettings} /></Sec>
+          </>
+        )}
+
+        {tab === 'spending' && existing && <BotSpending agentId={existing.id} />}
+
+        {tab === 'computer' && existing && <BotComputers agentId={existing.id} />}
+
+      </div>
+    </Modal>
+  )
+}
