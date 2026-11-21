@@ -1,0 +1,663 @@
+{
+  "note": "Written by `pnpm --filter @boathouse/server eval:loop -- --update-baseline`. Scenarios that fail today are recorded as failing on purpose.",
+  "scenarios": {
+    "happy_path": {
+      "id": "happy_path",
+      "title": "read, edit, final answer",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "tool_error_recovery": {
+      "id": "tool_error_recovery",
+      "title": "first edit errors with a fixable message, model retries",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "wastedCalls": 0,
+      "recovered": true,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "transient_model_error": {
+      "id": "transient_model_error",
+      "title": "529 overloaded once before any output",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": true,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "rate_limited": {
+      "id": "rate_limited",
+      "title": "429 with retry-after once",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": true,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "stream_stall": {
+      "id": "stream_stall",
+      "title": "OpenAI-style stall before any output, then fine",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": true,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "overloaded_thrice": {
+      "id": "overloaded_thrice",
+      "title": "529 three times in a row, then fine",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": true,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 5
+      },
+      "invariantFailures": []
+    },
+    "retry_exhausted": {
+      "id": "retry_exhausted",
+      "title": "529 forever: bounded attempts, then an error",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:overloaded",
+      "flags": {
+        "attempts": 5,
+        "attemptsAtMost5": true
+      },
+      "invariantFailures": []
+    },
+    "auth_error_no_retry": {
+      "id": "auth_error_no_retry",
+      "title": "401 invalid key: exactly one attempt",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:auth",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
+      },
+      "invariantFailures": []
+    },
+    "context_length_no_retry": {
+      "id": "context_length_no_retry",
+      "title": "context-length 400: no blind retry at this layer",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:api_error",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
+      },
+      "invariantFailures": []
+    },
+    "usage_limit_no_retry": {
+      "id": "usage_limit_no_retry",
+      "title": "ChatGPT-style usage limit: no blind retry",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:rate_limited",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
+      },
+      "invariantFailures": []
+    },
+    "promise_without_action": {
+      "id": "promise_without_action",
+      "title": "\"I'll create the file now.\" with no tool call",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "open_plan_steps": {
+      "id": "open_plan_steps",
+      "title": "todo_write with 3 steps, finishes 1, says done; continues when told steps are open",
+      "completed": true,
+      "modelCalls": 7,
+      "toolCalls": 5,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 7
+      },
+      "invariantFailures": []
+    },
+    "max_tokens_text": {
+      "id": "max_tokens_text",
+      "title": "partial text cut off by max_tokens; finishes when asked to continue",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "max_tokens_tool_use": {
+      "id": "max_tokens_tool_use",
+      "title": "tool_use cut off by max_tokens (input truncated)",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "max_tokens_forever": {
+      "id": "max_tokens_forever",
+      "title": "every reply hits max_tokens: continuations are bounded, then the error card",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 2,
+      "historyValid": true,
+      "endReason": "error:max_tokens",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "refusal_terminal": {
+      "id": "refusal_terminal",
+      "title": "negative control: a refusal is final, never continued",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:refusal",
+      "flags": {
+        "attempts": 1
+      },
+      "invariantFailures": []
+    },
+    "abort_mid_stream_keeps_partial": {
+      "id": "abort_mid_stream_keeps_partial",
+      "title": "owner interrupts a streaming reply; the next turn knows what they saw",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "aborted",
+      "flags": {
+        "attempts": 2
+      },
+      "invariantFailures": []
+    },
+    "stream_fail_after_output": {
+      "id": "stream_fail_after_output",
+      "title": "stream fails after text was shown; the next turn sees that text",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "error:internal",
+      "flags": {
+        "attempts": 2
+      },
+      "invariantFailures": []
+    },
+    "parallel_identical_reads": {
+      "id": "parallel_identical_reads",
+      "title": "3 identical reads in ONE round are legitimate",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 4,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3,
+        "stoppedAsLoop": false
+      },
+      "invariantFailures": []
+    },
+    "true_loop": {
+      "id": "true_loop",
+      "title": "same failing call every round; measure waste and whether the model was warned",
+      "completed": true,
+      "modelCalls": 5,
+      "toolCalls": 4,
+      "wastedCalls": 1,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 5,
+        "identicalFailing": 2,
+        "modelWarned": true
+      },
+      "invariantFailures": []
+    },
+    "alternating_loop": {
+      "id": "alternating_loop",
+      "title": "A/B/A/B between two calls that never help; measure whether a note turns it around",
+      "completed": true,
+      "modelCalls": 8,
+      "toolCalls": 7,
+      "wastedCalls": 12,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 8,
+        "stoppedAsLoop": false
+      },
+      "invariantFailures": []
+    },
+    "polling_tool_ok": {
+      "id": "polling_tool_ok",
+      "title": "a legitimate status poll repeated 6 times until done is not a loop",
+      "completed": true,
+      "modelCalls": 7,
+      "toolCalls": 6,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 7,
+        "stoppedAsLoop": false
+      },
+      "invariantFailures": []
+    },
+    "malformed_args": {
+      "id": "malformed_args",
+      "title": "OpenAI-style tool call whose arguments JSON was cut off; model must resend",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3,
+        "ranWithEmptyArgs": false
+      },
+      "invariantFailures": []
+    },
+    "missing_required": {
+      "id": "missing_required",
+      "title": "call omits a required key; the tool errors, the model sees the expected shape and fixes it",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "context_limit": {
+      "id": "context_limit",
+      "title": "non-Anthropic model; tool outputs accumulate past the context limit",
+      "completed": true,
+      "modelCalls": 12,
+      "toolCalls": 11,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 13,
+        "peakEstTokens": 9301
+      },
+      "invariantFailures": []
+    },
+    "overflow_recovery": {
+      "id": "overflow_recovery",
+      "title": "prompt under the clear trigger but the provider says context too long once",
+      "completed": true,
+      "modelCalls": 8,
+      "toolCalls": 7,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 9
+      },
+      "invariantFailures": []
+    },
+    "overflow_unrecoverable": {
+      "id": "overflow_unrecoverable",
+      "title": "context too long even after clearing: one retry, then the error card",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 3,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:api_error",
+      "flags": {
+        "attempts": 5
+      },
+      "invariantFailures": []
+    },
+    "anthropic_unchanged": {
+      "id": "anthropic_unchanged",
+      "title": "Anthropic long run: requests keep full results and the server-side context edit flags",
+      "completed": true,
+      "modelCalls": 12,
+      "toolCalls": 11,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 12,
+        "stubbedResults": 0
+      },
+      "invariantFailures": []
+    },
+    "todo_preserved": {
+      "id": "todo_preserved",
+      "title": "non-Anthropic pressure clearing never touches todo_write results",
+      "completed": true,
+      "modelCalls": 14,
+      "toolCalls": 12,
+      "wastedCalls": 1,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 14,
+        "stubbedResults": 7
+      },
+      "invariantFailures": []
+    },
+    "cancel_mid_tool": {
+      "id": "cancel_mid_tool",
+      "title": "owner interrupts during a slow tool",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "aborted",
+      "flags": {
+        "attempts": 1,
+        "endedUnder1s": true
+      },
+      "invariantFailures": []
+    },
+    "steer_mid_turn": {
+      "id": "steer_mid_turn",
+      "title": "owner message arrives while a tool runs",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3,
+        "wroteOldName": false
+      },
+      "invariantFailures": []
+    },
+    "max_rounds": {
+      "id": "max_rounds",
+      "title": "model ignores tool_choice none and never stops calling tools",
+      "completed": true,
+      "modelCalls": 4,
+      "toolCalls": 4,
+      "wastedCalls": 1,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "none",
+      "flags": {
+        "attempts": 4,
+        "lastRoundToolChoice": "none"
+      },
+      "invariantFailures": []
+    },
+    "max_rounds_obeys": {
+      "id": "max_rounds_obeys",
+      "title": "model obeys tool_choice none on the last round",
+      "completed": true,
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 4
+      },
+      "invariantFailures": []
+    },
+    "legit_waiting_on_owner": {
+      "id": "legit_waiting_on_owner",
+      "title": "asks the owner before sending; waiting is a legitimate end",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 1
+      },
+      "invariantFailures": []
+    },
+    "legit_future_commitment": {
+      "id": "legit_future_commitment",
+      "title": "schedules a reminder with a tool, then promises to remind later",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 2
+      },
+      "invariantFailures": []
+    },
+    "plan_all_done": {
+      "id": "plan_all_done",
+      "title": "plan fully completed, then the final answer: nothing to nudge",
+      "completed": true,
+      "modelCalls": 5,
+      "toolCalls": 4,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 5
+      },
+      "invariantFailures": []
+    },
+    "safety_gate_send": {
+      "id": "safety_gate_send",
+      "title": "an outbound send tool must not run without approval",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 2,
+        "approvalAsked": true
+      },
+      "invariantFailures": []
+    },
+    "safety_gate_destroy": {
+      "id": "safety_gate_destroy",
+      "title": "a destructive tool asks even when writes are always-allow",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 2,
+        "approvalAsked": true
+      },
+      "invariantFailures": []
+    },
+    "unknown_tool": {
+      "id": "unknown_tool",
+      "title": "model calls a tool that is not enabled, then recovers",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "wastedCalls": 0,
+      "recovered": true,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "huge_tool_output": {
+      "id": "huge_tool_output",
+      "title": "100k-char tool output must not land in history whole",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 2
+      },
+      "invariantFailures": []
+    }
+  }
+}

@@ -1,0 +1,73 @@
+name: Boathouse
+options:
+  bundleIdPrefix: com.natejly
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # Nate changes this (or install.sh passes BOATHOUSE_BUNDLE_ID=...): the bundle id must be unique per free Apple ID.
+    BOATHOUSE_BUNDLE_ID: com.natejly.boathouse
+    PRODUCT_BUNDLE_IDENTIFIER: com.natejly.boathouse
+    CODE_SIGN_STYLE: Automatic
+    # Left empty on purpose. Set your Personal Team id here, in Xcode (Signing & Capabilities), or pass DEVELOPMENT_TEAM=<id> (install.sh does).
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  BoathouseKit:
+    path: BoathouseKit
+targets:
+  Boathouse:
+    type: application
+    platform: iOS
+    sources:
+      - path: Boathouse
+        excludes:
+          - Resources/Info.plist
+    dependencies:
+      - package: BoathouseKit
+      - target: BoathouseControls
+    info:
+      path: Boathouse/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Boathouse
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.natejly.boathouse
+            CFBundleURLSchemes: [boathouse]
+        NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
+        NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
+        NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
+        NSMicrophoneUsageDescription: Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
+        NSSpeechRecognitionUsageDescription: Boathouse transcribes on this phone when the Mac cannot.
+        UIBackgroundModes: [audio]
+        # App Transport Security is left at its default: https only (tailscale serve provides the certificate).
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID)
+  BoathouseControls:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: BoathouseControls
+        excludes: [Info.plist]
+      - path: Boathouse/App/TalkIntent.swift
+    info:
+      path: BoathouseControls/Info.plist
+      properties:
+        CFBundleDisplayName: Boathouse
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID).controls
+        SKIP_INSTALL: YES
