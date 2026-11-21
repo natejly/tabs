@@ -127,19 +127,15 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     pulling.current = true
     const mine = id
     void (async () => {
-      let turns = 0
-      const got: CodeEvent[] = []
       for (let i = 0; i < 40 && idNow.current === mine; i++) {
         const b = await tabApi.events(mine, after.current)
         if (idNow.current !== mine || !b.length) break
         after.current = b[b.length - 1]!.seq // what was read is kept, whatever else changed meanwhile (an effect re-run must not drop it)
-        got.push(...b)
-        turns += b.filter((x) => x.kind === 'result').length
+        setEvents((e) => [...e, ...b]) // per page: a later page failing must not drop the pages already read, `after` has moved past them
+        const turns = b.filter((x) => x.kind === 'result').length
+        setQueued((q) => queueAfter(q, { turnsEnded: turns, live }))
         if (b.length < PAGE) break
       }
-      if (idNow.current !== mine || !got.length) return
-      setEvents((e) => [...e, ...got])
-      setQueued((q) => queueAfter(q, { turnsEnded: turns, live }))
     })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false })
   }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
