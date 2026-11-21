@@ -310,7 +310,7 @@ export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({
 
 /** The panels a Bot has beside its pages. Details, Computer (the live screen, then the coding and terminal sessions) and Library are pinned in the top rail (icon tabs, never closed); Context (from the context ring), Meetings opens as an ordinary tab. All stay with their Bot. */
 export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Computer', 'Context', 'Sessions'] as const
-export const PINNED_PANELS = ['Details', 'Computer', 'Sessions', 'Library'] as const
+export const PINNED_PANELS = ['Details', 'Computer', 'Library', 'Sessions'] as const
 export type PanelName = (typeof PANEL_NAMES)[number]
 
 // ---- layout: split (chat and Stage), full (the Stage fills the window), hidden (chat only) ----
