@@ -122,3 +122,13 @@ test('addEvent keeps the row valid JSON when text holds a citation-like or secre
     assert.ok(!(e as { text: string }).text.includes('abcdefghijklmnopqrstuvwxyz0123456789'))
   } finally { cleanup() }
 })
+
+test('events skips a corrupt stored row instead of failing the whole read (empty job view)', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    addEvent(ctx, 'k', { kind: 'note', text: 'one' })
+    ctx.db.prepare('INSERT INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)').run('k', 2, '{"kind":"note","text":"cut')
+    addEvent(ctx, 'k', { kind: 'note', text: 'three' })
+    assert.deepEqual(events(ctx, 'k').map((e) => (e as { text: string }).text), ['one', 'three'])
+  } finally { cleanup() }
+})
