@@ -1,5 +1,4 @@
 import { expect, test } from '../fixtures'
-import { showChat } from '../stage'
 
 // The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -58,8 +57,9 @@ async function boot(page: any, env: any, cfg: Cfg) {
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await showChat(page)
-  await page.locator('.wg').filter({ hasText: 'RT session' }).getByRole('button', { name: 'Open', exact: true }).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return { tab: page.getByTestId('code-session'), reqs }
 }
 
@@ -69,7 +69,8 @@ test('worker text: no favicon or remote fetch, no markup, bidi marks visible, hu
   const { tab, reqs } = await boot(page, env, { events: 3 })
   await expect(tab.locator('.ct-scroll')).toContainText('pixel', { timeout: 10_000 })
   await page.waitForTimeout(1000)
-  const r = await tab.evaluate((el) => ({ img: el.querySelectorAll('img,script,iframe,a').length, pwn: (window as any).__pwn ?? null, sums: [...el.querySelectorAll('.ct-tool-sum')].map((x) => x.textContent), text: el.querySelector('.ct-scroll')!.textContent!, domBig: Math.max(...[...el.querySelectorAll('.ct-text')].map((n) => n.textContent!.length)) }))
+  await tab.locator('.tl-group > .tl-row').first().click() // the tool rows are folded into one group line
+  const r = await tab.evaluate((el) => ({ img: el.querySelectorAll('img,script,iframe,a').length, pwn: (window as any).__pwn ?? null, sums: [...el.querySelectorAll('.tl-entry .tl-label')].map((x) => x.textContent), text: el.querySelector('.ct-scroll')!.textContent!, domBig: Math.max(...[...el.querySelectorAll('.ct-text')].map((n) => n.textContent!.length)) }))
   expect(reqs).toEqual([]) // nothing asked for a favicon or the worker's domain
   expect(r.img).toBe(0)
   // a loopback address in worker text becomes one plain chip that shows what it would open (the query included), and loads nothing
