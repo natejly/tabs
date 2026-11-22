@@ -1,5 +1,4 @@
 import { expect, test } from '../fixtures'
-import { showChat } from '../stage'
 
 // The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected, whenever it lands.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -66,10 +65,10 @@ async function boot(page: any, env: any, o: { dev?: boolean; empty?: boolean; wa
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await showChat(page)
-  const card = page.locator('.wg').filter({ hasText: 'Add greeting helper' })
-  await card.getByRole('button', { name: 'Open', exact: true }).click()
-  return { tab: page.getByTestId('code-session'), card }
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
+  return { tab: page.getByTestId('code-session') }
 }
 const shot = (page: any, name: string, info: any) => page.screenshot({ path: `${SHOTS}/${PHASE}-${name}-${info.project.name}.png` })
 
@@ -107,7 +106,7 @@ test('panels: empty', async ({ page, env }, info) => {
   await expect(tab.locator('.ct-title')).toBeVisible()
   await shot(page, 'tab-empty', info)
 })
-test('panels: diff and terminal beside the tab, chat card', async ({ page, env }, info) => {
+test('panels: diff and terminal beside the tab', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   const { tab } = await boot(page, env, { holder: 'owner', dev: true })
@@ -122,7 +121,4 @@ test('panels: diff and terminal beside the tab, chat card', async ({ page, env }
   await expect(page.getByTestId('code-term-view')).toBeVisible()
   await page.waitForTimeout(900)
   await shot(page, 'terminal', info)
-  await showChat(page)
-  await page.waitForTimeout(300)
-  await shot(page, 'chat-card', info)
 })
