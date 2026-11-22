@@ -29,7 +29,7 @@ export async function switchModel(ctx: Ctx, s: Rec, want: { model?: string; effo
   try {
     if (eng === 'codex') q?.setTurnConfig?.({ ...(want.model ? { model: want.model } : {}), ...(want.effort ? { effort: want.effort } : {}) })
     else if (q && typeof q.setModel === 'function') {
-      if (want.model) await q.setModel(want.model)
+      if (want.model) await q.setModel(want.model === 'default' ? undefined : want.model) // 'default' is the chip's Default entry: the engine's own pick
       if (want.effort && typeof q.applyFlagSettings === 'function') await q.applyFlagSettings({ effortLevel: want.effort } as never)
       applied = 'now'
     }

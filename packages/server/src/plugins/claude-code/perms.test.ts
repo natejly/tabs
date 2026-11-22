@@ -425,3 +425,11 @@ test('steps: a here-doc tag split by quotes or a backslash is complex, never a h
   assert.equal(parseSteps('cat <<EOF >out\nx\nEOF\nls').complex, false)
   assert.equal(parseSteps('cat <<EOF|wc\nx\nEOF').complex, false)
 })
+
+test('detailOf: worktree tools and other flat inputs read as words, not JSON', () => {
+  assert.equal(detailOf('EnterWorktree', { name: 'greeting' }), 'Create worktree greeting and work there')
+  assert.equal(detailOf('EnterWorktree', { path: '/r/.claude/worktrees/x' }), 'Work in the existing worktree /r/.claude/worktrees/x')
+  assert.equal(detailOf('ExitWorktree', { action: 'remove' }), 'Leave the worktree and remove it')
+  assert.equal(detailOf('mcp__x__y', { a: 'b', n: 2 }), 'a: b\nn: 2')
+  assert.equal(detailOf('mcp__x__y', { a: { b: 1 } }), '{"a":{"b":1}}')
+})
