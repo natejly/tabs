@@ -64,7 +64,7 @@ function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (
     }
   })
 }
-t('a finished turn and a crash tell the Bot; an owner interrupt and stop do not', [[init(), say('Done: added the route'), done()], [init(), { wait: new Gate().promise }], [init(), { end: true }]], async (x) => {
+t('a finished turn and a crash tell the Bot; an owner interrupt and stop do not', [[init(), say('Done: added the route'), done()], [init(), { wait: new Gate().promise }], [init(), { end: true }], [init(), { end: true }], [init(), { end: true }], [init(), { end: true }]], async (x) => { // a crash restarts 3 times, then fails
   const id = await x.start()
   await idle(x, id)
   assert.deepEqual(x.reports.map((r) => r.what), ['finished its turn'])
@@ -504,7 +504,7 @@ t('resume passes the sdk session id and the same cwd; the first message is Conti
   assert.equal(x.fakes[0]!.pushed[0]!.message.content, 'do it') // an owner session's first message is the owner's words alone; the Bot hint is in the bot-session test below
 })
 
-t('a thrown error fails the session with the stderr tail', [[init(), { stderr: 'boom: bad thing\n' }, { throw: new Error('process exited with code 1') }]], async (x) => {
+t('a thrown error fails the session with the stderr tail (after the 3 crash restarts)', [[init(), { stderr: 'boom: bad thing\n' }, { throw: new Error('process exited with code 1') }], [init(), { stderr: 'boom: bad thing\n' }, { throw: new Error('process exited with code 1') }], [init(), { stderr: 'boom: bad thing\n' }, { throw: new Error('process exited with code 1') }], [init(), { stderr: 'boom: bad thing\n' }, { throw: new Error('process exited with code 1') }]], async (x) => {
   const id = await x.start()
   await waitFor(() => x.get(id).state === 'failed')
   const s = x.get(id)
@@ -514,7 +514,7 @@ t('a thrown error fails the session with the stderr tail', [[init(), { stderr: '
   assert.ok(s.endedAt)
 })
 
-t('the generator ending on its own is a failure; the stderr tail keeps 4 KB', [[{ stderr: 'a'.repeat(6000) }, { end: true }]], async (x) => {
+t('the generator ending on its own is a failure; the stderr tail keeps 8 KB', [[{ stderr: 'a'.repeat(6000) }, { end: true }]], async (x) => {
   const id = await x.start()
   await waitFor(() => x.get(id).state === 'failed')
   assert.match(x.get(id).error!, /ended unexpectedly/)

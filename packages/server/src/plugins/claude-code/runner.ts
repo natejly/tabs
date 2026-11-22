@@ -39,6 +39,8 @@ import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSou
 import { CtxWeakMap } from '../../rawctx.js'
 import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
 import { canCheckpoint, endTurn, takeUndoNote, undoGuard } from './checkpoint.js'
+import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
+import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
@@ -91,6 +93,14 @@ interface Live {
   rec: Rec
   resumed: boolean
   done: boolean
+  /** The engine's `system/init` arrived: before it a steer at `now` has no turn to interrupt, so it is queued instead. */
+  ready?: boolean
+  /** Provider-error tries in a row (reset when a turn ends cleanly) and the timers that hold the session meanwhile (backoff, usage-limit wait). */
+  retries?: number
+  retryTimer?: NodeJS.Timeout
+  limitTimer?: NodeJS.Timeout
+  /** A crash restart is waiting out its backoff: messages are queued for the new process. */
+  respawn?: () => void
   idleAt?: number
   /** Last hook or SDK message (watchdog). */
   activeAt?: number
@@ -271,6 +281,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   l.activeAt = clock.now()
   if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
   if (m.type === 'system' && m.subtype === 'init') {
+    l.ready = true
     s.sdkSessionId = m.session_id
     delete s.forkOnResume // the fork has its own id now
     s.model = m.model
@@ -471,6 +482,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   if (l.interrupted && r.subtype === 'error_during_execution') err = undefined // the result of our own interrupt
   const byOwner = !!l.interrupted
   l.interrupted = false
+  if (err && !byOwner && isTransient(err) && retryInPlace(ctx, l, err)) { clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false; return }
   if (l.steered && !byOwner && (r.subtype === 'success' || r.subtype === 'error_during_execution')) { // the CLI's abort of the tool or approval our steer interrupted: wait for it to answer the steer
     l.steered = false
     if (s.state === 'waiting' && !pendingAsks.get(s)?.length) (delete s.waiting, setState(ctx, s, 'running')) // the aborted approval is no longer open
@@ -484,6 +496,8 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
 }
 function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean): void {
   const s = l.rec
+  const at = err && !byOwner && !l.pty && isUsageLimit(err) ? resetAt(err, clock.now()) : undefined
+  if (at) return pauseUntilReset(ctx, l, at)
   clearTimeout(l.steerEnd) // a result the owner's interrupt caused must not leave an older timer to close the session later
   l.steerEnd = undefined
   if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
@@ -565,6 +579,7 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   if (text?.trim()) (s.lastText = redactSecrets(text.slice(0, LAST)), lastFull.set(s.id, text))
   delete s.step
   delete l.toolSince
+  l.retries = 0
   l.idleAt = clock.now()
   if (originOf(s) === 'agent' && !ownerActive(s) && !s.error && !l.queuedNext?.length) { // an owner who is talking to it (input in the last 10 min) keeps it open between their messages
     finish(ctx, l, 'idle', undefined, oneLine(s.lastText), () => env.report(ctx, s, 'finished and was closed; code message continues it'))
@@ -574,15 +589,104 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
 }
 
 async function pump(ctx: Ctx, l: Live): Promise<void> {
+  let err: string
   try {
     for await (const m of l.query) {
       try { handle(ctx, l, m) } catch (e) { log.error('claude-code', '[claude-code] message failed:', { extra: errMsg(e) }) }
     }
-    finish(ctx, l, 'failed', `The ${engineLabel(l.rec)} process ended unexpectedly`)
-  } catch (e) {
-    const err = `${cliError(e)}${l.rec.stderrTail ? `\n${l.rec.stderrTail.trim()}` : ''}`
-    finish(ctx, l, 'failed', redactSecrets(ctx.vault?.scrubAll?.(err) ?? err))
+    err = `The ${engineLabel(l.rec)} process ended unexpectedly`
+  } catch (e) { err = cliError(e) }
+  const ex = errorExcerpt(l.rec.stderrTail) // the last error-like line, not the raw dump
+  if (ex && !err.includes(ex)) err = `${err}\n${ex}`
+  err = redactSecrets(ctx.vault?.scrubAll?.(err) ?? err)
+  if (!l.done && recoverLive(ctx, l, err)) return
+  finish(ctx, l, 'failed', err)
+}
+
+/**
+ * The process died or its stream ended mid-turn (not a stop, an interrupt or Stop all): start it again from the stored session id with a short "continue" message.
+ * A transient provider error waits out its backoff first (MAX_RETRIES tries); any other end is a crash, capped at 3 restarts in 5 minutes (recover.ts). Each restart is audited. False = fail as before.
+ */
+function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
+  const s = l.rec
+  if (l.pty || l.interrupted || err.startsWith(CLI_MISSING) || !s.sdkSessionId || (s.state !== 'running' && s.state !== 'waiting') || ctx.settings.get().halted) return false
+  const transient = isTransient(err)
+  const tries = l.retries ?? 0
+  const n = transient ? (tries < MAX_RETRIES ? tries + 1 : undefined) : allowRestart(s.id, clock.now())
+  if (!n) { note(ctx, s, transient ? `Provider kept failing after ${MAX_RETRIES} tries` : 'Crashed 3 times in 5 minutes; not restarting again'); return false }
+  const delay = transient ? backoffMs(tries) : 0
+  const why = err.split('\n').slice(-1)[0]!.slice(0, 200)
+  note(ctx, s, `${transient ? 'Provider error' : 'Process ended'}: restarting${delay ? ` in ${delay / 1000}s` : ''} (${n}/${transient ? MAX_RETRIES : 3}). ${why}`)
+  ctx.audit.log('claude_code_restart', s.agentId, { sessionId: s.id, attempt: n, transient, reason: why })
+  clearTimeout(l.steerEnd); l.steerEnd = undefined
+  denyWaiting(ctx, s)
+  shut(l)
+  const go = (): void => {
+    l.respawn = undefined; l.retryTimer = undefined
+    if (l.done) return // stopped while it waited
+    l.done = true
+    if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
+    try { spawn(ctx, s, CONTINUE_AFTER_CRASH, undefined, null) } catch (e) { failNow(ctx, s, errMsg(e)); return void env.report(ctx, s, `failed: ${errMsg(e)}`) }
+    const nl = livesOf(ctx).get(s.id)
+    if (!nl) return
+    nl.retries = transient ? n : 0
+    if (l.queuedNext?.length) nl.queuedNext = l.queuedNext
+    if (l.queuedGoals?.length) nl.queuedGoals = l.queuedGoals
   }
+  if (!delay) go()
+  else {
+    s.step = `Retrying in ${delay / 1000}s`
+    save(ctx, s, true)
+    l.respawn = go
+    l.retryTimer = setTimeout(go, Math.round(delay * timing.retryScale))
+    l.retryTimer.unref?.()
+  }
+  return true
+}
+
+/** A turn ended in a transient provider error: after the backoff, ask the same live session to carry on. False once the tries are used up. */
+function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
+  const s = l.rec
+  const tries = l.retries ?? 0
+  if (l.done || l.pty || tries >= MAX_RETRIES) return false
+  l.retries = tries + 1
+  const delay = backoffMs(tries)
+  note(ctx, s, `Provider error: retrying in ${delay / 1000}s (${tries + 1}/${MAX_RETRIES}). ${err.split('\n')[0]!.slice(0, 200)}`)
+  s.step = `Retrying in ${delay / 1000}s`
+  save(ctx, s, true)
+  l.retryTimer = setTimeout(() => {
+    l.retryTimer = undefined
+    if (l.done) return
+    s.step = 'Thinking'
+    l.activeAt = clock.now()
+    l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
+    save(ctx, s, true)
+  }, Math.round(delay * timing.retryScale))
+  l.retryTimer.unref?.()
+  return true
+}
+
+/** The turn hit a usage or rate limit that says when it lifts: hold the live session as `waiting` and send it on at that time. The owner stopping or messaging it cancels the wait. */
+function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
+  const s = l.rec
+  const when = hhmm(at)
+  clearTimeout(l.steerEnd); l.steerEnd = undefined
+  delete s.error; delete s.waiting; delete l.base
+  note(ctx, s, `Usage limit reached. Resumes at ${when}`)
+  ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
+  s.step = `Resumes at ${when}`
+  l.limitTimer = setTimeout(() => {
+    l.limitTimer = undefined
+    if (l.done) return
+    note(ctx, s, 'Usage limit lifted: continuing')
+    s.step = 'Thinking'
+    l.activeAt = clock.now()
+    l.seq = (l.seq ?? 0) + 1
+    setState(ctx, s, 'running')
+    l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
+  }, Math.round((at - clock.now()) * timing.retryScale))
+  l.limitTimer.unref?.()
+  setState(ctx, s, 'waiting')
 }
 
 /** Deny the pending approval (so no card or inbox item stays pending), then clear it. */
@@ -604,7 +708,8 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   l.unwatch?.()
   closeBrowserMcp(ctx, s.id)
   clearTimeout(l.steerEnd)
-  if (state === 'stopped') delete s.error // a stale trust-prompt or start error does not describe a session the owner stopped
+  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.respawn = undefined
+  if (state === 'stopped') (delete s.error, forgetRestarts(s.id)) // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
   delete s.step
   if (l.queuedNext?.length) note(ctx, s, `${l.queuedNext.length} queued message${l.queuedNext.length === 1 ? '' : 's'} not delivered: the session ended first`)
@@ -709,7 +814,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const options: Options = {
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
-      abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
+      abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
       ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : Object.keys(servers).length ? { mcpServers: servers } : {}), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
@@ -747,7 +852,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
 
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
-export const timing = { steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000 }
+export const timing = { /** Scales provider-error backoff and the usage-limit wait (tests shrink it). */ retryScale: 1, /** An interrupt the process does not confirm in this long is reported as not responding. */ interruptMs: 10_000, steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000 }
 const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure']
 // eslint-disable-next-line no-control-regex
 /** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
@@ -946,8 +1051,23 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
 export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.prompt, by?: By, extra?: Extra): Promise<void> => { // `first`: what the first turn is told when it is not the brief itself (a handoff digest)
   rec.phase ??= 'running'
   sessions(ctx).put(rec)
-  await ensureBrowserMcp(ctx, rec) // spawn is sync and needs the host's url
-  try { spawn(ctx, rec, first, undefined, by, extra) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+  startBuf.set(rec.id, [])
+  try {
+    await ensureBrowserMcp(ctx, rec) // spawn is sync and needs the host's url
+    try { spawn(ctx, rec, first, undefined, by, extra) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+  } finally { drainStart(ctx, rec.id) }
+}
+
+/** Messages sent while a session is still starting (before its process exists): held here, then queued behind the first turn. A start or resume registers its id; `steer` appends. */
+type Held = NonNullable<Live['queuedNext']>[number]
+const startBuf = new Map<string, Held[]>()
+function drainStart(ctx: Ctx, id: string): void {
+  const held = startBuf.get(id)
+  startBuf.delete(id)
+  if (!held?.length) return
+  const l = livesOf(ctx).get(id)
+  if (l) (l.queuedNext ??= []).push(...held)
+  else { const s = sessions(ctx).get(id); if (s) note(ctx, s, `${held.length} message${held.length === 1 ? '' : 's'} not delivered: the session did not start`) }
 }
 
 /** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
@@ -1065,14 +1185,25 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const s = need(ctx, id)
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
-  if (!l) throw new HttpError(409, 'The session is not running; resume it first')
+  const held = startBuf.get(id)
+  if (!l && !held) throw new HttpError(409, 'The session is not running; resume it first')
   if (by.from === 'owner' && text.trim()) s.ownerInputAt = clock.now() // a Bot's stop inside 10 minutes of this needs a card (control.ts)
   if (by.from === 'bot' && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
+  if (!l) { // still starting: hold the words, they go out behind the first turn
+    if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+    if (extra) throw new HttpError(409, 'The session is still starting. Send the words alone, or attach once it is up.')
+    held!.push({ text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) })
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by)
+  }
   if (by.from === 'bot' && l.pty) text = ptyText(text)
   if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
   if (!text.trim()) {
     if (size) return
     throw new HttpError(400, 'Nothing to send')
+  }
+  if (l.respawn) { // a crash restart is waiting out its backoff: the new process gets it
+    (l.queuedNext ??= []).push({ text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) })
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by, undefined, extra?.refs)
   }
   if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
   const shown = text, tail = extra?.tail ?? '' // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
@@ -1091,7 +1222,10 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, 500)}`, by)
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
-  const wake = s.state === 'idle'
+  const held2 = !!(l.retryTimer || l.limitTimer) // a held turn (provider backoff, usage-limit wait): the owner's message ends the wait and starts the work now
+  if (held2) { clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined }
+  const wake = s.state === 'idle' || held2
+  if (!l.ready && !wake) priority = 'next' // no turn exists to interrupt before the engine's init: queue it behind the first
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
     if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
     else (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}), ...(tail ? { tail } : {}), ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) })
@@ -1117,7 +1251,7 @@ export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: bo
   const s = need(ctx, id)
   if (!text.trim()) throw new HttpError(400, 'Nothing to send')
   s.ownerInputAt = clock.now()
-  if (!livesOf(ctx).has(id)) {
+  if (!livesOf(ctx).has(id) && !startBuf.has(id)) {
     if (extra && (extra.blocks.length || extra.tail || extra.refs.length)) throw new HttpError(409, 'This session has closed. Send a message without attachments to wake it, then attach.')
     save(ctx, s, true) // resume() reads a fresh copy: the clock must be stored first, or a closed session loses the owner's input (stop card, stay-open)
     const r = await resume(ctx, id, text, undefined, undefined, { from: 'owner' })
@@ -1138,7 +1272,16 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   if (l.pty) return void l.pty.write('\x1b') // Esc: the TUI's own interrupt
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
   clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false // the owner's stop wins over a pending steer
-  await l.query.interrupt().catch(() => {}) // the process may already be gone
+  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined // and over a held turn
+  let t: NodeJS.Timeout | undefined
+  const answered = await Promise.race([l.query.interrupt().then(() => true, () => true), new Promise<boolean>((r) => { t = setTimeout(() => r(false), timing.interruptMs); t.unref?.() })]) // the process may already be gone
+  clearTimeout(t)
+  if (!answered) { // Stop (the same route) closes the query and the SDK kills the process; the owner is told it is the way out
+    s.step = 'Not responding. Force stop to kill it'
+    note(ctx, s, `The session did not confirm the interrupt in ${Math.round(timing.interruptMs / 1000)}s. Force stop kills it.`)
+    ctx.audit.log('claude_code_interrupt_unconfirmed', s.agentId, { sessionId: s.id })
+    return save(ctx, s, true)
+  }
   delete s.step
   denyWaiting(ctx, s)
   l.idleAt = clock.now()
@@ -1185,15 +1328,18 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
-  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
+  if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
   const ask = admit(ctx, confirm)
   if (ask) return ask
   const why = resumeProblem(ctx, s) // after admit (plugin off, cap, memory) so those answers stay as they were
   if (why) throw new HttpError(409, `Not resumed: ${why}.`)
-  await ensureBrowserMcp(ctx, s)
-  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
-  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
+  startBuf.set(id, [])
+  try {
+    await ensureBrowserMcp(ctx, s)
+    if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
+    spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
+  } finally { drainStart(ctx, id) }
 }
 
 /** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
