@@ -1,4 +1,4 @@
-export { CANCEL_ALL, cancelAllTyped } from '../../feel.js'
+export { CANCEL_ALL, cancelAllTyped } from '../../gateapi.js'
 
 /** The model's heads-up after the stop (undefined when nothing was running). */
 export const cancelNotice = (ids: string[]): { preface: string } | undefined =>

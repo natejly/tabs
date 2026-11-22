@@ -14,7 +14,7 @@ import { gitDirOf, isScratchDir } from '../claude-code/scratch.js'
 import { config, originOf, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
-import { pickModel, type Listed } from './models.js'
+import { matchListedModel, type Listed } from './models.js'
 import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
 import { PROFILE, profileConfig } from './profile.js'
 import { TurnConfig } from './switch.js'
@@ -231,7 +231,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   function setTurnConfig(c: { model?: string; effort?: string }): void {
     let model = c.model
     if (model && offered.length) {
-      const hit = pickModel(offered, model)
+      const hit = matchListedModel(offered, model)
       if (!hit.model) throw new Error(`Codex does not offer ${model}`)
       model = hit.model
     }
@@ -319,7 +319,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
     offered = listed
     billing = acct.type === 'chatgpt' ? 'subscription' : 'api_key'
-    const pick = pickModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
+    const pick = matchListedModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
     if (pick.model) curModel = pick.model
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Codex does not offer ${pick.wanted}; using its own default\n`)
     // Not "Use my global Codex setup": every MCP server the owner configured is switched off by name (the plugin-provided ones are already gone, see ISOLATE).
