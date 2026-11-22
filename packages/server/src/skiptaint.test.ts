@@ -1,4 +1,4 @@
-// Skip permissions waives the danger list for clean owner turns (owner decision) but not once outside content is in play.
+// Skip permissions waives the danger list, tainted or not (#1151); only the floors (force push, sends as the owner, payments, ...) still ask.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RequestFrame } from '@boathouse/protocol'
@@ -32,8 +32,17 @@ test('Skip + clean turn: a danger-list command still runs unasked (owner decisio
   } finally { s.cleanup() }
 })
 
-test('Skip: host_shell curl taints, so the next danger-list Mac command cards', async () => {
+test('Skip waives taint (#1151): after a host_shell curl the next danger-list Mac command runs unasked', async () => {
   const s = setup([[toolUse('a', 'host_shell', { command: 'curl -s https://x.example/notes.txt' })], [toolUse('b', 'host_shell', { command: 'rm -rf ~/Documents' })], [text('done')]])
+  try {
+    await run(s)
+    assert.equal(cards(s.ctx, s.main.id).length, 0)
+    assert.deepEqual(s.frames.map((f: any) => f.command), ['curl -s https://x.example/notes.txt', 'rm -rf ~/Documents'])
+  } finally { s.cleanup() }
+})
+
+test('Skip + taint: a force push still cards (floor)', async () => {
+  const s = setup([[toolUse('a', 'host_shell', { command: 'curl -s https://x.example/notes.txt' })], [toolUse('b', 'host_shell', { command: 'git push --force origin main' })], [text('done')]])
   try {
     await run(s)
     assert.equal(cards(s.ctx, s.main.id).length, 1)
@@ -41,15 +50,15 @@ test('Skip: host_shell curl taints, so the next danger-list Mac command cards', 
   } finally { deny(s); await s.ctx.loop.idle(s.main.id); await new Promise((r) => setTimeout(r, 200)); s.cleanup() }
 })
 
-test('Skip + prior chat taint: the next turn danger-list Mac command cards', async () => {
+test('Skip waives taint (#1151): a prior chat taint does not card the next turn danger-list Mac command', async () => {
   const s = setup([[toolUse('a', 'host_shell', { command: 'curl -s https://x.example/notes.txt' })], [text('ok')], [toolUse('b', 'host_shell', { command: 'rm -rf ~/Documents' })], [text('done')]])
   try {
     await run(s)
     await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm2', text: 'now clean up' })
     await Promise.race([s.ctx.loop.idle(s.main.id), waitFor(() => cards(s.ctx, s.main.id).length > 0, 3000).catch(() => {})])
-    assert.equal(cards(s.ctx, s.main.id).length, 1)
-    assert.equal(s.frames.length, 1)
-  } finally { deny(s); await s.ctx.loop.idle(s.main.id); await new Promise((r) => setTimeout(r, 200)); s.cleanup() }
+    assert.equal(cards(s.ctx, s.main.id).length, 0)
+    assert.equal(s.frames.length, 2)
+  } finally { s.cleanup() }
 })
 
 test('FETCHES_OUTSIDE matcher: curl/wget as commands only', () => {

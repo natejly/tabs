@@ -56,11 +56,11 @@ test('upgrade: chosen models survive; unlisted OpenAI ids move to the OpenAI def
   }
 })
 
-test('upgrade: Skip permissions resets on boot as documented; nobody gains Skip; Bot levels that are not Skip stay', async () => {
+test('upgrade: Skip permissions resets on boot to Ask first; nobody gains Skip; Bot levels that are not Skip stay', async () => {
   const o = oldDataRoot()
   const c = await boot(o.root)
   try {
-    for (const id of [o.main, o.skipBot]) { const a = c.agents.get(id)!; assert.equal(a.skipPermissions, undefined, `${id} skip cleared`); assert.equal(a.autonomy, undefined, `${id} falls to the global level`) }
+    for (const id of [o.main, o.skipBot]) { const a = c.agents.get(id)!; assert.equal(a.skipPermissions, undefined, `${id} skip cleared`); assert.equal(a.autonomy, 'careful', `${id} lands on Ask first, exactly what picking it by hand stores (5c06d9742)`) }
     assert.equal(c.agents.get(o.careful)!.autonomy, 'careful')
     assert.equal(c.agents.get(o.plainAct)!.autonomy, 'high')
     assert.equal(c.agents.get(o.plainAct)!.skipPermissions, undefined, 'a high level alone never becomes Skip')
