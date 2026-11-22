@@ -592,17 +592,17 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
 }
 
 async function pump(ctx: Ctx, l: Live): Promise<void> {
-  let err: string
+  let err: string, fatal = false
   try {
     for await (const m of l.query) {
       try { handle(ctx, l, m) } catch (e) { log.error('claude-code', '[claude-code] message failed:', { extra: errMsg(e) }) }
     }
     err = `The ${engineLabel(l.rec)} process ended unexpectedly`
-  } catch (e) { err = cliError(e) }
+  } catch (e) { err = cliError(e); fatal = !!(e as { fatal?: boolean } | null)?.fatal } // an engine marks a deliberate stop fatal: never restarted
   const ex = errorExcerpt(l.rec.stderrTail) // the last error-like line, not the raw dump
   if (ex && !err.includes(ex)) err = `${err}\n${ex}`
   err = redactSecrets(ctx.vault?.scrubAll?.(err) ?? err)
-  if (!l.done && recoverLive(ctx, l, err)) return
+  if (!l.done && !fatal && recoverLive(ctx, l, err)) return
   finish(ctx, l, 'failed', err)
 }
 
