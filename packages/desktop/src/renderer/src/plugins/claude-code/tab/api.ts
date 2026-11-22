@@ -6,6 +6,8 @@ const B = '/api/claude-code/sessions'
 /** The coding tab's routes. `send` is the owner's message route (codeSession.ts): always available, the starting Bot may be sending too. */
 export const tabApi = {
   events: (id: string, after: number) => req<CodeEvent[]>('GET', `${B}/${encodeURIComponent(id)}/events?after=${after}&limit=500`),
+  /** Live transcript (SSE): replay after `after`, then push. `liveEvents.ts` reads it. */
+  eventStream: async (id: string, after: number, signal: AbortSignal) => rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/events/stream?after=${after}`, { headers: { accept: 'text/event-stream' }, signal })),
   /** The waiting session's approval as the gate holds it (full detail with its truncation marker). null once it is answered or when nothing waits. */
   approval: (id: string) => req<Extract<EntryBody, { kind: 'approval' }> | null>('GET', `${B}/${encodeURIComponent(id)}/approval`),
   /** Owner only. Engines that are installed, on and signed in, with their own models. */

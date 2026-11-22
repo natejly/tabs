@@ -15,6 +15,7 @@ import { codeApi } from '../api'
 import { phaseChip } from '../cardModel'
 import { usd } from '../text'
 import { tabApi } from './api'
+import { ingest, runEventStream } from './liveEvents'
 import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
@@ -124,23 +125,50 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const noEvents = useRef(false) // the events route answered 404: this session has none to read; polling it again would only repeat the error
   const idNow = useRef(id)
   idNow.current = id
+  const [up, setUp] = useState(false) // the live stream is connected: the GET below is then only the initial load and gap catch-up
+  const force = useRef(false)
+  const liveNow = useRef(false)
+  liveNow.current = live
+  const take = useCallback((b: CodeEvent[], mine: string) => { // stream frames and GET pages meet here: dupes drop, a gap asks for a GET catch-up
+    if (idNow.current !== mine) return
+    const r = ingest(after.current, b)
+    if (r.take.length) {
+      after.current = r.after
+      setEvents((e) => [...e, ...r.take])
+      setQueued((q) => queueAfter(q, { turnsEnded: r.take.filter((x) => x.kind === 'result').length, live: liveNow.current }))
+    }
+    if (r.gap) { force.current = true; setTick((n) => n + 1) }
+  }, [])
   useEffect(() => { // pull every new page until one comes back short (a long transcript catches up in one go)
     if (!s || pulling.current || noEvents.current) return
+    if (up && !force.current) return
+    force.current = false
     pulling.current = true
     const mine = id
     void (async () => {
       for (let i = 0; i < 40 && idNow.current === mine; i++) {
         const b = await tabApi.events(mine, after.current)
         if (idNow.current !== mine || !b.length) break
-        after.current = b[b.length - 1]!.seq // what was read is kept, whatever else changed meanwhile (an effect re-run must not drop it)
-        setEvents((e) => [...e, ...b]) // per page: a later page failing must not drop the pages already read, `after` has moved past them
-        const turns = b.filter((x) => x.kind === 'result').length
-        setQueued((q) => queueAfter(q, { turnsEnded: turns, live }))
+        take(b, mine) // what was read is kept, whatever else changed meanwhile (an effect re-run must not drop it)
         if (b.length < PAGE) break
       }
     })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false })
-  }, [id, tick, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
-  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 4000); return () => clearInterval(t) }, []) // fallback pull of new transcript lines between stream events
+  }, [id, tick, up, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
+  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), up ? 30_000 : 4000); return () => clearInterval(t) }, [up]) // fallback pull; with the stream up it is only a slow safety net
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible')
+  useEffect(() => { const f = () => setVisible(document.visibilityState === 'visible'); document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [])
+  const hasS = !!s
+  useEffect(() => { // the stream runs only while this tab is in front and the window visible; it reopens from the cursor, so hiding loses nothing
+    if (!hasS || gone || !front || !visible) return
+    const mine = id
+    return runEventStream({
+      open: (a, signal) => tabApi.eventStream(mine, a, signal),
+      getAfter: () => after.current,
+      onEvents: (b) => take(b, mine),
+      onSnapshot: () => { force.current = true; setTick((n) => n + 1) },
+      onUp: (v) => { if (idNow.current === mine) setUp(v) },
+    })
+  }, [id, hasS, gone, front, visible, take])
   useEffect(() => { if (!live) setQueued(0) }, [live])
   // The pages chip follows the session's browser: a finished browser tool call (tab opened or closed) re-reads the session, which carries the page list.
   const browserDone = (() => { const ids = new Set(events.filter((e) => e.kind === 'tool_use' && e.name.endsWith('boathouse_browser')).map((e) => (e as { id: string }).id)); return events.filter((e) => e.kind === 'tool_result' && ids.has(e.toolUseId)).length })()
