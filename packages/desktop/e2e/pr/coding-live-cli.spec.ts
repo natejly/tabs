@@ -50,9 +50,10 @@ test('typing into a live interactive Claude Code log sends input directly', asyn
     }
   }, { agentId: env.throwaway, sessionId })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  const card = page.locator('.wg').filter({ hasText: 'refactor' })
-  await card.getByRole('button', { name: 'Open', exact: true }).click()
-  await page.getByTestId('code-session').getByRole('button', { name: 'Terminal', exact: true }).click() // the terminal is the session tab's Terminal view
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator('[data-session="s-live"]').click()
+  await page.getByTestId('code-session').locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the Terminal button is gone (#1132): the Dev mode key opens it
   await page.locator('.stage-item[data-kind="codeview"]').getByTestId('code-term').click()
   await page.keyboard.type('y')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))).toContain('y')

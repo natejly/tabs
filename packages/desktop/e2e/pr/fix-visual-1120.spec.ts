@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { gotoUrl, showChat } from '../stage'
+import { gotoUrl } from '../stage'
 
 // fix/visual-1120: a downloaded file opened "in browser" has its own chip in the strip; a very long Bot name truncates (pill and toolbar chip); the chat window's expand button never covers
 // the first bubble; /help in a session runs and clears the box; the start page's attach strip does not move the composer.
@@ -69,8 +69,9 @@ async function codeSession(page: Page, env: any) {
   }, { agentId: env.throwaway, sessionId })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await showChat(page)
-  await page.locator('.wg').filter({ hasText: 'Add greeting helper' }).getByRole('button', { name: 'Open', exact: true }).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return page.getByTestId('code-session')
 }
 

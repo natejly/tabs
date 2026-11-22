@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
-import { showChat } from '../stage'
 
 // Terminal and Files views of the coding tab against the REAL server routes: the session is a real row in the throwaway server's database, its worktree a real git repo
 // made here. Only the chat transcript is stubbed (it holds the card that opens the tab). Shots: large-dark and small-light, BOATHOUSE_NO_FOCUS=1.
@@ -63,8 +62,9 @@ async function boot(page: any, env: any, wt: string, dev = false) {
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await showChat(page)
-  await page.locator('.wg').filter({ hasText: 'Add greeting helper' }).getByRole('button', { name: 'Open', exact: true }).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator(`[data-session="${sessionId}"]`).click()
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible({ timeout: 15_000 })
   return { tab, sessionId }
