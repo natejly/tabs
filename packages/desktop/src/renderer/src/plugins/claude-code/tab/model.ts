@@ -49,12 +49,12 @@ export type Row =
   | ToolRow
   | PlanRow
   | ThoughtRow
-  | { kind: 'owner'; seq: number; text: string; queued: boolean; first?: boolean; attachments?: CodeAttachmentRef[] }
+  | { kind: 'owner'; seq: number; text: string; queued: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string }
   | { kind: 'typed'; seq: number; text: string }
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
   | { kind: 'note'; seq: number; text: string }
-  | { kind: 'turn'; seq: number; text: string }
+  | { kind: 'turn'; seq: number; text: string; failed?: boolean }
 
 const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
@@ -65,6 +65,8 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   const byId = new Map<string, ToolRow>()
   const plans = new Map<string, PlanRow>()
   let shown = false // ACP: the first progress plan of a turn draws a read-only plan card
+  let busy = false // the session's last logged state is a turn in flight
+  const held: Extract<Row, { kind: 'owner' }>[] = [] // queued messages not yet started: one starts each time a turn ends
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
@@ -103,14 +105,25 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
         const m = /^(?:Owner|Bot|Relay|Terminal)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
         if (e.from === 'imported') rows.push({ kind: 'imported', seq: e.seq, text: e.text }) // a line from the native CLI's own history: shown as that, never as something the owner sent here
-        else if (e.from === 'owner' && m) rows.push({ kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
+        else if (e.from === 'owner' && m) {
+          const steer = !m[1] && !e.first && busy
+          const cut = steer ? [...byId.values()].findLast((r) => r.status === 'running') : undefined
+          const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(cut ? { cut: short(cut.summary, 60) } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
+          if (row.queued) held.push(row)
+          rows.push(row)
+        }
         else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
       }
-      case 'result': shown = false; rows.push({ kind: 'turn', seq: e.seq, text: `Turn finished · $${e.costUsd.toFixed(2)}` }); break
-      case 'status': break
+      case 'result': {
+        shown = false
+        const h = held.shift(); if (h) h.queued = false // the turn it waited behind ended, so it has started
+        rows.push({ kind: 'turn', seq: e.seq, text: `Turn ${e.failed ? 'failed' : e.stopped ? 'stopped' : 'finished'} · $${e.costUsd.toFixed(2)}`, ...(e.failed ? { failed: true } : {}) })
+        break
+      }
+      case 'status': busy = e.state === 'running' || e.state === 'waiting' || e.state === 'queued'; break
     }
   }
   // A plan an engine did not wait on is answered once the owner has written after it.

@@ -37,9 +37,9 @@ const found: EngineCommand[] = [
 ]
 test('command list: built-ins by place, engine skills only for Claude Code, a taken name is not listed twice', () => {
   const sess = codeCommands('claude-code', 'session', found).map((c) => c.name)
-  assert.deepEqual(sess, ['goal', 'compact', 'clear', 'stop', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help', 'ship-it', 'deploy'])
+  assert.deepEqual(sess, ['goal', 'compact', 'clear', 'stop', 'end', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help', 'ship-it', 'deploy'])
   assert.deepEqual(codeCommands('claude-code', 'start', found).map((c) => c.name), ['model', 'mode', 'plan', 'review', 'help', 'ship-it', 'deploy'])
-  assert.deepEqual(codeCommands('codex', 'session', found).map((c) => c.name), ['goal', 'clear', 'stop', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help']) // no /compact, no Claude skills
+  assert.deepEqual(codeCommands('codex', 'session', found).map((c) => c.name), ['goal', 'clear', 'stop', 'end', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help']) // no /compact, no Claude skills
 })
 
 test('/commit and /pr: Boathouse does the git where the worker cannot (Codex), the agent is asked elsewhere; the argument rides along', () => {
@@ -80,7 +80,7 @@ test('plan and review prompts carry the focus', () => {
 test('the buttons are gone, so every one is a command: /stop /diff /files act, /commit and /pr expand to a request, /help lists', () => {
   const l = codeCommands('claude-code', 'session', found)
   const act = (n: string) => resolveCommand(`/${n}`, l)?.cmd.action
-  assert.deepEqual(['stop', 'diff', 'files', 'help', 'clear', 'model', 'mode', 'plan', 'review', 'goal', 'compact'].map(act), ['stop', 'diff', 'files', 'help', 'clear', 'model', 'mode', 'plan', 'review', 'goal', 'send'])
+  assert.deepEqual(['stop', 'end', 'diff', 'files', 'help', 'clear', 'model', 'mode', 'plan', 'review', 'goal', 'compact'].map(act), ['stop', 'end', 'diff', 'files', 'help', 'clear', 'model', 'mode', 'plan', 'review', 'goal', 'send'])
   const commit = resolveCommand('/commit only the parser', l)!
   assert.equal(commit.cmd.action, 'prompt'); assert.match(promptFor(commit.cmd, commit.arg), /exactly this commit message: "only the parser"/)
   assert.equal(promptFor(resolveCommand('/pr', l)!.cmd), PR_PROMPT); assert.match(PR_PROMPT, /pull request/)

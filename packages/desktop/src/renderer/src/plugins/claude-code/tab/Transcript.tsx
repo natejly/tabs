@@ -23,8 +23,8 @@ function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone } = p
   return <>{p.items.map((it) => {
     switch (it.kind) {
-      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
-      case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} children={(kids) => <Rows {...p} items={kids} />} />
+      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
+      case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} engine={session.engine} children={(kids) => <Rows {...p} items={kids} />} />
       case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} />
       case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} />
       case 'fold': return <FoldRow key={it.seq} label={it.label}><Rows {...p} items={it.items} /></FoldRow>
@@ -32,12 +32,12 @@ function Rows(p: RowsProps) {
       case 'row': {
         const b = it.row
         return b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
-          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : b.first ? '' : 'Steer'}</span></div>
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : b.steer ? (b.cut ? `Steer · interrupted ${visible(b.cut)}` : 'Steer') : ''}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> {visible(capped(b.text, 4000))}</p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
-          : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span>{(() => { const pt = p.rw && pointFor(b.seq, p.rw.points); return pt ? <button type="button" className="ct-rewind" data-testid="rewind-to-here" onClick={() => p.rw!.onRewind(pt.turn)}>Rewind to here</button> : null })()}</div>
+          : b.kind === 'turn' ? <div key={b.seq} className={`ct-divider${b.failed ? ' failed' : ''}`} role="separator"><span>{visible(b.text)}</span>{(() => { const pt = p.rw && pointFor(b.seq, p.rw.points); return pt ? <button type="button" className="ct-rewind" data-testid="rewind-to-here" onClick={() => p.rw!.onRewind(pt.turn)}>Rewind to here</button> : null })()}</div>
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>
           : null
       }
@@ -72,7 +72,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const all = useMemo(() => buildTimeline(events, { engine: session.engine, live, waitingPlan, ...(approval ? { approval } : {}) }), [events, session.engine, live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = all.slice(-limit)
   const ranges = useMemo(() => rewoundRanges(events), [events])
-  const settledNow = !session.live && session.state !== 'running' && session.state !== 'waiting'
+  const settledNow = session.state !== 'running' && session.state !== 'waiting' && session.state !== 'queued' // a live session between turns can be rewound too (the server closes its process first)
   const turnRows = rows.filter((r) => r.kind === 'turn').length
   const [points, setPoints] = useState<Point[]>([])
   const [rewindTurn, setRewindTurn] = useState<number | null>(null)
