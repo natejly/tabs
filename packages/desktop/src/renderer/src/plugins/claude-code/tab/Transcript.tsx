@@ -54,12 +54,13 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const lane = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const lastTop = useRef(0)
+  const pinned = useRef(0) // when we last moved the box ourselves
   const touchY = useRef(0)
-  useEffect(() => { if (stick.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [rows.length])
+  useEffect(() => { if (stick.current) { pinned.current = performance.now(); end.current?.scrollIntoView?.({ block: 'end' }) } }, [rows.length])
   useEffect(() => { // the running-status row under the transcript shrinks the box, and a live row or a streamed result grows the lane without a new row: keep the foot in view while following
     const el = box.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
+    const ro = new ResizeObserver(() => { if (stick.current) { pinned.current = performance.now(); el.scrollTop = el.scrollHeight } })
     ro.observe(el)
     if (lane.current) ro.observe(lane.current)
     return () => ro.disconnect()
@@ -87,7 +88,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   // A dev server prints its address over and over, and its pages link to each other: one "Open preview" per server (origin), the first address seen, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
   const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   return (
-    <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; stick.current = nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: b.scrollHeight - b.scrollTop - b.clientHeight, slack: 40 }); lastTop.current = b.scrollTop }}>
+    <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop }}>
       <div className="ct-lane" ref={lane} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
         {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - list.length)} earlier ({(all.length - list.length).toLocaleString('en-US')} not shown)</Button></div>}

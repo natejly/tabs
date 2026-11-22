@@ -5,7 +5,7 @@ const LONG = Array.from({ length: 90 }, (_, i) => `word${i + 1}`).join(' ')
 
 const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open (#828)
 
-test('shimmer status: no ellipsis, 13px (the mockup status line, a step under the 15px reply), left edge as the reply bubble', async ({ page }) => {
+test('shimmer status: no ellipsis, 15px (same size as the reply), left edge as the reply bubble', async ({ page }) => {
   await openBot(page, 'Bot 02')
   await page.evaluate(() => {
     const w = window as unknown as { __sh?: { text: string; size: string; x: number } }
@@ -23,7 +23,7 @@ test('shimmer status: no ellipsis, 13px (the mockup status line, a step under th
   const sh = await page.evaluate(() => (window as unknown as { __sh?: { text: string; size: string; x: number } }).__sh)
   expect(sh, 'shimmer status was shown').toBeTruthy()
   expect(sh!.text).not.toMatch(/(…|\.\.\.)$/)
-  expect(sh!.size).toBe('13px')
+  expect(sh!.size).toBe('15px') // same size as the reply: the 13px status read as a footnote (chat-fidelity.css)
   expect(await reply.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px')
   const rx = await reply.evaluate((e) => (e.closest('.assistant') ?? e).getBoundingClientRect().left)
   test.info().annotations.push({ type: 'alignment', description: `shimmer x=${sh!.x} reply x=${rx}` })

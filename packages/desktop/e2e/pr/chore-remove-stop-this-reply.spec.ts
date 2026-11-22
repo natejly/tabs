@@ -21,7 +21,7 @@ async function ask(page: Page, text: string, name: string) {
 test('a running reply has no "Stop this reply" button; the stop shortcut still ends it', async ({ page }) => {
   await ask(page, 'stop reply hold', 'Bot 03')
   const row = page.locator('.typing-row')
-  await expect(row).toContainText(/Reading your calendar|Thinking/, { timeout: 20_000 })
+  await expect(row).toContainText(/Reading your calendar/, { timeout: 20_000 }) // a run exists by then: an interrupt sent while only "Thinking" (send still in flight) is dropped
   await expect(page.getByRole('button', { name: 'Stop this reply' })).toHaveCount(0)
   await expect(page.locator('.turn-stop, .row-stop')).toHaveCount(0)
 
