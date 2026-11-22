@@ -1,0 +1,55 @@
+import { useCallback, useEffect, useState } from 'react'
+import { errText } from '../../api'
+import { useApp } from '../../context'
+import type { SettingsBlock } from '../../pages/common'
+import { Sec } from '../../pages/common'
+import { SettingRow } from '../../pages/settingRow'
+import { insightApi, type InsightJob } from './api'
+
+const when = (t?: number) => (t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never run')
+
+function JobRow({ job, reload, fail }: { job: InsightJob; reload(): void; fail(e: unknown): void }) {
+  const { navigate, select } = useApp()
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [armed, setArmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const act = (p: Promise<unknown>) => { setBusy(true); p.then(reload).catch(fail).finally(() => setBusy(false)) }
+  if (renaming !== null) {
+    const done = () => { const n = renaming.trim(); setRenaming(null); if (n && n !== job.name) act(insightApi.renameJob(job.id, n)) }
+    return (
+      <SettingRow label="Rename job">
+        <input className="input" autoFocus aria-label="Job name" maxLength={60} value={renaming} onChange={(e) => setRenaming(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) done(); else if (e.key === 'Escape') setRenaming(null) }} />
+      </SettingRow>
+    )
+  }
+  const recent = job.recent.total ? `${job.recent.finished} of last ${job.recent.total} finished` : 'no runs yet'
+  return (
+    <SettingRow label={job.name} desc={`${job.botName} · ${when(job.lastRunAt)} · ${recent}${job.note ? ` · ${job.note}` : ''}`}>
+      <div className="row gap-1">
+        <button className="btn sm" disabled={busy} onClick={() => act(insightApi.runJob(job.id).then(() => { select(job.botId); navigate('chat') }))}>Run</button>
+        <button className="btn sm ghost" disabled={busy} onClick={() => setRenaming(job.name)}>Rename</button>
+        <button className="btn sm ghost danger" disabled={busy} onClick={() => (armed ? act(insightApi.deleteJob(job.id)) : (setArmed(true), setTimeout(() => setArmed(false), 4000)))}>{armed ? 'Confirm delete' : 'Delete'}</button>
+      </div>
+    </SettingRow>
+  )
+}
+
+/** Saved jobs: prompts the owner kept from finished replies, with how many of the last ten runs finished. */
+function Jobs() {
+  const [jobs, setJobs] = useState<InsightJob[] | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const reload = useCallback(() => { insightApi.jobs().then((j) => { setJobs(j); setErr(null) }).catch((e) => setErr(errText(e))) }, [])
+  useEffect(reload, [reload])
+  return (
+    <Sec title="Saved jobs" setting="insight.jobs">
+      {jobs?.length === 0 && <p className="hint">Type /job save followed by a name in a chat to keep your last message as a job.</p>}
+      {jobs?.map((j) => <JobRow key={j.id} job={j} reload={reload} fail={(e) => setErr(errText(e))} />)}
+      {err && <p className="error-text" role="alert">{err}</p>}
+    </Sec>
+  )
+}
+
+export const settingsPages: Record<string, SettingsBlock> = {
+  insight: { page: 'bots', Page: () => <Jobs /> },
+}
