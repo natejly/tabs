@@ -75,7 +75,7 @@ t('tool metadata: two tools; the acting one is gated per action through its surf
 })
 
 t('code start with worktree new creates the worktree and branch, starts the session and posts the card', hold, async (x) => {
-  const out = await x.call(x.agentId, 'code', { action: 'start', repo: 'Repo', prompt: 'Add a hello route\nwith tests', branch: 'hello-route' })
+  const out = await x.call(x.agentId, 'code', { action: 'start', repo: 'Repo', prompt: 'Add a hello route\nwith tests', branch: 'hello-route', worktree: 'new' })
   const id = idOf(out)
   const wt = path.join(x.repo, '.claude', 'worktrees', 'hello-route')
   assert.ok(fs.existsSync(wt))
@@ -119,7 +119,7 @@ t('code start: none runs in the repo, an existing worktree path works, bad input
   assert.equal(sessions(x.ctx).get(idOf(b))!.branch, 'side')
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: '/tmp' }), /not a worktree/)
   assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'nope', prompt: 'p' }), /Not started: No repo called "nope"/)
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', branch: '../evil' }), /Branch name/)
+  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', branch: '../evil', worktree: 'new' }), /Branch name/)
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: '  ' }), /prompt/)
 })
 
@@ -196,21 +196,21 @@ t('routes: worktrees list for the picker', () => [], async (x) => {
 
 t('E21: start below 20% free memory is refused with no confirm path; the tool no longer takes confirm', hold, async (x) => {
   mem.level = () => 15
-  for (const extra of [{}, { confirm: 'yes' }]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'low-mem', ...extra }), /free memory is 15%.*cannot be overridden/)
+  for (const extra of [{}, { confirm: 'yes' }]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'low-mem', worktree: 'new', ...extra }), /free memory is 15%.*cannot be overridden/)
   assert.equal(x.fakes.length, 0)
   assert.equal(sessions(x.ctx).list().length, 0)
   assert.ok(!('confirm' in (codeTools.find((d) => d.name === 'code')!.properties ?? {})))
   mem.level = () => 20
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'y', branch: 'at-20' }), /Started session/)
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'y', branch: 'at-20', worktree: 'new' }), /Started session/)
   assert.equal(x.fakes.length, 1)
 })
 
 t('E21: a fifth concurrent start is refused naming the cap; maxSessions in the config changes it', () => [...hold(), [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
-  for (const n of [1, 2, 3, 4]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: `cap-${n}` }), /Started session/)
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5' }), /4 sessions are already running/)
+  for (const n of [1, 2, 3, 4]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: `cap-${n}`, worktree: 'new' }), /Started session/)
+  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5', worktree: 'new' }), /4 sessions are already running/)
   assert.equal(x.fakes.length, 4)
   saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 5 })
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5' }), /Started session/)
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5', worktree: 'new' }), /Started session/)
 })
 
 t('the only HTTP route to start a session is the owner\'s (New tab): no token is 401 and a body without an engine is refused (ownerstart.test.ts covers the rest)', hold, async (x) => {
@@ -256,7 +256,7 @@ t('several running sessions: words pick one; no words and several fit is a plain
 })
 
 t('code finish asks the session to ship with the server\'s own contract (branch mode here: nothing is pushed)', hold, async (x) => {
-  const id = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x' })) // new worktree, no origin remote
+  const id = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', worktree: 'new' })) // new worktree, no origin remote
   const out = await x.call(x.agentId, 'code', { action: 'finish' })
   assert.match(out, /Sent to/)
   assert.match(out, /Nothing will be pushed: There is no origin remote/)
@@ -288,7 +288,7 @@ t('plugin off: every route is 404 and the start tool refuses', hold, async (x) =
 })
 
 t('routes: session lifecycle, validation and errors', hold, async (x) => {
-  const id0 = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'Add route', branch: 'add-route' }))
+  const id0 = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'Add route', branch: 'add-route', worktree: 'new' }))
   const s = (await (await x.http(`/sessions/${id0}`)).json()) as CodeSession & { cardId?: string }
   assert.equal(s.state, 'running')
   assert.equal(s.live, true)

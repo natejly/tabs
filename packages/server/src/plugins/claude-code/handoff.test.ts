@@ -136,7 +136,7 @@ function h(name: string, fn: (x: X) => Promise<void>): void {
     const agentId = ctx.agents.ensureMain().id
     const app = createApp(ctx, 'tok')
     try {
-      const s = await create(ctx, { agentId, source: 'user', repoId: 'r1', prompt: 'Add a hello route', title: 'Hello route', branch: 'hello', origin: 'agent' }) as Rec
+      const s = await create(ctx, { agentId, source: 'user', repoId: 'r1', prompt: 'Add a hello route', title: 'Hello route', branch: 'hello', worktree: 'new', origin: 'agent' }) as Rec
       await waitFor(() => events(ctx, s.id).some((e) => e.kind === 'text'))
       await fn({ ctx, repo, agentId, src: sessions(ctx).get(s.id)!, http: async (p, method = 'GET', body, token = 'tok') => app.request(`/api/claude-code${p}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }) })
     } finally {
