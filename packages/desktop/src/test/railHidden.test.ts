@@ -15,10 +15,17 @@ test('hidden state persists and defaults to shown', () => {
 
 test('Cmd+\\ is unique in the registry and listed in the cheat sheet', () => {
   assert.equal(Object.values(SHORTCUTS).filter((s) => s.key === '\\' && !s.shift).length, 1)
-  assert.ok(CHEAT_SHEET.some((g) => g.rows.some(([k]) => k === 'Mod \\')))
+  assert.ok(CHEAT_SHEET.some((g) => g.rows.some(([k]) => k.split(' / ').includes('Mod \\'))))
 })
 
 test('Cmd+B toggles icons <-> hidden', () => {
   assert.equal(nextRailStep(false), 'hidden')
   assert.equal(nextRailStep(true), 'icons')
+})
+
+test('cheat sheet text shows chords as glyphs, never "Mod N"', async () => {
+  const { cheatText } = await import('../renderer/src/lib/shortcuts')
+  assert.equal(cheatText('Open anything (same as Mod N)', true), 'Open anything (same as ⌘N)')
+  assert.equal(cheatText('same as Mod Shift P.', false), 'same as Ctrl+Shift+P.')
+  for (const g of CHEAT_SHEET) for (const [, d] of g.rows) assert.doesNotMatch(cheatText(d, true), /\bMod\b/)
 })

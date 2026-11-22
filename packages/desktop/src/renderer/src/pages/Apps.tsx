@@ -1,3 +1,4 @@
+import { skillBlurb, skillTitle } from '../lib/skillText'
 import { useAppsFilter } from '../lib/appsFilter'
 import type { AppRow, Skill, StageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -83,11 +84,11 @@ export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boole
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
-          {view === 'connections' && <Group title="Apps" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>}
+          {view === 'connections' && <Group title="Connections" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>}
           {view === 'engines' && <Group title="Built-in features" help="Built-in abilities you can turn on or off." setting="apps.plugins">{plugins.map(appCard)}</Group>}
           {view === 'connections' && <Group title="Skills" help="Step-by-step know-how a Bot follows for a kind of task." setting="apps.skills">
             {mine.map((s) => (
-              <Card key={s.name} icon={<AppIcon icon="sparkle" name={s.name} />} title={s.name} desc={s.description}
+              <Card key={s.name} icon={<AppIcon icon="sparkle" name={s.name} />} title={devMode ? s.name : skillTitle(s.name)} desc={devMode ? s.description : skillBlurb(s.description)}
                 pill={s.status === 'ok' ? '' : 'Review changes'} tone="warn" onClick={() => setOpen({ type: 'skill', name: s.name })} />
             ))}
             <AddCard label="Add skill" onClick={() => setDialog('skill')} />

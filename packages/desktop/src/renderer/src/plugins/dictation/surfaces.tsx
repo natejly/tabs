@@ -15,7 +15,7 @@ function DictationSettings() {
   }
   return (
     <>
-      <SettingRow setting="voice.dictate" label="Dictate anywhere" desc="Press the shortcut to start, press it again to paste into the app in front. macOS asks for Accessibility once (see Permissions below).">
+      <SettingRow setting="voice.dictate" label="Shortcut" desc="Press the shortcut to start, press it again to paste into the app in front. macOS asks for Accessibility once (see Permissions below).">
         <>
           {s.on && <ShortcutField id="dictate-anywhere-shortcut" ariaLabel="Dictate anywhere shortcut" value={s.shortcut} defaultValue={DEFAULT_DICTATION.shortcut} onChange={(shortcut) => save({ shortcut })} />}
           <Switch checked={s.on} label="Dictate anywhere" onChange={(v) => save({ on: v })} />

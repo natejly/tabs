@@ -49,8 +49,8 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
             { name: 'pr', arg: '[title]', desc: 'Ask the agent to push and open a pull request', action: 'prompt', prompt: PR_PROMPT, kind: 'boathouse' } as const,
           ]
         : [
-            { name: 'commit', arg: '[message]', desc: 'Commit the changes (Boathouse does the git)', action: 'gitCommit', kind: 'boathouse' } as const,
-            { name: 'pr', arg: '[title]', desc: 'Push and open a pull request (Boathouse does the git)', action: 'gitPr', kind: 'boathouse' } as const,
+            { name: 'commit', arg: '[message]', desc: 'Commit the changes (Tabs does the git)', action: 'gitCommit', kind: 'boathouse' } as const,
+            { name: 'pr', arg: '[title]', desc: 'Push and open a pull request (Tabs does the git)', action: 'gitPr', kind: 'boathouse' } as const,
           ]),
       ...(o.scratch
         ? [

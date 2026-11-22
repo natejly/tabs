@@ -77,7 +77,7 @@ test('dialog 16 / 24 / widths, menu 16 / 8 / 32 / 8, control radius 8, segmented
   await page.keyboard.press('Escape')
   // segmented control: long labels stay on one line inside 255px
   const seg = await page.evaluate(() => {
-    const s = Object.assign(document.createElement('div'), { className: 'seg', innerHTML: '<button aria-pressed="true">Ask first</button><button>Review, then act</button><button>Act on its own</button>' })
+    const s = Object.assign(document.createElement('div'), { className: 'seg', innerHTML: '<button aria-pressed="true">Ask first</button><button>Auto (review, then act)</button><button>Act on its own</button>' })
     s.style.width = '255px'; document.body.append(s)
     const b = [...s.querySelectorAll('button')]
     return { wrap: b.map((x) => getComputedStyle(x).whiteSpace), h: b.map((x) => x.getBoundingClientRect().height), r: getComputedStyle(b[0]!).borderTopLeftRadius, sr: getComputedStyle(s).borderTopLeftRadius }

@@ -14,10 +14,10 @@ export function shortcutLabel(id: string): string | null {
 }
 
 /** The Settings > Voice & shortcuts line for the thread keys. */
-export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} Open box (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it`
+export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} New tab (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it`
 
 /** The Settings > Voice & shortcuts line for hiding the sidebar. */
-export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar; ⌘B toggles icons and hidden (also View menu, ⌘N > Toggle sidebar, and the button beside the window controls)`
+export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} and ⌘B both hide or show the sidebar (also View menu, ⌘N > Toggle sidebar, and the button beside the window controls)`
 
 /** The agent ⌘<digit> opens, in sidebar order. */
 export function agentForDigit(key: string, ids: string[]): string | undefined {
@@ -27,13 +27,13 @@ export function agentForDigit(key: string, ids: string[]): string | undefined {
 /** Cheat sheet (the `?` modal): "Mod" is ⌘ on the Mac, Ctrl elsewhere; "Ctrl" is always Control. */
 export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   { group: 'Go to', rows: [
-    ['Mod 1-9', 'Open the Nth Bot in the sidebar'], ['Mod F', 'Open anything (same as Mod N)'], ['Ctrl 1-3 (Mac)', 'Chat, Files, Settings'],
+    ['Mod 1-9', 'Open the Nth Bot in the sidebar'], ['Mod F / Mod K', 'Open anything (same as Mod N)'], ['Ctrl 1-3', 'Chat, Files, Settings'],
     ['Mod Shift E', 'Library'], ['Mod ,', 'Settings'], ['Ctrl Tab / Ctrl Shift Tab', 'Recent Bots, back and forth'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'],
   ] },
   { group: 'Create and act', rows: [
-    ['Mod T', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands'], ['Mod N', 'Open anything on the Stage: a Bot, an old thread, file, canvas or local page. Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target'], ['Mod W', 'Close the current item on the Stage (a file with unsaved changes asks), then hide the Stage. First closes an open menu, dialog, Quick Look or expanded viewer'], ['Mod [ / ]', 'Previous / next item on the Stage'], ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Ctrl Tab', 'Most recent item on the Stage'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run (in every mode, Focus page included)'], ['Mod J', 'Focus page: bring the chat over the page and back'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
+    ['Mod T', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands'], ['Mod N', 'Open anything on the Stage: a Bot, an old thread, file, canvas or local page. Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target'], ['Mod W', 'Close the current item on the Stage (a file with unsaved changes asks), then hide the Stage. First closes an open menu, dialog, Quick Look or expanded viewer'], ['Mod [ / ]', 'Previous / next item on the Stage'], ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Ctrl Tab', 'Most recent item on the Stage'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Ask first, Auto and Act on its own in the message box (Plan first is Mod Shift P; Skip permissions is picked from the mode menu)'], ['Mod .', 'Stop the current run (in every mode, Focus page included)'], ['Mod J', 'Focus page: bring the chat over the page and back'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
   ] },
-  { group: 'Panels', rows: [['Mod B', 'Toggle sidebar: icons or hidden'], ['Mod \\', 'Hide or show the sidebar'], ['Mod I', 'Show or hide the Stage (Browser, Computer, Details, Context)'], ['Mod Shift T', 'Dev mode']] },
+  { group: 'Panels', rows: [['Mod B / Mod \\', 'Hide or show the sidebar (two chords for the same thing)'], ['Mod I', 'Show or hide the side panel (Details, pages, Computer, Library)'], ['Mod Shift T', 'Dev mode']] },
   { group: 'Read and scroll (nothing typed in)', rows: [
     ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
   ] },
@@ -43,3 +43,6 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
     ['Up / Down', 'Previous / next Bot, chat or item in the sidebar'], ['Home / End', 'First / last item'],
   ] },
 ]
+
+/** Cheat sheet descriptions name chords as "Mod N": show them as ⌘N (Ctrl+N off the Mac), like the key chips beside them. */
+export const cheatText = (d: string, mac: boolean): string => d.replace(/\bMod (Shift |Opt )*([^\s,.;)]+)/g, (_m, _x, _k) => _m.replace(/Mod /, mac ? '⌘' : 'Ctrl+').replace(/Shift /g, mac ? '⇧' : 'Shift+').replace(/Opt /g, mac ? '⌥' : 'Alt+'))
