@@ -42,7 +42,7 @@ test('outboxLabel counts down while held', () => {
 test('suggestionText is the expandable full text', () => {
   assert.equal(suggestionText({ kind: 'skill', name: 'n', description: 'd', body: 'BODY' }), 'BODY')
   assert.equal(suggestionText({ kind: 'agent', name: 'n', instructions: 'I' }), 'I')
-  assert.match(suggestionText({ kind: 'routine', name: 'n', prompt: 'P', cron: '0 9 * * *' }), /P[\s\S]*0 9/)
+  assert.match(suggestionText({ kind: 'routine', name: 'n', prompt: 'P', cron: '0 9 * * *' }), /P[\s\S]*Daily at 9:00 AM/)
   assert.equal(suggestionText({ kind: 'integration', pluginId: 'g' }), '')
 })
 

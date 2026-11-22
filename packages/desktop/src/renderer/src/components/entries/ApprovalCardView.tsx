@@ -411,10 +411,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
                 Not now <Kbd>Esc</Kbd>
               </Button>
               {approval.chatScope && !Object.keys(edits).length && (
-                <>
-                  <Button disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)} variant="ghost">{APPROVAL_CHAT_LABEL}</Button>
-                  <span className="approval-hint approval-scope-hint truncate">{chatScopeHint(approval)}</span>
-                </>
+                <Button disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)} aria-description={chatScopeHint(approval)} variant="ghost">{APPROVAL_CHAT_LABEL}</Button> /* the sentence is the tooltip: the footer stays three buttons */
               )}
             </>
           )}
