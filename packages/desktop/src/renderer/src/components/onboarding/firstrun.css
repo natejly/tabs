@@ -70,3 +70,6 @@
 
 .setup-shell .btn, .setup-shell .ui-btn { border-radius: 8px; }
 .setup-shell select:focus-visible, .setup-shell input:focus-visible { border-color: var(--control-border); } /* one ring: the 2px outline, not outline plus a recoloured border */
+
+/* Step 3 is the Chrome sheet inline: same unframed 520 column as steps 2 and 4, not a card. */
+.setup-shell .cis-inline { width: 520px; padding: 0; border: 0; background: none; box-shadow: none; }

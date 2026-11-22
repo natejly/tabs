@@ -211,9 +211,9 @@ function Appearance({ save }: { save: Save }) {
 }
 
 function Webhooks({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, devMode } = useApp()
   return (
-    <SettingRow setting="health.webhooks" label="Let other apps start routines" desc="Lets a routine be started by a web link (webhook).">
+    <SettingRow setting="health.webhooks" label="Let other apps start routines" desc={devMode ? 'Lets a routine be started by a web link (webhook).' : 'Lets another app start a routine by opening a private link.'}>
       <Switch checked={settings.allowWebhooks !== false} label="Let other apps start routines" onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
   )

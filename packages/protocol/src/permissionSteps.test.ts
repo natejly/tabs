@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PERMISSION_STEPS, autonomyOfStep, chatStep, chatStepPatch, skipPatch, needsActConfirmation, nextPermissionStep, stepOfAutonomy, AUTONOMY_LEVELS } from './index.js'
 
 test('the scale: three labelled steps, one per autonomy level', () => {
-  assert.deepEqual(PERMISSION_STEPS.map((s) => s.label), ['Ask first', 'Review, then act', 'Act on its own'])
+  assert.deepEqual(PERMISSION_STEPS.map((s) => s.label), ['Ask first', 'Auto (review, then act)', 'Act on its own'])
   assert.deepEqual(PERMISSION_STEPS.map((s) => s.autonomy), ['careful', 'balanced', 'high'])
   for (const l of AUTONOMY_LEVELS) assert.equal(autonomyOfStep(stepOfAutonomy(l)), l)
 })

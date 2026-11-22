@@ -369,28 +369,26 @@ export function ServerSection({ setting }: { setting?: string }) {
   })
   return (
     <>
-      <div className="field" data-setting={setting}>
-        <span className="item-title">Current server</span>
+      <SettingRow setting={setting} label="Current server">
         {!cur ? <Skeleton lines={1} /> : cur.error
           ? <div className="error-text" role="alert">Not reachable: {errText(cur.error)}</div>
-          : <div className="row gap"><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></div>}
-        <div><Button onClick={() => void check()} size="sm">Re-check</Button></div>
-      </div>
-      <div className="field">
-        <span className="item-title">Mode</span>
+          : <><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></>}
+        <Button onClick={() => void check()} size="sm">Re-check</Button>
+      </SettingRow>
+      <SettingRow label="Mode">
         <Segmented label="Server mode" value={remote ? 'remote' : 'local'} options={[{ value: 'local', label: 'Local (this computer)' }, { value: 'remote', label: 'Remote' }]} onChange={(v) => setRemote(v === 'remote')} />
-        {remote && (
-          <>
-            <input aria-label="Server URL" placeholder="https://host.tailnet.ts.net" value={url} onChange={(e) => setUrl(e.target.value)} />
-            <input aria-label="Server token" type="password" placeholder="Owner token (server.json on the host)" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
-          </>
-        )}
-        <div className="row gap-3">
-          {remote && <Button disabled={busy || !url || !token} onClick={test}>Test connection</Button>}
-          <Button disabled={busy || (remote && (!url || !token))} onClick={saveIt} variant="primary">Save</Button>
-        </div>
-        {msg && <div className={msg.kind === 'error' ? 'error-text' : undefined} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
+      </SettingRow>
+      {remote && (
+        <>
+          <SettingRow label="Server address"><input aria-label="Server URL" placeholder="https://my-server.example.com" value={url} onChange={(e) => setUrl(e.target.value)} /></SettingRow>
+          <SettingRow label="Owner token"><input aria-label="Server token" type="password" placeholder="Owner token (server.json on the host)" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></SettingRow>
+        </>
+      )}
+      <div className="row gap-3">
+        {remote && <Button disabled={busy || !url || !token} onClick={test}>Test connection</Button>}
+        <Button disabled={busy || (remote && (!url || !token))} onClick={saveIt} variant="primary">Save</Button>
       </div>
+      {msg && <div className={msg.kind === 'error' ? 'error-text' : undefined} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
     </>
   )
 }
