@@ -2526,6 +2526,8 @@ export interface CodeSession {
   title: string
   prompt: string
   model?: string
+  /** The thinking effort set for it (Claude Code and Codex), once one was picked or asked for in words. */
+  effort?: string
   source: Initiator
   /** Who opened it. 'agent' for tools, pick-repo, and routines. 'user' only when the owner attached or opened it. Old records omit it and read as 'agent'. It does not lock input. */
   origin?: 'user' | 'agent'

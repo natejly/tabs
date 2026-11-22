@@ -36,6 +36,8 @@ export interface Work {
   children?: Work[]
   /** A call made by a subagent that did not nest (no card found). */
   agent?: string
+  /** Approval and automation notes folded into this call: a quiet line each under the row. */
+  notes?: string[]
 }
 
 export interface Approval { title: string; command?: string }
@@ -119,7 +121,7 @@ function workOf(r: ToolRow, at: number, end: number | undefined): Work {
   const tone = toneOf(r)
   const i = obj(r.input)
   const status: Status = r.status
-  const w: Work = { seq: r.seq, id: r.id, tone, label: '', status, at, name: r.name, ...(end !== undefined ? { end } : {}), ...(r.agent ? { agent: r.agent } : {}) }
+  const w: Work = { seq: r.seq, id: r.id, tone, label: '', status, at, name: r.name, ...(end !== undefined ? { end } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.notes?.length ? { notes: r.notes } : {}) }
   const v = (k: 0 | 1 | 2) => VERB[tone === 'agent' || tone === 'thought' ? 'tool' : tone][k]
   const verb = status === 'running' ? v(0) : status === 'error' ? v(2) : v(1)
   const path = str(i.file_path) ?? str(i.path) ?? str(i.notebook_path) ?? str(i.filePath)
@@ -146,7 +148,49 @@ function workOf(r: ToolRow, at: number, end: number | undefined): Work {
   if (tone !== 'tool') w.input = i
   return w
 }
-const name = (r: ToolRow): string => `${r.status === 'running' ? 'Using' : 'Used'} ${toolTitle(r.name)}`
+const name = (r: ToolRow): string => {
+  const i = obj(r.input)
+  const run = r.status === 'running'
+  if (r.name === 'EnterWorktree') { const n = str(i.name) ?? (str(i.path) ? base(str(i.path)!) : undefined); return `${run ? 'Creating' : 'Created'} worktree${n ? ` ${n}` : ''}` }
+  if (r.name === 'ExitWorktree') return run ? 'Leaving the worktree' : 'Left the worktree'
+  return `${run ? 'Using' : 'Used'} ${toolTitle(r.name)}`
+}
+
+/** Notes the server writes around a gated call. Folded into the call's row; the audit log keeps them as events. */
+const DECISION = [
+  { re: /^Waiting for approval: (\S+)/, say: () => null },
+  { re: /^Approved: (\S+)/, say: () => 'Approved' },
+  { re: /^Denied: (\S+)/, say: () => 'Denied' },
+  { re: /^Auto-approved(?: by ([^:]+))?: (\S+)[^\n]*?(?: [\u2014-] ([^\n]+))?$/, say: (m: RegExpExecArray) => `Auto-approved${m[1] ? ` by ${m[1]}` : ''}${m[3] ? `: ${m[3]}` : ''}` },
+]
+const SHIPS = /^Ships as a branch only/
+
+/** Folds approval notes ("Waiting for approval: X", "Approved: X", "Auto-approved by Bot: X ...") and the branch-only note into the tool row they are about, so the transcript shows work, not bookkeeping. A note with no matching call stays a plain row. */
+export function foldNotes(rows: Row[]): Row[] {
+  const tools = rows.map((r, i) => (r.kind === 'tool' ? i : -1)).filter((i) => i >= 0)
+  if (!tools.length) return rows
+  const drop = new Set<number>()
+  const taken = new Set<number>()
+  const nearest = (from: number, ok: (r: ToolRow, i: number) => boolean): number | undefined => tools.filter((i) => ok(rows[i] as ToolRow, i)).sort((a, b) => Math.abs(a - from) - Math.abs(b - from) || a - b)[0]
+  const put = (i: number, line: string | null) => { if (line) { const t = rows[i] as ToolRow; t.notes = [...(t.notes ?? []), line] } }
+  rows = rows.map((r) => (r.kind === 'tool' ? { ...r } : r)) // never mutate the rows the caller keeps
+  rows.forEach((r, i) => {
+    if (r.kind !== 'note') return
+    for (const d of DECISION) {
+      const m = d.re.exec(r.text)
+      if (!m) continue
+      const name = m[m.length > 3 ? 2 : 1]!
+      const t = nearest(i, (x, k) => x.name === name && (d.say(m) === null || !taken.has(k)))
+      if (t === undefined) return
+      if (d.say(m) !== null) taken.add(t)
+      put(t, d.say(m))
+      drop.add(i)
+      return
+    }
+    if (SHIPS.test(r.text)) { const t = nearest(i, (x) => x.name === 'EnterWorktree'); if (t !== undefined) { put(t, r.text); drop.add(i) } }
+  })
+  return rows.filter((_, i) => !drop.has(i))
+}
 
 // ---------- summary ----------
 type Cls = 'command' | 'edit' | 'read' | 'search' | 'web' | 'other'
@@ -224,7 +268,7 @@ function groupEntries(entries: Entry[]): Item[] {
 }
 
 export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
-  const rows = drawable(buildRows(events, { engine: o.engine }), o.waitingPlan)
+  const rows = foldNotes(drawable(buildRows(events, { engine: o.engine }), o.waitingPlan))
   const at = new Map(events.map((e) => [e.seq, e.at]))
   const dur = new Map(events.flatMap((e) => (e.kind === 'result' ? [[e.seq, { ms: e.durationMs, ok: e.subtype === 'success' }] as const] : [])))
   const cards = new Map<string, Work>()
