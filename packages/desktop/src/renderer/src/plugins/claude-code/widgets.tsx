@@ -10,9 +10,6 @@ import { cardModel, type ActionId, type MenuId } from './cardModel'
 import { usd } from './text'
 
 const MESSAGE_CAP = 1500
-/** Sessions whose tab this window already opened: a card that mounts again (scrolling, a reload) must not pull the tab back. */
-const autoOpened = new Set<string>()
-const FRESH_MS = 20_000
  // the server sends the first 1,500 characters of the worker's message
 
 /** The running line: the step (not the bare "Starting", the chip says that) and an elapsed clock once a second has passed. Nothing while there is nothing to say. */
@@ -36,12 +33,6 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
     document.addEventListener('pointerdown', off)
     return () => document.removeEventListener('pointerdown', off)
   }, [])
-  // A session the Bot just started opens in its own tab, in front. One tab per session: a resumed one reuses it.
-  useEffect(() => {
-    if (!selectedId || autoOpened.has(d.sessionId) || !d.live || Date.now() - d.startedAt > FRESH_MS) return
-    autoOpened.add(d.sessionId)
-    openBeside({ type: 'code', id: d.sessionId, title: d.title }, selectedId)
-  }, [d.sessionId, d.live, d.startedAt, d.title, selectedId, openBeside])
   const openLog = () => openBeside({ type: 'code', id: d.sessionId, title: d.title }, selectedId ?? undefined)
   const openDiff = () => openBeside({ type: 'code', id: `diff:${d.sessionId}`, title: `Diff · ${d.title}` }, selectedId ?? undefined)
   // approve/deny name the ask this card shows, so a late click never answers the next one
