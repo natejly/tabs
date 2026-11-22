@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, openBotChat, test } from '../fixtures'
 import { shotPath } from '../shot'
-import { openSessionTab, showChat } from '../stage'
+import { showChat } from '../stage'
 
 // Fake provider + fake SDK (BOATHOUSE_FAKE_PROVIDER): no real claude, no model call. Temp git repos only.
 const mkRepo = (name: string) => { const d = join(mkdtempSync(join(tmpdir(), 'cc-auto-')), name); mkdirSync(d); for (const a of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '--allow-empty', '-qm', 'i']]) execFileSync('git', ['-C', d, ...a]); return d }
@@ -32,8 +32,7 @@ test('a Bot codes in a known repo: its own tab opens in front, no picker; an unk
 
   await send('zz-known')
   await expect.poll(async () => { await approve(); return (await sessions()).some((s) => s.title === 'Add farewell') }, { timeout: 30_000 }).toBe(true)
-  // No tab opens by itself and the chat card is gone (#1149, #5251e7b50): the session is opened from the Sessions panel. Nothing was asked.
-  await openSessionTab(page, (await sessions()).find((s) => s.title === 'Add farewell').id)
+  // The tab opens on its own, with no manual open from the Sessions panel (the chat card is gone, #1149). Nothing was asked.
   await expect(page.locator('.stage-item[data-kind="code"]:not(.kept)').first()).toBeVisible({ timeout: 15_000 })
   // The tab is named by the task alone; engine and repo are its tooltip.
   const tab = page.locator('.top-rail .bs-tab.on [role="tab"]')
@@ -62,7 +61,6 @@ test('a Bot codes in a known repo: its own tab opens in front, no picker; an unk
   await card.getByRole('button', { name: 'Allow', exact: true }).click()
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Add notes')?.state, { timeout: 30_000 }).toBe('running')
   expect((await call(env, 'GET', '/api/claude-code/config')).repos.map((r: any) => r.label)).toContain('fresh-repo')
-  await openSessionTab(page, (await sessions()).find((s) => s.title === 'Add notes').id)
   await expect.poll(() => page.locator('.stage-item[data-kind="code"]:not(.kept)').count()).toBeGreaterThan(tabs - 1)
   await shot('allowed')
   for (const s of await sessions()) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
