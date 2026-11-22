@@ -1920,3 +1920,16 @@ t('L5: a persisted Skip session mode is downgraded to Act when the server starts
   assert.equal(x.get(a.id).startMode, 'act')
   assert.equal(x.get(b.id).startMode, 'review')
 })
+
+t('rewind: the next resume carries resumeSessionAt, the init clears it, and the last assistant uuid is kept', [[init('sdk-r'), { type: 'assistant', uuid: 'a-uuid-1', parent_tool_use_id: null, session_id: 'sdk-r', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'hi' }] } } as never, done()], [init('sdk-r')]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  assert.equal(x.get(id).lastAsst, 'a-uuid-1')
+  assert.equal('resumeSessionAt' in x.fakes[0]!.options, false)
+  await stop(x.ctx, id)
+  sessions(x.ctx).put({ ...x.get(id), resumeAt: 'a-uuid-0' })
+  await resume(x.ctx, id, 'redo it', undefined, undefined, { from: 'owner' })
+  assert.equal((x.fakes[1]!.options as Record<string, unknown>).resumeSessionAt, 'a-uuid-0')
+  assert.equal(x.fakes[1]!.options.resume, 'sdk-r')
+  await waitFor(() => x.get(id).resumeAt === undefined)
+})

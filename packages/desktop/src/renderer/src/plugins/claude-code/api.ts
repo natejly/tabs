@@ -50,6 +50,10 @@ export const codeApi = {
   undoPlan: (id: string, kind: 'undo' | 'redo', turn?: number) => req<UndoPlan>('GET', `${B}/sessions/${id}/undo-plan?kind=${kind}${turn ? `&turn=${turn}` : ''}`),
   /** Put back what `turn` changed (only that turn's files). Refuses whole when anything changed since. */
   undoTurn: (id: string, turn: number) => req<UndoPlan>('POST', `${B}/sessions/${id}/undo-turn`, { turn }),
+  /** Rewind to the end of a turn: the turns that can be rewound to, and where each ended in the event log. */
+  rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean }[] }>('GET', `${B}/sessions/${id}/rewind-points`),
+  rewindPlan: (id: string, turn: number) => req<RewindPlan>('GET', `${B}/sessions/${id}/rewind-plan?turn=${turn}`),
+  rewind: (id: string, turn: number) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
   /** Every coding session (all Bots), for the Stage's Sessions list. */
   sessions: () => req<CodeSession[]>('GET', `${B}/sessions`),
@@ -62,4 +66,5 @@ export const codeApi = {
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
   adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
 }
+export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null }
 export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path: string; reason: string }[]; conflicts?: { path: string; reason: string }[]; notes: string[] }

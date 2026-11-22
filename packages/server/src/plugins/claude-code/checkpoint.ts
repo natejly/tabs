@@ -90,6 +90,8 @@ async function worktreeTree(cwd: string, bigOut?: string[]): Promise<string> {
 }
 
 const chains = new Map<string, Promise<unknown>>()
+/** Resolves once the checkpoint work queued so far for the session is done. */
+export const settled = (sid: string): Promise<unknown> => chains.get(sid) ?? Promise.resolve()
 const serial = <T>(sid: string, f: () => Promise<T>): Promise<T> => {
   const p = (chains.get(sid) ?? Promise.resolve()).then(f, f)
   chains.set(sid, p.catch(() => {}))
@@ -168,10 +170,10 @@ function obstacle(root: string, p: string): { kind: 'skip' | 'block'; reason: st
 }
 
 /** Dry run: how to move the worktree from `expect` (what it should equal on the touched paths) to `target`. Writes nothing. */
-async function plan(cwd: string, expect: string, target: string, opt: { /** Untracked paths (or `dir/`) that existed ignored or too big when the turn began: never deleted. */ protectedPaths?: string[]; redo?: boolean } = {}): Promise<Plan> {
+async function plan(cwd: string, expect: string, target: string, opt: { /** Untracked paths (or `dir/`) that existed ignored or too big when the turn began: never deleted. */ protectedPaths?: string[]; redo?: boolean; /** Rewind: only these paths move (the ones later turns changed). */ only?: Set<string> } = {}): Promise<Plan> {
   const p: Plan = { restore: [], remove: [], skipped: [], conflicts: [], notes: [] }
   const root = path.resolve(cwd)
-  const moves = await raw(cwd, expect, target) // old = expect, new = target
+  const moves = (await raw(cwd, expect, target)).filter((m) => !opt.only || opt.only.has(m.path)) // old = expect, new = target
   const tree = await worktreeTree(cwd)
   const now = new Map((await raw(cwd, expect, tree)).map((r) => [r.path, r]))
   const items: { path: string; present: boolean; expect?: string; target?: string }[] = []
@@ -253,10 +255,29 @@ export const setUndoNote = (id: string, text: string): void => void notes.set(id
 
 export interface Opts { /** Read inside the serialized section, after the undoing flag is set. */ isLive: () => boolean; /** Another non-discarded session uses this folder. */ isShared: () => boolean }
 
-async function move(cwd: string, sid: string, kind: 'undo' | 'redo', n: number | undefined, o: Opts, dry: boolean): Promise<Plan & { done?: boolean }> {
+async function move(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', n: number | undefined, o: Opts, dry: boolean): Promise<Plan & { done?: boolean }> {
   const rs = await refs(cwd, sid)
-  let expect: string, target: string, subject: string, protectedPaths: string[] | undefined
-  if (kind === 'undo') {
+  let expect: string, target: string, subject: string, protectedPaths: string[] | undefined, only: Set<string> | undefined, between = new Set<string>(), later: Turn[] = []
+  if (kind === 'rewind') {
+    // Files back to how turn n ended: the paths the later turns changed, and only where they still equal the end of the last turn.
+    const ts = turnsOf(rs), at = ts.find((x) => x.turn === n)
+    if (!at?.end) throw new Error(`No checkpoints for turn ${n}`)
+    later = ts.filter((t) => t.turn > n!)
+    if (!later.length) throw new Error('That is already the latest turn.')
+    if (later.some((t) => !t.pre || !t.end)) throw new Error('A later turn is still open, so it cannot be rewound yet.')
+    const head = await headOf(cwd)
+    if (later.some((t) => t.pre!.head !== head)) throw new Error('The branch moved since those turns began (a commit or a branch switch), and rewinding files alone would not put that right. Rewind only covers uncommitted changes on the same commit.')
+    expect = later[later.length - 1]!.end!.sha; target = at.end.sha; subject = `rewind to turn ${n}`; only = new Set(); protectedPaths = []
+    let prev = at.end.sha
+    for (const t of later) {
+      for (const r of await raw(cwd, t.pre!.sha, t.end!.sha)) only.add(r.path)
+      for (const r of await raw(cwd, prev, t.pre!.sha)) between.add(r.path)
+      prev = t.end!.sha
+      const prot = rs.find((x) => x.leaf === `${t.turn}-prot`)
+      if (!prot) throw new Error('A later turn has no record of which files existed before it, so rewind cannot tell which ones it created.')
+      protectedPaths.push(...(await git(cwd, ['cat-file', 'blob', prot.sha])).split('\0').filter(Boolean))
+    }
+  } else if (kind === 'undo') {
     const ts = turnsOf(rs), last = [...ts].reverse().find((t) => t.end)
     const t = ts.find((x) => x.turn === n)
     if (!t?.pre || !t.end) throw new Error(`No checkpoints for turn ${n}`)
@@ -272,12 +293,13 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo', n: number |
     expect = r.after.sha; target = r.before.sha; subject = 'redo'
   }
   if (o.isShared()) throw new Error('Another session uses this folder, so its files are not undone from here.')
-  const pl = await plan(cwd, expect, target, { protectedPaths, redo: kind === 'redo' })
+  const pl = await plan(cwd, expect, target, { protectedPaths, redo: kind === 'redo', ...(only ? { only } : {}) })
+  for (const p of only ?? []) if (between.has(p) && [...pl.restore, ...pl.remove].includes(p)) pl.conflicts.push({ path: p, reason: 'edited between turns' }) // rewinding it would drop an edit the owner made between turns
   if (dry || pl.conflicts.length) return pl
   const mv = pl._move!
   const ts = Date.now()
   // Every path the move will touch is in this tree (plan refused any file a snapshot cannot hold), so the backup holds all of them whatever their size.
-  const backup = await commitRef(cwd, sid, `${kind === 'undo' ? 'undo' : 'bk'}-${ts}`, mv.tree, `${subject} head ${mv.head}`.replace(/[^\w .:-]/g, ' '))
+  const backup = await commitRef(cwd, sid, `${kind === 'undo' ? 'undo' : kind === 'rewind' ? 'rw' : 'bk'}-${ts}`, mv.tree, `${subject} head ${mv.head}`.replace(/[^\w .:-]/g, ' '))
   const done: string[] = []
   try {
     await place(cwd, target, pl.restore, pl.remove, (f) => done.push(f))
@@ -290,20 +312,21 @@ async function move(cwd: string, sid: string, kind: 'undo' | 'redo', n: number |
     throw new Error(`${errMsg(e).slice(0, 160)}. Files already written were put back; a copy of the files it changes is in the backup ref.`.trim())
   }
   if (kind === 'undo') await commitRef(cwd, sid, `undone-${ts}`, await worktreeTree(cwd), `${subject} done head ${mv.head}`.replace(/[^\w .:-]/g, ' '))
+  else if (kind === 'rewind') await dropRefs(cwd, sid, later.flatMap((t) => [`${t.turn}-pre`, `${t.turn}-end`, `${t.turn}-prot`])) // those turns never happened: numbering carries on from n
   else await dropRefs(cwd, sid, [redoOf(rs)!.after.leaf]) // redone: the pair is spent, the backups stay
   // Backups stay (the next turn does not drop them) until the session is pruned, newest five of each kind.
   const all = await refs(cwd, sid)
-  for (const k of ['undo-', 'undone-', 'bk-']) await dropRefs(cwd, sid, all.filter((r) => r.leaf.startsWith(k)).map((r) => r.leaf).sort().reverse().slice(5))
+  for (const k of ['undo-', 'undone-', 'bk-', 'rw-']) await dropRefs(cwd, sid, all.filter((r) => r.leaf.startsWith(k)).map((r) => r.leaf).sort().reverse().slice(5))
   return { ...pl, done: true }
 }
 
 /** The dry run behind the confirm dialog: exactly which files would be restored, removed, left alone, or block the undo. Writes nothing. */
-export function previewMove(cwd: string, sid: string, kind: 'undo' | 'redo', n: number | undefined, o: Opts): Promise<Plan> {
+export function previewMove(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', n: number | undefined, o: Opts): Promise<Plan> {
   return serial(sid, async () => pub(await move(cwd, sid, kind, n, o, true)))
 }
 /** Put the files back to how they were before turn `n` (only its own changes, only where the file still equals the end of the turn), or redo that undo. Refuses as a whole on any conflict.
  *  HEAD, branches and the stash are untouched; the index changes only for paths the turn staged. */
-export function applyMove(cwd: string, sid: string, kind: 'undo' | 'redo', n: number | undefined, o: Opts): Promise<Plan> {
+export function applyMove(cwd: string, sid: string, kind: 'undo' | 'redo' | 'rewind', n: number | undefined, o: Opts): Promise<Plan> {
   undoing.add(sid) // set before queueing: a turn that starts now is refused
   return serial(sid, async () => {
     try {
