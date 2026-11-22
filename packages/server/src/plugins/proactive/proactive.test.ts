@@ -76,8 +76,10 @@ test('a finished repeated ask offers one routine and waits; filler is not report
   try {
     const main = ctx.agents.ensureMain()
     const agent = ctx.agents.get(main.id)!
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm1', messageText: 'run the changelog again next time' })
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm1', messageText: 'run the changelog regularly' })
     proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm2', messageText: 'fix the login bug' })
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm3', messageText: 'write a file again' }) // a redo is not a schedule
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm4', messageText: 'do the same next time' })
     const open = ctx.suggestions.list(main.id, 'open')
     assert.equal(open.length, 1)
     assert.equal(open[0]!.kind, 'routine')

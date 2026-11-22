@@ -9,6 +9,7 @@ import { answerText, showsQuote } from '../../lib/replies'
 import { notifyError, useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
+import { pendingSendMode, useSendMode } from '../../lib/sendState'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative, formatShort } from '../../lib/format'
@@ -218,6 +219,17 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
   )
 }
 
+/** "Steered" / "Queued" under a message sent while the Bot was working, until the Bot's next reply shows it was taken up. */
+function SendChip({ entry }: { entry: Entry }) {
+  const { entries } = useContext(ChatEntries)
+  const mode = useSendMode(entry.entryId)
+  if (!mode) return null
+  const i = entries.findIndex((e) => e.entryId === entry.entryId)
+  const answered = i >= 0 && entries.slice(i + 1).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming)
+  const m = pendingSendMode(mode, answered)
+  return m ? <div className="steer-chip hint" role="status">{m === 'steered' ? 'Steered' : 'Queued'}</div> : null
+}
+
 /** `noByline`: the group-chat sender run already shows the name and avatar. */
 export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
   const { agents, openInLibrary, devMode, navigate, openBeside, tasks } = useApp()
@@ -271,6 +283,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
             )}
             {b.text && <div className="pre-wrap"><MentionText text={answerText(b.text)} /></div>}
             {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
+            {!b.steering && <SendChip entry={entry} />}
           </div>
           <ReactionPills entry={entry} reactions={b.reactions} />
           <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />
@@ -292,6 +305,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
                 {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
           {b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming} caret={devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {b.stopped && !b.streaming && <div className="stopped-mark hint">Stopped</div>}
           {!b.streaming && <PreviewCard text={text} agentId={entry.authorAgentId ?? entry.agentId} />}
           {b.turn?.billing === 'api_key' && b.turn.payReason && SKIPPED_PLAN[b.turn.payReason] && !b.streaming && <div className="turn-foot hint" title={SKIPPED_PLAN[b.turn.payReason]}>Billed to API key</div>}
           {devMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}

@@ -31,6 +31,7 @@ import { Icon } from './icons'
 import { runMeetingCommand } from '../plugins/meetings/command'
 import { showHelp } from '../lib/helpme'
 import { composerButtons, isStopIntent, trailingButton, retryPayload, surfaceError } from '../lib/chatSend'
+import { clearSend, markSend } from '../lib/sendState'
 import { dictateShortcut } from '../lib/dictateHold'
 import { useVoiceSettings } from '../plugins/voice/voiceApi'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
@@ -81,7 +82,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const [docs, setDocs] = useState<Doc[]>([])
   const [attachErr, setAttachErr] = useState<string | null>(null)
   const dropped = useRef(new Set<string>()) // chips removed while still uploading
-  const [sending, setSending] = useState(false)
+  const inflight = useRef(0) // sends in flight; a steered send waits on the server's triage, and Enter must not be swallowed meanwhile
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const area = useRef<HTMLTextAreaElement>(null)
@@ -325,16 +326,19 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const push = vs?.handsFree === 'ptt'
   const voiceFor = (t: string) => spokenVoice('typed', t)
   const submit = async (payload: Payload) => {
-    setSending(true)
+    inflight.current++
     setError(null)
     last.current = payload
     try {
       // The page is one more attachment, marked as web content on the server: the owner's bubble shows it as a chip, the model gets its title and address as a fenced data block, and reads the text with attachment_read, which taints its turn like any page it reads.
       const up = payload.page ? pageUpload(payload.page) : null
       const pageRef = up ? await api.uploadAttachment(agentId, new File([up.file.body], up.file.name, { type: 'text/plain' }), undefined, up.web) : undefined
-      await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
+      if (busy) markSend(payload.messageId, payload.queue ? 'queued' : 'steered') // before the await: the chip shows while the server triages
+      const r = await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
+      if (r.mode === 'started') clearSend(payload.messageId); else markSend(payload.messageId, r.mode)
       last.current = null
     } catch (e) {
+      clearSend(payload.messageId)
       setError(errText(e))
       // Put the message back so nothing is lost.
       setText((cur) => cur || payload.text)
@@ -342,7 +346,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       setDocs((cur) => (cur.length ? cur : payload.docs))
       setChips((cur) => (cur.length ? cur : payload.mentions))
       if (payload.page) setPageContext(agentId, pageContextOf(agentId) ?? payload.page)
-    } finally { onPending?.(false); setSending(false) }
+    } finally { onPending?.(false); inflight.current-- }
   }
 
   const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That page has no address to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
@@ -360,7 +364,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
     if (uploading) return setToast('Still uploading. Press Enter when it finishes') // before the empty guard, which would drop a file-only Enter silently
-    if ((!t && images.length === 0 && ready.length === 0) || sending || halted || failed) return
+    if ((!t && images.length === 0 && ready.length === 0) || halted || failed) return
     if (t && images.length === 0 && ready.length === 0 && !pageCtx && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
@@ -386,6 +390,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
   const actions = composerButtons(busy, hasContent)
+  const stopShows = busy && !hasContent && !halted && !(talk.active && talk.agentId === agentId) // the send button is Stop while a reply runs and the box is empty; typing turns it back into Send (steer)
   const stoppedMsg = error && /^stopped\b/i.test(error.trim())
 
   return (
@@ -506,7 +511,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               {hands.live && <span className="boat-live" aria-hidden="true" />}
             </button></Tip>
           )}
-          {voiceOn && !isCrew && trailingButton(hasContent) === 'voice' ? (
+          {stopShows ? (
+            <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><button type="button" className="btn primary icon send stop" aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()}>
+              <Icon name="stop" />
+            </button></Tip>
+          ) : voiceOn && !isCrew && trailingButton(hasContent) === 'voice' ? (
             <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send voice" aria-label="Start live voice" disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
               onPointerUp={() => { if (push) talk.hold(false) }}
@@ -516,8 +525,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </button></Tip>
           ) : (
           <>
-          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn" disabled={sending || halted || uploading || failed || !hasContent} onClick={() => send(true)}>Queue</Button></Tip>}
-          <Tip label={busy ? (devMode ? 'Steer the running turn (Enter)' : 'Send (Enter)') : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
+          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn" disabled={halted || uploading || failed || !hasContent} onClick={() => send(true)}>Queue</Button></Tip>}
+          <Tip label={busy ? (devMode ? 'Steer the running turn (Enter)' : 'Send (Enter)') : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>

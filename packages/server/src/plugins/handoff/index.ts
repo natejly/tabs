@@ -1,4 +1,4 @@
-import type { PlanItem, WidgetState } from '@boathouse/protocol'
+import { approvalTitle, type PlanItem, type WidgetState } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Target, TurnState } from '../../tools/types.js'
 import { redactSecrets } from '../../redact.js'
@@ -97,7 +97,7 @@ const handoff: PluginManifest = {
     const last = cards.at(-1)
     const prev = last && (last.body.data as HandoffData).resuming ? last : undefined
     if (!files.length && !prev && outcome !== 'blocked') return // only files to open or something that needs the owner earns a card
-    const asks = entries.flatMap((e) => (e.body.kind === 'approval' && (e.body.status === 'expired' || e.body.status === 'denied') ? [{ status: e.body.status as string, title: e.body.presentation?.title || e.body.title, by: e.body.decidedBy }] : []))
+    const asks = entries.flatMap((e) => (e.body.kind === 'approval' && (e.body.status === 'expired' || e.body.status === 'denied') ? [{ status: e.body.status as string, title: approvalTitle({ title: e.body.presentation?.title || e.body.title, toolName: e.body.toolName, surface: e.body.surface }, t.agent.name), by: e.body.decidedBy }] : []))
     const data = buildHandoff({ outcome, reasons: outcomeReasons ?? [], files, asks })
     let entryId: string
     if (prev) {
