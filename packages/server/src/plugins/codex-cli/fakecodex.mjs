@@ -149,6 +149,7 @@ async function runTurn(text) {
     note('item/completed', { ...base, item: { ...item, status: r.decision === 'accept' ? 'completed' : 'declined' } })
     msg('m1', r.decision === 'accept' ? 'Patched.' : 'The patch was declined.'); usage(); return done('completed')
   }
+  if (/\bLIMIT\b/.test(text)) { process.env.FAKE_CODEX_USED = '100'; usage(); return done('failed', { message: 'You hit your usage limit', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null, misalignment: null }) }
   if (/FAIL/.test(text)) return done('failed', { message: 'The model provider refused the sign-in', codexErrorInfo: 'unauthorized', additionalDetails: null, misalignment: null })
   msg('m1', `echo: ${text}`); usage(); done('completed')
 }

@@ -1110,3 +1110,10 @@ t('model switch: Codex gets the new model and effort on the next turn/start only
   await waitFor(() => x.get(id).turns > t2 && x.get(id).state === 'idle', 30_000)
   assert.deepEqual(sent().at(-1), {}) // applied once: the thread keeps it
 })
+
+t('a usage-limit failure carries when the limit lifts, from the rate-limit snapshot, in the form the runner\'s limit wait reads', async (x) => {
+  const id = await x.start({ prompt: 'LIMIT now' })
+  await idle(x, id)
+  assert.match(x.get(id).error ?? '', /usage limit reached.*Resets at 2033-05-18T03:33:20\.000Z/)
+  assert.equal(resetAtOf(id), 2_000_000_000_000)
+})
