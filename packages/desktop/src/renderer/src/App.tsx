@@ -71,7 +71,7 @@ function Shell() {
   }, [])
   return (
     <div className="app" data-offline={offline || undefined} style={botVars}>
-      <div className="window-row"><RailReveal hidden={railOff} /><div id="top-rail-slot" /></div>
+      <div className="window-row"><RailReveal hidden={railOff} /><div id="top-rail-slot" />{view === 'library' && <div className="window-title">Library</div>}</div>
       <div className="app-body">
       <Sidebar />
       <main className="main">

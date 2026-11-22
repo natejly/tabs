@@ -94,6 +94,25 @@ test('loop: an abort during a failing stream is an abort, not a continuation', a
   } finally { cleanup() }
 })
 
+test('loop: a reply the owner stopped mid-stream is closed with stopped, a finished one is not', async () => {
+  const claude = scripted([])
+  const { ctx, cleanup } = makeCtx(claude)
+  const main = ctx.agents.ensureMain()
+  claude.stream = async (req, h) => {
+    claude.calls.push(req)
+    h.start('text'); h.delta('text', 'partial words')
+    ctx.loop.interrupt(main.id)
+    throw boom()
+  }
+  try {
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    const a = ctx.tx.page(main.id, undefined, 50, ctx.agents.get(main.id)!.currentSessionId).filter((e) => e.body.kind === 'assistant_text')
+    assert.equal(a.length, 1)
+    assert.deepEqual([(a[0]!.body as { streaming: boolean }).streaming, (a[0]!.body as { stopped?: boolean }).stopped], [false, true])
+  } finally { cleanup() }
+})
+
 const plugin = (id: string, extra: Partial<PluginManifest>): PluginManifest =>
   ({ id, name: id, icon: 'terminal', version: '1.0.0', description: id, tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, ...extra }) as PluginManifest
 

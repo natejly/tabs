@@ -147,3 +147,22 @@ test('the outcome reaches the trace turn_end event and the turnDone hook; plain 
     assert.deepEqual(seen.map((s) => [s.outcome, s.text]), [['unverified', 'Saved.'], [undefined, 'Hi.']])
   } finally { cleanup() }
 })
+
+test('a denied approval names its own Bot and tool, and never shows in another Bot\'s chat', async () => {
+  const r = rig([[toolUse('t1', 'box_write_file', { path: '/home/box/a.txt', content: 'x' })], [text('Could not write it.')], [text('Hi from B.')]], { ask: true })
+  try {
+    const other = r.ctx.agents.create({ name: 'Other' })
+    await r.say('m1', 'write a file') // the card expires unanswered (attendedTtlMs is 40 ms)
+    const mine = widgets(r.entries())
+    assert.equal(mine.length, 1)
+    const line = data(mine[0]!).needs.join(' ')
+    assert.doesNotMatch(line, /Tabs/, 'the generic gate title ("Tabs\'s computer") is not what the owner reads')
+    assert.match(line, /Write a file on .*computer/)
+    assert.match(line, new RegExp(r.ctx.agents.get(r.main.id)!.name))
+    await r.ctx.loop.sendPrompt({ agentId: other.id, messageId: 'o1', text: 'hello' })
+    await r.ctx.loop.idle(other.id)
+    await new Promise((res) => setTimeout(res, 50))
+    const theirs = r.ctx.tx.page(other.id, undefined, 100, r.ctx.agents.get(other.id)!.currentSessionId)
+    assert.equal(widgets(theirs).length, 0, 'no card crosses into another Bot\'s chat')
+  } finally { r.cleanup() }
+})
