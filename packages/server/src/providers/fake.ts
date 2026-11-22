@@ -20,7 +20,7 @@ const hasToolResult = (ms: Msg[]): boolean => {
   return !!m && Array.isArray(m.content) && (m.content as any[]).some((b) => b.type === 'tool_result')
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const hold = (ms: number, signal?: AbortSignal) => new Promise<void>((r) => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r() }, { once: true }) })
+const hold = (ms: number, signal?: AbortSignal) => new Promise<void>((r) => { if (signal?.aborted) return r(); const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r() }, { once: true }) })
 const msg = (req: { model: string }, content: unknown[], stop_reason: string, out: number) =>
   ({
     id: 'msg_fake', type: 'message', role: 'assistant', model: req.model, stop_reason, content,
