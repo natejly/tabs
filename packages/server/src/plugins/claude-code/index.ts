@@ -9,6 +9,7 @@ import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { outsideMcp } from './outside.js'
 import { prune, startCheckpoints } from './checkpoint.js'
+import { startRewind } from './rewind.js'
 import { codeRoutes } from './routes.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
@@ -124,8 +125,9 @@ const plugin: PluginManifest = {
     t.unref()
     const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
     const offCk = startCheckpoints(ctx)
+    const offRw = startRewind(ctx)
     const offCap = startScratchCap(ctx)
-    return () => (clearInterval(t), off(), offCk(), offCap())
+    return () => (clearInterval(t), off(), offCk(), offRw(), offCap())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {

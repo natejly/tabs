@@ -136,6 +136,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'thinking': return 'thinking' // the reasoning text stays in the tab
     case 'status': return `state: ${e.state}`
     case 'note': return `note: ${e.text.slice(0, 160)}`
+    case 'rewind': return `rewound to turn ${e.to}`
   }
 }
 const SETTLED = new Set(['needs_you', 'ready', 'no_changes', 'failed', 'stopped', 'done'])

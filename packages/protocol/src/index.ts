@@ -2591,6 +2591,7 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }
+    | { kind: 'rewind'; /** Rewound to the end of this turn. */ to: number; /** The log position where that turn ended: rows after it, up to this event, are void. */ after: number }
     | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system' | 'terminal' | 'imported'; botId?: string; /** Files sent with this message (their bytes live in the session's attachment folder). */ attachments?: CodeAttachmentRef[]; /** The brief a session started or resumed with: not a steer. */ first?: boolean; /** The sender's display name when it is not a Bot of this Mac (an outside agent over MCP: "<client> (outside agent)"). */ name?: string }
   )
 export interface CodeMergeJob {
