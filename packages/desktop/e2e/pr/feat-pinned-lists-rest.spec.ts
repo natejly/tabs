@@ -21,9 +21,8 @@ test('Subagents and shell jobs open as tabs; ⌘-click opens beside', async ({ p
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${a.id}"]`).click()
 
-  // Subagents: the list in Details; a row is a tab of its own, not an in-place thread with Back
+  // Subagents: cards in Details (100c4c194 dropped the Subagents row); a card is a tab of its own, not an in-place thread with Back
   await openStagePanel(page, 'Details')
-  await page.getByRole('button', { name: /Subagents/ }).first().click()
   await page.getByRole('button', { name: /Research flights/ }).first().click()
   await expect(page.locator('.stage-item[data-kind="subagent"]:not(.kept)')).toBeVisible()
   await expect(page.locator('.top-rail .bs-tab[data-kind="subagent"]')).toHaveCount(1)

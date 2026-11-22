@@ -75,6 +75,13 @@ const toolbarPick = (page: Page) => page.locator('.wtb .wtb-pick')
 const layer = (page: Page) => page.locator('.pick-layer')
 /** At 900px picking hides the stage to show the chat: bring the tab back. */
 async function stageBack(page: Page) {
+  // Focus page: the chat opens as a drawer over the toolbar; Esc (no field focused) folds it away.
+  if ((await page.locator('.cs-chat.drawer').count()) > 0) {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.keyboard.press('Escape')
+    await page.mouse.move(300, 300) // off the chat pill: hovering it opens the drawer again
+    await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
+  }
   if (await toolbarPick(page).isVisible().catch(() => false)) return
   await page.locator('.top-rail [data-layout-btn]').click()
   await page.locator('.top-rail .bs-tab', { hasText: 'Pick page' }).locator('[role="tab"]').first().click()

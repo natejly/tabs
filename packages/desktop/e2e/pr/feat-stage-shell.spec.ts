@@ -27,10 +27,10 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await layoutBtn.click() // chat only -> split: the Stage shows beside the chat
   await expect(stage).toHaveAttribute('data-stage', 'on')
   await expect(rail.locator('[data-pin="details"]')).toBeVisible() // Details is pinned; nothing else is open
-  await layoutBtn.click({ trial: true }) // actionability: nothing covers it
-  await shot('empty')
-  if (vp.width > 1000) { await layoutBtn.click(); await expect(layoutBtn).toHaveCount(0) } // split -> full: Full has no layout toggle, × closes it
-  if (vp.width > 1000) await page.keyboard.press(`${MOD}+Shift+b`); else await layoutBtn.click() // full -> chat only (⌘⇧B: unlike ×, it forgets Full, so the next show is split) (a narrow window has no split: the Stage takes the window, so it is already full)
+  // 900px: the Stage opens as Full, which hides the sidebar, so the window is no longer narrow and there is no layout toggle (Full has ⤢ and ×)
+  if (vp.width > 1000) { await layoutBtn.click({ trial: true }); await shot('empty'); await layoutBtn.click() } else await shot('empty')
+  await expect(layoutBtn).toHaveCount(0) // split -> full: Full has no layout toggle, × closes it
+  await page.keyboard.press(`${MOD}+Shift+b`) // full -> chat only (⌘⇧B: unlike ×, it forgets Full, so the next show is split)
   await expect(stage).toHaveAttribute('data-stage', 'off')
 
   // ⌘T: the Open box. The three rows, no Chrome import yet so nothing under them and no error.
@@ -91,7 +91,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
 
   // ⌘I hides and shows the panel; items stay open. ⌘W closes the current item, then the Stage hides when none are left; the chat stays.
   if (vp.width > 1000) await page.locator('.cs-chat').click({ position: { x: 4, y: 120 } }) // focus on the app, not a page: ⌘I is the app's, never a page's (italic)
-  else await page.locator('.tr-chat').click({ position: { x: 2, y: 20 } }) // 900px: the Stage has the window and the chat is hidden, so the rail's empty edge is the app
+  else await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // 900px: the Stage has the window and the chat is hidden; the Show sidebar button covers the rail's edge, so put focus on the app by dropping the page's
   await page.keyboard.press(`${MOD}+i`)
   await expect(stage).toHaveAttribute('data-stage', 'off')
   await page.keyboard.press(`${MOD}+i`)
@@ -199,6 +199,7 @@ test('Library is a panel tab: a Bot shows its files and it comes back with the B
 })
 
 test('the rail fits at the Stage minimum and at 900px, never scrolling', async ({ page, env, size: vp }) => {
+  await page.evaluate(() => localStorage.removeItem('boathouse.botLayouts')) // an earlier test's Full layout for this Bot would leave no divider to drag
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   await page.keyboard.press(`${MOD}+t`)

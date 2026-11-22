@@ -29,19 +29,23 @@ test('mod+F opens the ⌘N box like mod+N', async ({ page }) => {
   await page.keyboard.press('Escape')
 })
 
-test('mod+B toggles the sidebar between wide and rail', async ({ page }) => {
-  const rail = page.locator('nav.rail')
-  const wasWide = await rail.evaluate((n) => n.classList.contains('wide'))
+test('mod+B toggles the sidebar between icons and hidden', async ({ page }) => {
+  // ⌘B stopped reaching the wide rail in b4ac0c05b: icons <-> hidden. Wide comes from dragging the edge.
+  const hidden = async () => (await page.locator('html').getAttribute('data-rail-hidden')) !== null
+  const was = await hidden()
   await page.keyboard.press(`${MOD}+b`)
-  await expect(rail).toHaveClass(wasWide ? /^(?!.*\bwide\b)/ : /\bwide\b/)
+  await expect.poll(hidden).toBe(!was)
   await page.keyboard.press(`${MOD}+b`)
-  await expect(rail).toHaveClass(wasWide ? /\bwide\b/ : /^(?!.*\bwide\b)/)
+  await expect.poll(hidden).toBe(was)
 })
 
 test('J focuses a sidebar item with a focus ring; Enter opens it', async ({ page }) => {
-  if (!(await page.locator('nav.rail').evaluate((n) => n.classList.contains('wide')))) await page.keyboard.press(`${MOD}+b`)
+  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280')) // a dragged-wide rail
+  await page.reload()
   await expect(page.locator('nav.rail')).toHaveClass(/\bwide\b/) // J before the wide rows mount lands on an icon tile that is then replaced, dropping focus
   await expect(page.locator('.rail .rail-row').first()).toBeVisible()
+  await page.locator('body').click({ position: { x: 5, y: 5 } })
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.keyboard.press('j')
   const item = page.locator('.rail [data-nav-item]:focus')
   await expect(item).toHaveCount(1)

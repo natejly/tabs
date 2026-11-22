@@ -36,7 +36,10 @@ test('New tab data: favorites by site name, Recent without sign-in steps or repe
     await expect(body.locator('.ntp-tile', { hasText: 'Mail' })).toBeVisible()
     await expect(body.locator('.ntp-tile', { hasText: 'canvas.yale.edu' })).toHaveCount(0)
     const recent = body.locator('section[aria-label="Recent"] [role="option"]')
-    await expect(recent).toHaveCount(2) // one Mail (the newest) and the plan: no sign-in or callback rows
+    // The window carries pages earlier specs visited, so count the fixture's own rows: one Mail (the newest) and the plan, no sign-in or callback rows
+    await expect(recent.filter({ hasText: 'Mail' })).toHaveCount(1)
+    await expect(recent.filter({ hasText: 'Trip plan' })).toHaveCount(1)
+    await expect(recent.filter({ hasText: /Sign in|\bBack\b/ })).toHaveCount(0)
     await expect(body.getByText('Sign in', { exact: true })).toHaveCount(0)
     await expect(body.locator('.ntp-tile', { hasText: 'Mail' }).locator('img.favicon')).toBeVisible({ timeout: 10_000 }) // Chrome's own icon, no fetch
     await expect(body.locator('.ntp-tile', { hasText: 'Canvas' }).locator('.favicon-tile')).toContainText('C') // no icon anywhere: a letter tile, not a globe
