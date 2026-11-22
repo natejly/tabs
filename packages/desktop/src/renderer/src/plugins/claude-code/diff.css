@@ -1,0 +1,47 @@
+/* Diff view (CodeDiff.tsx): file tree, stacked and split patches, token colours. Base .cd / .cd-bar rules stay in styles.css. */
+.cd { container-type: inline-size; }
+.cd-sum { flex-wrap: nowrap; }
+.cd-hint { flex: 1; margin: 0; display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-main { display: flex; align-items: flex-start; gap: var(--s-2); min-width: 0; }
+.cd-tree { position: sticky; top: 0; flex: none; width: 200px; max-height: calc(100vh - 160px); overflow: auto; padding: var(--s-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.cd-tn { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 26px; padding-right: var(--s-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); text-align: left; cursor: pointer; }
+.cd-tn:hover { background: var(--hover, var(--surface-2, transparent)); color: var(--text); }
+.cd-tn.on { background: var(--accent-soft); color: var(--text); }
+.cd-tn:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.cd-tn > .truncate { flex: 1; min-width: 0; }
+.cd-tn svg { flex: none; color: var(--text-3); }
+.cd-chev { display: inline-flex; transition: transform var(--dur-1) var(--ease); }
+.cd-chev.open { transform: rotate(90deg); }
+.cd-dot { flex: none; width: 6px; height: 6px; margin: 0 4px; border-radius: 50%; background: var(--text-3); }
+.cd-dot.A, .cd-dot\? { background: var(--ok); } .cd-dot.D { background: var(--bad); } .cd-dot.M { background: var(--info); }
+.cd-files { flex: 1; display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.cd-file { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); min-width: 0; scroll-margin-top: var(--s-2); }
+.cd-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 32px; padding: 0 var(--s-2); border: 0; cursor: pointer; font: inherit; font-size: var(--t-13); color: var(--text); text-align: left; background: var(--surface); border-radius: var(--radius-md); }
+.cd-head > svg { flex: none; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
+.cd-file[data-open='true'] > .cd-head > svg { transform: rotate(90deg); }
+.cd-file[data-open='true'] > .cd-head { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.cd-head:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.cd-status { flex: none; font-size: var(--t-12); color: var(--text-3); }
+.cd-count { flex: none; display: inline-flex; gap: var(--s-2); font: var(--t-12)/1 var(--mono); font-variant-numeric: tabular-nums; }
+.cd-no { display: inline-block; width: 4ch; margin-right: var(--s-2); text-align: right; color: var(--text-3); user-select: none; flex: none; }
+.cd-path { flex: 1; min-width: 0; font-family: var(--mono); }
+.cd-a { color: var(--ok); } .cd-d { color: var(--bad); }
+.cd-patch { margin: 0; padding: var(--s-1) 0; overflow-x: auto; border-top: 1px solid var(--border); font: 12px/1.5 var(--mono); }
+.cd-line { padding: 0 var(--s-2); white-space: pre; min-width: max-content; }
+.cd-line.add { background: var(--ok-soft); }
+.cd-line.del { background: var(--bad-soft); }
+.cd-line.hunk, .cd-line.meta { color: var(--text-3); }
+.cd-split-in { min-width: 720px; }
+.cd-srow { display: grid; grid-template-columns: 1fr 1fr; }
+.cd-cell { display: flex; min-width: 0; padding: 0 var(--s-2); white-space: pre; overflow: hidden; }
+.cd-code { min-width: 0; overflow: hidden; }
+.cd-cell + .cd-cell { border-left: 1px solid var(--border); }
+.cd-cell.add { background: var(--ok-soft); } .cd-cell.del { background: var(--bad-soft); }
+.cd-cell.empty { background: var(--surface-2, transparent); }
+.cd :is(.hljs-comment, .hljs-quote) { color: var(--hl-comment); }
+.cd :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-deletion) { color: var(--hl-kw); }
+.cd :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--hl-str); }
+.cd :is(.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute) { color: var(--hl-num); }
+.cd :is(.hljs-title, .hljs-section) { color: var(--hl-title); }
+.cd :is(.hljs-built_in, .hljs-variable, .hljs-params) { color: var(--hl-builtin); }
+@container (max-width: 520px) { .cd-tree { width: 140px; } }

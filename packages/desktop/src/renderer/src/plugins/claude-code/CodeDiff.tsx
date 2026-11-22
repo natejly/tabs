@@ -1,34 +1,130 @@
 import type { CodeDiffFile } from '@boathouse/protocol'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../api'
 import { Icon } from '../../components/icons'
+import { loadHighlight } from '../../components/Markdown'
+import { langOf } from '../../lib/fileReview'
 import { Banner, Button, Dialog, Segmented, Select, Skeleton } from '../../ui'
 import { Combobox } from '../../ui/index'
 import { usePoll } from '../coding/hooks'
 import { codeApi, type UndoPlan } from './api'
-import { parsePatch, statusWord } from './diffModel'
+import './diff.css'
+import { buildTree, parsePatch, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
 
-function FileDiff({ f, open }: { f: CodeDiffFile; open: boolean }) {
-  const p = useMemo(() => parsePatch(f.patch), [f.patch])
+type Parsed = ReturnType<typeof parsePatch>
+type Layout = 'stacked' | 'split'
+
+/** A remembered viewer choice. localStorage can throw (private window, blocked data), so it is only ever a convenience. */
+function usePref<T extends string>(key: string, def: T, ok: readonly T[]): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => { try { const s = localStorage.getItem(key); return ok.includes(s as T) ? (s as T) : def } catch { return def } })
+  return [v, (n) => { setV(n); try { localStorage.setItem(key, n) } catch { /* not remembered */ } }]
+}
+
+/** The grammar chunk loads on first use; lines are plain until then. */
+function useHl() {
+  const [hl, setHl] = useState<typeof import('../../lib/highlight') | null>(null)
+  useEffect(() => { void loadHighlight().then(setHl).catch(() => {}) }, [])
+  return hl
+}
+
+const LINE_MAX = 600 // a minified line would stall the tokenizer
+const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' : ' ')
+
+function Body({ f, p, layout, hl }: { f: CodeDiffFile; p: Parsed; layout: Layout; hl: typeof import('../../lib/highlight') | null }) {
+  const lang = langOf(f.path)
+  // ponytail: each line is tokenised alone, so a comment or template string that spans lines loses its colour after line one; highlight whole sides if that matters.
+  const code = (l: DiffLine): ReactNode => (hl && lang && l.text.length < LINE_MAX ? hl.highlightCode(lang, l.text) : null) ?? l.text
+  const rows = useMemo(() => (layout === 'split' ? toSplit(p.lines) : []), [layout, p.lines])
+  if (layout === 'stacked') {
+    return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} className={`cd-line ${l.kind}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{p.cut && <div className="cd-line meta">… more lines not shown</div>}</pre>
+  }
+  const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
   return (
-    <details className="cd-file" open={open}>
-      <summary><Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{p.add}</span><span className="cd-d">−{p.del}</span></span>}</summary>
-      {f.error ? <p className="error-text">{f.error}</p>
+    <div className="cd-patch cd-split" tabIndex={0}>
+      <div className="cd-split-in">
+        {rows.map((r, i) => r.span ? <div key={i} className={`cd-line ${r.span.kind}`}>{r.span.text}</div> : <div key={i} className="cd-srow">{cell(r.left)}{cell(r.right)}</div>)}
+        {p.cut && <div className="cd-line meta">… more lines not shown</div>}
+      </div>
+    </div>
+  )
+}
+
+function FileDiff({ f, p, open, onToggle, layout, hl }: { f: CodeDiffFile; p: Parsed; open: boolean; onToggle: () => void; layout: Layout; hl: typeof import('../../lib/highlight') | null }) {
+  return (
+    <section className="cd-file" data-path={f.path} data-open={open}>
+      <button type="button" className="cd-head" aria-expanded={open} onClick={onToggle}>
+        <Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{p.add}</span><span className="cd-d">−{p.del}</span></span>}
+      </button>
+      {open && (f.error ? <p className="error-text">{f.error}</p>
         : f.binary ? <p className="hint pad">Binary file.</p>
         : p.lines.length === 0 ? <p className="hint pad">No textual changes.</p>
-        : <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} className={`cd-line ${l.kind}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}{l.text}</div>)}{p.cut && <div className="cd-line meta">… more lines not shown</div>}</pre>}
-    </details>
+        : <Body f={f} p={p} layout={layout} hl={hl} />)}
+    </section>
   )
 }
 
 type Mode = 'branch' | 'turn' | 'commits'
 type Loaded = { base: string; files: CodeDiffFile[] }
 
-function Files({ data, empty }: { data: Loaded; empty?: string }) {
+function TreeRows({ nodes, depth, stats, shut, toggleDir, pick, active }: { nodes: TreeNode[]; depth: number; stats: Map<string, { f: CodeDiffFile; p: Parsed }>; shut: Set<string>; toggleDir: (p: string) => void; pick: (p: string) => void; active: string | null }) {
   return (
     <>
-      <p className="hint">{data.files.length === 0 ? empty ?? `No changes against ${data.base}.` : `${data.files.length} ${data.files.length === 1 ? 'file' : 'files'} against ${data.base}`}</p>
-      <div className="cd-files">{data.files.map((f, i) => <FileDiff key={f.path} f={f} open={i === 0 || data.files.length <= 3} />)}</div>
+      {nodes.map((n) => {
+        const st = stats.get(n.path)
+        const pad = { paddingLeft: 8 + depth * 12 }
+        if (n.dir) {
+          const closed = shut.has(n.path)
+          return (
+            <div key={n.path}>
+              <button type="button" className="cd-tn dir" style={pad} aria-expanded={!closed} onClick={() => toggleDir(n.path)}><span className={`cd-chev${closed ? '' : ' open'}`}><Icon name="chevron" size={12} /></span><Icon name="folder" size={14} /><span className="truncate">{n.name}</span></button>
+              {!closed && <TreeRows nodes={n.children} depth={depth + 1} stats={stats} shut={shut} toggleDir={toggleDir} pick={pick} active={active} />}
+            </div>
+          )
+        }
+        return (
+          <button key={n.path} type="button" className={`cd-tn file${active === n.path ? ' on' : ''}`} style={pad} title={n.path} onClick={() => pick(n.path)}>
+            <span className={`cd-dot ${st?.f.status ?? 'M'}`} aria-hidden="true" /><span className="truncate">{n.name}</span>
+            {st && !st.f.binary && <span className="cd-count"><span className="cd-a">+{st.p.add}</span><span className="cd-d">−{st.p.del}</span></span>}
+          </button>
+        )
+      })}
+    </>
+  )
+}
+
+function Files({ data, empty }: { data: Loaded; empty?: string }) {
+  const [layout, setLayout] = usePref<Layout>('boathouse.diff.layout', 'stacked', ['stacked', 'split'])
+  const [treeOn, setTreeOn] = usePref<'on' | 'off'>('boathouse.diff.tree', 'on', ['on', 'off'])
+  const hl = useHl()
+  const n = data.files.length
+  const parsed = useMemo(() => data.files.map((f) => parsePatch(f.patch)), [data.files])
+  const stats = useMemo(() => new Map(data.files.map((f, i) => [f.path, { f, p: parsed[i]! }])), [data.files, parsed])
+  const tree = useMemo(() => buildTree(data.files.map((f) => f.path)), [data.files])
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(n > 3 ? data.files.slice(1).map((f) => f.path) : []))
+  const [shut, setShut] = useState<Set<string>>(() => new Set())
+  const [active, setActive] = useState<string | null>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const flip = (set: Set<string>, k: string) => { const s = new Set(set); if (!s.delete(k)) s.add(k); return s }
+  const total = parsed.reduce((t, p) => ({ add: t.add + p.add, del: t.del + p.del }), { add: 0, del: 0 })
+  const pick = (path: string) => {
+    setActive(path)
+    setCollapsed((c) => { const s = new Set(c); s.delete(path); return s })
+    requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+  }
+  if (n === 0) return <p className="hint">{empty ?? `No changes against ${data.base}.`}</p>
+  const allShut = collapsed.size >= n
+  return (
+    <>
+      <div className="cd-bar cd-sum">
+        <Button size="sm" variant="ghost" icon="panel" aria-pressed={treeOn === 'on'} aria-label={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} tip={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOn(treeOn === 'on' ? 'off' : 'on')} />
+        <span className="hint cd-hint">{n} {n === 1 ? 'file' : 'files'} against {data.base}<span className="cd-count"><span className="cd-a">+{total.add}</span><span className="cd-d">−{total.del}</span></span></span>
+        <Button size="sm" variant="ghost" onClick={() => setCollapsed(allShut ? new Set() : new Set(data.files.map((f) => f.path)))}>{allShut ? 'Expand all' : 'Collapse all'}</Button>
+        <Segmented label="Layout" value={layout} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split' }]} onChange={(v) => setLayout(v as Layout)} />
+      </div>
+      <div className="cd-main" ref={body}>
+        {treeOn === 'on' && <nav className="cd-tree" aria-label="Changed files"><TreeRows nodes={tree} depth={0} stats={stats} shut={shut} toggleDir={(p) => setShut((s) => flip(s, p))} pick={pick} active={active} /></nav>}
+        <div className="cd-files">{data.files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={layout} hl={hl} />)}</div>
+      </div>
     </>
   )
 }
