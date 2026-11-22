@@ -1,0 +1,193 @@
+import type { CodeSession } from '@boathouse/protocol'
+import { useEffect, useState, type ReactNode } from 'react'
+import { errText } from '../../../api'
+import { Icon, type IconName } from '../../../components/icons'
+import { emit } from '../../../lib/bus'
+import { itemFor, openItem } from '../../../lib/stage'
+import { MenuTrigger, type MenuEntry } from '../../../ui'
+import { previewLabel } from '../../../../../shared/previewUrl'
+import { usePoll } from '../../coding/hooks'
+import { gitCommit, gitPr, gitPush, gitState } from './gitCommands'
+import { ConfirmRun } from './ConfirmRun'
+import { openSession } from './Handoff'
+import { detailsApi, viewApi, type ServerPort } from './viewApi'
+import './details.css'
+
+/*
+ * The session tab's Details panel. Structure and styling follow T3 Code's ThreadDetailsPanel (MIT, Copyright (c) 2026 T3 Tools Inc.):
+ * a 280px card of sections split by hairlines, h-8 13px rows with 16px icons, split buttons (primary + chevron half), a Servers list paged by 4, a collapsed Lineage row.
+ * Translated to Boathouse tokens and icons; the data comes from the plugin's own routes (routes.details.ts).
+ */
+const SERVER_PAGE = 4
+const EDITOR_KEY = 'boathouse.cc.editor'
+const PANEL_KEY = 'boathouse.cc.details'
+const EDITOR_ICON: Record<string, IconName> = { cursor: 'cube', vscode: 'code', zed: 'code', xcode: 'tool', finder: 'folder', terminal: 'terminal' }
+
+export const detailsOpen = (): boolean => { try { return localStorage.getItem(PANEL_KEY) === '1' } catch { return false } }
+export const setDetailsOpen = (on: boolean): void => { try { localStorage.setItem(PANEL_KEY, on ? '1' : '0') } catch { /* no storage: it just starts closed next time */ } }
+const lastEditor = (): string | null => { try { return localStorage.getItem(EDITOR_KEY) } catch { return null } }
+
+const GithubMark = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" style={{ flex: 'none' }}><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg>
+
+/** A section: hairline above every one but the first, a heading only when it has one. A section with no rows renders nothing. */
+function Section({ title, label, children, actions }: { title?: string; label: string; children: ReactNode; actions?: ReactNode }) {
+  return (
+    <section className="dp-sec" aria-label={title ? undefined : label} aria-labelledby={title ? `dp-h-${label}` : undefined}>
+      {title && <div className="dp-head"><h3 id={`dp-h-${label}`}>{title}</h3>{actions}</div>}
+      {children}
+    </section>
+  )
+}
+
+export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: boolean; onView(view: 'diff' | 'files' | 'terminal'): void }) {
+  const id = s.id
+  const det = usePoll(() => detailsApi.get(id), 8000, id)
+  const git = usePoll(() => gitState(id).catch(() => null), 8000, id)
+  const ports = usePoll(() => detailsApi.ports(id).catch(() => [] as ServerPort[]), 3000, id) // polled only while this panel is mounted: the server scans nothing otherwise
+  const lineage = usePoll(() => detailsApi.lineage(id).catch(() => []), 10_000, id)
+  const scripts = usePoll(() => (devMode ? viewApi.scripts(id) : Promise.resolve(null)), null, `${id}:${devMode}`)
+  const refresh = () => { void det.reload(); void git.reload(); void ports.reload(); void lineage.reload() }
+  // What the session did (a turn ended, it moved folder or branch) changes what the panel shows.
+  useEffect(() => { refresh() }, [s.state, s.turns, s.cwd, s.branch, s.files.length]) // eslint-disable-line react-hooks/exhaustive-deps -- reloads are stable
+  const [busy, setBusy] = useState<string | null>(null)
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [more, setMore] = useState(false)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const [editor, setEditor] = useState<string | null>(lastEditor)
+  const d = det.data
+  const desk = typeof window !== 'undefined' ? window.desktop : undefined
+
+  const act = async (what: string, fn: () => Promise<string>) => {
+    setBusy(what); setNote(null)
+    try { setNote({ ok: true, text: await fn() }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(null); refresh(); emit('code:update', { sessionId: id }) }
+  }
+  const gv = git.data
+  const can = (k: 'commit' | 'push' | 'pr') => gv?.can[k]
+  const gitItems: MenuEntry[] = [
+    { label: 'Commit', icon: 'check', desc: can('commit'), disabled: !!can('commit') || !gv, onSelect: () => void act('git', () => gitCommit(id, '')) },
+    { label: 'Push', icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => void act('git', () => gitPush(id)) },
+    { label: 'Create PR', icon: 'branch', desc: can('pr') && can('push') ? can('pr') : undefined, disabled: !gv || (!!can('pr') && !!can('push')), onSelect: () => void act('git', () => gitPr(id, '', s.title)) },
+  ]
+  const commitPushPr = () => void act('git', async () => {
+    const v = await gitState(id)
+    const first = v.can.commit ? '' : `${await gitCommit(id, '')} `
+    return first + (await gitPr(id, '', s.title))
+  })
+
+  const openIn = (e: string) => { setEditor(e); try { localStorage.setItem(EDITOR_KEY, e) } catch { /* not remembered */ } if (d) void desk?.openInEditor(d.cwd, e as 'cursor').catch(() => {}) }
+  const editors = d?.editors ?? []
+  const pick = editors.find((e) => e.id === editor) ?? editors[0]
+
+  // The branch list is read when the menu is opened (the picker mounts it), so a branch made a minute ago is there.
+  const [branches, setBranches] = useState<string[] | null>(null)
+  const branchItems: MenuEntry[] = branches === null ? [{ label: 'Loading…', disabled: true, onSelect: () => {} }]
+    : branches.map((b) => ({ label: b, icon: 'branch' as const, checked: b === d?.branch, onSelect: () => void act('branch', async () => { await detailsApi.switchBranch(id, b); return `Switched to ${b}.` }) }))
+  const loadBranches = () => { setBranches(null); void detailsApi.branches(id).then((r) => setBranches(r.branches)).catch((e) => { setBranches([]); setNote({ ok: false, text: errText(e) }) }) }
+
+  const list = ports.data ?? []
+  const shown = more ? list : list.slice(0, SERVER_PAGE)
+  const hidden = list.length - shown.length
+  const items = lineage.data ?? []
+  const lineageMenu: MenuEntry[] = items.map((x) => ({ label: x.title, desc: x.relation, disabled: !x.id, onSelect: () => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) } }))
+  const scriptList = scripts.data?.scripts ?? []
+  const scriptMenu: MenuEntry[] = scriptList.map((x) => ({ label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => { void scripts.reload().then(() => setConfirm(x.name)) } }))
+  const runScript = async () => {
+    const sc = scriptList.find((x) => x.name === confirm)
+    if (!sc) return
+    setBusy('script')
+    try { await viewApi.startShell(id, { script: sc.name, command: sc.command }); setConfirm(null); onView('terminal') } catch (e) { setNote({ ok: false, text: errText(e) }); setConfirm(null) } finally { setBusy(null) }
+  }
+
+  const ch = d?.changes
+  const hasWorkspace = !!d
+  const showVc = !!d?.branch
+  const stateLabel = d ? '' : det.err ? 'Details could not be read.' : ''
+  return (
+    <aside className="dp" data-testid="code-details" aria-label="Session details">
+      <div className="dp-card">
+        {!d && <div className="dp-sec"><p className="dp-empty" role="status">{stateLabel || 'Loading…'}</p></div>}
+        {hasWorkspace && (
+          <Section label="workspace">
+            <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
+              {typeof desk?.revealPath === 'function' && <button type="button" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></button>}
+            </div>
+            {typeof desk?.openInEditor === 'function' && pick && (
+              <div className="dp-split" data-testid="dp-open-in">
+                <button type="button" className="dp-row" onClick={() => openIn(pick.id)}><Icon name={EDITOR_ICON[pick.id] ?? 'code'} /><span className="dp-label truncate">Open in {pick.label}</span></button>
+                <MenuTrigger label="Open in" align="end" items={editors.map((e) => ({ label: e.label, icon: EDITOR_ICON[e.id] ?? 'code', checked: e.id === pick.id, onSelect: () => openIn(e.id) }))}>
+                  {(p) => <button {...p} type="button" className="dp-chev" aria-label="Choose an editor"><Icon name="chevronDown" /></button>}
+                </MenuTrigger>
+              </div>
+            )}
+            {devMode && (scriptList.length
+              ? (
+                <div className="dp-split" data-testid="dp-scripts">
+                  <MenuTrigger label="Project scripts" items={scriptMenu}>
+                    {(p) => <button {...p} type="button" className="dp-row"><Icon name="play" /><span className="dp-label truncate">Run project script</span><span className="dp-trail"><Icon name="chevronDown" /></span></button>}
+                  </MenuTrigger>
+                </div>
+              )
+              : scripts.data && <button type="button" className="dp-row" data-testid="dp-add-script" title="Scripts come from package.json: open it in Files" onClick={() => onView('files')}><Icon name="plus" /><span className="dp-label">Add project script</span></button>)}
+          </Section>
+        )}
+
+        {showVc && (
+          <Section label="version-control">
+            <MenuTrigger label="Switch branch" items={branchItems} align="start">
+              {(p) => (
+                <button {...p} type="button" className="dp-row" data-testid="dp-branch" disabled={d.live} title={d.live ? 'The session is working. Switch branches when it finishes.' : undefined}
+                  onClick={() => { if (!p['aria-expanded']) loadBranches(); p.onClick() }}>
+                  <Icon name="branch" /><span className="dp-label truncate">{d.branch}</span><span className="dp-trail"><Icon name="chevronDown" /></span>
+                </button>
+              )}
+            </MenuTrigger>
+            <div className="dp-split" data-testid="dp-commit">
+              <button type="button" className="dp-row" disabled={busy === 'git'} aria-busy={busy === 'git' || undefined} onClick={commitPushPr}>
+                {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">Commit, push &amp; PR</span>
+              </button>
+              <MenuTrigger label="Git actions" align="end" items={gitItems}>
+                {(p) => <button {...p} type="button" className="dp-chev" aria-label="More git actions"><Icon name="chevronDown" /></button>}
+              </MenuTrigger>
+            </div>
+            {ch && (
+              <button type="button" className="dp-row" data-testid="dp-changes" onClick={() => onView('diff')}>
+                <Icon name="filediff" /><span className="dp-label truncate">Changes <span className="dp-base">{ch.base ? `vs ${ch.base}` : 'Uncommitted'}</span></span>
+                <span className="dp-totals"><span className={`dp-add${ch.add ? '' : ' zero'}`}>+{ch.add}</span><span className={`dp-del${ch.del ? '' : ' zero'}`}>−{ch.del}</span></span>
+              </button>
+            )}
+            {note && <p className={`dp-note${note.ok ? '' : ' bad'}`} role="status" data-testid="dp-note">{note.text}</p>}
+          </Section>
+        )}
+
+        {list.length > 0 && (
+          <Section label="servers" title="Servers">
+            <ul className="dp-servers" data-testid="dp-servers">
+              {shown.map((v) => (
+                <li key={`${v.pid}:${v.port}`}>
+                  <button type="button" className="dp-srv" title="Open in the preview" onClick={() => { const url = `http://localhost:${v.port}`; openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId)) }}>
+                    <Icon name="globe" />
+                    <span className="dp-srv-text"><span className="dp-srv-title truncate">localhost:{v.port}</span><span className="dp-srv-sub truncate">Agent · {v.process}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {list.length > SERVER_PAGE && (
+              <button type="button" className="dp-row muted" onClick={() => setMore(hidden > 0)}>
+                <Icon name={hidden > 0 ? 'chevronDown' : 'chevronUp'} /><span className="dp-label">{hidden > 0 ? `Show ${Math.min(hidden, SERVER_PAGE)} more` : 'Show less'}</span>
+              </button>
+            )}
+          </Section>
+        )}
+
+        {items.length > 0 && (
+          <Section label="lineage" title="Lineage">
+            <MenuTrigger label="Previous agents" align="start" items={lineageMenu}>
+              {(p) => <button {...p} type="button" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Previous agents</span><span className="dp-count tnum">{items.length}</span><span className="dp-trail"><Icon name="chevron" /></span></button>}
+            </MenuTrigger>
+          </Section>
+        )}
+      </div>
+      {confirm && scripts.data && scriptList.find((x) => x.name === confirm) && <ConfirmRun info={scripts.data} script={scriptList.find((x) => x.name === confirm)!} busy={busy === 'script'} onClose={() => setConfirm(null)} onRun={() => void runScript()} />}
+    </aside>
+  )
+}
