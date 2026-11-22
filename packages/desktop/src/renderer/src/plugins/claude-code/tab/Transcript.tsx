@@ -7,7 +7,7 @@ import { Button } from '../../../ui'
 import { capped, visible } from './clean'
 import { buildRows, type Row } from './model'
 import { buildTimeline, type Item } from './timeline'
-import { AgentCard, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
+import { AgentCard, AgentGroup, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { SentFile } from './ComposerExtras'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
@@ -21,6 +21,7 @@ function Rows(p: RowsProps) {
   return <>{p.items.map((it) => {
     switch (it.kind) {
       case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
+      case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} children={(kids) => <Rows {...p} items={kids} />} />
       case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} />
       case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} />
       case 'fold': return <FoldRow key={it.seq} label={it.label}><Rows {...p} items={it.items} /></FoldRow>

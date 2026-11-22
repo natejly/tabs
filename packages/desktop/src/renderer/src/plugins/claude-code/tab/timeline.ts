@@ -43,6 +43,7 @@ export type Item =
   | { kind: 'row'; seq: number; row: Row }
   | { kind: 'work'; seq: number; w: Work }
   | { kind: 'group'; seq: number; works: Work[]; label: string; failed: boolean; tone: Tone }
+  | { kind: 'agents'; seq: number; agents: Work[]; label: string; status: string; active: boolean; failed: boolean; at: number; end?: number }
   | { kind: 'live'; seq: number; latest: Work; works: Work[]; thought?: string }
   | { kind: 'fold'; seq: number; label: string; items: Item[] }
   | { kind: 'approval'; seq: number; a: Approval }
@@ -176,7 +177,19 @@ export function summarizeWorks(works: Work[]): string {
 const isWork = (it: Work | Row): it is Work => 'tone' in it
 const GROUPABLE = (w: Work): boolean => w.tone !== 'agent'
 
-/** Consecutive work entries into groups of 2+ and plain rows (a subagent card never joins a group). */
+/** "2 working · 1 done": the counts of a subagent group, in order. */
+export function summarizeAgents(agents: Work[]): string {
+  const n = (s: Status) => agents.filter((a) => a.status === s).length
+  return ([[n('running'), 'working'], [n('ok'), 'done'], [n('error'), 'failed'], [n('stopped'), 'stopped']] as const).filter(([c]) => c).map(([c, l]) => `${c} ${l}`).join(' · ')
+}
+/** Subagents launched side by side (consecutive, nothing between them) read as one card. */
+function agentGroup(agents: Work[]): Item {
+  const active = agents.some((a) => a.status === 'running')
+  const ends = agents.map((a) => a.end)
+  return { kind: 'agents', seq: agents[0]!.seq, agents, label: `${agents.length} subagents`, status: summarizeAgents(agents), active, failed: !active && agents.some((a) => a.status === 'error'), at: Math.min(...agents.map((a) => a.at)), ...(!active && ends.every((e) => e !== undefined) ? { end: Math.max(...(ends as number[])) } : {}) }
+}
+
+/** Consecutive work entries into groups of 2+ and plain rows. Consecutive subagents form their own group card; a lone one keeps its card. */
 export function buildGroups(works: Work[]): Item[] {
   const out: Item[] = []
   let run: Work[] = []
@@ -185,8 +198,11 @@ export function buildGroups(works: Work[]): Item[] {
     else if (run.length) { const last = run.filter((w) => w.tone !== 'thought').at(-1); out.push({ kind: 'group', seq: run[0]!.seq, works: run, label: summarizeWorks(run), failed: last?.status === 'error', tone: toneOfGroup(run) }) }
     run = []
   }
-  for (const w of works) { if (GROUPABLE(w)) run.push(w); else { flush(); out.push({ kind: 'work', seq: w.seq, w }) } }
+  let agents: Work[] = []
+  const flushAgents = () => { if (agents.length === 1) out.push({ kind: 'work', seq: agents[0]!.seq, w: agents[0]! }); else if (agents.length) out.push(agentGroup(agents)); agents = [] }
+  for (const w of works) { if (GROUPABLE(w)) { flushAgents(); run.push(w) } else { flush(); agents.push(w) } }
   flush()
+  flushAgents()
   return out
 }
 function toneOfGroup(ws: Work[]): Tone {
@@ -271,7 +287,7 @@ function foldTurn(seg: Entry[], res: { ms: number; ok: boolean } | undefined, en
   const stays = (e: Entry, i: number) => i === finalIdx || (!isWork(e) && e.kind !== 'text' && e.kind !== 'note') // the final text, the owner's messages and plans
   const first = seg.findIndex((e, i) => !stays(e, i))
   const hidden = seg.filter((e, i) => !stays(e, i))
-  if (!res?.ok || finalIdx < 0 || !hidden.some(isWork)) return groupEntries(seg)
+  if (!res?.ok || finalIdx < 0 || !hidden.some(isWork) || hidden.some((e) => isWork(e) && e.tone === 'agent' && e.status === 'running')) return groupEntries(seg) // a subagent still running keeps its turn open
   const firstAt = Math.min(...hidden.map((e) => (isWork(e) ? e.at : Infinity)))
   const ms = res.ms > 0 ? res.ms : endAt && Number.isFinite(firstAt) ? endAt - firstAt : 0
   const label = ms > 0 ? `Worked for ${duration(ms)}` : 'Worked'
@@ -281,7 +297,7 @@ function foldTurn(seg: Entry[], res: { ms: number; ok: boolean } | undefined, en
 
 function liveTail(seg: Entry[]): { head: Entry[]; item: Item } | undefined {
   let i = seg.length
-  while (i > 0 && isWork(seg[i - 1]!)) i--
+  while (i > 0 && isWork(seg[i - 1]!) && (seg[i - 1] as Work).tone !== 'agent') i-- // a running subagent is its own card, not a line of the live row
   const works = seg.slice(i) as Work[]
   if (!works.length) return undefined
   const latest = works.findLast((w) => w.status === 'running') ?? works.at(-1)!

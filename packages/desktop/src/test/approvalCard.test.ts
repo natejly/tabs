@@ -182,6 +182,7 @@ test('approvalErr: 409 is an out-of-date card, 410 an expired one', () => {
 
 test('inline preview: content, command, body and message fields; none for an approval with no content', () => {
   assert.equal(previewOf(undefined), null)
+  assert.deepEqual(previewOf(undefined, 'pnpm test'), { label: 'Command', text: 'pnpm test', mono: true, long: false }) // a plugin card with only `command`
   assert.equal(previewOf({ title: 'Open a site?', items: [{ icon: 'globe', primary: 'example.com' }] }), null)
   assert.deepEqual(previewOf({ title: 'T', fields: [{ label: 'Path', value: 'a.txt' }, { label: 'Content', value: 'hello' }] }), { label: 'Content', text: 'hello', mono: true, long: false })
   assert.equal(previewOf({ title: 'T', fields: [{ label: 'Body', value: 'Hi Dana' }] })!.mono, false)
