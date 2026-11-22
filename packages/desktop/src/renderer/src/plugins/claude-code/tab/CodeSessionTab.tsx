@@ -26,6 +26,7 @@ import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
 import { HandoffLinks } from './Handoff'
+import { ModelChip } from './ModelChip'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Transcript } from './Transcript'
 import './tab.css'
@@ -219,7 +220,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
         <div className="ct-row ct-meta">
           <span>{engineLabel(s)}</span>
-          {s.model && <span>{s.model}</span>}
+          <ModelChip s={s} />
           {s.scratch && <span title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder, no project</span>}
           {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
           <span className="tnum" title="Cost so far">{usd(s.costUsd)}</span>
