@@ -44,8 +44,17 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
     case 'WebFetch': return str(i.prompt) ? `${str(i.url)}\nPrompt: ${excerpt(i.prompt)}` : str(i.url)
     case 'WebSearch': return str(i.query)
     case 'ExitPlanMode': return cap(str(i.plan), 4096)
-    default: return cap(JSON.stringify(i) ?? '', 4096)
+    case 'EnterWorktree': return str(i.path) ? `Work in the existing worktree ${str(i.path)}` : str(i.name) ? `Create worktree ${str(i.name)} and work there` : 'Create a new worktree and work there'
+    case 'ExitWorktree': return str(i.action) === 'remove' ? 'Leave the worktree and remove it' : 'Leave the worktree and keep it'
+    default: return cap(plainInput(i) ?? JSON.stringify(i) ?? '', 4096)
   }
+}
+
+/** Flat string/number/boolean inputs as `key: value` lines, so an unknown tool's card reads as words; null when anything is nested (JSON then). */
+function plainInput(i: Record<string, unknown>): string | null {
+  const e = Object.entries(i)
+  if (!e.length || e.some(([, v]) => v !== null && typeof v === 'object')) return null
+  return e.map(([k, v]) => `${k}: ${String(v)}`).join('\n')
 }
 
 /** What the owner reads on a card: the exact command (each `;`/`&&`/pipe step on its own line when there are several) and where it runs. Display only, no policy. */

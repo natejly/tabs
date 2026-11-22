@@ -39,7 +39,7 @@ import { CARD_HINT, claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
-import { canCheckpoint, endTurn, takeUndoNote, undoGuard } from './checkpoint.js'
+import { canCheckpoint, endTurn, openTurn, takeUndoNote, undoGuard } from './checkpoint.js'
 import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
 
@@ -323,7 +323,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     }
     const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
     if (typeof fp === 'string') addFile(s, fp)
-    if (!s.engine && (m.tool_use_result as { worktreePath?: unknown } | undefined)?.worktreePath) void followWorktree(ctx, s, m.tool_use_result).then((moved) => moved && save(ctx, s, true), (e) => log.warn('cc', `follow worktree: ${errMsg(e)}`)) // EnterWorktree / ExitWorktree
+    if (!s.engine && (m.tool_use_result as { worktreePath?: unknown } | undefined)?.worktreePath) void followWorktree(ctx, s, m.tool_use_result).then((moved) => { if (!moved) return; save(ctx, s, true); if (canCheckpoint(ctx, s)) void openTurn(s.cwd, s.id).catch((e) => log.warn('cc', `checkpoint on entering the worktree: ${errMsg(e)}`)) }, (e) => log.warn('cc', `follow worktree: ${errMsg(e)}`)) // EnterWorktree / ExitWorktree; the session began in the checkout, so this turn's checkpoint starts here
     save(ctx, s)
   } else if (m.type === 'tool_progress') {
     s.step = `${l.base ?? stepPhrase(m.tool_name)?.doing ?? 'Working'} · ${Math.round(m.elapsed_time_seconds)}s`

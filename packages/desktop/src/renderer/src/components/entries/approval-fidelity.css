@@ -52,3 +52,4 @@
 .approval-open:hover { color: var(--text); }
 .approval-more > summary { width: auto; padding: 0 var(--s-2); gap: 4px; }
 .approval-more-label { font-size: var(--fs-1); }
+.approval-elsewhere { margin: 0; padding: var(--s-2) var(--s-3); font-size: var(--fs-1); color: var(--text-3); }

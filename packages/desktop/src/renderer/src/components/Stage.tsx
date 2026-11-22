@@ -39,9 +39,9 @@ export const NARROW = 840
 /** Each side keeps this much when the divider is dragged. */
 const SIDE_MIN = 360
 /** A split pane never gets narrower (or, stacked, shorter) than this. */
-const PANE_MIN = 240, PANE_MIN_STACKED = 140
+const PANE_MIN = 340, PANE_MIN_STACKED = 140
 /** Below this Stage width two panes side by side are too narrow: the split stacks, one above the other. */
-export const STACK_BELOW = 520
+export const STACK_BELOW = 700
 
 function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null)
@@ -382,6 +382,8 @@ export function ChatStage() {
 
 /** Pages whose own toolbar already shows where they are: a split gives them no title header (the chips, ⌘W and the chip menu close and unsplit). */
 const SELF_TITLED = new Set(['web', 'botweb', 'browser', 'newtab'])
+/** A tab that draws its own title in its header (the coding session) gets no second title bar in a split. */
+const titled = (i: { kind: string; ref: string }): boolean => SELF_TITLED.has(i.kind) || (i.kind === 'code' && !i.ref.startsWith('term:'))
 
 /** One item in the Stage: shown in its slot, or parked invisible at full size (a page that stays mounted). */
 const Item = memo(function Item({ item, slot, count, half, stacked, focused }: { item: StageItem; slot: number; count: number; half: number; stacked: boolean; focused: boolean }) {
@@ -409,7 +411,7 @@ const Item = memo(function Item({ item, slot, count, half, stacked, focused }: {
     <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-bot={item.botId} data-kind={item.kind}
       role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...box }}
       onPointerDownCapture={press} onFocusCapture={press}>
-      {count > 1 && !hidden && !SELF_TITLED.has(item.kind) && <div className="stage-item-head" data-focused={focused || undefined}><span className="sih-title truncate">{tabTitle(item)}</span></div>}
+      {count > 1 && !hidden && !titled(item) && <div className="stage-item-head" data-focused={focused || undefined}><span className="sih-title truncate">{tabTitle(item)}</span></div>}
       {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><View {...props} /></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
     </div>
   )

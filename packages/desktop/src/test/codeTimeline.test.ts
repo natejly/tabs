@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
-import { buildTimeline, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
+import { buildTimeline, foldNotes, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
 let n = 0
 const ev = (e: Record<string, unknown>): CodeEvent => ({ seq: ++n, at: n * 1000, ...e }) as unknown as CodeEvent
@@ -136,3 +136,30 @@ test('approval: the pending call becomes an approval row at the foot', () => {
 })
 
 test('duration text', () => { assert.equal(duration(42_000), '42s'); assert.equal(duration(185_000), '3m 05s'); assert.equal(duration(3_720_000), '1h 02m') })
+
+const note = (t: string) => ev({ kind: 'note', text: t })
+
+test('foldNotes: approval notes fold into their call, and edits split by auto-approval notes still group', () => {
+  n = 0
+  const t = buildTimeline([
+    use('w', 'EnterWorktree', { name: 'greeting' }), note('Waiting for approval: EnterWorktree'), note('Approved: EnterWorktree'), res('w'),
+    note('Ships as a branch only (nothing is pushed): not a task branch.'), text('now editing'),
+    note('Auto-approved by Coder: Write a.ts (Editing src/a.ts) \u2014 inside the worktree'), use('1', 'Write', { file_path: 'a.ts', content: 'x' }), res('1'),
+    note('Auto-approved by Coder: Write b.ts (Editing src/b.ts) \u2014 inside the worktree'), use('2', 'Write', { file_path: 'b.ts', content: 'y' }), res('2'),
+  ])
+  assert.deepEqual(kinds(t), ['work', 'row', 'group'], 'no note rows left; the two edits are one group')
+  const wt = (t[0] as Extract<Item, { kind: 'work' }>).w
+  assert.equal(wt.label, 'Created worktree greeting')
+  assert.deepEqual(wt.notes, ['Approved', 'Ships as a branch only (nothing is pushed): not a task branch.'])
+  const g = t[2] as Extract<Item, { kind: 'group' }>
+  assert.equal(g.label, 'Changed 2 files')
+  assert.deepEqual(g.works.map((x) => x.notes), [['Auto-approved by Coder: inside the worktree'], ['Auto-approved by Coder: inside the worktree']])
+})
+
+test('foldNotes: a note with no call to belong to stays a row; the input rows are not mutated', () => {
+  n = 0
+  const rows = [{ kind: 'note' as const, seq: 1, text: 'Approved: Bash' }, { kind: 'tool' as const, seq: 2, id: 'a', name: 'Read', summary: '', status: 'ok' as const }]
+  const out = foldNotes(rows)
+  assert.equal(out.length, 2)
+  assert.equal((rows[1] as { notes?: unknown }).notes, undefined)
+})
