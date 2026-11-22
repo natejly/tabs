@@ -37,7 +37,6 @@ test('app pages show their status view before Used by', async ({ page }) => {
   await openSettings(page, 'Advanced')
   await enableDevMode(page) // the built-in feature cards are Dev mode, on Engines & Macs
   // Google's view shows even before an account exists (showWhenNotReady)
-  await page.getByRole('button', { name: 'Apps', exact: true }).first().click()
   await openSettingsPage(page, 'Connections')
   await page.getByRole('button', { name: /Google Workspace/ }).first().click()
   const accounts = page.getByRole('region', { name: 'Accounts', exact: true })

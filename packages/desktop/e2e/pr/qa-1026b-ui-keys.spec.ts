@@ -7,7 +7,16 @@ const MAC = process.platform === 'darwin'
 const MOD = MAC ? 'Meta' : 'Control'
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const api = async (env: { url: string; token: string }, path: string) => (await fetch(env.url + path, { headers: { authorization: `Bearer ${env.token}` } })).json() as Promise<any>
-const wide = async (page: Page) => { if (!(await page.locator('nav.rail').evaluate((n) => n.classList.contains('wide')))) await page.keyboard.press(`${MOD}+b`) }
+// ⌘B no longer reaches the wide rail (b4ac0c05b): a dragged-wide rail is the saved width.
+const wide = async (page: Page) => {
+  if (await page.locator('nav.rail').evaluate((n) => n.classList.contains('wide'))) return
+  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
+  await page.reload()
+  await expect(page.locator('nav.rail')).toHaveClass(/\bwide\b/)
+  await expect(page.locator('.rail .rail-row').first()).toBeVisible()
+  await page.locator('body').click({ position: { x: 5, y: 5 } })
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+}
 const selectedId = (page: Page) => page.evaluate(() => (document.querySelector('.rail .rail-row.active[data-id], .rail [data-id][aria-current="page"]') as HTMLElement | null)?.dataset.id ?? null)
 
 test.beforeEach(async ({ page }) => {
@@ -46,9 +55,12 @@ test('Mod+I toggles the details panel; Mod+B toggles the sidebar; Mod+L focuses/
   await expect(pane).toHaveCount(1)
   await page.keyboard.press(`${MOD}+i`) // leave it hidden: at 900px the Stage would cover the chat the next steps use
   await expect(pane).toHaveCount(0)
-  const rail = page.locator('nav.rail'); const w = await rail.evaluate((n) => n.classList.contains('wide'))
+  const hidden = async () => (await page.locator('html').getAttribute('data-rail-hidden')) !== null
+  const was = await hidden()
   await page.keyboard.press(`${MOD}+b`)
-  await expect(rail).toHaveClass(w ? /^(?!.*\bwide\b)/ : /\bwide\b/)
+  await expect.poll(hidden).toBe(!was)
+  await page.keyboard.press(`${MOD}+b`)
+  await expect.poll(hidden).toBe(was)
   await page.keyboard.press(`${MOD}+l`); await expect(composer(page)).toBeFocused()
   await page.keyboard.press('Escape'); await expect(composer(page)).not.toBeFocused()
 })

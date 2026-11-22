@@ -229,8 +229,9 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
     await press(page, `${MOD}+Shift+b`)
     await expect(stage).toHaveAttribute('data-stage', 'on')
     await expect(page.locator('.cs-chat')).toBeHidden()
-    await press(page, `${MOD}+Alt+b`) // the chat is the other view
-    await expect(page.locator('.cs-chat')).toBeVisible()
+    await expect(stage).toHaveAttribute('data-full', 'true') // the sidebar has stepped aside: before that the window still counts as narrow and the key would hide the Stage
+    await press(page, `${MOD}+Alt+b`) // the chat is the other view: Full hides the sidebar, so 900px is no longer narrow and the chat comes as the drawer
+    await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
     return
   }
   await expectLayout(page, 'split')
@@ -496,8 +497,9 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
   }
   // closing one returns to a single item
   // a split is a group with no Close of its own (#1051): close the file from its tab
-  await page.locator('.top-rail .bs-tab', { hasText: 'extra-2.md' }).locator('.bs-x').click({ force: true })
-  await expect(halves).toHaveCount(0)
+  const extra2 = page.locator('.top-rail .bs-tab', { hasText: 'extra-2.md' })
+  await extra2.hover() // the × shows on hover
+  await expect(async () => { await extra2.locator('.bs-x').click({ force: true }); await expect(halves).toHaveCount(0, { timeout: 1500 }) }).toPass({ timeout: 15_000 })
   await expect(page.locator('.stage-half')).toHaveCount(0)
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)')).toBeVisible()
   // ⇧↵ in the Open box opens the next beside again
