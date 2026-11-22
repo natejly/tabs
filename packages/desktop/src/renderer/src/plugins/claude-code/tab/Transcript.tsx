@@ -11,10 +11,13 @@ import { AgentCard, AgentGroup, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow
 import { SentFile } from './ComposerExtras'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
+import { codeApi } from '../api'
+import { RewindDialog } from './RewindDialog'
+import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
 const WINDOW = 300
 
-type RowsProps = { items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean }
+type RowsProps = { items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** Rewind points and the click, only while the session is settled. */ rw?: { points: Point[]; onRewind(turn: number): void } }
 /** Items to markup: messages as before, work as lines, groups, the live row, folds and subagent cards. */
 function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone } = p
@@ -34,7 +37,7 @@ function Rows(p: RowsProps) {
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
-          : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span></div>
+          : b.kind === 'turn' ? <div key={b.seq} className="ct-divider" role="separator"><span>{visible(b.text)}</span>{(() => { const pt = p.rw && pointFor(b.seq, p.rw.points); return pt ? <button type="button" className="ct-rewind" data-testid="rewind-to-here" onClick={() => p.rw!.onRewind(pt.turn)}>Rewind to here</button> : null })()}</div>
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>
           : null
       }
@@ -67,6 +70,20 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
   const all = useMemo(() => buildTimeline(events, { engine: session.engine, live, waitingPlan, ...(approval ? { approval } : {}) }), [events, session.engine, live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = all.slice(-limit)
+  const ranges = useMemo(() => rewoundRanges(events), [events])
+  const settledNow = !session.live && session.state !== 'running' && session.state !== 'waiting'
+  const turnRows = rows.filter((r) => r.kind === 'turn').length
+  const [points, setPoints] = useState<Point[]>([])
+  const [rewindTurn, setRewindTurn] = useState<number | null>(null)
+  useEffect(() => { // the point is recorded just after the turn settles: ask again shortly
+    if (!sessionId || !settledNow) { setPoints([]); return }
+    let on = true
+    const load = () => codeApi.rewindPoints(sessionId).then((r) => { if (on) setPoints(r.points) }, () => { if (on) setPoints([]) })
+    void load()
+    const t = setTimeout(() => void load(), 1500)
+    return () => { on = false; clearTimeout(t) }
+  }, [sessionId, settledNow, turnRows, ranges.length])
+  const rw = settledNow && points.length ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn } : undefined
   // A dev server prints its address over and over, and its pages link to each other: one "Open preview" per server (origin), the first address seen, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
   const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   return (
@@ -74,7 +91,10 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
       <div className="ct-lane" ref={lane} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
         {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - list.length)} earlier ({(all.length - list.length).toLocaleString('en-US')} not shown)</Button></div>}
-        <Rows items={list} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} />
+        {runsOf(list, ranges).map((run, i) => run.rewound
+          ? <div key={`rw${i}`} className="ct-rewound" data-testid="rewound-run"><p className="ct-rewound-label">Rewound</p><Rows items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={false} /></div>
+          : <Rows key={`ok${i}`} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} />)}
+        {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
         {servers.map((u) => <PreviewCard key={u} text={u} agentId={session.agentId} />)}
         <div ref={end} />
       </div>

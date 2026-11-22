@@ -31,6 +31,7 @@ import { capEventInput, planOpen, trackSub } from './plan.js'
 import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
+import { resumeAtOptions } from './rewind.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
@@ -284,6 +285,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     l.ready = true
     s.sdkSessionId = m.session_id
     delete s.forkOnResume // the fork has its own id now
+    delete s.resumeAt // the truncated resume took
     s.model = m.model
     s.startedAt ??= clock.now()
     s.step = 'Thinking' // else the chip says Starting for the whole turn when it writes text only
@@ -293,6 +295,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     delete s.error // the turn is progressing again
     if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
     const parent = (m as { parent_tool_use_id?: string | null }).parent_tool_use_id
+    if (!parent && m.uuid) s.lastAsst = m.uuid // rewind.ts: where "rewind to this turn" resumes
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'thinking' && b.thinking?.trim()) {
         const sub = trackSub(s, parent, b)
@@ -812,7 +815,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const servers = { ...owned, ...sdkServers(ctx, s.id).mcpServers } // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
     const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
-      cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
+      cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
       ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : Object.keys(servers).length ? { mcpServers: servers } : {}), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),

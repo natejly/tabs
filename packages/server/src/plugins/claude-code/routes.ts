@@ -4,6 +4,7 @@ import { attachRoutes } from './routes.attach.js'
 import { detailsRoutes } from './routes.details.js'
 import { gitRoutes } from './routes.git.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
+import { rewindRoutes } from './rewind.js'
 import { handoffRoutes } from './routes.handoff.js'
 import { profileRoutes } from './routes.profiles.js'
 import { importRoutes } from './routes.import.js'
@@ -28,6 +29,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   attachRoutes(app, ctx)
   importRoutes(app, ctx)
   checkpointRoutes(app, ctx)
+  rewindRoutes(app, ctx)
   handoffRoutes(app, ctx)
   planRoutes(app, ctx)
   profileRoutes(app, ctx)
