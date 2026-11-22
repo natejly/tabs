@@ -783,6 +783,7 @@ button.sysline:hover { color: var(--text-2); }
 .approval.pending { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn-soft) 55%, var(--surface)) }
 .approval.ok { border-left-color: var(--ok); }
 .approval.muted { opacity: 0.8; }
+.stopped-mark { font-size: var(--fs-1); color: var(--text-3); margin-top: 4px; }
 .steer-chip { align-self: flex-end; font-size: var(--fs-1); color: var(--text-3); margin-top: 2px; }
 .approval.bad { border-left-color: var(--bad); }
 .approval:not(.pending) { padding: var(--s-3) var(--s-4); }
@@ -875,6 +876,7 @@ button.sysline:hover { color: var(--text-2); }
 .codeblock-lang { font: 500 11px/1 var(--mono); color: var(--text-3); text-transform: lowercase; }
 .codeblock pre { margin: 0; padding: var(--s-3); overflow-x: auto; font: 13px/1.55 var(--mono); }
 .subagent-log .codeblock pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+.codeblock pre { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; } /* the one place a scrollbar shows: a long line has a visible way to scroll, beyond the edge fade */
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
 /* syntax colours (no external theme): github-dark-dimmed on dark, github-light on light */
 :root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #8b949e; }
@@ -2775,3 +2777,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .favicon-tile { display: inline-grid; place-items: center; flex: none; border-radius: 4px; font-weight: 600; line-height: 1; }
 
 [data-ui-layer][aria-label='Permission mode'] { max-width: min(360px, calc(100vw - 32px)); } /* descriptions wrap instead of running to the window edge */
+
+/* Library and Settings have no top rail: name the page in the window row so the bar is not blank. */
+.window-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; font-size: var(--fs-2); font-weight: 600; color: var(--text-2); }

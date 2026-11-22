@@ -35,7 +35,8 @@ export function promiseOf(text: string, now = Date.now()): { what: string; at: n
   return { what, at }
 }
 
-const AGAIN = /\b(again|each time|whenever|regularly|from now on|every time|next time)\b/i
+// A schedule word, not a redo: "write it again" or "next time" ask for one more run, not a routine.
+const AGAIN = /\b(regularly|on a regular basis|weekly|daily|monthly|every (?:day|week|month|morning))\b/i
 const FINISHED = /\b(done|finished|shipped|merged|committed|all set)\b/i
 const NOT_DONE = /\b(not done|isn't done|is not done|waiting on|failed because)\b/i
 
@@ -47,5 +48,5 @@ export function followUp(user: string, assistant: string): { name: string; promp
   if (!AGAIN.test(user)) return null
   const name = user.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').slice(0, 80)
   if (name.length < 3) return null
-  return { name, prompt: user.trim().slice(0, 500), cron: '0 9 * * 1', reason: `Run this on a schedule? ${name}`.slice(0, 200) }
+  return { name, prompt: user.trim().slice(0, 500), cron: /\b(daily|every (?:day|morning))\b/i.test(user) ? '0 9 * * *' : '0 9 * * 1', reason: `Run this on a schedule? ${name}`.slice(0, 200) }
 }

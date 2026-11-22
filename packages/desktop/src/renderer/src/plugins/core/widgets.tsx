@@ -168,7 +168,7 @@ const Notice: FC<WidgetProps> = ({ data, state, act }) => {
   return (
     <Card>
       <Head d={data} />
-      {data?.summary ? <Row>{data.fix ? <span className="hint">{String(data.summary)}</span> : <Meta>{String(data.summary)}</Meta>}</Row> : null}
+      {data?.summary ? <Row>{data.fix ? <span className="hint">{String(data.summary)}</span> : <span className="wg-meta-line">{String(data.summary)}</span>}</Row> : null}
       {data?.fix?.code === NEEDS_UNATTENDED_MODEL && <Row><BackgroundModelFix lead="" bare retry={data.fix.routineId ? () => api.runRoutine(String(data.fix.routineId)) : undefined} /></Row>}
       {/* A link out of the app (navigate or url) needs no server call, so it stays after the notice settles; calling actions only while it waits. */}
       {(() => {
