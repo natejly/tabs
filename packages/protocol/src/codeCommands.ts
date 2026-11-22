@@ -6,7 +6,7 @@ export interface EngineCommand { name: string; desc: string; source: 'skill' | '
 export interface CodeCommandsRes { commands: EngineCommand[] }
 
 /** What choosing a command does. `send` hands `/<name> args` to the engine as the message, as typed. */
-export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard'
+export type CommandAction = 'goal' | 'clear' | 'model' | 'mode' | 'plan' | 'review' | 'send' | 'stop' | 'end' | 'diff' | 'files' | 'prompt' | 'gitCommit' | 'gitPr' | 'help' | 'project' | 'discard'
 export interface CodeCommand { name: string; desc: string; arg?: string; action: CommandAction; /** For `prompt`: the natural-language instruction sent to the agent. */ prompt?: string; kind: 'boathouse' | 'engine' | 'skill' | 'command' }
 /** Where the box is: the start page (no session yet) or a running session's tab. */
 export type CommandWhere = 'start' | 'session'
@@ -40,6 +40,7 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
     own.push(
       { name: 'clear', desc: 'Start a fresh session with the same repo, engine, model and mode', action: 'clear', kind: 'boathouse' },
       { name: 'stop', desc: 'Stop the current turn', action: 'stop', kind: 'boathouse' },
+      { name: 'end', desc: 'End the session (closes it; a message wakes it again)', action: 'end', kind: 'boathouse' },
       { name: 'diff', desc: 'Open the changes', action: 'diff', kind: 'boathouse' },
       { name: 'files', desc: 'Open the files', action: 'files', kind: 'boathouse' },
       // An engine whose worker cannot touch .git (Codex) has Boathouse do the git; the others are asked in words, since they know the work and run their own hooks.
