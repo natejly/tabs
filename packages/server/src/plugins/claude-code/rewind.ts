@@ -5,6 +5,7 @@ import { log } from '../../log.js'
 import { HttpError, errMsg } from '../../util.js'
 import { applyMove, canCheckpoint, previewMove, refs, setUndoNote, settled, turnsOf, type Opts } from './checkpoint.js'
 import { sharedWorktree } from './finish.js'
+import { forgetRestarts } from './recover.js'
 import { save, saveWith } from './save.js'
 import { addEvent, codeBus, config, sessions, type Rec } from './store.js'
 
@@ -81,6 +82,7 @@ export function rewindRoutes(app: Hono, ctx: Ctx): void {
     const problem = conversationProblem(ctx, s, turn) // read before the files move: the points are still there
     const pt = s.rewindPts?.find((p) => p.turn === turn), uuid = pt?.uuid
     const r = await read(() => applyMove(s.cwd, s.id, 'rewind', turn, opts(s.id)), 'Rewind failed')
+    forgetRestarts(s.id) // a rewound session starts clean: the crash-restart budget resets. Pending usage-limit and retry timers live on the live session, which must be stopped first (applyMove refuses a live one), and stopping clears them.
     const cur = sessions(ctx).get(s.id) ?? s
     cur.rewindPts = (cur.rewindPts ?? []).filter((p) => p.turn <= turn)
     if (!problem && uuid) cur.resumeAt = uuid; else delete cur.resumeAt
