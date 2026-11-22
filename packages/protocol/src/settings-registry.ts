@@ -1,0 +1,283 @@
+/**
+ * Every settings row the desktop shows, one entry each. Metadata only: pages stay hand-written and tag each row
+ * with `data-setting="<id>"`. It drives search, deep links, tier gating and the "every id renders once" test.
+ * `section` is the Settings page the row lives on (the settings consolidation plan §4.3); ids keep the prefix of the page they came from.
+ */
+
+export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
+/** everyday: always shown. more: shown under the page's collapsed "More" group. dev: Dev mode only. */
+export type SettingsTier = 'everyday' | 'more' | 'dev'
+export type SettingsPlatform = 'mac' | 'ios'
+export type SettingsTarget = 'general' | 'appearance' | 'bots' | 'memory' | 'connections' | 'notifications' | 'privacy' | `advanced/${string}`
+
+export interface SettingsEntry {
+  id: string
+  /** The Settings page that holds the row (lib/nav.ts SETTINGS_PAGES). */
+  section: string
+  group?: string
+  label: string
+  keywords: string[]
+  /** Names this row went by before, so search still finds it. */
+  retired: string[]
+  scope: SettingsScope
+  /** Server settings key, when the row edits one. */
+  key?: string
+  tier: SettingsTier
+  platforms: SettingsPlatform[]
+  /** Same as `section`; kept so older callers keep working. */
+  target: SettingsTarget
+  /** Not on a fresh default page: needs data, a plugin, a native helper, or a detail view to be open. */
+  conditional?: boolean
+}
+
+type Opt = { g?: string; kw?: string[]; was?: string[]; scope?: SettingsScope; key?: string; tier?: SettingsTier; ios?: true; cond?: true }
+
+/** Pages that only exist in Dev mode: every row on them is dev tier unless it says otherwise. */
+const DEV_PAGES = new Set(['computer', 'context', 'limits', 'loop', 'rawhealth'])
+
+const e = (id: string, label: string, target: SettingsTarget, o: Opt = {}): SettingsEntry => {
+  const prefix = id.slice(0, id.indexOf('.'))
+  return {
+    id, section: target, ...(o.g ? { group: o.g } : {}), label, keywords: o.kw ?? [], retired: o.was ?? [],
+    scope: o.scope ?? 'account', ...(o.key ? { key: o.key } : {}),
+    tier: o.tier ?? (DEV_PAGES.has(prefix) ? 'dev' : 'everyday'),
+    platforms: o.ios ? ['mac', 'ios'] : ['mac'],
+    target, ...(o.cond ? { conditional: true } : {}),
+  }
+}
+
+/** The ten approval surfaces (SURFACES in index.ts; a test keeps these in step). */
+export const SETTINGS_SURFACES = [
+  ['host_shell', 'Commands on this Mac'], ['host_read', 'Reading files on this Mac'], ['host_write', 'Writing files on this Mac'],
+  ['box_shell', "Commands on a Bot's computer"], ['automation_write', 'Routines and automations'], ['subagent', 'Subagents'],
+  ['outbound', 'Sending outside Boathouse'], ['writes', 'Connected app writes'], ['computer', "Operating a Bot's screen"], ['browser', 'Acting in Chrome'],
+] as const
+
+/** Context page number fields (FIELDS in desktop lib/context.ts; a desktop test keeps these in step). */
+export const SETTINGS_CONTEXT_FIELDS = [
+  ['ownWakeLines', 'Own memory at wake'], ['sharedWakeLines', 'Shared memory at wake'], ['filesInlineTokens', 'Files shown inline'], ['spillChars', 'Long tool output'],
+  ['clearTrigger', 'Clear old tool results at'], ['clearKeep', 'Keep latest'], ['clearAtLeast', 'Clear at least'], ['heartbeatExchanges', 'Heartbeat memory'],
+] as const
+
+export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
+  // General
+  e('general.notifications', 'Notifications', 'notifications', { key: 'budget.ntfy', ios: true, kw: ['phone', 'ntfy', 'push', 'alerts'] }),
+  e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
+  e('general.logins', 'Logins', 'privacy', { ios: true, cond: true, kw: ['chrome', 'cookies', 'sites'], was: ['Chrome logins'] }),
+  e('general.dev-mode', 'Dev mode', 'general', { scope: 'mac', kw: ['advanced', 'technical', 'developer'], was: ['Tweaker', 'Advanced mode'] }),
+  e('general.setup', 'Setup', 'general', { scope: 'mac', kw: ['onboarding', 'set up again', 'welcome'] }),
+
+  // Appearance
+  e('appearance.theme', 'Theme', 'appearance', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
+  e('appearance.accent', 'Accent', 'appearance', { key: 'accent', kw: ['color', 'highlight'] }),
+  e('appearance.font', 'Font', 'appearance', { key: 'fontFamily', kw: ['typeface', 'serif', 'mono'] }),
+  e('appearance.text-size', 'Text size', 'appearance', { key: 'density', kw: ['density', 'compact', 'comfortable'] }),
+  e('appearance.corner-radius', 'Corner radius', 'appearance', { tier: 'more', key: 'radius', kw: ['round', 'sharp'] }),
+  e('appearance.chat-width', 'Chat width', 'appearance', { tier: 'more', key: 'chatWidth', kw: ['narrow', 'wide'] }),
+  e('appearance.bubbles', 'Message bubbles', 'appearance', { tier: 'more', key: 'messageBubbles' }),
+  e('appearance.doc-diffs', 'Show document diffs for agent edits', 'appearance', { key: 'docDiffs', kw: ['changes', 'undo'] }),
+  e('appearance.dashboard-style', 'Dashboard style', 'appearance', { key: 'dashboardStyle', kw: ['pages', 'generated ui'] }),
+  e('appearance.style-prompt', 'Custom style prompt', 'appearance', { key: 'dashboardStylePrompt', cond: true }),
+  e('appearance.avatar', 'Animated avatar', 'appearance', { scope: 'mac', cond: true, kw: ['presence', 'motion'] }),
+
+  // Autonomy
+  e('autonomy.level', 'How much the Bot does on its own', 'privacy', { key: 'autonomy', ios: true, kw: ['autonomy level', 'ask me first', 'balanced', 'high'], was: ['Approvals', 'Permissions'] }),
+  e('autonomy.override', 'Set these myself', 'privacy', { key: 'autonomyOverride', tier: 'dev', kw: ['manual', 'switches'] }), // shown in Dev mode or once already on
+  e('autonomy.waiting', 'Waiting on you', 'privacy', { ios: true, kw: ['inbox', 'requests'] }),
+  e('autonomy.decide', 'Let the Bot decide', 'privacy', { tier: 'more', key: 'assistant.decide', kw: ['auto approve'] }),
+  e('autonomy.danger', 'Always ask me before', 'privacy', { key: 'assistant.danger', kw: ['danger', 'destructive', 'delete', 'purchase'] }),
+  e('autonomy.auto-review', 'Review actions automatically', 'privacy', { tier: 'more', key: 'autoReview.isEnabled', kw: ['reviewer', 'second pass'] }),
+  e('autonomy.allow-rules', 'Allow rules', 'privacy', { tier: 'more', key: 'autoReview.allowInstructions', kw: ['standing rules'] }),
+  e('autonomy.block-rules', 'Block rules', 'privacy', { tier: 'more', key: 'autoReview.blockInstructions', kw: ['standing rules'] }),
+  e('autonomy.messages-link', 'Messages allowed recipients', 'privacy', { kw: ['imessage', 'texts'] }),
+  e('autonomy.google-link', 'Google accounts', 'privacy', { kw: ['gmail', 'calendar', 'access'] }),
+  e('autonomy.standing', 'Standing permissions', 'privacy', { scope: 'bot', ios: true, kw: ['always allow', 'tools'] }),
+  e('autonomy.trusted-domains', 'Trusted domains', 'privacy', { key: 'trustedDomains', ios: true, kw: ['sites', 'web fetch', 'allowlist'] }),
+  e('autonomy.skip-permissions', 'Skip permissions by Bot', 'privacy', { tier: 'more', scope: 'bot', kw: ['bypass'] }),
+  e('autonomy.resume', 'Resume interrupted work on launch', 'general', { scope: 'mac', kw: ['crash', 'recovery', 'restart'] }),
+  ...SETTINGS_SURFACES.map(([s, label]) => e(`autonomy.mode.${s}`, label, 'privacy', { g: 'approvals', scope: 'bot', key: `approvalModes.${s}`, tier: 'dev', kw: ['approval mode', 'per-action'] })),
+
+  // Apps
+  e('apps.search', 'Search apps and plugins', 'connections'),
+  e('apps.list', 'Apps', 'connections', { ios: true, kw: ['accounts', 'google', 'mcp', 'integrations'], was: ['Plugins'] }),
+  e('apps.add-server', 'Add server', 'connections', { kw: ['mcp', 'connect'] }),
+  e('apps.plugins', 'Plugins', 'connections', { kw: ['packages', 'built in'] }),
+  e('apps.skills', 'Skills', 'connections', { kw: ['prompts', 'instructions'] }),
+  e('apps.add-skill', 'Add skill', 'connections'),
+  e('apps.engines', 'Engines', 'advanced/engines', { tier: 'dev', kw: ['capabilities', 'providers', 'implementation'] }),
+  e('apps.catalog', 'Get more plugins', 'advanced/engines', { tier: 'dev', kw: ['install', 'catalog', 'url'] }),
+  e('apps.used-by', 'Used by', 'connections', { g: 'detail', scope: 'bot', cond: true, kw: ['which bots'] }),
+  e('apps.tools', 'What it can do', 'connections', { g: 'detail', scope: 'bot', cond: true, kw: ['tool policy', 'allow', 'ask', 'block'] }),
+  e('apps.plugin-admin', 'Plugin availability and source', 'connections', { g: 'detail', cond: true, kw: ['remove', 'update', 'whole app'] }),
+  e('apps.notify', 'Phone notifications', 'notifications', { g: 'detail', cond: true, kw: ['ntfy', 'topic', 'push'] }),
+  e('apps.memory-io', 'Export and import memories', 'memory', { g: 'detail', cond: true, kw: ['jsonl', 'backup'] }),
+  e('apps.codex-status', 'Codex status', 'connections', { g: 'detail', cond: true }),
+  e('apps.view.backup', 'Backups', 'privacy', { g: 'detail', cond: true, kw: ['snapshots', 'encryption', 'restore'] }),
+  e('apps.view.briefings', 'Briefings', 'notifications', { kw: ['morning', 'meeting cards'] }),
+  e('apps.view.chromectl', 'Chrome connection', 'connections', { g: 'detail', cond: true, kw: ['extension', 'browser'] }),
+  e('apps.view.claude-code', 'Claude Code', 'connections', { g: 'detail', cond: true, kw: ['repos', 'sessions', 'limits'] }),
+  e('apps.view.google', 'Google accounts', 'connections', { g: 'detail', cond: true, kw: ['gmail', 'calendar', 'oauth'], was: ['Google Workspace'] }),
+  e('apps.view.imessage', 'Messages', 'connections', { g: 'detail', cond: true, kw: ['imessage', 'recipients'] }),
+  e('apps.view.meetings', 'Meetings', 'connections', { g: 'detail', cond: true, kw: ['notes', 'overlay', 'microphone', 'shortcuts'] }),
+  e('apps.view.vault', 'Secrets', 'privacy', { g: 'detail', cond: true, kw: ['vault', 'passwords', '1password'] }),
+
+  // Devices
+  e('devices.paired', 'Paired devices', 'connections', { kw: ['phone', 'revoke'] }),
+  e('devices.pair-phone', 'Pair a phone', 'connections', { scope: 'mac', kw: ['tailscale', 'qr', 'code'] }),
+  e('devices.pair-home', 'Pair this computer with a home device', 'connections', { scope: 'mac', kw: ['remote server', 'home'] }),
+  e('devices.phone-access', 'Phone access', 'connections', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
+  e('devices.capture', 'Browser & Mac capture', 'connections', { tier: 'dev', kw: ['token', 'extension'] }),
+
+  // Voice (the page also hosts dictation, instant commands and the notch)
+  e('voice.dictation-key', 'Dictation', 'general', { g: 'voice', scope: 'mac', kw: ['hold fn', 'composer', 'shortcut'] }),
+  e('voice.voice', 'Voice', 'general', { g: 'voice', scope: 'mac', key: 'voice.openaiVoice', kw: ['speech', 'sample', 'say'] }),
+  e('voice.speed', 'Live voice speed', 'general', { g: 'voice', scope: 'mac', key: 'voice.speechWpm', kw: ['wpm', 'rate', 'talk speed'] }),
+  e('voice.model', 'Spoken replies model', 'general', { tier: 'more', g: 'voice', scope: 'mac', key: 'voice.voiceModel', kw: ['fast', 'same as the bot'] }),
+  e('voice.wake', 'Wake word', 'general', { g: 'voice', scope: 'mac', key: 'voice.wake', kw: ['hey boathouse', 'hands free'] }),
+  e('voice.on-device', 'On-device transcription', 'general', { tier: 'more', g: 'voice', scope: 'mac', key: 'voice.transcriber', kw: ['apple', 'local'] }),
+  e('voice.mic', 'Microphone', 'general', { g: 'voice', scope: 'mac', kw: ['permission', 'access'] }),
+  e('voice.stt-engine', 'Dictation engine', 'advanced/voice', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.stt', kw: ['whisper', 'openai', 'transcription'] }),
+  e('voice.transcriber', 'Local transcription model', 'advanced/voice', { g: 'engines', scope: 'mac', tier: 'dev', cond: true, kw: ['whisper.cpp', 'model size', 'homebrew'] }),
+  e('voice.setup-key', 'Dictation setup', 'advanced/voice', { g: 'engines', scope: 'mac', tier: 'dev', cond: true, kw: ['openai key'] }),
+  e('voice.shortcut', 'Open voice shortcut', 'advanced/voice', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.shortcut', kw: ['fn', 'hotkey'] }),
+  e('voice.ptt', 'Push-to-talk', 'advanced/voice', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.pttShortcut', kw: ['input monitoring', 'fn'] }),
+  e('voice.tts-engine', 'Spoken reply engine', 'advanced/voice', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.tts', kw: ['macos voice', 'openai'] }),
+  e('voice.wake-engine', 'Wake word engine', 'advanced/voice', { g: 'engines', scope: 'mac', tier: 'dev' }),
+  e('voice.pause', 'Pause before done', 'advanced/voice', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.vadSilenceMs', kw: ['silence', 'vad'] }),
+  e('voice.dictate', 'Dictate anywhere', 'general', { g: 'dictate', scope: 'mac', cond: true, kw: ['paste', 'any app'] }),
+  e('voice.dictate-shortcut', 'Dictate anywhere shortcut', 'general', { g: 'dictate', scope: 'mac', cond: true, kw: ['hotkey'] }),
+  e('voice.dictate-ax', 'Accessibility (Dictate anywhere)', 'general', { g: 'dictate', scope: 'mac', cond: true, kw: ['permission'] }),
+  e('voice.commands', 'Instant commands', 'general', { g: 'commands', scope: 'mac', cond: true, kw: ['hold fn', 'open app', 'no model'] }),
+  e('voice.commands-fn', 'Needs the fn key', 'general', { g: 'commands', scope: 'mac', cond: true, kw: ['input monitoring'] }),
+  e('voice.commands-search', 'Search destination', 'general', { g: 'commands', scope: 'mac', cond: true, kw: ['google', 'duckduckgo'] }),
+  e('voice.commands-list', 'Commands', 'general', { g: 'commands', scope: 'mac', cond: true }),
+  e('voice.commands-speech', 'Where speech goes', 'general', { g: 'commands', scope: 'mac', cond: true, kw: ['privacy'] }),
+  e('voice.commands-ax', 'Accessibility (Instant commands)', 'general', { g: 'commands', scope: 'mac', cond: true, kw: ['permission'] }),
+  e('voice.notch', 'Show Bots in the notch', 'appearance', { g: 'notch', scope: 'mac', cond: true, kw: ['notch', 'pill', 'menu bar', 'crew', 'rowers'] }),
+  e('voice.notch-fullscreen', 'Hide in full screen', 'appearance', { g: 'notch', scope: 'mac', cond: true }),
+  e('voice.notch-other', 'Other displays', 'appearance', { g: 'notch', scope: 'mac', cond: true, kw: ['no notch'] }),
+  e('voice.notch-display', 'Display', 'appearance', { g: 'notch', scope: 'mac', cond: true, kw: ['screen', 'monitor'] }),
+
+  // Routines
+  e('routines.recovery', 'Interrupted work', 'bots', { cond: true, kw: ['resume', 'crash'] }),
+  e('routines.add', 'Add a routine', 'bots', { kw: ['schedule', 'cron', 'repeat'] }),
+  e('routines.list', 'Routines', 'bots', { scope: 'bot', kw: ['scheduled', 'tasks'], was: ['Tasks'] }),
+  e('insight.jobs', 'Saved jobs', 'bots', { kw: ['jobs', 'saved prompts', 'run', 'rerun'] }),
+  e('routines.proactive', 'Proactive check-ins', 'notifications', { kw: ['inbox', 'mail', 'calendar'] }),
+  e('routines.proactive-every', 'Check every', 'notifications', { kw: ['hours', 'interval'] }),
+  e('routines.proactive-schema', 'Check-in options', 'notifications', { cond: true }),
+  e('routines.run-now', 'Run a check now', 'notifications', { tier: 'dev', kw: ['sweep'] }),
+
+  // Models
+  e('models.default', 'Default model', 'bots', { scope: 'bot', key: 'model', kw: ['llm', 'claude', 'gpt'] }),
+  e('models.reviewer', 'Reviewer model', 'bots', { tier: 'more', key: 'reviewerModel', kw: ['background model', 'risky actions'], was: ['Reviewer'] }),
+  e('models.activity', 'Live activity line', 'bots', { tier: 'more', key: 'activity.enabled', kw: ['status', 'progress'] }),
+  e('models.activity-model', 'Activity line model', 'bots', { tier: 'more', key: 'activity.model', cond: true }),
+  e('models.effort', 'Effort', 'bots', { tier: 'more', key: 'effort', kw: ['thinking', 'reasoning'] }),
+  e('models.per-bot', 'Per Bot', 'bots', { scope: 'bot', kw: ['override', 'model per bot'] }),
+  e('models.quick-checks', 'Quick checks', 'bots', { tier: 'more', key: 'quickChecks.enabled', kw: ['cheap model', 'yes no'] }),
+  e('models.quick-model', 'Quick check model', 'bots', { tier: 'more', key: 'quickChecks.model' }),
+  e('models.save-long-replies', 'Save long replies as files', 'memory', { cond: true, kw: ['autosave', 'library'] }),
+  e('models.chatgpt-plan', 'ChatGPT plan', 'bots', { kw: ['subscription', 'sign in', 'openai'] }),
+  e('models.plan-fallback', 'Plan fallback', 'bots', { key: 'planFallback', kw: ['api key', 'chatgpt'] }),
+  e('models.plan-only', 'ChatGPT plan only', 'bots', { key: 'planOnly', kw: ['billing'] }),
+  e('models.claude-plan', 'Claude plan (CLI)', 'bots', { cond: true, kw: ['claude code', 'subscription'] }),
+  e('models.fallback', 'Fallback model', 'bots', { tier: 'more', key: 'fallbackModel', kw: ['backup model', 'outage', 'overloaded', 'failover'] }),
+  e('models.model-details', 'Model details', 'bots', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
+  e('models.custom-providers', 'Add provider', 'bots', { cond: true, kw: ['openai compatible', 'openrouter', 'groq', 'together', 'base url', 'custom endpoint', 'lm studio', 'ollama'] }),
+  e('models.providers', 'Providers', 'bots', { kw: ['api key', 'anthropic', 'openai', 'fireworks'], was: ['Providers'] }),
+  e('models.local-backend', 'Local backend', 'bots', { tier: 'dev', kw: ['llama', 'ollama', 'openai compatible'] }),
+
+  // Usage
+  e('usage.range', 'Range', 'bots', { scope: 'mac', kw: ['days', 'period'] }),
+  e('usage.today', 'Today', 'bots', { kw: ['spend', 'cost'] }),
+  e('usage.chart', 'Daily spend', 'bots', { cond: true, kw: ['chart', 'history'] }),
+  e('usage.by-bot', 'Spend by Bot', 'bots', { cond: true }),
+  e('usage.by-source', 'Spend by source', 'bots', { tier: 'dev', cond: true }),
+  e('usage.details', 'Usage details', 'bots', { cond: true, kw: ['tokens', 'breakdown'] }),
+  e('usage.cap-per-bot', 'Per Bot (USD)', 'bots', { key: 'budget.dailyUsdPerBot', kw: ['daily cap', 'limit', 'budget'], was: ['Limits'] }),
+  e('usage.cap-total', 'All Bots (USD)', 'bots', { key: 'budget.dailyUsdTotal', kw: ['daily cap', 'limit', 'budget'] }),
+  e('usage.cap-provider', 'Per provider caps', 'bots', { tier: 'dev', key: 'budget.perProvider' }),
+  e('usage.cap-feature', 'Per feature caps', 'bots', { tier: 'dev', key: 'budget.perFeature' }),
+  e('usage.hard-stop', 'Stop calls at the limit', 'bots', { key: 'budget.hardStop', kw: ['hard stop'] }),
+
+  // Health (System)
+  e('health.checklist', 'Bot computer checklist', 'general', { cond: true, scope: 'mac', kw: ['docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
+  e('health.attention', 'Needs attention', 'general', { cond: true, kw: ['errors', 'failed', 'problems', 'health'] }),
+  e('health.server', 'Server', 'advanced/server', { tier: 'dev', scope: 'mac', kw: ['remote', 'url', 'token', 'local'], was: ['Server'] }),
+  e('health.kill-switch', 'Stop all', 'privacy', { kw: ['halt', 'resume', 'kill switch'] }),
+  e('health.local-exec', 'Local execution', 'privacy', { scope: 'mac', kw: ['commands', 'run on this mac'] }),
+  e('health.webhooks', 'Incoming webhooks', 'privacy', { tier: 'more', key: 'allowWebhooks' }),
+
+  // Memory
+  e('memory.bot', 'Bot', 'memory', { scope: 'mac', cond: true }),
+  e('memory.search', 'Search memories', 'memory', { scope: 'mac', cond: true }),
+  e('memory.this-bot', 'This Bot memories', 'memory', { scope: 'bot', cond: true, kw: ['remember', 'edit', 'delete'] }),
+  e('memory.shared', 'Shared memories', 'memory', { cond: true, kw: ['about you', 'owner'] }),
+  e('memory.corrections', 'Corrections', 'memory', { scope: 'bot', cond: true, kw: ['learned', 'feedback'] }),
+  e('memory.conflicts', 'Conflicts', 'memory', { cond: true, kw: ['contradiction', 'superseded'] }),
+  e('memory.summaries', 'Summaries', 'memory', { cond: true }),
+  e('memory.search-model', 'Search model', 'memory', { tier: 'dev', cond: true, kw: ['embedding', 'retrieval'] }),
+
+  // Activity
+  e('activity.bot-messages', 'Bot messages', 'privacy', { cond: true, kw: ['bot to bot'] }),
+  e('activity.feed', 'Activity', 'privacy', { kw: ['audit', 'undo', 'log'] }),
+
+  // Computer
+  e('computer.runtime', 'Bot computers run in', 'advanced/computer', { cond: true, kw: ['docker', 'apple container', 'sandbox'] }),
+  e('computer.boxes', 'Bot computers', 'advanced/computer', { scope: 'bot', cond: true, kw: ['memory limit', 'dock', 'snapshot', 'reset', 'update'] }),
+  e('computer.unused-storage', 'Unused storage', 'advanced/computer', { cond: true, kw: ['clean up', 'volumes'] }),
+
+  // Context
+  e('context.tree', 'Conversation tree', 'advanced/context', { key: 'loop.ctxtree', kw: ['summaries', 'fold'] }),
+  e('context.preset', 'Context preset', 'advanced/context', { scope: 'bot', kw: ['lean', 'balanced', 'generous'] }),
+  ...SETTINGS_CONTEXT_FIELDS.map(([k, label]) => e(`context.field.${k}`, label, 'advanced/context', { scope: 'bot', key: `context.${k}` })),
+  e('context.tool-search', 'Tool search', 'advanced/context', { scope: 'bot', key: 'loop.toolSearch' }),
+  e('context.compaction', 'Compaction', 'advanced/context', { scope: 'bot', key: 'loop.compaction', kw: ['long chat'] }),
+  e('context.index', 'Context index', 'advanced/context', { scope: 'bot', key: 'context.contextIndex' }),
+  e('context.excerpts', 'Quote relevant passages', 'advanced/context', { scope: 'bot', key: 'context.retrieveExcerpts', kw: ['retrieval', 'sources'] }),
+  e('context.retrieval', 'Retrieval options', 'advanced/context', { cond: true, kw: ['rerank', 'search'] }),
+  e('context.preview-for', 'Preview for', 'advanced/context', { scope: 'mac', cond: true }),
+  e('context.preview', 'Prompt size', 'advanced/context', { cond: true, kw: ['tokens', 'weight'] }),
+  e('context.overrides', 'Per-Bot overrides', 'advanced/context', { scope: 'bot', kw: ['reset'] }),
+
+  // Limits (the "Agent loop" page)
+  e('limits.max-steps', 'Max steps per turn', 'advanced/loop', { key: 'loop.maxRounds', kw: ['rounds'], was: ['Limits'] }),
+  e('limits.persistence', 'Persistence', 'advanced/loop', { key: 'loop.persistence', kw: ['retry'] }),
+  e('limits.subagent-steps', 'Max steps per subagent', 'advanced/loop', { key: 'loop.subagentMaxRounds' }),
+  e('limits.subagent-parallel', 'Parallel subagents', 'advanced/loop', { key: 'loop.subagentMaxConcurrent' }),
+  e('limits.job-stall', 'Job stall', 'advanced/loop', { key: 'loop.jobStallMin', kw: ['background job'] }),
+  e('limits.crew-cost-cap', 'Cost cap per owner message', 'advanced/loop', { key: 'crew.costCapUsd', kw: ['crew'] }),
+  e('limits.concierge', 'Concierge routing', 'advanced/loop', { key: 'crew.concierge', kw: ['crew', 'router'] }),
+  e('limits.bot-hourly', 'Bot-started chats, per crew, per hour', 'advanced/loop', { key: 'crew.botHourlyUsd' }),
+  e('limits.bot-global-hourly', 'Bot-to-Bot chats, all crews, per hour', 'advanced/loop', { key: 'crew.botGlobalHourlyUsd' }),
+
+  // Loop log
+  e('loop.log', 'Loop log', 'advanced/logs', { kw: ['agent loop', 'debug'] }),
+  e('loop.errors', 'Recent errors', 'advanced/logs', { kw: ['crashes'] }),
+
+  // Raw health
+  e('rawhealth.summary', 'Raw health', 'advanced/logs', { kw: ['crashes', 'failed wakes', 'stuck jobs'] }),
+  e('rawhealth.errors', 'Errors by surface', 'advanced/logs'),
+  e('rawhealth.digest', 'Tell me when things keep failing', 'advanced/logs', { key: 'healthDigest.enabled', kw: ['daily digest'] }),
+  e('rawhealth.digest-threshold', 'Failures needed', 'advanced/logs', { key: 'healthDigest.threshold' }),
+]
+
+const BY_ID = new Map(SETTINGS_REGISTRY.map((x) => [x.id, x]))
+
+export const settingsEntry = (id: string): SettingsEntry | undefined => BY_ID.get(id)
+
+export const entriesFor = (section: string): SettingsEntry[] => SETTINGS_REGISTRY.filter((x) => x.section === section)
+
+/** Entries matching every word of `q` in the label, keywords, retired names, id or key; label hits first. */
+export function searchSettings(q: string): SettingsEntry[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const score = (x: SettingsEntry): number => {
+    const label = x.label.toLowerCase()
+    const hay = [label, ...x.keywords, ...x.retired, x.id, x.key ?? '', x.section].join(' ').toLowerCase()
+    if (!words.every((w) => hay.includes(w))) return -1
+    return words.every((w) => label.includes(w)) ? (label.startsWith(words[0]!) ? 3 : 2) : 1
+  }
+  return SETTINGS_REGISTRY.map((x) => [x, score(x)] as const).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).map(([x]) => x)
+}

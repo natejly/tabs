@@ -1,0 +1,89 @@
+import { log } from './log.js';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { Duplex } from 'node:stream'
+import { getRequestListener } from '@hono/node-server'
+import { isTailnetBindHost, type BindStatus } from '@boathouse/protocol'
+import type { Ctx } from './ctx.js'
+
+/** The only address the server listens on unless a tailnet address is added; main.ts serves on it. */
+export const LOCAL_HOST = '127.0.0.1'
+const KEY = 'extraBindHost'
+type Row = { id: string; host?: string }
+type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => void
+
+// ponytail: one extra socket for the process. A second host closes the first.
+let reqListener: ((req: IncomingMessage, res: ServerResponse) => void) | null = null
+let onUpgrade: Upgrade | null = null
+let port = 0
+let extra: Server | null = null
+let hosts = [LOCAL_HOST]
+let gen = 0
+
+export function bindHosts(): string[] { return hosts.slice() }
+
+export function readExtraBind(ctx: Ctx): string | null {
+  const h = ctx.store<Row>('device_settings').get(KEY)?.host
+  return h && isTailnetBindHost(h) ? h : null
+}
+
+export function writeExtraBind(ctx: Ctx, host: string | null): void {
+  const s = ctx.store<Row>('device_settings')
+  if (host === null) s.del(KEY)
+  else s.put({ id: KEY, host })
+}
+
+export function attachBind(p: number, fetch: (request: Request, env?: unknown) => unknown, upgrade: Upgrade): void {
+  port = p
+  reqListener = getRequestListener(fetch as never) as (req: IncomingMessage, res: ServerResponse) => void
+  onUpgrade = upgrade
+}
+
+export function closeExtra(): void {
+  gen++
+  extra?.close()
+  extra = null
+  hosts = [LOCAL_HOST]
+}
+
+/** Listen on `host` in addition to 127.0.0.1, or stop doing that. `restartRequired` when this process cannot apply it. */
+export function listenExtra(host: string | null): Promise<{ restartRequired: boolean }> {
+  if (!reqListener || !port) return Promise.resolve({ restartRequired: host !== null })
+  if (host !== null && !isTailnetBindHost(host)) return Promise.resolve({ restartRequired: true })
+  const g = ++gen
+  const drop = () => new Promise<void>((resolve) => {
+    const prev = extra
+    extra = null
+    hosts = [LOCAL_HOST]
+    if (!prev) resolve()
+    else prev.close(() => resolve())
+  })
+  if (host === null) return drop().then(() => ({ restartRequired: false }))
+  return drop().then(() => new Promise((resolve) => {
+    if (g !== gen) return resolve({ restartRequired: true })
+    const s = createServer(reqListener!)
+    if (onUpgrade) s.on('upgrade', onUpgrade)
+    const fail = (err: Error) => {
+      log.error('server', '[server] extra bind', { extra: err.message })
+      s.close()
+      if (g === gen) resolve({ restartRequired: true })
+    }
+    s.once('error', fail)
+    s.listen(port, host, () => {
+      s.off('error', fail)
+      s.on('error', (err) => log.error('server', '[server] extra bind', { extra: err.message }))
+      if (g !== gen) { s.close(); return }
+      extra = s
+      hosts = [LOCAL_HOST, host]
+      resolve({ restartRequired: false })
+    })
+  }))
+}
+
+export function bindView(ctx: Ctx): BindStatus {
+  const saved = readExtraBind(ctx)
+  const live = bindHosts()
+  const bound = live.find((h) => isTailnetBindHost(h))
+  const tailnetIp = bound ?? saved ?? undefined
+  const restartRequired = !!(saved && saved !== bound)
+  return { hosts: live.slice(), ...(tailnetIp ? { tailnetIp } : {}), ...(restartRequired ? { restartRequired: true } : {}) }
+}
