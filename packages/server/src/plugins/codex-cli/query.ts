@@ -19,7 +19,7 @@ import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, 
 import { PROFILE, profileConfig } from './profile.js'
 import { TurnConfig } from './switch.js'
 import { spawnResult, spawnUse, SubAgents } from './subagents.js'
-import { any, noteLimits, TokenMeter } from './usage.js'
+import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
@@ -286,7 +286,10 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         ledger()
         // Codex never completes a command the profile blocked: its row would run forever.
         for (const it of items.values()) if (it.type === 'commandExecution' && it.status === 'inProgress') { it.status = 'blocked'; toolResult(it.id, 'Blocked by the sandbox', true) }
-        if (t.status === 'failed') result({ subtype: 'error_during_execution', error: failure(t.error) })
+        if (t.status === 'failed') { // a usage limit also says when it lifts (an ISO time the runner's usage-limit wait reads, retry.ts resetAt)
+          const at = t.error?.codexErrorInfo === 'usageLimitExceeded' ? resetAtOf(rec.id) : undefined
+          result({ subtype: 'error_during_execution', error: failure(t.error) + (at ? ` Resets at ${new Date(at).toISOString()}` : '') })
+        }
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
         else result({ subtype: 'success' })
         break
