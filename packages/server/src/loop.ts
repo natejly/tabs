@@ -485,6 +485,7 @@ export class Loop {
     req.images?.forEach(checkImage)
     if (req.sessionId && req.sessionId !== agent.currentSessionId && !ctx.plugins.list().some((p) => p.ownsSession?.(ctx, req.sessionId!))) throw new HttpError(409, 'This chat is read-only.')
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
+    const stoppedEarly = this.stoppedIds.delete(req.messageId)
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
 
@@ -534,6 +535,7 @@ export class Loop {
     }
     if (initiator !== 'heartbeat' && !req.hidden)
       ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
+    if (stoppedEarly) return { dispatched: true, mode: 'queued' } // Stop arrived before this send: the message stays, no turn starts
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
     if (this.runs.get(here)?.abort.signal.aborted) await this.unwind(here) // (no await otherwise: a send stays synchronous up to the run's start)
     return routed ? this.route(agent, q) : this.place(agent, q, carry)
@@ -835,8 +837,15 @@ export class Loop {
     return out
   }
 
+  /** Message ids the owner stopped before the send reached this server. */
+  private stoppedIds = new Map<string, number>()
+
   /** Abort the stream and running tools of every turn (main and side) and drop queued messages, in every thread; with `chat`, only that thread's. With `messageId`: stop only the turn answering that message. */
-  interrupt(agentId: string, messageId?: string, chat?: string): boolean {
+  interrupt(agentId: string, messageId?: string, chat?: string, pending?: string[]): boolean {
+    // Sends the client has in flight that this server has not seen yet: when one lands it is kept in the transcript but starts no turn (a Stop must not be lost to the race).
+    const now = Date.now()
+    for (const [id, at] of this.stoppedIds) if (now - at > 60_000) this.stoppedIds.delete(id)
+    for (const id of pending ?? []) if (!this.ctx.tx.get(id)) this.stoppedIds.set(id, now)
     const driver = this.ctx.plugins.threadDriver(agentId)
     if (driver) return driver.threads!.interrupt(this.ctx, agentId)
     const mine = (sid: string) => !chat || sid === chat || sid.startsWith(`${chat}~`)
