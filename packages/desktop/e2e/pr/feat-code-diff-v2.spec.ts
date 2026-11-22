@@ -1,7 +1,6 @@
 import { expect, test } from '../fixtures'
 import type { Locator, Page } from '@playwright/test'
 import { shotPath } from '../shot'
-import { showChat } from '../stage'
 
 // Diff v2: Branch / Turn / Commits modes and Undo turn. Sessions and every claude-code route are STUBBED at fetch (fake sessions, no git, no real agent).
 // Electron file:// fetches are not seen by page.route, so the stub is an init script driven by localStorage (inert unless a test sets it).
@@ -92,14 +91,17 @@ async function open(page: Page, env: { throwaway: string; url: string; token: st
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail [data-id="${env.throwaway}"]`).click()
-  await showChat(page)
-  await page.locator('.wg').filter({ hasText: 'Page the list' }).getByRole('button', { name: 'Open diff', exact: true }).click()
-  const panel = page.locator('.stage-item[data-kind="viewer"]:not(.kept)')
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator('[data-session="s-diff"]').click()
+  await page.getByTestId('code-session').getByRole('button', { name: 'Diff', exact: true }).click()
+  const panel = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')
   await expect(panel).toBeVisible()
   return panel
 }
 
-test('the diff switches between Branch, Turn and Commits, and Undo turn asks first', async ({ page, env, theme, size }) => {
+test('the diff switches between Branch, Turn and Commits, and Undo turn asks first', async ({ page, env, theme, size }, info) => {
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) // routes the session tab reads that the stub does not cover
   const panel = await open(page, env)
   const diff = panel.getByLabel('Diff')
   // Branch is the default and is unchanged.

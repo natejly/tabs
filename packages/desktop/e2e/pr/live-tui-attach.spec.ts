@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 
-// A session's terminal opens from its card's Log into the side viewer. Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page. The pty websocket is stubbed down so the view polls.
+// A session's terminal opens from the Sessions panel. Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page. The pty websocket is stubbed down so the view polls.
 async function stub(page: import('@playwright/test').Page, agentId: string, sessionId: string, t: { live: boolean; interactive: boolean }) {
   await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true)) // the Terminal view is Dev mode only; the page reads it at load
   await page.reload()
@@ -32,9 +32,9 @@ async function stub(page: import('@playwright/test').Page, agentId: string, sess
     }
   }, [agentId, sessionId, t] as const)
   await page.locator(`.rail-bot[data-id="${agentId}"]`).click()
-  const card = page.locator('.wg').filter({ hasText: 'tui' })
-  await card.locator('.cc-more > summary').click()
-  await card.getByRole('button', { name: 'Log', exact: true }).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator('[data-session="s-tui"]').click()
   await page.getByTestId('code-session').locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the Terminal button is gone (#1132): the Dev mode key opens it
 }
 
