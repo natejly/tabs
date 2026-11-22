@@ -4,7 +4,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { cancelAllTyped } from '../../feel.js'
+import { cancelAllTyped } from '../../gateapi.js'
 import { addStep, answerReplan, apply, askReplan, askRevise, captureProposal, dropUnanswered, editStep, latestCard, linkTask, loadSteer, markPause, moveStep, pendingNote, planReminder, removeStep, replanNote, retryStep, saveSteer, settleTask, skipStep, takeRevise } from './steer.js'
 
 /** Waiting loops by chat: Resume (or Stop, through the signal) lets them go. */
