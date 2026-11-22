@@ -215,7 +215,7 @@ test('loop: after a snapshot a click on Send still gets a card with the per-chat
   }
 })
 
-test('loop: action send keeps its card under Skip and all-always-allow with Decisions on; a plain click under Skip asks once (Mac taint floor)', mac, async () => {
+test('loop: action send keeps its card under Skip and all-always-allow with Decisions on; a plain click under Skip runs unasked (Skip waives taint, #1151)', mac, async () => {
   const s = setup([AD('s', { action: 'send', keys: 'cmd+return', app: 'Mail' }), [text('done')]])
   try {
     s.ctx.agents.update(s.main.id, { skipPermissions: true, approvalModes: { host_read: 'always-allow', host_shell: 'always-allow', outbound: 'always-allow' } })
@@ -227,22 +227,19 @@ test('loop: action send keeps its card under Skip and all-always-allow with Deci
     s.ctx.approvals.resolve(pending(s.ctx, s.main.id)[0]!.approvalId, 'deny')
     await s.ctx.loop.idle(s.main.id)
   } finally { s.cleanup() }
-  // a non-button after a snapshot, Skip on: asks once (Mac taint floor), approved it runs
+  // a non-button after a snapshot, Skip on: runs unasked (Skip waives taint)
   const p = setup([AD('s', { action: 'snapshot' }), AD('c', { action: 'click', ref: E(4) }), [text('done')]])
   try {
     p.ctx.agents.update(p.main.id, { skipPermissions: true })
     p.ctx.approvals.allowMac(p.main.currentSessionId)
     await go(p)
-    const cc = await clickCard(p) // under Skip the click still gets its own card: agent_desktop is the owner's Mac, and taint is a Skip floor there
-    assert.equal(execFrames(p).some((f) => f.op === 'click'), false, 'the click ran without a card')
-    p.ctx.approvals.resolve(cc.approvalId, 'allow-once')
-    await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})])
-    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging ' + JSON.stringify(pending(p.ctx, p.main.id)))
+    await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})]) // #1151: Skip waives taint, so a plain click runs unasked
+    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card: ' + JSON.stringify(pending(p.ctx, p.main.id)))
     assert.deepEqual(execFrames(p).map((f) => [f.op, f.ref]), [['click', '@s1:e4']])
   } finally { p.cleanup() }
 })
 
-test('loop: a mislabelled button named Done gets a card under Skip, every mode always-allow and the Mac grant; a tab does not', mac, async () => {
+test('loop: a mislabelled button named Done gets a card under Skip, every mode always-allow and the Mac grant; a tab runs unasked (Skip waives taint, #1151)', mac, async () => {
   const click = AD('c', { action: 'click', ref: E(10) })
   const s = setup([AD('s', { action: 'snapshot', app: 'Mail' }), click, [text('done')]])
   try {
@@ -260,11 +257,8 @@ test('loop: a mislabelled button named Done gets a card under Skip, every mode a
     p.ctx.agents.update(p.main.id, { skipPermissions: true })
     p.ctx.approvals.allowMac(p.main.currentSessionId)
     await go(p)
-    const cc = await clickCard(p) // under Skip the click still gets its own card: agent_desktop is the owner's Mac, and taint is a Skip floor there
-    assert.equal(execFrames(p).some((f) => f.op === 'click'), false, 'the click ran without a card')
-    p.ctx.approvals.resolve(cc.approvalId, 'allow-once')
-    await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})])
-    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging ' + JSON.stringify(pending(p.ctx, p.main.id)))
+    await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})]) // #1151: Skip waives taint, so a plain click runs unasked
+    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card: ' + JSON.stringify(pending(p.ctx, p.main.id)))
     assert.deepEqual(execFrames(p).map((f) => [f.op, f.ref]), [['click', '@s1:e4']])
   } finally { p.cleanup() }
 })

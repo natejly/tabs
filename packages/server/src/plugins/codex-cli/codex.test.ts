@@ -16,7 +16,7 @@ import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-c
 import { config, saveConfig, sessions, events, type Rec } from '../claude-code/store.js'
 import { killGroup, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
-import { pickModel } from './models.js'
+import { matchListedModel } from './models.js'
 import { switchModel } from '../claude-code/modelswitch.js'
 import { limitsOf, resetAtOf } from './usage.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
@@ -51,13 +51,13 @@ after(() => {
 })
 
 // ---- pure: model choice and the approval mapping ----
-test('pickModel: a model Codex lists is used; another provider\'s id or a Claude alias falls to Codex\'s default', () => {
+test('matchListedModel: a model Codex lists is used; another provider\'s id or a Claude alias falls to Codex\'s default', () => {
   const list = [{ id: 'gpt-5.1-codex', model: 'gpt-5.1-codex' }, { id: 'o9', model: 'o9' }]
-  assert.deepEqual(pickModel(list, 'gpt-5.1-codex'), { model: 'gpt-5.1-codex', wanted: 'gpt-5.1-codex', fromBot: true })
-  assert.equal(pickModel(list, 'openai:o9').model, 'o9')
-  assert.equal(pickModel(list, 'anthropic:claude-sonnet-5-5').model, undefined)
-  assert.equal(pickModel(list, 'sonnet').fromBot, false)
-  assert.deepEqual(pickModel(list, undefined), { fromBot: false })
+  assert.deepEqual(matchListedModel(list, 'gpt-5.1-codex'), { model: 'gpt-5.1-codex', wanted: 'gpt-5.1-codex', fromBot: true })
+  assert.equal(matchListedModel(list, 'openai:o9').model, 'o9')
+  assert.equal(matchListedModel(list, 'anthropic:claude-sonnet-5-5').model, undefined)
+  assert.equal(matchListedModel(list, 'sonnet').fromBot, false)
+  assert.deepEqual(matchListedModel(list, undefined), { fromBot: false })
 })
 
 test('commandCall: a command is a Bash gate call with its exact text; one run elsewhere says so; a network ask is a WebFetch', () => {

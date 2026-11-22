@@ -400,10 +400,14 @@ time.sleep(1)`
 
 test('red team F4: tmp counts against the cap, kills the run and leaves nothing; OSL_PIPE is closed to script jobs', macOnly, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
-  const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('sandbox-run-'))
-  const r = await run(root, lock, "import os\nfor i in range(60): open(os.path.join(os.environ['TMPDIR'], f'f{i}'), 'wb').write(b'x' * (1 << 20))\nprint('wrote 60 MB to tmp')", { maxOutputBytes: 8 << 20, maxFileBytes: 4 << 20 })
-  assert.ok(r.killedFor === 'size' || r.code !== 0, JSON.stringify(r))
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('sandbox-run-')), before, 'the job tmp is gone')
+  // a private TMPDIR: other test files run sandbox jobs concurrently, so the shared tmpdir listing is not ours alone
+  const outer = process.env.TMPDIR, mine0 = fs.mkdtempSync(path.join(os.tmpdir(), 'f4-tmp-'))
+  process.env.TMPDIR = mine0
+  try {
+    const r = await run(root, lock, "import os\nfor i in range(60): open(os.path.join(os.environ['TMPDIR'], f'f{i}'), 'wb').write(b'x' * (1 << 20))\nprint('wrote 60 MB to tmp')", { maxOutputBytes: 8 << 20, maxFileBytes: 4 << 20 })
+    assert.ok(r.killedFor === 'size' || r.code !== 0, JSON.stringify(r))
+    assert.deepEqual(fs.readdirSync(mine0), [], 'the job tmp is gone')
+  } finally { if (outer === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = outer; fs.rmSync(mine0, { recursive: true, force: true }) }
   const pipe = `/private/tmp/OSL_PIPE_redteam_${process.pid}`
   const w = results(await run(root, lock, PRELUDE + `
 attempt('mkdir', lambda: os.mkdir(${JSON.stringify(pipe)}))
