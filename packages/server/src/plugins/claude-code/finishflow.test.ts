@@ -14,7 +14,7 @@ import { cleanupWorktree, pollPrs } from './finish.js'
 import { ownWorktree } from './ship.js'
 import { buildReport } from './report.js'
 import plugin from './index.js'
-import { create, env as runnerEnv, liveRec, recoverAll, save, tick, watch } from './runner.js'
+import { create, env as runnerEnv, liveRec, recoverAll, resume, save, stop, tick, watch } from './runner.js'
 import { sessionRoutes } from './routes.sessions.js'
 import { config, env as clock, saveConfig, sessions, type Rec } from './store.js'
 import { env as watchEnv } from './watch.js'
@@ -452,11 +452,19 @@ h('discard right after a measure started keeps discardedAt (the measure merges i
 h('a session started in the checkout follows the EnterWorktree result: cwd, branch and madeWt become the worktree', async (x) => {
   const wt = path.join(x.fix.repo, '.claude', 'worktrees', 'enter-1')
   x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', 'worktree-enter-1', wt, 'origin/main')
-  installFake([[init(), say('a'), toolResult('tu1', 'ok', { structured: { worktreePath: wt, worktreeBranch: 'worktree-enter-1', message: 'Created' } }), done()]])
+  const fake = installFake([[init(), say('a'), toolResult('tu1', 'ok', { structured: { worktreePath: wt, worktreeBranch: 'worktree-enter-1', message: 'Created' } }), done()], [init(), say('b'), done()]])
   const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'user', repoId: 'r1', prompt: 'go', title: 'Checkout start' }) as Rec
   assert.equal(s.madeWt, '')
   await waitFor(() => x.get(s.id).cwd === wt)
   assert.equal(x.get(s.id).branch, 'worktree-enter-1')
   assert.equal(x.get(s.id).madeWt, wt)
   assert.equal(ownWorktree(x.get(s.id)), true)
+  // Resume: the SDK runs from the launch folder (the CLI keys the transcript by it and restores the worktree itself); rec.cwd stays the worktree.
+  await waitFor(() => !liveRec(x.ctx, s.id) || x.get(s.id).state === 'idle')
+  await stop(x.ctx, s.id)
+  await resume(x.ctx, s.id, 'again', undefined, undefined, { from: 'owner' })
+  await waitFor(() => fake.fakes.length > 1)
+  assert.equal(fake.fakes[1]!.options.cwd, x.fix.repo)
+  assert.equal((fake.fakes[1]!.options as { resume?: string }).resume, 'sdk-1')
+  assert.equal(x.get(s.id).cwd, wt)
 })
