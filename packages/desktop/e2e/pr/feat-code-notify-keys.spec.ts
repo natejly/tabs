@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, openBotChat, test } from '../fixtures'
-import { showChat } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 // Real server, fake engine. The notification channel, the setting, the toast, the main-process banner path and the tab's keys are the production ones.
 // Two things are pinned so the run does not depend on whether the window really has focus (BOATHOUSE_NO_FOCUS shows it inactive): `document.hasFocus` and the window's `isFocused`.
@@ -43,6 +43,7 @@ async function startTwo(page: Page, env: Env, tag: string): Promise<{ a: any; b:
   await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autonomy: 'careful', skipPermissions: false, autoMode: false })
   const start = (repo: string, title: string) => ({ match: `zz-${title}`, tool: 'code', input: { action: 'start', repo, prompt: `Do ${title}`, title, worktree: 'none' } })
   writeFileSync(env.fakeScript, JSON.stringify({ a: start(`${tag}-a`, `${tag}alpha`), b: start(`${tag}-b`, `${tag}bravo`), c: start(`${tag}-c`, `${tag}charlie`) }))
+  await showChat(page) // the previous test may leave the Stage over the chat at 900px, which hides the composer openBotChat waits for
   await openBotChat(page, 'Throwaway')
   await showChat(page)
   const box = page.locator('.composer textarea')
@@ -52,7 +53,9 @@ async function startTwo(page: Page, env: Env, tag: string): Promise<{ a: any; b:
     await box.fill(`zz-${tag}${t}`); await box.press('Enter')
     await expect.poll(async () => { await approveChat(); return !!(await byTitle(env, `${tag}${t}`)) }, { timeout: 40_000 }).toBe(true)
   }
-  return { a: await byTitle(env, `${tag}alpha`), b: await byTitle(env, `${tag}bravo`) }
+  const a = await byTitle(env, `${tag}alpha`), b = await byTitle(env, `${tag}bravo`)
+  await openSessionTab(page, a.id); await openSessionTab(page, b.id) // no tab opens by itself now (#1149): bravo ends in front
+  return { a, b }
 }
 async function startOne(page: Page, env: Env, name: string): Promise<any> {
   await showChat(page)

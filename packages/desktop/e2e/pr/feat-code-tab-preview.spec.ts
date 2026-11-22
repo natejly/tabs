@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
-import { showChat } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { for (const d of ['status of 404', 'status of 409']) info.annotations.push({ type: 'allow-console-error', description: d }) }) // 409: the tab's checkpoints list for a session in the checkout itself (not a task worktree)
@@ -47,6 +47,7 @@ test('the coding tab shows one dev-server chip and a pages chip that fronts the 
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Preview check') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Preview check')
+  await openSessionTab(page, s.id)
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible({ timeout: 20_000 })
   await expect(tab.getByTestId('ct-pages')).toHaveCount(0) // nothing opened yet

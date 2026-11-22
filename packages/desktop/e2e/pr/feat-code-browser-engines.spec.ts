@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, openBotChat, test } from '../fixtures'
-import { showChat } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 test.use({ keys: false }) // no provider keys anywhere
 
@@ -50,17 +50,18 @@ test('an ACP agent session opens a page in its own browser tab: the ACP card the
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'ACP browse') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'ACP browse')
   expect(s.engine).toBe('acp')
+  await openSessionTab(page, s.id)
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible({ timeout: 20_000 })
   const ask = tab.locator('.approval.pending')
   // ACP gets two approvals on purpose (the agent's own permission card is never the early allow: the agent sets its own titles), one at a time.
   await expect(ask).toBeVisible({ timeout: 60_000 })
   await expect(ask).toContainText('boathouse_browser')
-  await expect(page.locator('.approval.pending')).toHaveCount(1)
+  await expect(tab.locator('.approval.pending')).toHaveCount(1) // the chat shows the same ask beside it (the session card is gone, #1149): one in the tab, one approval on the server
   await shot('acp-card')
   await ask.getByRole('button', { name: /^Approve/ }).click()
   await expect(ask).toContainText('127.0.0.1', { timeout: 30_000 }) // the handler's card for the page
-  await expect(page.locator('.approval.pending')).toHaveCount(1)
+  await expect(tab.locator('.approval.pending')).toHaveCount(1) // the chat shows the same ask beside it (the session card is gone, #1149): one in the tab, one approval on the server
   await expect.poll(async () => (await call(env, 'GET', '/api/approvals')).length, { timeout: 5000 }).toBe(1)
   await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   await shot('approval-card')
@@ -74,3 +75,6 @@ test('an ACP agent session opens a page in its own browser tab: the ACP card the
   await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`, {})
   await call(env, 'PUT', '/api/acp/agents', { agents: [] }) // leave the shared worker as found
 })
+
+// The worker's server outlives this spec: leave the Bot on the default engine for the specs after it.
+test.afterEach(async ({ env }) => { await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { codingEngine: '' }).catch(() => undefined) })
