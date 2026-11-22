@@ -21,7 +21,7 @@ test('Settings > Approvals & privacy: one 3-option level; per-area modes only in
   await expect(page.locator('.settings-page').first()).toBeVisible()
   await openSettingsPage(page, 'privacy')
   const level = page.getByRole('radiogroup', { name: 'Autonomy level' })
-  await expect(level.getByRole('radio')).toHaveText(['Ask first', 'Review, then act', 'Act on its own'])
+  await expect(level.getByRole('radio')).toHaveText(['Ask first', 'Auto (review, then act)', 'Act on its own'])
   await level.getByRole('radio', { name: 'Ask first' }).click()
   await expect(level.getByRole('radio', { name: 'Ask first' })).toHaveAttribute('aria-checked', 'true')
   await level.getByRole('radio', { name: 'Act on its own' }).click()

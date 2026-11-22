@@ -34,3 +34,9 @@ test('cycle key is Mod+Shift+M only', () => {
   assert.equal(isModeCycleKey({ ...k, key: 'Tab' }, true), false)
   assert.equal(isModeCycleKey({ ...k, metaKey: false, ctrlKey: true }, true), false)
 })
+
+test('one vocabulary: the menu levels are the Settings steps', async () => {
+  const { PERMISSION_STEPS } = await import('@boathouse/protocol')
+  const { LEVEL_ITEMS } = await import('../renderer/src/lib/composerMode')
+  assert.deepEqual(LEVEL_ITEMS.map((l) => l.label), PERMISSION_STEPS.map((p) => p.label))
+})

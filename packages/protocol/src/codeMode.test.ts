@@ -42,11 +42,11 @@ test('command list: built-ins by place, engine skills only for Claude Code, a ta
   assert.deepEqual(codeCommands('codex', 'session', found).map((c) => c.name), ['goal', 'clear', 'stop', 'diff', 'files', 'commit', 'pr', 'model', 'mode', 'plan', 'review', 'help']) // no /compact, no Claude skills
 })
 
-test('/commit and /pr: Boathouse does the git where the worker cannot (Codex), the agent is asked elsewhere; the argument rides along', () => {
+test('/commit and /pr: Tabs does the git where the worker cannot (Codex), the agent is asked elsewhere; the argument rides along', () => {
   const act = (e: Parameters<typeof codeCommands>[0], n: string) => codeCommands(e, 'session').find((c) => c.name === n)!
   for (const e of ['claude-code', 'opencode', 'cursor', 'acp', undefined] as const) { assert.equal(act(e, 'commit').action, 'prompt', String(e)); assert.equal(act(e, 'pr').action, 'prompt', String(e)) }
   assert.equal(act('codex', 'commit').action, 'gitCommit'); assert.equal(act('codex', 'pr').action, 'gitPr')
-  assert.match(act('codex', 'commit').desc, /Boathouse does the git/); assert.match(act('claude-code', 'commit').desc, /Ask the agent/)
+  assert.match(act('codex', 'commit').desc, /Tabs does the git/); assert.match(act('claude-code', 'commit').desc, /Ask the agent/)
   assert.equal(engineShipsItself('codex'), false); assert.equal(engineShipsItself('claude-code'), true)
   assert.equal(promptFor(act('claude-code', 'commit'), 'fix typo'), 'Commit the changes made in this session with exactly this commit message: "fix typo". Stage only the files that belong to this work. Do not push.')
   assert.match(promptFor(act('claude-code', 'pr'), 'Add login'), /exactly this title: "Add login"/)
