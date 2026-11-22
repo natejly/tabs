@@ -1,6 +1,7 @@
 import type { Hono, MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { attachRoutes } from './routes.attach.js'
+import { detailsRoutes } from './routes.details.js'
 import { gitRoutes } from './routes.git.js'
 import { checkpointRoutes } from './routes.checkpoints.js'
 import { handoffRoutes } from './routes.handoff.js'
@@ -31,6 +32,7 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   planRoutes(app, ctx)
   profileRoutes(app, ctx)
   gitRoutes(app, ctx)
+  detailsRoutes(app, ctx)
   reviewRoutes(app, ctx)
   scratchRoutes(app, ctx)
   termRoutes(app, ctx)

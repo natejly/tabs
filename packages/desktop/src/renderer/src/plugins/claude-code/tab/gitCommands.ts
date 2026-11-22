@@ -39,3 +39,11 @@ export async function gitPr(id: string, title: string, sessionTitle: string): Pr
   if (v.can.pr) throw new Error(v.can.pr)
   return plain((await api.pr(id, { title: title || sessionTitle, body: '', draft: false })).line)
 }
+
+/** The panel's git state (what can be done now, with the reason when it cannot) and a plain push. */
+export const gitState = (id: string) => api.view(id)
+export async function gitPush(id: string): Promise<string> {
+  const v = await api.view(id)
+  if (v.can.push) throw new Error(v.can.push)
+  return plain((await api.push(id)).line)
+}
