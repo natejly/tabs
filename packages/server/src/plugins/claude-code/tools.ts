@@ -57,6 +57,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'tool_use': return `tool: ${flat1(e.name, 40)} ${flat1(JSON.stringify(e.input), 100)}`
     case 'tool_result': return `${e.isError ? 'error' : 'result'}: ${flat1(e.tail, 100)}`
     case 'result': return `turn done · ${usd(e.costUsd)} · ${e.subtype}`
+    case 'thinking': return 'thinking' // the reasoning text stays in the tab
     case 'status': return `state: ${e.state}`
     case 'note': return e.from ? `${SENT[e.from]}${e.botId ? ` (${e.botId.slice(0, 8)})` : ''}: ${flat1(e.text.replace(/^(Owner|Bot|Relay)( \(queued\))?: /, ''), 120)}` : `note (not from a sender): ${flat1(e.text, 120)}`
   }

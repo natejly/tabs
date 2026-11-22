@@ -39,7 +39,8 @@ export function editedFile(name: string, input: unknown): string | undefined {
   return str(i.file_path) ?? str(i.path) ?? str(i.filePath) ?? str(i.notebook_path)
 }
 
-export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string }
+export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** seq of the result event that settled it. */ endSeq?: number }
+export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string }
 /** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
 export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
@@ -47,6 +48,7 @@ export type Row =
   | { kind: 'text'; seq: number; text: string }
   | ToolRow
   | PlanRow
+  | ThoughtRow
   | { kind: 'owner'; seq: number; text: string; queued: boolean; first?: boolean; attachments?: CodeAttachmentRef[] }
   | { kind: 'typed'; seq: number; text: string }
   | { kind: 'imported'; seq: number; text: string }
@@ -69,6 +71,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
+      case 'thinking': rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }); break
       case 'tool_use': {
         if (e.name === 'ExitPlanMode') {
           const row: PlanRow = { kind: 'plan', seq: e.seq, id: e.id, text: str(obj(e.input).plan) ?? '', status: 'pending' }
@@ -84,7 +87,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         const file = editedFile(e.name, e.input)
         const t = target(obj(e.input))
         const sub = e.name === 'Task' || e.name === 'Agent' ? str(obj(e.input).subagent_type) : undefined
-        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : sub ? `Subagent ${sub}${t ? `: ${t}` : ''}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running', ...(e.agent ? { agent: e.agent } : {}) }
+        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : sub ? `Subagent ${sub}${t ? `: ${t}` : ''}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running', input: e.input, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }
         byId.set(e.id, row)
         rows.push(row)
         break
@@ -93,7 +96,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         const p = plans.get(e.toolUseId)
         if (p) { p.status = e.isError ? 'rejected' : /^Plan proposed/.test(e.tail) ? 'proposed' : 'accepted'; break }
         const r = byId.get(e.toolUseId)
-        if (r) { r.status = e.isError ? 'error' : 'ok'; if (e.tail) r.tail = e.tail }
+        if (r) { r.status = e.isError ? 'error' : 'ok'; r.endSeq = e.seq; if (e.tail) r.tail = e.tail }
         break
       }
       case 'note': {

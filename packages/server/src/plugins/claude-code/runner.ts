@@ -257,7 +257,7 @@ const addFile = (s: Rec, p: string): void => {
 const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
 
 // ---- message loop ----
-type Block = { type: string; text?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean }
+type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean }
 
 function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   const s = l.rec
@@ -274,15 +274,19 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   } else if (m.type === 'assistant') {
     delete s.error // the turn is progressing again
     if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
+    const parent = (m as { parent_tool_use_id?: string | null }).parent_tool_use_id
     for (const b of m.message.content as unknown as Block[]) {
-      if (b.type === 'text' && b.text?.trim()) {
+      if (b.type === 'thinking' && b.thinking?.trim()) {
+        const sub = trackSub(s, parent, b)
+        addEvent(ctx, s.id, { kind: 'thinking', text: redactSecrets(b.thinking.slice(0, 8192)), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
+      } else if (b.type === 'text' && b.text?.trim()) {
         s.lastText = redactSecrets(b.text.slice(0, LAST))
         lastFull.set(s.id, b.text)
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
-        const sub = trackSub(s, (m as { parent_tool_use_id?: string | null }).parent_tool_use_id, b)
-        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}) })
+        const sub = trackSub(s, parent, b)
+        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
         l.base = s.step = stepOf(s.cwd, b.name, input)
         const p = EDIT.has(b.name) ? pathOf(input) : undefined
         if (p) addFile(s, p)
