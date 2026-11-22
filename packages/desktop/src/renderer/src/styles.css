@@ -1449,6 +1449,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-row-control > select { min-width: 160px; max-width: 16rem; } /* equal select widths down a column; max: else a long option name sets the auto column's max-content and the control spills past the card */
 .set-row-control > .btn, .set-row-control > .ui-switch, .set-row-control > .ui-btn { flex: none; }
 .set-row-control:not(:has(select, input, .ui-combo, .ui-seg, .seg, .model-select)) { width: auto; }
+.set-row-control:has(> .ui-seg, > .seg) { width: auto; max-width: 100%; } /* a segmented control is as wide as its labels: the 16rem cap cut the last segment */
 .settings .ui-seg, .settings .seg { background: var(--ui-sel); border-color: transparent; }
 .settings .ui-seg-item[aria-checked='true'], .settings .seg > button[aria-pressed='true'], .settings .seg > button[aria-checked='true'], .settings .seg > button.active { background: var(--bg); border-color: var(--border-strong); box-shadow: none; color: var(--text); }
 .settings .settings-page :is(select, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):not([type='search'])) { background-color: var(--bg); }
