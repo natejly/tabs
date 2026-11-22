@@ -23,6 +23,7 @@ const waiting = new Map()
 const ask = (method, params) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ id, method, params }) })
 
 let thread = ''
+const cum = { in: 0, cached: 0, out: 0 }
 let badMcp = process.env.FAKE_CODEX_BADMCP // a name Codex refuses an `enabled` override for, once
 let rawOn = false
 let mcp // the `boathouse` MCP server entry of the thread's config (the session's browser host), as Codex would connect to it
@@ -37,10 +38,29 @@ async function runTurn(text) {
   note('turn/started', { threadId: thread, turn: { id: t.id, status: 'inProgress', items: [], error: null } })
   const done = (status, error = null) => { note('turn/completed', { threadId: thread, turn: { id: t.id, status, items: [], error } }); turn = null }
   const msg = (id, body) => { note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'agentMessage', id, text: '', phase: null } }); note('item/agentMessage/delta', { ...base, itemId: id, delta: body }); note('item/completed', { ...base, item: { type: 'agentMessage', id, text: body, phase: null } }) }
-  const usage = () => note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: 30, inputTokens: 20, cachedInputTokens: 5, cacheWriteInputTokens: 0, outputTokens: 10, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } })
+  const usage = () => { // CUMULATIVE totals, as Codex reports them; each call adds 20 in (5 cached), 10 out. A rate-limit snapshot rides along.
+    cum.in += 20; cum.cached += 5; cum.out += 10
+    note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: cum.in + cum.out, inputTokens: cum.in, cachedInputTokens: cum.cached, cacheWriteInputTokens: 0, outputTokens: cum.out, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } })
+    note('account/rateLimits/updated', { rateLimits: { limitId: 'codex', limitName: null, primary: { usedPercent: Number(process.env.FAKE_CODEX_USED ?? 42), windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null, credits: null, planType: 'plus', rateLimitReachedType: null } })
+  }
   const raw = (item) => rawOn && note('rawResponseItem/completed', { ...base, item })
   raw({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
   if (/\bTODO\b/.test(text)) { note('turn/plan/updated', { ...base, explanation: null, plan: [{ step: 'read the code', status: 'completed' }, { step: 'write the fix', status: 'inProgress' }, { step: 'run the tests', status: 'pending' }] }) }
+  if (/\bSPAWN\b/.test(text)) { // a sub-agent: its own thread, announced by a spawnAgent call, with a command of its own and its own tokens. LATE: the spawn call names its thread only on completion.
+    const kid = 'thr-child', cb = { threadId: kid, turnId: 'kt1' }
+    const call = (status, ids) => ({ type: 'collabAgentToolCall', id: 'spawn-1', tool: 'spawnAgent', status, senderThreadId: thread, receiverThreadIds: ids, prompt: 'review the diff\nand report', model: 'fake-codex-1', reasoningEffort: null, agentsStates: ids.length ? { [kid]: { status: 'completed', message: 'looks fine' } } : {} })
+    const late = /\bLATE\b/.test(text)
+    note('item/started', { ...base, startedAtMs: Date.now(), item: call('inProgress', late ? [] : [kid]) })
+    if (!late) note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'subAgentActivity', id: 'sa-1', kind: 'started', agentThreadId: kid, agentPath: '/root/a', model: 'fake-codex-1', reasoningEffort: null } })
+    note('thread/started', { thread: { id: kid, parentThreadId: thread } })
+    note('item/started', { ...cb, startedAtMs: Date.now(), item: { type: 'commandExecution', id: 'kid-cmd', command: 'git diff', cwd, status: 'inProgress', commandActions: [], aggregatedOutput: null, exitCode: null } })
+    note('item/completed', { ...cb, item: { type: 'commandExecution', id: 'kid-cmd', command: 'git diff', cwd, status: 'completed', commandActions: [], aggregatedOutput: 'diff-out', exitCode: 0 } })
+    note('item/completed', { ...cb, item: { type: 'agentMessage', id: 'kid-m', text: 'child says hi', phase: null } })
+    note('thread/tokenUsage/updated', { threadId: kid, turnId: 'kt1', tokenUsage: { total: { totalTokens: 10, inputTokens: 7, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 3, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } })
+    note('item/completed', { ...base, item: call('completed', [kid]) })
+    note('turn/completed', { threadId: kid, turn: { id: 'kt1', status: 'completed', items: [], error: null } })
+    msg('m1', 'Spawned.'); usage(); return done('completed')
+  }
   const pl = /\bPLAN:[ \t]*(.+)/.exec(text)
   if (pl) { // a proposed plan item, then the turn ends (collaboration mode plan)
     note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'plan', id: `plan-${t.id}`, text: '' } })
@@ -129,6 +149,7 @@ async function runTurn(text) {
     note('item/completed', { ...base, item: { ...item, status: r.decision === 'accept' ? 'completed' : 'declined' } })
     msg('m1', r.decision === 'accept' ? 'Patched.' : 'The patch was declined.'); usage(); return done('completed')
   }
+  if (/\bLIMIT\b/.test(text)) { process.env.FAKE_CODEX_USED = '100'; usage(); return done('failed', { message: 'You hit your usage limit', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null, misalignment: null }) }
   if (/FAIL/.test(text)) return done('failed', { message: 'The model provider refused the sign-in', codexErrorInfo: 'unauthorized', additionalDetails: null, misalignment: null })
   msg('m1', `echo: ${text}`); usage(); done('completed')
 }
@@ -163,7 +184,9 @@ async function handle(m) {
       rawOn = m.method === 'thread/start' && p.experimentalRawEvents === true && process.env.FAKE_CODEX_RAW !== '0'
       log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, permissions: p.permissions, model: p.model, cwd, rawEvents: rawOn, config: p.config, developerInstructions: p.developerInstructions, disabled, tmpdir: process.env.TMPDIR } })
       reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' }, activePermissionProfile: process.env.FAKE_CODEX_PROFILE === 'none' ? null : { id: process.env.FAKE_CODEX_PROFILE ?? p.permissions ?? ':workspace', extends: null } })
-      return note('thread/started', { thread: { id: thread } })
+      note('thread/started', { thread: { id: thread } })
+      if (m.method === 'thread/resume') { Object.assign(cum, { in: 1000, cached: 100, out: 500 }); note('thread/tokenUsage/updated', { threadId: thread, turnId: '', tokenUsage: { total: { totalTokens: 1500, inputTokens: 1000, cachedInputTokens: 100, cacheWriteInputTokens: 0, outputTokens: 500, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } }) } // Codex replays the thread's cumulative total on resume
+      return
     case 'turn/start': {
       const text = (p.input ?? []).map((x) => x.text ?? '').join('')
       if ((p.input ?? []).some((x) => x.type !== 'text')) log({ input: (p.input ?? []).map((x) => ({ type: x.type, url: typeof x.url === 'string' ? x.url.slice(0, 40) : undefined })) })
@@ -173,7 +196,7 @@ async function handle(m) {
         return
       }
       turn = { id: `turn-${Date.now().toString(36)}`, interrupted: false }
-      log({ turn: text })
+      log({ turn: text }); log({ turnParams: { model: p.model, effort: p.effort } })
       reply({ turn: { id: turn.id, status: 'inProgress', items: [], error: null } })
       return void runTurn(text)
     }

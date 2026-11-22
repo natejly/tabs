@@ -17,6 +17,8 @@ export class FakeQuery {
   pushed: SDKUserMessage[] = []
   closed = false
   interrupts = 0
+  models: (string | undefined)[] = []
+  flags: unknown[] = []
   private onClose!: () => void
   private closedP = new Promise<void>((r) => (this.onClose = r))
   constructor(public prompt: AsyncIterable<SDKUserMessage>, public options: Options, private script: Step[]) {
@@ -25,6 +27,8 @@ export class FakeQuery {
   }
   close(): void { this.closed = true; this.onClose() }
   interrupt = async (): Promise<undefined> => { this.interrupts++; return undefined }
+  setModel = async (m?: string): Promise<void> => { this.models.push(m) }
+  applyFlagSettings = async (f: unknown): Promise<void> => { this.flags.push(f) }
   async *run(): AsyncGenerator<SDKMessage, void> {
     for (const st of this.script) {
       if ('wait' in st) await Promise.race([st.wait, this.closedP])
@@ -38,7 +42,7 @@ export class FakeQuery {
   }
   asQuery() {
     const g = this.run()
-    return Object.assign(g, { interrupt: this.interrupt, close: () => this.close() })
+    return Object.assign(g, { interrupt: this.interrupt, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close() })
   }
 }
 
