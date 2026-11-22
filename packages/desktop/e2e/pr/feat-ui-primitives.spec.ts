@@ -40,13 +40,17 @@ test('buttons: heights, radius, icon-only square, focus ring, loading and disabl
 test('tooltip: keyboard focus shows it at once with aria-describedby, Escape hides, hover waits, click never shows', async ({ page }) => {
   const b = page.getByTestId('p-tip-btn')
   const tip = page.getByRole('tooltip')
-  await expect(async () => { // a stray pointermove from the previous test may hide the tip once; focus again
-    await page.getByTestId('p-toast').focus()
-    await focusByKeyboard(page, b)
-    await expect(tip).toBeVisible({ timeout: 1500 })
-    await expect(b).toHaveAttribute('aria-describedby', (await tip.getAttribute('id'))!)
-    expect(await css(tip, ['borderRadius', 'paddingTop', 'paddingLeft', 'fontSize'])).toEqual({ borderRadius: '8px', paddingTop: '4px', paddingLeft: '8px', fontSize: '12px' })
-  }).toPass({ timeout: 15_000 })
+  // Electron fires synthetic pointermoves after layout, and the tip hides on any pointermove off its anchor: read everything in one in-page step right after the focus, not across round trips.
+  await expect.poll(() => page.keyboard.press('Shift').then(() => page.evaluate(async () => {
+    (document.querySelector('[data-testid=p-toast]') as HTMLElement).focus()
+    const btn = document.querySelector('[data-testid=p-tip-btn]') as HTMLElement
+    btn.focus()
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+    const t = document.querySelector('[role=tooltip]')
+    if (!t) return null
+    const s = getComputedStyle(t)
+    return { described: btn.getAttribute('aria-describedby') === t.id, borderRadius: s.borderRadius, paddingTop: s.paddingTop, paddingLeft: s.paddingLeft, fontSize: s.fontSize }
+  })), { timeout: 15_000 }).toEqual({ described: true, borderRadius: '8px', paddingTop: '4px', paddingLeft: '8px', fontSize: '12px' })
   await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-tooltip.png` })
   await page.keyboard.press('Escape')
   await expect(tip).toHaveCount(0)
