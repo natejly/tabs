@@ -104,7 +104,7 @@ function StopAll() {
 
 /** Safety: the permission level, what always asks, trusted sites, your data, activity and Stop all. Per-area modes and the free-text rules are Dev mode (Agent tuning). */
 export function SafetyPage({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, devMode } = useApp()
   const shown = displayedAutonomy(settings)
   const a = settings.assistant ?? DEFAULT_ASSISTANT
   const [local, setLocal] = useState<PermissionLevel | null>(null)
@@ -135,7 +135,7 @@ export function SafetyPage({ save }: { save: Save }) {
         <AppViewBlock id="vault" />
         <AppViewBlock id="backup" />
       </Sec>
-      <Activity />
+      {devMode && <Activity />}
     </>
   )
 }

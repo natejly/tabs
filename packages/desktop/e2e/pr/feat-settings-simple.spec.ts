@@ -41,7 +41,7 @@ test('every page renders its own sections', async ({ page }) => {
     for (const s of sections) await expect(page.locator('.settings-page').getByRole('heading', { name: s, exact: true }).first(), `${name}: ${s}`).toBeVisible()
   }
   await devOn(page)
-  for (const [name, section] of [['Agent tuning', 'Agent loop'], ['Engines & Macs', 'Engines and plugins'], ['Server & logs', 'Server']] as const) {
+  for (const [name, section] of [['Agent tuning', 'Agent loop'], ['Engines & Macs', 'Engines & Macs'], ['Server & logs', 'Server']] as const) {
     await page.locator('.set-nav').getByRole('tab', { name, exact: true }).click()
     await expect(page.locator('.settings-page').getByRole('heading', { name: section }).first(), name).toBeVisible()
   }

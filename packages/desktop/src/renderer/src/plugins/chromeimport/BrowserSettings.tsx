@@ -104,10 +104,6 @@ export function BrowserSettings() {
           ))}
         <p className="hint">{STAYS_LOCAL}</p>
       </div>
-      <div className="bset-row" data-setting="general.browser-default">
-        <div><strong>Make Tabs your default browser</strong><span className="hint">Links from other apps would open in Tabs. Not built yet.</span></div>
-        <span className="bset-later" aria-disabled="true">Later</span>
-      </div>
       {sheet && <ChromeImportSheet onClose={() => { setSheet(false); d.reload() }} />}
     </div>
   )

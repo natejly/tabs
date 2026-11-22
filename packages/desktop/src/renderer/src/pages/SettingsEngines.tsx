@@ -25,7 +25,7 @@ export function EnginesPage() {
   const onError = useCallback((e: unknown) => setErr(e), [])
   return (
     <div className="page">
-      <div className="page-head"><div><h2 className="sec-title">Engines and plugins</h2><p className="hint">Which implementation runs each capability, and where plugins come from.</p></div></div>
+      <div className="page-head"><div><h2 className="sec-title">Engines &amp; Macs</h2><p className="hint">Where plugins come from, and what runs each capability.</p></div></div>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows === null ? <SkeletonList rows={3} /> : (
         <div className="stack apps-groups">

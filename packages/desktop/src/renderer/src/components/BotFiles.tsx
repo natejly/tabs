@@ -174,7 +174,6 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
         {!viewOnly && canReveal() && !showTrash && <Tip label="Show the folder in Finder"><Button type="button" onClick={() => void reveal()} size="sm">Reveal in Finder</Button></Tip>}
         {!viewOnly && !showTrash && <Button type="button" onClick={() => setNaming('')} size="sm">New folder</Button>}
         {!viewOnly && !showTrash && <Button type="button" onClick={() => pick.current?.click()} size="sm">Upload</Button>}
-        <span className="grow" />
         <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
       </div>

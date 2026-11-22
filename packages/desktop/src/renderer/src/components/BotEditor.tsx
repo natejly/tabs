@@ -387,8 +387,9 @@ export function BotEditor() {
         <>
           {existing && !existing.isMain && <Button type="button" onClick={del} variant="danger">Delete</Button>}
           <span className="spacer" />
+          {!name.trim() && !busy && <span className="hint" id="ed-why">Give the Bot a name to {existing ? 'save' : 'create it'}.</span>}
           <Button type="button" onClick={close} className="ed-cancel">Cancel</Button>
-          <Button type="submit" form="bot-editor" style={{ '--ed': tint } as CSSProperties} disabled={busy || !name.trim()} loading={busy} variant="primary" className="ed-save">{existing ? 'Save' : 'Create'}</Button>
+          <Button type="submit" form="bot-editor" style={{ '--ed': tint } as CSSProperties} disabled={busy || !name.trim()} aria-describedby={!name.trim() ? 'ed-why' : undefined} loading={busy} variant="primary" className="ed-save">{existing ? 'Save' : 'Create'}</Button>
         </>
       }
     >
@@ -406,7 +407,7 @@ export function BotEditor() {
                 </div>
               </div>
               <div className="ed-fields">
-                <Field label="Name">{(id) => <input id={id} className="ed-name" required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+                <Field label="Name">{(id) => <input id={id} className="ed-name" required autoFocus={!existing} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
                 {!existing?.isMain && (
                   <>
                     <div className="ed-group">
@@ -492,7 +493,7 @@ export function BotEditor() {
         {tab === 'proactivity' && (
           <>
             <div className="pro-row">
-              <div className="grow item-title">Heartbeat</div>
+              <div className="grow"><div className="item-title">Heartbeat</div><span className="hint">Lets the Bot check in on its own every so often, not only when you write.</span></div>
               <Switch checked={hbOn} onChange={setHbOn} label="Heartbeat" />
             </div>
             {hbOn && (
@@ -514,7 +515,7 @@ export function BotEditor() {
               </div>
             )}
             <div className="pro-row">
-              <div className="grow item-title">Active hours</div>
+              <div className="grow"><div className="item-title">Active hours</div><span className="hint">The Bot only checks in between these times.</span></div>
               <Switch checked={ahOn} onChange={setAhOn} label="Active hours" />
             </div>
             {ahOn && (
@@ -524,10 +525,10 @@ export function BotEditor() {
               </div>
             )}
             <div className="pro-row">
-              <div className="grow item-title">Daily digest</div>
+              <div className="grow"><div className="item-title">Daily digest</div><span className="hint">One morning summary of anything it held back.</span></div>
               <Switch checked={dgOn} onChange={setDgOn} label="Daily digest" />
             </div>
-            {dgOn && <Field label="Digest time">{(id) => <input id={id} type="time" value={dgTime} aria-invalid={!isValidHHMM(dgTime)} onChange={(e) => setDgTime(e.target.value)} />}</Field>}
+            {dgOn && <div className="row gap-3"><Field label="Digest time">{(id) => <input id={id} type="time" value={dgTime} aria-invalid={!isValidHHMM(dgTime)} onChange={(e) => setDgTime(e.target.value)} />}</Field></div>}
           </>
         )}
 

@@ -505,6 +505,9 @@ export function Sidebar() {
       </div>
       )}
       <div className="rail-nav">
+        {wide
+          ? <Tip label="New Bot" side="right"><button data-nav-item="" data-id="new-bot" className="rail-row rail-row-nav" aria-label="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={20} />New Bot</button></Tip>
+          : <Tile id="new-bot" label="New Bot" tip="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={20} /></Tile>}
         {navBtn(FOOT[0]!)}
         {wide
           ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="new" className="rail-row rail-row-nav" aria-label="Search" onClick={() => emit('omnibox')}><DuoIcon name="search" size={20} />Search</button></Tip>

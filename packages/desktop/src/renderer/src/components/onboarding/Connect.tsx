@@ -89,7 +89,7 @@ export function Connect({ onNext, onLater }: { onNext(): void; onLater(): void }
         </form>
       )}
       {fail && <p className="setup-bad" role="alert">{fail.text}{fail.route === 'claude' && claude?.state === 'not_installed' && <> <ExtLink href={CLAUDE_INSTALL_URL}>Install Claude Code</ExtLink></>}</p>}
-      <p className="setup-note" role="status">{connected ? `Ready. ${ROWS.filter((r) => done(r.id)).map((r) => status(r.id)).join('. ')}.` : 'No model yet. Bots cannot reply until you add one in Settings, Models.'}</p>
+      <p className="setup-note" role="status">{connected ? 'Ready. You can continue.' : 'No model yet. Bots cannot reply until you add one in Settings, Models.'}</p>
       <div className="setup-nav">
         <button type="button" className="setup-quiet" onClick={onLater}>Do this later</button>
         <button type="button" className="setup-primary" disabled={!connected} onClick={onNext}>Continue</button>

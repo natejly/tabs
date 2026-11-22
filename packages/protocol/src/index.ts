@@ -286,7 +286,7 @@ export function autonomyPatch(level: Autonomy): { autonomy: Autonomy; assistant:
  */
 export const PERMISSION_STEPS = [
   { id: 'ask', label: 'Ask first', autonomy: 'careful', desc: 'Asks before every write or send.' },
-  { id: 'review', label: 'Review, then act', autonomy: 'balanced', desc: 'A reviewer checks writes and sends.' },
+  { id: 'review', label: 'Auto (review, then act)', autonomy: 'balanced', desc: 'A reviewer checks writes and sends.' },
   { id: 'act', label: 'Act on its own', autonomy: 'high', desc: 'Runs without asking, except sending as you, payments, force pushes and saved secrets.' },
 ] as const
 export type PermissionStep = (typeof PERMISSION_STEPS)[number]['id']
