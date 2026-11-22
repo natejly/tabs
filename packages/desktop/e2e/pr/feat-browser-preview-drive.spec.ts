@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { WebSocketServer } from 'ws'
 import { expect, openBotChat, PREVIEW_PROXY, test } from '../fixtures'
-import { showChat } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 // B3: a Bot (and a coding session) opens a localhost dev server in a Preview tab and drives it. Fixture servers on 127.0.0.1 only; a scripted model; no provider key.
 // The e2e loopback seam is OFF for this spec: Bot web tabs refuse 127.0.0.1 exactly as in production, and the preview works anyway.
@@ -272,6 +272,7 @@ test('a coding session opens a preview with one card and drives it; its tab belo
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Preview check') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Preview check')
+  await openSessionTab(page, s.id)
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible({ timeout: 20_000 })
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
@@ -282,7 +283,7 @@ test('a coding session opens a preview with one card and drives it; its tab belo
   const ask = tab.locator('.approval.pending')
   await expect(ask).toBeVisible({ timeout: 30_000 })
   await expect(ask).toContainText(`127.0.0.1:${port}`.replace('127.0.0.1', 'localhost'))
-  await expect(page.locator('.approval.pending')).toHaveCount(1)
+  await expect(tab.locator('.approval.pending')).toHaveCount(1) // the chat shows the same ask beside it (the session card is gone, #1149): one in the tab, one approval on the server
   expect((await call(env, 'GET', '/api/approvals')).length).toBe(1)
   await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   await shot('session-port-card')

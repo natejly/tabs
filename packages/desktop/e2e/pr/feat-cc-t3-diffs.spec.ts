@@ -81,6 +81,7 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(() => { try { localStorage.removeItem('boathouse.diff.layout'); localStorage.removeItem('boathouse.diff.tree') } catch { /* */ } }).catch(() => {})
 })
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 409' }) }) // sessions start in the project checkout (#1156): the checkpoints route says there is no worktree of its own
 
 test.use({ keys: false })
 test('the diff shows a file tree, stacked and split layouts, colours and per-file collapse', async ({ page, env, theme, size }) => {

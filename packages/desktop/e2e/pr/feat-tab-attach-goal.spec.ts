@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { expect, openBotChat, test } from '../fixtures'
-import { showChat } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 // Real server and routes, fake engine (BOATHOUSE_FAKE_PROVIDER): uploads, the caps, the @file list, /goal and the engine's own `active_goal` report are the production paths.
 // The fake engine echoes what it was sent ("Fake session got: ... [attached: image]"), which is how the test sees that the blocks reached it.
@@ -40,6 +40,7 @@ test('coding tab: attach by picking, pasting and dropping, thumbnails in the tra
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Attach test') }, { timeout: 30_000 }).toBe(true)
+  await openSessionTab(page, (await sessions()).find((x) => x.title === 'Attach test').id)
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible({ timeout: 20_000 })
   const take = tab.getByRole('button', { name: 'Take over' })

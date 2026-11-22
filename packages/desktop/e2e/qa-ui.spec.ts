@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { deleteBotsItCreates, expect, test } from './fixtures'
 import { openSettingsPage } from './settingsNav'
-import { openStagePanel, panelNames } from './stage'
+import { openSessionTab, openStagePanel, panelNames } from './stage'
 
 deleteBotsItCreates()
 
@@ -58,7 +58,7 @@ const call = (env: { url: string; token: string }, method: string, path: string,
     return r.json() as Promise<any>
   })
 
-test('a Claude Code task is one card in the chat, with no Coding tab', async ({ page, env }) => {
+test('a Claude Code task opens from the Sessions panel, with no Coding tab', async ({ page, env }) => {
   const repo = join(env.root, 'code-repo')
   mkdirSync(repo, { recursive: true })
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo })
@@ -77,10 +77,11 @@ test('a Claude Code task is one card in the chat, with no Coding tab', async ({ 
   try {
     await send(page, 'please start a coding session')
     await expect(page.getByRole('group', { name: 'Code', exact: true })).toHaveCount(0)
-    // The task is one card in the chat (no Coding tab); Log opens on demand in the side viewer.
-    const card = page.locator('.transcript').getByRole('group', { name: /Coding "Add greeting"/ })
-    await expect(card).toBeVisible({ timeout: 30_000 })
-    await expect(card.getByText('Add greeting').first()).toBeVisible()
+    // No chat card (#1149) and no Coding tab: the session opens from the Sessions panel.
+    let id = ''
+    await expect.poll(async () => { id = (await call(env, 'GET', '/api/claude-code/sessions')).find((x: { title: string }) => x.title === 'Add greeting')?.id ?? ''; return id }, { timeout: 30_000 }).not.toBe('')
+    await openSessionTab(page, id)
+    await expect(page.getByTestId('code-session').getByText('Add greeting').first()).toBeVisible()
     await openStagePanel(page, 'Details')
     expect(await panelNames(page)).not.toContain('Coding')
     expect(a.id).toBeTruthy()

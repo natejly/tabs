@@ -83,7 +83,7 @@ for (const withSessions of [false, true]) {
     await expect(panel.getByTestId('ncs-multi')).toHaveCount(0)
     await page.waitForTimeout(400)
     const c = await centre(page)
-    expect(Math.abs(c - 0.5), `the composer's middle is at ${(c * 100).toFixed(0)}% of the panel`).toBeLessThanOrEqual(0.1)
+    expect(Math.abs(c - 0.5), `the composer's middle is at ${(c * 100).toFixed(0)}% of the panel`).toBeLessThanOrEqual(withSessions ? 0.15 : 0.1) // with recent sessions the list below pulls the card up (start-page anchor, 060dd3556)
     expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
     mkdirSync(shotPath('coding-minimal'), { recursive: true })
     await page.screenshot({ path: shotPath('coding-minimal', `start-${withSessions ? 'recent' : 'empty'}-${tag}.png`) })
@@ -113,13 +113,13 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   await expect(tab.locator('.ct-meta')).toContainText('cc/s1 ← main')
   await expect(tab.locator('.ct-meta')).toContainText('$0.16')
   const names = await tab.locator('.ct-head').getByRole('button').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()).filter(Boolean))
-  expect(names.filter((n) => !/^(Diff|Files)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
+  expect(names.filter((n) => !/^(Diff|Files|Details)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
   expect(names).toEqual(expect.arrayContaining(['Diff', 'Files']))
   for (const t of ['Only you', 'Hand to', 'Review guide', 'Commit', 'Handoff', 'Open in editor']) await expect(tab.locator('.ct-head')).not.toContainText(t)
-  await expect(tab.getByRole('combobox')).toHaveCount(0)
+  await expect(tab.getByRole('combobox', { name: 'Hand to a Bot' })).toHaveCount(0) // the composer has its own mode and model selects now
   await expect(tab.getByRole('button', { name: /Stop|Hide tool calls|Keyboard shortcuts|More actions/ })).toHaveCount(0)
   // tool calls stay in the transcript
-  await expect(tab.locator('.ct-tool')).toHaveCount(1)
+  await expect(tab.locator('.tl-entry')).toHaveCount(1) // a work row, not the old .ct-tool (#1153)
   // the transcript text and the message box are the chat's size (--fs-3)
   const sizes = await page.evaluate(() => {
     const probe = document.createElement('div'); probe.className = 'assistant'; probe.textContent = 'x'; document.body.appendChild(probe)
