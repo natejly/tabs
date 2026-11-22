@@ -19,6 +19,7 @@ const call = (env: { url: string; token: string }, method: string, path: string,
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => { if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`); return r.json() as Promise<any> })
 
 async function openPage(page: import('@playwright/test').Page, url = base + '/', avoid?: string) {
+  await page.evaluate(() => localStorage.removeItem('boathouse.botLayouts')) // each Bot's saved layout (Full, split) from an earlier test would decide this one's start
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(avoid ? `.rail .rail-bot:not([data-id="${avoid}"])` : '.rail .rail-bot').first().click() // the Bot that will ask is never the one open (its toast hides then)
   await page.keyboard.press(`${MOD}+t`)
@@ -114,12 +115,12 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
 test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with that Bot preselected; Hand off hands that same tab to the Bot in place, with Take back', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(90_000)
   mkdirSync(SHOTS, { recursive: true })
-  await openPage(page)
   const bots = (await call(env, 'GET', '/api/agents')) as { id: string; name: string; kind: string }[]
   const target = bots.find((b) => b.name === 'Bot 05')!
   await call(env, 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true }) // the Bot's own browser, so its view can say "is driving"
   const t0 = (await call(env, 'GET', '/api/agents')).find((b: { id: string }) => b.id === target.id)
   await call(env, 'PATCH', `/api/agents/${target.id}`, { plugins: [...new Set([...(t0.plugins ?? []), 'boathouse-browser'])] })
+  await openPage(page)
   const row = page.locator(`.rail [data-id="${target.id}"]`).first()
   await row.scrollIntoViewIfNeeded().catch(() => {})
   await expect(page.locator('.bs-tab[data-kind="web"]')).toHaveAttribute('draggable', 'true')
@@ -141,7 +142,7 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
   await expect(page.locator('.bs-tab[data-kind="browser"]')).toHaveCount(0)
   // The page belongs to the Bot that drives it (per-Bot tab sets) and the chat followed it: the tab is in the strip, in front, and its banner and Take back are reachable (not in a hidden, inert item).
-  await expect(page.locator('.top-rail').getByText('Bot 05', { exact: true }).first()).toBeVisible() // the chat follows the page to the Bot that drives it
+  await expect(page.locator('.top-rail [data-testid="chat-identity"]')).toHaveAttribute('aria-label', /^Bot 05/) // (the name text hides when the rail is tight) the chat follows the page to the Bot that drives it
   await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
   await expect(page.locator('.top-rail .bs-tab.on[data-kind="web"]')).toHaveCount(1)
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)')).toHaveCount(1)
@@ -149,15 +150,15 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   await expect(banner).toContainText('Bot 05 is driving')
   await expect(banner.getByRole('button', { name: 'Take back' })).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-driving-${theme}.png` })
+  // Take back while the hold lasts (the grant ends with the Bot's turn, so the mock Bot's quick reply would race any later banner check)
+  await banner.getByRole('button', { name: 'Take back' }).click({ timeout: 3000 }).catch(() => {}) // already gone when the quick reply ended the hold: same end state
+  await expect(banner).toHaveCount(0) // the page is yours again
   // per-Bot tab sets still hold: another Bot's view does not list this page, and Bot 05's view brings it back
   const other = page.locator(`.rail .rail-bot:not([data-id="${target.id}"])`).first()
+  if (!(await other.isVisible())) await page.keyboard.press(`${MOD}+\\`) // 900px: the Stage is Full and the sidebar is out of the way; peek it back
   await other.click()
   await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(0)
   await row.click()
-  await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
-  await expect(banner).toContainText('Bot 05 is driving')
-  await banner.getByRole('button', { name: 'Take back' }).click()
-  await expect(banner).toHaveCount(0) // the page is yours again
   await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
   await expect(page.locator('.web-view').first()).not.toHaveAttribute('inert', '')
 })
