@@ -54,7 +54,7 @@ const SHAPES: Pat[][] = [
   ['check-ignore', '--no-index', '-q', '--', pathArg], ['cat-file', 'blob', ref], ['reset', '-q', ref, '--', pathArg],
 ]
 /** `<n>-pre` is the state when turn n began (`<n>-prot` is a blob listing the untracked paths ignored or too big to snapshot then), `<n>-end` when it ended; `undo-<ms>` is the state just before an undo (the Redo target) and `undone-<ms>` the state just after; `bk-<ms>` is the backup a Redo takes before it writes. */
-export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end|prot)|(undo|undone|bk)-\d{10,15})$/
+export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end|prot)|(undo|undone|bk|rw)-\d{10,15})$/
 const CKPT_PREFIX = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/$/
 /** Index-writing git, allowed ONLY against a private temp index (GIT_INDEX_FILE): the owner's real index is never named. */
 const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree'], ['checkout-index', '-f', '--', pathArg]]
