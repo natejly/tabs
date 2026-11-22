@@ -17,6 +17,9 @@ import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, typ
 import { pickModel, type Listed } from './models.js'
 import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
 import { PROFILE, profileConfig } from './profile.js'
+import { TurnConfig } from './switch.js'
+import { spawnResult, spawnUse, SubAgents } from './subagents.js'
+import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
@@ -79,9 +82,16 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   let turnAt = Date.now()
   let lastText = ''
   let interrupting = false
+  const subs = new SubAgents(() => tid)
+  const meter = new TokenMeter(!!options.resume, () => tid) // a resumed thread's first total holds earlier spend: baseline only
+  const turnCfg = new TurnConfig(rec.effort)
+  const spawned = new Set<string>() // spawn calls already drawn as a row
+  let offered: Listed[] = [] // what `model/list` returned, for a mid-session switch
+  let billing: 'subscription' | 'api_key' = 'api_key'
+  let curModel = rec.model ?? 'codex'
 
   const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
-  const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
+  const assistant = (block: Record<string, unknown>, parent: string | null = null): void => msg({ type: 'assistant', parent_tool_use_id: parent, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
   const toolResult = (id: string, content: string, isError: boolean): void => msg({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } })
   const result = (o: { subtype: string; error?: string; empty?: boolean }): void => {
     msg({ type: 'result', subtype: o.subtype, is_error: false, ...(o.error ? { errors: [o.error] } : {}), result: lastText, num_turns: o.empty ? 0 : 1, total_cost_usd: 0, duration_ms: Date.now() - turnAt, modelUsage: {}, usage: {} }) // Codex reports tokens, not dollars
@@ -163,6 +173,71 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     }
   }
 
+  /** Rows for an item. `parent` = the spawn call whose sub-agent made it (null: the session's own). */
+  function itemStarted(it: Record<string, any>, parent: string | null): void {
+    items.set(it.id, it)
+    if (it.type === 'collabAgentToolCall') return spawnedRow(it, parent)
+    if (it.type === 'subAgentActivity') { if (it.kind === 'started') replay(subs.link(String(it.agentThreadId))); return }
+    for (const t of toolUse(cwd, it)) assistant({ type: 'tool_use', ...t }, parent)
+  }
+  function spawnedRow(it: Record<string, any>, parent: string | null): void {
+    if (it.tool !== 'spawnAgent') return // wait / sendInput / closeAgent: no row of their own
+    if (!spawned.has(it.id)) { spawned.add(it.id); assistant({ type: 'tool_use', ...spawnUse(it) }, parent) }
+    replay(subs.spawn(it))
+  }
+  function itemDone(it: Record<string, any>, parent: string | null): void {
+    items.set(it.id, it)
+    if (it.type === 'collabAgentToolCall') {
+      if (it.tool !== 'spawnAgent') return
+      spawnedRow(it, parent)
+      const r = spawnResult(it)
+      if (it.status !== 'inProgress') toolResult(it.id, r.text, r.isError)
+    }
+    else if (it.type === 'agentMessage' && typeof it.text === 'string' && it.text.trim()) {
+      if (parent) assistant({ type: 'thinking', thinking: it.text }, parent) // a sub-agent's words: its group's detail, never the session's answer
+      else { lastText = it.text; assistant({ type: 'text', text: it.text }) }
+    }
+    else if (it.type === 'plan' && !parent && typeof it.text === 'string' && it.text.trim()) { // a proposed plan: the turn ends after it, so the tab's plan card answers with a message
+      const id = `plan-${it.id ?? randomUUID()}`
+      assistant({ type: 'tool_use', id, name: 'ExitPlanMode', input: { plan: it.text } })
+      toolResult(id, 'Plan proposed. Waiting for the owner.', false)
+    }
+    else if (it.type === 'commandExecution') toolResult(it.id, String(it.aggregatedOutput ?? ''), it.status !== 'completed' || (typeof it.exitCode === 'number' && it.exitCode !== 0))
+    else if (it.type === 'fileChange') toolUse(cwd, it).forEach((t) => toolResult(t.id, it.status === 'completed' ? 'Applied' : `Not applied (${it.status})`, it.status !== 'completed'))
+    else if (it.type === 'mcpToolCall' || it.type === 'webSearch') toolResult(it.id, JSON.stringify(it.result ?? it.error ?? ''), !!it.error)
+  }
+  /** Notifications held for a thread that just got linked to its spawn call. */
+  function replay(linked: { notes: Notification[] }[]): void { for (const l of linked) for (const n of l.notes) onNote(n) }
+  /** Cumulative totals -> this thread's delta, added to the session's tokens. The turn's sum goes to the usage ledger when it ends. */
+  function tokens(thread: string, total: Record<string, number> | undefined): void {
+    if (!total) return
+    const dt = meter.add(thread, total)
+    const t = rec.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    rec.tokens = { input: t.input + dt.input, output: t.output + dt.output, cacheRead: t.cacheRead + dt.cacheRead, cacheWrite: t.cacheWrite + dt.cacheWrite }
+  }
+  /** A Codex turn's spend, once, when it ends: a ChatGPT sign-in is the owner's own plan (recorded at no cost), an API key is metered. */
+  function ledger(): void {
+    const spent = meter.take()
+    if (!any(spent)) return
+    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: curModel, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id }) } catch { /* the ledger never fails a turn */ }
+  }
+  /** `turn/start` with whatever model or effort switch is waiting; it stays on the thread for the turns after. */
+  const turnParams = (input: unknown): Record<string, unknown> => {
+    const c = turnCfg.take()
+    if (c.model) curModel = c.model
+    return { threadId: tid, input, ...c }
+  }
+  /** Mid-session switch (modelswitch.ts): applied on the next turn. A model Codex does not list is refused. */
+  function setTurnConfig(c: { model?: string; effort?: string }): void {
+    let model = c.model
+    if (model && offered.length) {
+      const hit = pickModel(offered, model)
+      if (!hit.model) throw new Error(`Codex does not offer ${model}`)
+      model = hit.model
+    }
+    turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}) })
+  }
+
   function onNote({ method, params: d }: Notification): void {
     if (method === 'rawResponseItem/completed' && typeof d.turnId === 'string') { // before the thread filter: a sub-agent's turn is judged by its own calls too
       const r = raw.get(d.turnId) ?? { seen: false, escalated: false }
@@ -171,7 +246,16 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       raw.set(d.turnId, r)
       return
     }
-    if (d.threadId && d.threadId !== tid) return // another thread (a sub-agent): not ours to show
+    if (method === 'thread/started') return void replay(subs.started(d.thread))
+    if (method === 'account/rateLimits/updated') return noteLimits(rec.id, d.rateLimits)
+    if (method === 'thread/tokenUsage/updated') return tokens(typeof d.threadId === 'string' ? d.threadId : tid, d.tokenUsage?.total) // any thread: a sub-agent's tokens are spend too
+    if (d.threadId && d.threadId !== tid) { // a sub-agent's thread: its rows go under the spawn call that made it
+      const parent = subs.parent(d.threadId)
+      if (parent === undefined) subs.hold(d.threadId, { method, params: d })
+      else if (method === 'item/started') itemStarted(d.item, parent)
+      else if (method === 'item/completed') itemDone(d.item, parent)
+      return
+    }
     switch (method) {
       case 'thread/goal/updated': { // Codex's own report: the pin follows it, and a finished goal unpins
         const g = d.goal as { objective?: string; status?: string } | undefined
@@ -182,12 +266,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       }
       case 'thread/goal/cleared': delete rec.goal; save(ctx, rec, true); break
       case 'turn/started': turnAt = Date.now(); open(d.turn?.id); interrupting = false; break
-      case 'item/started': {
-        const it = d.item as Record<string, any>
-        items.set(it.id, it)
-        for (const t of toolUse(cwd, it)) assistant({ type: 'tool_use', ...t })
-        break
-      }
+      case 'item/started': itemStarted(d.item, null); break
       case 'serverRequest/resolved': byRequest.get(String(d.requestId))?.abort(); break // Codex stopped waiting (answered elsewhere, timed out, interrupted): the open card closes
       case 'turn/plan/updated': { // the checklist: the same TodoWrite row the other engines draw
         const plan = (Array.isArray(d.plan) ? d.plan : []) as { step?: string; status?: string }[]
@@ -198,33 +277,19 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
         break
       }
       case 'item/commandExecution/outputDelta': if (typeof d.delta === 'string') options.stderr?.(d.delta); break // streams into the session's terminal
-      case 'item/completed': {
-        const it = d.item as Record<string, any>
-        items.set(it.id, it)
-        if (it.type === 'agentMessage' && typeof it.text === 'string' && it.text.trim()) { lastText = it.text; assistant({ type: 'text', text: it.text }) }
-        else if (it.type === 'plan' && typeof it.text === 'string' && it.text.trim()) { // a proposed plan: the turn ends after it, so the tab's plan card answers with a message
-          const id = `plan-${it.id ?? randomUUID()}`
-          assistant({ type: 'tool_use', id, name: 'ExitPlanMode', input: { plan: it.text } })
-          toolResult(id, 'Plan proposed. Waiting for the owner.', false)
-        }
-        else if (it.type === 'commandExecution') toolResult(it.id, String(it.aggregatedOutput ?? ''), it.status !== 'completed' || (typeof it.exitCode === 'number' && it.exitCode !== 0))
-        else if (it.type === 'fileChange') toolUse(cwd, it).forEach((t) => toolResult(t.id, it.status === 'completed' ? 'Applied' : `Not applied (${it.status})`, it.status !== 'completed'))
-        else if (it.type === 'mcpToolCall' || it.type === 'webSearch') toolResult(it.id, JSON.stringify(it.result ?? it.error ?? ''), !!it.error)
-        break
-      }
-      case 'thread/tokenUsage/updated': {
-        const t = d.tokenUsage?.total ?? {}
-        rec.tokens = { input: Math.max(0, (t.inputTokens ?? 0) - (t.cachedInputTokens ?? 0)), output: (t.outputTokens ?? 0) + (t.reasoningOutputTokens ?? 0), cacheRead: t.cachedInputTokens ?? 0, cacheWrite: t.cacheWriteInputTokens ?? 0 } // tokens only: no ctx.usage.record, the billing source is the owner's own Codex sign-in
-        break
-      }
+      case 'item/completed': itemDone(d.item, null); break
       case 'error': if (d.willRetry) options.stderr?.(`Codex: ${d.error?.message ?? 'error'}; retrying\n`); break
       case 'turn/completed': {
         const t = d.turn ?? {}
         if (d.turn?.id) finished.add(d.turn.id)
         turnId = ''
+        ledger()
         // Codex never completes a command the profile blocked: its row would run forever.
         for (const it of items.values()) if (it.type === 'commandExecution' && it.status === 'inProgress') { it.status = 'blocked'; toolResult(it.id, 'Blocked by the sandbox', true) }
-        if (t.status === 'failed') result({ subtype: 'error_during_execution', error: failure(t.error) })
+        if (t.status === 'failed') { // a usage limit also says when it lifts (an ISO time the runner's usage-limit wait reads, retry.ts resetAt)
+          const at = t.error?.codexErrorInfo === 'usageLimitExceeded' ? resetAtOf(rec.id) : undefined
+          result({ subtype: 'error_during_execution', error: failure(t.error) + (at ? ` Resets at ${new Date(at).toISOString()}` : '') })
+        }
         else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
         else result({ subtype: 'success' })
         break
@@ -252,7 +317,10 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     // A ChatGPT plan is the owner's own subscription: attended chats only. An API key is metered and runs anywhere.
     if (acct.type === 'chatgpt' && rec.source !== 'user') throw new ConfigError(ATTENDED_ONLY)
     const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
+    offered = listed
+    billing = acct.type === 'chatgpt' ? 'subscription' : 'api_key'
     const pick = pickModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
+    if (pick.model) curModel = pick.model
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Codex does not offer ${pick.wanted}; using its own default\n`)
     // Not "Use my global Codex setup": every MCP server the owner configured is switched off by name (the plugin-provided ones are already gone, see ISOLATE).
     // A name Codex cannot take an `enabled` override for (it is not defined in the config) is dropped and the call retried: failing to start would be worse than that one name staying.
@@ -299,8 +367,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
       const body = toCodexInput(m.message.content)
       // A message while a turn runs steers it; otherwise it starts the next turn.
-      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', { threadId: tid, input: body }))
-      else open((await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: body })).turn.id)
+      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', turnParams(body)))
+      else open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id)
     }
   }
 
@@ -310,7 +378,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     if (text === null) { await rpc.request('thread/goal/clear', { threadId: tid, origin: 'user' }).catch(() => undefined); return result({ subtype: 'success', empty: true }) }
     try { await rpc.request('thread/goal/set', { threadId: tid, objective: text, status: 'active', origin: 'user' }) } catch (e) { result({ subtype: 'success', empty: true }); throw e }
     if (turnId) return
-    try { open((await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: toCodexInput(`Work toward this goal: ${text}`) })).turn.id) } catch { if (!turnId) result({ subtype: 'success', empty: true }) }
+    try { open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(toCodexInput(`Work toward this goal: ${text}`)))).turn.id) } catch { if (!turnId) result({ subtype: 'success', empty: true }) }
   }
 
   async function interrupt(): Promise<void> {
@@ -328,5 +396,5 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
 
   options.abortController?.signal.addEventListener('abort', close)
   void boot().catch((e) => fail(e))
-  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close } as unknown as Query
+  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close, setTurnConfig } as unknown as Query
 }
