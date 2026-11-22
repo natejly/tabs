@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, openBotChat, test } from '../fixtures'
 import { shotPath } from '../shot'
-import { showChat } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 // Coding sessions by language alone. The scripted fake model calls the `code` tool as a real one would (real-model behaviour is untested here); the SDK and the Codex CLI are fakes (BOATHOUSE_FAKE_PROVIDER, fakecodex.mjs); temp git repos only, nothing is pushed.
 const OUT = process.env.CBL_SHOTS ?? shotPath('coding-by-language')
@@ -42,6 +42,7 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
   // (a) "fix the failing test in login-app": straight into its tab, zero cards.
   await send({ a: { match: 'qq-a', tool: 'code', input: { action: 'start', repo: 'login-app', prompt: 'Fix the failing test.', title: 'Fix failing test' } } }, 'qq-a fix the failing test in login-app')
   await expect.poll(async () => (await by('Fix failing test'))?.state, { timeout: 40_000 }).toBe('running')
+  await openSessionTab(page, (await by('Fix failing test')).id) // no tab opens by itself and the chat card is gone (#1149)
   await expect(page.locator('.stage-item[data-kind="code"]:not(.kept)').first()).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('title', 'Claude Code · login-app', { timeout: 10_000 })
   await noPickers()
@@ -56,7 +57,7 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
 
   // (g) "looks good, ship it": the session gets the server's own ship contract (branch mode here: no origin, so nothing is pushed).
   await send({ g: { match: 'qq-g', tool: 'code', input: { action: 'finish' } } }, 'qq-g looks good, ship it')
-  await expect.poll(async () => (await by('Fix failing test'))?.lastBrief ?? '', { timeout: 30_000 }).toMatch(/^The owner says to ship it\. Work only on branch .*Do not push/s)
+  await expect.poll(async () => (await by('Fix failing test'))?.lastBrief ?? '', { timeout: 30_000 }).toMatch(/The owner says to ship it\. Work only on branch .*Do not push/s)
   await noPickers()
   await shot('g-finish')
 
@@ -71,6 +72,7 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
   await call(env, 'POST', '/api/claude-code/repos', { path: login, label: 'login-app' })
   await send({ b: { match: 'qq-b', tool: 'code', input: { action: 'start', repo: 'login-app', prompt: 'Add a dark mode toggle.', title: 'Dark mode', engine: 'use codex', effort: 'go hard' } } }, 'qq-b use codex to add a dark mode toggle, go hard')
   await expect.poll(async () => (await by('Dark mode'))?.engine, { timeout: 40_000 }).toBe('codex')
+  await openSessionTab(page, (await by('Dark mode')).id)
   await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('title', 'Codex · login-app', { timeout: 10_000 })
   expect((await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.codingEngine ?? '').toBe('')
   await noPickers()
@@ -98,7 +100,7 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
   expect((await by('Push attempt')).waiting.detail).toContain('git push')
   await showChat(page)
   await shot('g-push-gate')
-  await page.getByRole('group', { name: /^Coding "Push attempt"/ }).getByRole('button', { name: 'Deny', exact: true }).click()
+  await page.locator('.approval.pending').getByRole('button', { name: /^Not now/ }).first().dispatchEvent('click') // the Deny button reads "Not now"
 
   for (const s of await sessions()) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)
 })

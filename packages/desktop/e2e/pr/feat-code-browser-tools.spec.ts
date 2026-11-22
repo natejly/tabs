@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, openBotChat, test } from '../fixtures'
-import { showChat } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 // The tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { for (const d of ['status of 404', 'status of 409']) info.annotations.push({ type: 'allow-console-error', description: d }) }) // 409: the tab's checkpoints list for a session in the checkout itself (not a task worktree)
@@ -43,6 +43,7 @@ test('a coding session opens a page in its own browser tab: the owner approves o
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Browse check') }, { timeout: 30_000 }).toBe(true)
   const s = (await sessions()).find((x) => x.title === 'Browse check')
+  await openSessionTab(page, s.id)
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible({ timeout: 20_000 })
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
@@ -55,7 +56,7 @@ test('a coding session opens a page in its own browser tab: the owner approves o
   const ask = tab.locator('.approval.pending')
   await expect(ask).toBeVisible({ timeout: 30_000 })
   await expect(ask).toContainText('127.0.0.1')
-  await expect(page.locator('.approval.pending')).toHaveCount(1)
+  await expect(tab.locator('.approval.pending')).toHaveCount(1) // the chat shows the same ask beside it (the session card is gone, #1149): one in the tab, one approval on the server
   expect((await call(env, 'GET', '/api/approvals')).length).toBe(1)
   await expect(tab.getByTestId('ct-needs')).toBeVisible()
   await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
