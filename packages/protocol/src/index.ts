@@ -1127,6 +1127,10 @@ export type EntryBody =
       command?: string
       /** The server cut `command` (or `detail`; head and tail kept). Structured on purpose: worker text must not be able to fake or hide it. */
       detailCut?: true
+      /** A muted line under the title saying where the call comes from (e.g. the coding session's title). */
+      context?: string
+      /** A link on the card that opens a tab (`kind`/`ref` as the stage opens it) so the owner can see the thing the call belongs to. */
+      open?: { label: string; kind: string; ref: string; title?: string }
       /** What "Allow for this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
       chatScope?: string
       /** A muted info line from a plugin (e.g. which accounts the Bot is signed in to). Never changes whether the card is shown. */

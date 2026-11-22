@@ -23,7 +23,10 @@ test('a session ask posts no second card and no "Needs you" message; the approva
     const approvals = ctx.tx.page(agent.id, undefined, 100, agent.currentSessionId).filter((e) => e.body.kind === 'approval')
     assert.equal(approvals.length, 1)
     assert.equal((approvals[0]!.body as { status: string; folded?: boolean }).status, 'pending')
-    assert.equal((approvals[0]!.body as { folded?: boolean }).folded, true) // not drawn in the chat
+    assert.equal((approvals[0]!.body as { folded?: boolean }).folded, true)
+    const card = approvals[0]!.body as { command?: string; open?: { kind: string; ref: string; label: string } }
+    assert.equal(card.command, 'echo a > b') // what the chat card shows
+    assert.deepEqual(card.open && { kind: card.open.kind, ref: card.open.ref, label: card.open.label }, { kind: 'code', ref: rec.id, label: 'Open session' })
     assert.equal(ctx.inbox.get(`code:${rec.id}`), undefined) // no "Needs you" message beside the card
     ctx.approvals.resolve(sessions(ctx).get(rec.id)!.waiting!.approvalId!, 'deny')
     assert.equal((await decided)?.behavior, 'deny')
