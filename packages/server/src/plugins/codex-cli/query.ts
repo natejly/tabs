@@ -14,7 +14,7 @@ import { gitDirOf, isScratchDir } from '../claude-code/scratch.js'
 import { config, originOf, type Rec } from '../claude-code/store.js'
 import { Chan } from '../opencode/query.js'
 import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
-import { pickModel, type Listed } from './models.js'
+import { matchListedModel, type Listed } from './models.js'
 import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
 import { PROFILE, profileConfig } from './profile.js'
 import { TurnConfig } from './switch.js'
@@ -99,7 +99,8 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   }
   /** Everything that holds a process or a decision: the server (SIGKILL: it and the commands it started), the gate asks in flight. */
   const teardown = (): void => { for (const c of asks) c.abort(); server?.kill(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }) }
-  const fail = (e: unknown): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its server must not outlive it
+  // fatal: a deliberate stop (gate integrity, sign-in, unreadable output); the runner must not restart it. Only `crash` (the process died) may be restarted.
+  const fail = (e: unknown, crash = false): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(Object.assign(e instanceof Error ? e : new Error(errMsg(e)), crash ? {} : { fatal: true })); teardown() } // the runner does not close a query that threw: its server must not outlive it
 
   /** Only OUR browser server may carry the exact name the early allow in prompts.ask matches; an owner's server of the same name (ours was dropped) is gated under another one, so it gets the normal card. */
   const named = (g: GateCall): GateCall => (oursOn || !g.toolName.startsWith(`mcp__${BROWSER_SERVER}__`) ? g : { ...g, toolName: g.toolName.replace(`mcp__${BROWSER_SERVER}__`, `mcp__${BROWSER_SERVER}(owner)__`) })
@@ -231,7 +232,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   function setTurnConfig(c: { model?: string; effort?: string }): void {
     let model = c.model
     if (model && offered.length) {
-      const hit = pickModel(offered, model)
+      const hit = matchListedModel(offered, model)
       if (!hit.model) throw new Error(`Codex does not offer ${model}`)
       model = hit.model
     }
@@ -307,7 +308,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
     rec.pid = server.pid
     if (closed) return void server.kill() // Stop came while it was starting: teardown ran before there was a server to kill
-    void server.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`)) })
+    void server.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`), true) })
     rpc = new Rpc(server)
     rpc.onNotification = onNote
     rpc.onRequest = onRequest
@@ -319,7 +320,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
     offered = listed
     billing = acct.type === 'chatgpt' ? 'subscription' : 'api_key'
-    const pick = pickModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
+    const pick = matchListedModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
     if (pick.model) curModel = pick.model
     if (pick.wanted && !pick.fromBot) options.stderr?.(`Codex does not offer ${pick.wanted}; using its own default\n`)
     // Not "Use my global Codex setup": every MCP server the owner configured is switched off by name (the plugin-provided ones are already gone, see ISOLATE).

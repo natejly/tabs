@@ -571,8 +571,10 @@ test('K: install, spec validation, hash pinning (mismatch disables), index in pe
   const script: Script = [
     [toolUse('k1', 'skill', { name: 'weekly-report' }), toolUse('k2', 'skill_file', { name: 'weekly-report', path: 'references/tpl.md' }), toolUse('k3', 'skill_file', { name: 'weekly-report', path: '../../server.json' })],
     [text('ok')],
+    [text('ok')], // a turn ending on the failed k3 gets one "do not end on a failure" retry
     [toolUse('k4', 'skill', { name: 'weekly-report' })],
     [text('blocked')],
+    [text('blocked')], // the same retry after the failed k4
   ]
   await withCtx(script, async ({ ctx, claude, main }) => {
     const src = fs.mkdtempSync(path.join(os.tmpdir(), 'skills-src-'))
@@ -605,7 +607,7 @@ test('K: install, spec validation, hash pinning (mismatch disables), index in pe
     assert.equal(out('k4').status, 'error')
     assert.match(out('k4').output ?? '', /changed since the owner installed it/)
     assert.equal(ctx.skills.get('weekly-report')!.status, 'changed')
-    assert.doesNotMatch((claude.calls[2].system[1] as { text: string }).text, /weekly-report/) // dropped from the index
+    assert.doesNotMatch((claude.calls[3].system[1] as { text: string }).text, /weekly-report/) // dropped from the index
     // owner reviews and re-pins
     assert.equal(ctx.skills.acceptChanges('weekly-report').status, 'ok')
     assert.ok(ctx.skills.verified('weekly-report'))
@@ -790,6 +792,7 @@ test('L9: task background returns immediately and notifies on completion; unknow
     [toolUse('k1', 'task', { description: 'bg', prompt: 'work', background: true }), toolUse('k2', 'task', { description: 'bad', prompt: 'w', agent: 'nope' })],
     [text('child result')],
     [text('started')],
+    [text('started')], // the failed bad-agent call earns one "do not end on a failure" retry
     [text('got the result')],
   ]
   await withCtx(script, async ({ ctx, claude, main }) => {
