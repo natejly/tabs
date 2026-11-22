@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { PANE, openStagePanel } from '../stage'
+import { PANE, openStagePanel, showChat } from '../stage'
 
 // Coding sessions are STUBBED at fetch (no real claude, no PTY): /api/claude-code/{sessions,config}, /api/tasks and the transcript line.
 // REACH_SHOTS=<dir> saves screenshots.
@@ -69,7 +69,7 @@ async function load(page: Page, sc: Scenario) {
 const openBot = async (page: Page, id: string) => {
   await page.locator(`.rail [data-id="${id}"]`).click()
   const botName = await page.locator(`.rail [data-id="${id}"]`).first().getAttribute('aria-label')
-  if (botName) await expect(page.getByRole('region', { name: `Chat with ${botName}` })).toBeVisible() // the click swaps the open Main chat (#828): the side-panel toggle below must be this Bot's
+  if (botName) { await showChat(page); await expect(page.getByRole('region', { name: `Chat with ${botName}` })).toBeVisible() } // the click swaps the open Main chat (#828): the side-panel toggle below must be this Bot's
   await openStagePanel(page, 'Details')
 }
 const shot = async (page: Page, name: string, theme: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` }) } }

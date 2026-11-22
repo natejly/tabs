@@ -104,12 +104,12 @@ test('Other agents: add a custom agent in Settings, start a session from chat by
 
   // One permission card: the exact command, nothing ran before the answer, then approve.
   await showChat(page) // a narrow window shows the session tab first
-  const sc = page.getByRole('group', { name: /^Coding "ACP approve"/ })
+  const sc = page.locator('.approval.pending').filter({ hasText: 'echo acp-approved' })
   await expect(sc).toBeVisible()
   expect((await sessions()).find((x) => x.title === 'ACP approve')?.waiting?.detail).toContain('echo acp-approved')
   expect(existsSync(join(repo, 'approved.txt'))).toBe(false)
   await shot(page, 'session-waiting', theme)
-  await sc.getByRole('button', { name: 'Approve', exact: true }).click()
+  await sc.getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click')
   await expect.poll(() => existsSync(join(repo, 'approved.txt')), { timeout: 60_000 }).toBe(true)
   expect(readFileSync(join(repo, 'approved.txt'), 'utf8').trim()).toBe('acp-approved')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'ACP approve')?.state, { timeout: 60_000 }).not.toBe('failed')

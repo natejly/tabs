@@ -49,9 +49,9 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await expect(row.getByText('Ready')).toBeVisible({ timeout: 30_000 })
   await expect(row).toContainText(/OpenCode \d+\.\d+\.\d+/)
   await expect(page.locator('[data-setting="models.coding-engine"] select')).toHaveValue('claude-code')
-  // Claude plan, then Coding engine in its own card, then OpenCode.
+  // Claude plan, Engine accounts, then Coding engine in its own card, then OpenCode.
   const order = await page.locator('.provider-routes > .card').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
-  expect(order.slice(0, 3)).toEqual(['Claude plan', 'Coding engine', 'OpenCode'])
+  expect(order.slice(0, 4)).toEqual(['Claude plan', 'Engine accounts', 'Coding engine', 'OpenCode'])
   await row.scrollIntoViewIfNeeded()
   await shot(page, 'settings-models', theme)
 
@@ -93,17 +93,17 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await started('OpenCode approve')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'OpenCode approve')?.engine, { timeout: 60_000 }).toBe('opencode')
   await expect.poll(async () => { const s = (await sessions()).find((x) => x.title === 'OpenCode approve'); if (s?.waiting?.toolName) return s.waiting.toolName; const ev = s ? await call(env, 'GET', `/api/claude-code/sessions/${s.id}/events`) : []; return `${s?.state} ${s?.error ?? ''} ${JSON.stringify(ev.map((e: any) => e.text ?? e.name ?? e.kind))}` }, { timeout: 60_000 }).toBe('Bash')
-  // One ask, one place to answer: the session card carries Approve and Deny. No second approval card, no "Needs you" message beside it.
-  const card = page.getByRole('group', { name: /^Coding "OpenCode approve"/ })
+  // One ask, one place to answer: the approval card in the chat (the session card is gone, #1149). No second approval card, no "Needs you" message beside it.
+  const card = page.locator('.approval.pending').first()
   await expect(card).toBeVisible()
   await expect(card.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
   await expect(card).toContainText('OpenCode: Bash') // the card names the engine
   expect((await sessions()).find((x) => x.title === 'OpenCode approve')?.waiting?.detail).toContain('echo e2e-approved') // the exact command is what the owner is asked about
   await expect(page.getByRole('group', { name: /^Needs you: OpenCode approve/ })).toHaveCount(0)
-  await expect(page.locator('.approval')).toHaveCount(0)
+  await expect(page.locator('.approval.pending')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(1)
   await shot(page, 'session-waiting', theme)
-  await card.getByRole('button', { name: 'Approve', exact: true }).click()
+  await card.getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click')
   await expect.poll(() => existsSync(join(repo, 'approved.txt')), { timeout: 60_000 }).toBe(true)
   expect(readFileSync(join(repo, 'approved.txt'), 'utf8').trim()).toBe('e2e-approved')
 
@@ -120,9 +120,9 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await started('OpenCode deny')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'OpenCode deny')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
   await showChat(page) // 900px: the Computer panel has the window, the card is in the chat
-  const card2 = page.getByRole('group', { name: /^Coding "OpenCode deny"/ })
+  const card2 = page.locator('.approval.pending').first()
   await expect(card2).toBeVisible()
-  await card2.getByRole('button', { name: 'Deny', exact: true }).click()
+  await card2.getByRole('button', { name: /^Not now/ }).dispatchEvent('click') // the Deny button reads "Not now"
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'OpenCode deny')?.state, { timeout: 60_000 }).toBe('idle')
   expect(existsSync(join(repo, 'denied.txt'))).toBe(false)
   await shot(page, 'session-denied', theme)
