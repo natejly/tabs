@@ -357,10 +357,13 @@ export class BlockStreams implements StreamHandlers {
   seen(): string {
     return this.blocks.flatMap((b) => (b.kind === 'text' && b.buf ? [stripNoReply(b.buf)] : [])).join('').trim()
   }
+  /** The owner stopped the reply mid-stream: the entries closed next carry `stopped`. */
+  private cut = false
   /** Entries still flagged streaming. */
   openCount(): number { return this.blocks.filter((b) => b.live).length }
   /** Stop streaming flags (error/abort path, and the turn-end sweep). Idempotent: only entries still open are written. */
-  close(): void {
+  close(stopped = false): void {
+    if (stopped) this.cut = true
     this.endInputs()
     for (const b of this.blocks) if (b.live) this.flush(b, false)
   }
@@ -400,7 +403,7 @@ export class BlockStreams implements StreamHandlers {
     const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
     if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
     const replyTo = this.replyTo?.()
-    return { kind: 'assistant_text', text: streaming ? redactStreaming(noReplyHoldback(b.buf)) : redactSecrets(stripNoReply(b.buf)), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...(replyTo ? { replyTo } : {}), ...extras } as const
+    return { kind: 'assistant_text', text: streaming ? redactStreaming(noReplyHoldback(b.buf)) : redactSecrets(stripNoReply(b.buf)), streaming, ...(this.cut && !streaming ? { stopped: true } : {}), ...(!streaming && this.turn ? { turn: this.turn } : {}), ...(replyTo ? { replyTo } : {}), ...extras } as const
   }
 }
 
@@ -1513,7 +1516,7 @@ export class Loop {
           msg = await attempt()
         }
       } catch (e) {
-        streams.close()
+        streams.close(signal.aborted)
         if (signal.aborted) { keepPartial(streams, PARTIAL_INTERRUPTED); end.reason = 'aborted'; return carry + finalText }
         keepPartial(streams, PARTIAL_FAILED)
         // A dropped stream after the first token: continue once like a max_tokens cut-off instead of losing a long turn. Never with a tool_use in flight.
@@ -1540,6 +1543,7 @@ export class Loop {
         acc.tools += msg.content.filter((b) => b.type === 'tool_use').length
         streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: billing === 'subscription' ? false : isPriced(model), billing, ...(paid?.reason ? { payReason: paid.reason } : {}), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }
+      if (signal.aborted) streams.close(true) // a provider that ends the stream quietly on Stop: the reply is still the owner-stopped one
       if (!replayed) streams.finish(msg.content)
       if (o.child) {
         const m = /^sub:([^:]+)/.exec(t.mSessionId)

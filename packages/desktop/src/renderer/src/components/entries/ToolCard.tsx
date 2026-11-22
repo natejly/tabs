@@ -79,7 +79,7 @@ const STATUS_LABEL: Record<Tool['status'], string> = {
   done: 'Done',
   error: 'Error',
   denied: 'Denied',
-  cancelled: 'Cancelled',
+  cancelled: 'Stopped',
 }
 
 export function StatusGlyph({ status }: { status: Tool['status'] }) {

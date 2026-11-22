@@ -1,4 +1,5 @@
 import { errText } from '../api'
+import { humanCron } from './routines'
 import type { AppRow, EntryBody, SuggestionPayload } from '@boathouse/protocol'
 
 export const groupApps = (rows: AppRow[]) => ({
@@ -44,7 +45,7 @@ export function suggestionText(p: SuggestionPayload): string {
   switch (p.kind) {
     case 'skill': return p.body
     case 'agent': return p.instructions
-    case 'routine': return `${p.prompt}\n\nSchedule: ${p.cron}`
+    case 'routine': return `${p.prompt}\n\nSchedule: ${humanCron(p.cron) ?? p.cron}`
     case 'crew':
     case 'group_chat': return p.memberIds.join(', ')
     case 'integration': return ''

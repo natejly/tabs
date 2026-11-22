@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { suggestionText } from '../../lib/apps'
+import { humanCron } from '../../lib/routines'
 import { Banner, Button } from '../../ui'
 import { Markdown } from '../Markdown'
 
@@ -16,14 +17,16 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const text = suggestionText(s.payload)
+  // The stored title carries the raw cron; say it in words.
+  const title = s.payload.kind === 'routine' ? `New routine: ${s.payload.name}${humanCron(s.payload.cron) ? ` (${humanCron(s.payload.cron)})` : ''}` : s.title
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr(null)
     try { await fn() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <div className={`suggestion${devMode && s.held ? ' held' : ''}`} role="group" aria-label={s.title}>
+    <div className={`suggestion${devMode && s.held ? ' held' : ''}`} role="group" aria-label={title}>
       <div className="approval-head">
-        <strong className="approval-title">{s.title}</strong>
+        <strong className="approval-title">{title}</strong>
         {s.status !== 'open' && <span className={`badge ${s.status === 'accepted' ? 'ok' : ''}`}>{STATUS[s.status]}</span>}
       </div>
       {s.reason && <div className="approval-sub">{s.reason}</div>}
