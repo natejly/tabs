@@ -222,6 +222,13 @@ export interface SlidesDoc { slides: { title: string; text: string[]; notes: str
 export interface DocxDoc { html: string; truncated: boolean; warnings: string[] }
 export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
 
+/** Sends whose request is still in flight: a Stop names them so the server can drop one it has not seen yet (it has no run id until then). */
+const sending = new Set<string>()
+function sendingOne<T>(id: string, f: (id: string) => Promise<T>): Promise<T> {
+  sending.add(id)
+  return f(id).finally(() => sending.delete(id))
+}
+
 export const api = {
   // agents
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
@@ -256,11 +263,11 @@ export const api = {
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
   sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, voice?: { model: VoiceModelMode; heard?: string }, replyTo?: string, messageId?: string) =>
-    req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: messageId ?? crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(voice ? { voice } : {}), ...(replyTo ? { replyTo } : {}),
-    }),
+    sendingOne(messageId ?? crypto.randomUUID(), (id) => req<SendPromptResponse>('POST', '/api/sendPrompt', {
+      agentId, messageId: id, text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(voice ? { voice } : {}), ...(replyTo ? { replyTo } : {}),
+    })),
   /** `sessionId`: stop only that thread's run (Stop in a thread); omitted stops every thread of the Bot. */
-  interrupt: (agentId: string, messageId?: string, sessionId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}), ...(sessionId ? { sessionId } : {}) }),
+  interrupt: (agentId: string, messageId?: string, sessionId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}), ...(sessionId ? { sessionId } : {}), ...(sending.size ? { pending: [...sending] } : {}) }),
   undo: (entryId: string) => req<{ ok: true; result: string }>('POST', `/api/undo/${encodeURIComponent(entryId)}`),
   react: (entryId: string, emoji: ReactionEmoji, on: boolean) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/reactions`, { emoji, on }),
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
