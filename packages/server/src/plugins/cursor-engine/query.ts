@@ -127,7 +127,8 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
   }
   /** Everything that holds a process, a socket or a decision. */
   const teardown = (): void => { for (const c of asks) c.abort(); clearInterval(watch); for (const w of waiting.values()) clearTimeout(w.timer); waiting.clear(); worker?.kill(); hooks?.close(); opened?.() }
-  const fail = (e: unknown): void => { if (closed) return; closed = true; out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its worker must not outlive it
+  // fatal: a deliberate stop (gate integrity, sign-in, unreadable output); the runner must not restart it. Only `crash` (the process died) may be restarted.
+  const fail = (e: unknown, crash = false): void => { if (closed) return; closed = true; out.fail(Object.assign(e instanceof Error ? e : new Error(errMsg(e)), crash ? {} : { fatal: true })); teardown() } // the runner does not close a query that threw: its worker must not outlive it
   const send = (text: string): void => { if (tampered()) return; busy = true; turnAt = Date.now(); worker!.write({ op: 'send', text }) }
   /** The backup stops the session at once: kill the worker's process group now (no polite cancel), and end the session with what may already have happened. */
   function trip(why: string): void {
@@ -258,7 +259,7 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     if (closed) return teardown()
     worker = deps.start('session', cwd, options.env ?? process.env, { onStderr: options.stderr, sessionId: rec.id, home, onOverflow: () => fail(new Error('Cursor sent an oversized message and was stopped.')) })
     rec.pid = worker.pid
-    void worker.exited.then((code) => fail(new Error(`Cursor stopped unexpectedly (status ${code})`)))
+    void worker.exited.then((code) => fail(new Error(`Cursor stopped unexpectedly (status ${code})`), true))
     worker.onLine((l) => { const m = parseLine(l); if (m) onEvent(m) }) // a line that is not an event is ignored
     const ready = new Promise<void>((r) => { opened = r })
     const want = options.model ?? ctx.agents.get(rec.agentId)?.model

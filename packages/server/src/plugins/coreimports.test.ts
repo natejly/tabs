@@ -70,7 +70,7 @@ const IDS: Record<string, Record<string, number>> = {
 }
 
 const skipDir = new Set(['node_modules', 'eval', 'chaos', 'fixtures'])
-const skipFile = (f: string) => /\.(test|helper)\.ts$/.test(f) || f === 'ragtest.ts' || f === path.join('plugins', 'builtin.ts')
+const skipFile = (f: string) => /\.(test|helper)\.ts$/.test(f) || f === 'ragtest.ts' || f === 'testutil.ts' || f === path.join('plugins', 'builtin.ts')
 
 function scanFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

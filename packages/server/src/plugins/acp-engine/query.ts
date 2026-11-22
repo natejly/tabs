@@ -98,7 +98,8 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     lastText = ''
   }
   const teardown = (): void => { for (const c of asks) c.abort(); agent?.kill() }
-  const fail = (e: unknown): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() }
+  // fatal: a deliberate stop (gate integrity, sign-in, unreadable output); the runner must not restart it. Only `crash` (the process died) may be restarted.
+  const fail = (e: unknown, crash = false): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(Object.assign(e instanceof Error ? e : new Error(errMsg(e)), crash ? {} : { fatal: true })); teardown() }
 
   async function gate(g: GateCall, id: string): Promise<boolean> {
     const ctl = new AbortController()
@@ -247,7 +248,7 @@ export function acpQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: Asyn
     void rememberPid(ctx, agent.pid, cfg.command) // boot recovery matches this exact executable or the command line seen after spawn, never a name
     void agent.exited.then(() => forgetPid(ctx, agent!.pid))
     if (closed) return void agent.kill()
-    void agent.exited.then((code) => { rpc?.failAll(new Error('agent exited')); fail(new Error(code === null && !rec.pid ? `Could not start ${cfg.label}` : `The ACP agent exited unexpectedly (status ${code})`)) })
+    void agent.exited.then((code) => { rpc?.failAll(new Error('agent exited')); fail(new Error(code === null && !rec.pid ? `Could not start ${cfg.label}` : `The ACP agent exited unexpectedly (status ${code})`), true) })
     rpc = new Rpc(agent)
     rpc.onNotification = onNote
     rpc.onRequest = onRequest
