@@ -8,6 +8,7 @@ import { approvalOf } from '../../lib/vault'
 import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../plugins/vault/lib'
 import { Banner, Field, Kbd, Spinner, useNow, Button } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
+import { openItem, type OpenItem } from '../../lib/stage'
 import { Icon } from '../icons'
 import { Collapse } from './Collapse'
 import { PresentationView, TechnicalDetails } from './PresentationView'
@@ -22,8 +23,9 @@ const PREVIEW_MONO = /^(command|content|code|change)$/i
 const PREVIEW_LINES = 4
 
 /** What the owner is about to send, write or run, shown without opening anything: the first 4 lines (monospace for commands and files), a fade and "Show all" when there is more. Null for an approval with no content (open a site). */
-export function previewOf(p: Approval['presentation']): { label: string; text: string; mono: boolean; long: boolean } | null {
-  const f = p?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim())
+export function previewOf(p: Approval['presentation'], command?: string): { label: string; text: string; mono: boolean; long: boolean } | null {
+  // A plugin that sends no presentation still gets its raw command or change on the face (`card.command`).
+  const f = p?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim()) ?? (command?.trim() ? { label: 'Command', value: command } : undefined)
   if (!f) return null
   const text = f.value.replace(/\s+$/, '')
   return { label: f.label, text, mono: PREVIEW_MONO.test(f.label), long: text.split('\n').length > PREVIEW_LINES || text.length > 320 }
@@ -238,12 +240,12 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   // A pending card is a title and one summary line; everything else sits behind one Details disclosure. Editable previews and secret forms keep their fields.
   const compact = pending && !(approval.review && Object.hasOwn(reviews, approval.review.type)) && !request
   const oneLine = summaryLine(pres, (pres?.summary || approval.summary || '').replace(/\s+/g, ' ').trim())
-  const preview = previewOf(pres)
+  const preview = previewOf(pres, approval.command)
   // The Details disclosure opens only onto something the card does not already show above it.
   const previewField = pres?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim())
   const detailText = (approval.detail ?? '').trim()
   const presExtra = !!pres && !!(pres.items?.length || pres.warning || pres.fields?.some((f) => f !== previewField))
-  const detailExtra = !!detailText && !(preview ? preview.text.includes(detailText) : oneLine.includes(detailText))
+  const detailExtra = !!detailText && !(preview ? preview.text.includes(detailText) || detailText.includes(preview.text.trim()) : oneLine.includes(detailText))
   const showDetails = hasDetails || !!approval.intent || presExtra || (pres ? dev && detailExtra : detailExtra)
 
   useEffect(() => {
@@ -351,6 +353,12 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       {compact ? (
         <>
           {oneLine && !repeatsTitle(oneLine, title) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
+          {(approval.context || approval.open) && (
+            <div className="approval-context">
+              {approval.context && <span className="approval-context-text truncate" title={approval.context}>{approval.context}</span>}
+              {approval.open && <button type="button" className="approval-open" onClick={() => openItem({ kind: approval.open!.kind, ref: approval.open!.ref, botId: agentId ?? '', title: approval.open!.title ?? approval.open!.label } as OpenItem, {})}>{approval.open.label}</button>}
+            </div>
+          )}
           {preview && <Preview view={preview} open={fullPreview} cut={approval.detailCut === true} />}
           {showDetails && (
             <ApprovalDetails startOpen={detailsOpen}>
@@ -412,7 +420,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           )}
           {hasMore && (
             <details ref={more} className="approval-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
-              <summary aria-label="More options" title="More options: always allow, make a rule"><Icon name="moreH" size={14} /></summary>
+              <summary aria-label="More options" title="More options: always allow, make a rule"><Icon name="moreH" size={14} /><span className="approval-more-label">More</span></summary>
               <div className="bar-pop menu">
                 {showRemember && <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember} variant="ghost">{remember}</Button>}
                 {showAlways && (
