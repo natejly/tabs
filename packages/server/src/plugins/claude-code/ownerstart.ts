@@ -55,7 +55,7 @@ export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE
 const Start = z.object({
   repoId: z.string().min(1).max(64), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(CODE_MODES).optional(), effort: z.enum(['low', 'medium', 'high']).optional(),
-  workspace: z.enum(['new', 'current']).default('new'), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional(),
+  workspace: z.enum(['new', 'current']).default('current'), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
 })
 

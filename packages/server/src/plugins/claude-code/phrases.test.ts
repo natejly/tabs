@@ -60,12 +60,12 @@ async function world(fn: (w: { ctx: ReturnType<typeof makeCtx>['ctx']; id: strin
   }
 }
 
-test('a. "fix the failing test in login-app": starts, zero cards of any kind, in a task worktree', () => world(async (w) => {
+test('a. "fix the failing test in login-app": starts, zero cards of any kind, in the project folder (no worktree made up front)', () => world(async (w) => {
   const r = await w.say('fix the failing test in login-app', [['code', { action: 'start', repo: 'login-app', prompt: 'Fix the failing test.', title: 'Fix failing test' }]])
   assert.match(r.out[0]!, /^Started session/)
   assert.deepEqual([r.cards.length, r.approvals.length], [0, 0])
   const s = sessions(w.ctx).list()[0]!
-  assert.deepEqual([s.repoId, s.engine, s.cwd.includes('/worktrees/')], ['login-app', undefined, true])
+  assert.deepEqual([s.repoId, s.engine, s.cwd.includes('/worktrees/'), s.madeWt], ['login-app', undefined, false, ''])
 }))
 
 test('b. "use codex": the engine word picks Codex for this session only; the Bot setting is untouched', () => world(async (w) => {
