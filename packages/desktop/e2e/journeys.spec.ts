@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
 import { boxOf, deleteBotsItCreates, expect, test, openBotChat } from './fixtures'
-import { PANE, openStagePanel } from './stage'
+import { PANE, openSessionTab, openStagePanel, showChat } from './stage'
 
 /**
  * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
@@ -383,10 +383,14 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     code: { match: 'start a coding session', tool: 'code', input: { action: 'start', repo, prompt: 'Add a greeting file', title: 'Add greeting' } },
   })
   try {
+    await showChat(page) // the Details panel above has the window at 900px
     await send(page, 'please start a coding session')
     await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
-    const card = page.locator('.transcript').getByRole('group', { name: /Coding "Add greeting"/ }) // the task is a card in the chat, not a tab
-    await expect(card).toBeVisible({ timeout: 30_000 })
+    // No chat card (#1149): the session opens from the Sessions panel, as its own tab, and there is no Coding tab.
+    let id = ''
+    await expect.poll(async () => { id = (await call('GET', '/api/claude-code/sessions')).find((x: { title: string }) => x.title === 'Add greeting')?.id ?? ''; return id }, { timeout: 30_000 }).not.toBe('')
+    await openSessionTab(page, id)
+    await expect(page.getByTestId('code-session')).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
     await shot('coding-card')
   } finally { restore() }

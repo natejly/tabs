@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, openBotChat, test } from '../fixtures'
-import { showChat } from '../stage'
+import { openSessionTab, showChat } from '../stage'
 
 // The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -17,36 +17,33 @@ const call = async (env: { url: string; token: string }, method: string, path: s
   return r.json() as Promise<any>
 }
 
-test('coding tab on the real routes: co-input (send and steer at once), approve in the tab clears the chat card, hand to a second Bot and remove it', async ({ page, env }, info) => {
+test('coding tab on the real routes: co-input (send and steer at once), approve in the tab', async ({ page, env }, info) => {
   test.setTimeout(150_000)
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${n}-${info.project.name}.png` })
   const repo = mkRepo('tab-repo')
   await call(env, 'POST', '/api/claude-code/repos', { path: repo })
   await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autonomy: 'careful', skipPermissions: false, autoMode: false }) // Ask first: the fake tool call raises a card
-  writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-tab', tool: 'code', input: { action: 'start', repo: 'tab-repo', prompt: 'Add a farewell file', title: 'Add farewell', worktree: 'none' } } }))
+  writeFileSync(env.fakeScript, JSON.stringify({ go: { match: 'zz-tab', tool: 'code', input: { action: 'start', repo: 'tab-repo', prompt: 'Add a farewell file', title: 'Stage farewell', worktree: 'none' } } }))
   await openBotChat(page, 'Throwaway')
   await showChat(page)
   const box = page.locator('.composer textarea')
   await box.fill('zz-tab'); await box.press('Enter')
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click({ timeout: 5000 }) }
-  await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Add farewell') }, { timeout: 30_000 }).toBe(true)
-  const s = (await sessions()).find((x) => x.title === 'Add farewell')
+  await expect.poll(async () => { await approveChat(); return (await sessions()).some((s) => s.title === 'Stage farewell') }, { timeout: 30_000 }).toBe(true)
+  const s = (await sessions()).find((x) => x.title === 'Stage farewell')
   const bots = async (): Promise<string[]> => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).bots ?? [env.throwaway]
+  await openSessionTab(page, s.id) // the chat card is gone (#1149)
   const tab = page.getByTestId('code-session')
-  const card = page.locator('.wg').filter({ hasText: 'Add farewell' })
-  // The chat card and the tab read one state: same chip word after every change.
-  const same = () => expect.poll(async () => [await tab.locator('.ct-head .wg-chip').textContent(), await card.locator('.wg-chip').textContent()].join('|'), { timeout: 15_000 }).toMatch(/^(.+)\|\1$/)
   await expect(tab).toBeVisible({ timeout: 20_000 })
 
   // Shared: the header names the Bot and there is no switch; the composer is live from the start.
-  await expect(tab.locator('.ct-title')).toHaveText('Add farewell')
+  await expect(tab.locator('.ct-title')).toHaveText('Stage farewell')
   await expect(tab).toContainText('Claude Code')
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
   await expect(tab.getByRole('button', { name: /Take over|^Hand to Throwaway/ })).toHaveCount(0)
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
   await shot('shared')
-  await same()
 
   // Send (queued behind the running turn) and steer both reach the engine.
   const msg = tab.getByLabel('Message to the session')
@@ -59,14 +56,12 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: steer now', { timeout: 15_000 })
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session got: hello engine', { timeout: 20_000 })
   await expect(tab.getByTestId('ct-queue')).toHaveCount(0, { timeout: 15_000 })
-  await same()
   await shot('co-input')
 
   // An approval the session raises: shown in the tab, answered there, and the chat card clears.
   await msg.fill('this needs approval')
   await tab.getByRole('button', { name: /^(Send|Queue)$/ }).click() // the turn ended: the session is idle, so this is a Send
   await expect(tab.getByTestId('ct-needs')).toBeVisible({ timeout: 20_000 })
-  await expect(card.locator('.wg-chip')).toHaveText('Needs you')
   const ask = tab.locator('.approval.pending')
   await expect(ask).toBeVisible()
   await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))) // the card rises in: shoot and judge it settled
@@ -80,9 +75,6 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   await ask.getByRole('button', { name: /^Approve/ }).click()
   await expect(tab.getByTestId('ct-needs')).toHaveCount(0, { timeout: 15_000 })
   await expect(tab.locator('.ct-scroll')).toContainText('Fake tool allowed', { timeout: 15_000 })
-  await expect(card.locator('.wg-chip')).not.toHaveText('Needs you', { timeout: 15_000 })
-  await expect(card.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
-  await same()
 
   // Diff opens as a Stage split beside the transcript (a worktree-less session has no base: the view says so).
   await tab.getByRole('button', { name: 'Diff', exact: true }).click()
@@ -128,6 +120,8 @@ test('an ask in a background session of the same Bot still raises the toast, abo
   }
   const alpha = (await sessions()).find((x) => x.title === 'alpha')
   // Bravo's tab is in front. The ask is raised by alpha, which no tab in front shows.
+  const bravo = (await sessions()).find((x) => x.title === 'bravo')
+  await openSessionTab(page, bravo.id) // no tab opens by itself now (#1149)
   await expect(page.getByTestId('code-session').locator('.ct-title')).toHaveText('bravo', { timeout: 20_000 })
   await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/send`, { text: 'this needs approval', steer: true }) // steered: the brief's turn never ends in the fake, so a queued message would be held
   const toast = page.getByTestId('needs-toast')
@@ -139,7 +133,7 @@ test('an ask in a background session of the same Bot still raises the toast, abo
     expect(t.y + t.height).toBeLessThanOrEqual(c.y + 1)
     await page.screenshot({ path: `${SHOTS}/toast-background-${info.project.name}.png` })
   } else { // the chat shows its card beside the Stage: no toast needed, and none covers the composer
-    await expect(page.locator('.wg').filter({ hasText: 'alpha' }).locator('.wg-chip')).toHaveText('Needs you', { timeout: 25_000 })
+    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 25_000 }) // the chat card is gone (#1149): the ask is an approval card beside the Stage
     await expect(toast).toHaveCount(0)
   }
   await call(env, 'POST', '/api/approvals/deny-all').catch(() => undefined)

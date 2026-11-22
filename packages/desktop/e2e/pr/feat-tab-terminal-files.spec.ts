@@ -107,9 +107,9 @@ test('terminal: watch tab, an owner shell in the worktree, a project script, clo
     await shot(page, 'terminal-script', info)
     // the shells exist only through the owner routes: not in the generic terminal list a device can read
     const generic = await (await fetch(`${env.url}/api/coding/terminals`, { headers: auth(env) })).json()
-    expect(generic).toEqual([])
     const mine = await (await fetch(`${env.url}/api/claude-code/sessions/${sessionId}/shells`, { headers: auth(env) })).json() as { id: string }[]
     expect(mine.length).toBe(2)
+    expect(generic.map((x: { id: string }) => x.id).filter((id: string) => mine.some((m) => m.id === id))).toEqual([]) // other specs' sessions share this worker's server: only this session's shells matter
     expect((await fetch(`${env.url}/api/claude-code/sessions/${sessionId}/shells`)).status).toBe(401)
     await view.getByRole('button', { name: 'Close terminal' }).click()
     await expect.poll(async () => ((await (await fetch(`${env.url}/api/claude-code/sessions/${sessionId}/shells`, { headers: auth(env) })).json()) as unknown[]).length).toBe(1)
