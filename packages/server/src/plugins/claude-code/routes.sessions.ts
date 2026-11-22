@@ -1,11 +1,14 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeBotsRes, CodeEvent, CodeOwnerSendRes, CodeSummary } from '@boathouse/protocol'
+import type { CodeBotsRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@boathouse/protocol'
 import type { Hono } from 'hono'
+import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { denyNonOwner } from '../../auth.js'
+import { denyNonOwner, trackSession } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { enqueueSSE } from '../../events.js'
+import { subscribeEvents } from './eventstream.js'
 import { HttpError, errMsg } from '../../util.js'
 import { dropAll } from './attach.js'
 import { prune } from './checkpoint.js'
@@ -232,6 +235,23 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     }
     const q = Number(c.req.query('after'))
     return c.json(termRead(ctx, s.id, Number.isFinite(q) && q > 0 ? Math.floor(q) : 0))
+  })
+  // Live transcript: replay after `after`, then push. A `snapshot` frame means the gap is too big to replay; the client pages through GET /events.
+  app.get('/api/claude-code/sessions/:id/events/stream', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = get(c.req.param('id'))
+    const q = Number(c.req.query('after'))
+    const after = Number.isFinite(q) && q > 0 ? Math.floor(q) : 0
+    return streamSSE(c, async (stream) => {
+      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
+      const off = subscribeEvents(ctx, s.id, after, (e) => send('ev', e), (seq) => send('snapshot', { seq }))
+      stream.onAbort(off)
+      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
+      while (!stream.aborted) {
+        await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || 15_000)
+        if (!stream.aborted) await send.after(() => stream.write('event: ping\ndata: {}\n\n'))
+      }
+    })
   })
   app.get('/api/claude-code/sessions/:id/events', (c) => {
     const s = get(c.req.param('id'))
