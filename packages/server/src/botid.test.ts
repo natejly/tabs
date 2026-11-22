@@ -82,6 +82,7 @@ test('fallbackRole', () => {
   assert.equal(fallbackRole('Gmail Guy', '', ['google']), 'Mail & calendar')
   assert.equal(fallbackRole('Webby', '', ['core', 'web']), 'Web research')
   assert.equal(fallbackRole('Plain', '', ['core']), 'Plain')
+  assert.equal(fallbackRole('Tabby', '', ['core', 'google', 'web', 'files']), 'Tabby') // many apps on: no app names the role
   assert.equal(fallbackRole('', '', []).length > 0, true)
   assert.equal(clampRole('  a   b  '), 'a b')
   assert.ok(clampRole('word '.repeat(20)).length <= ROLE_MAX)

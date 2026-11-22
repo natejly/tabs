@@ -1,6 +1,7 @@
 import type { AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
+import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from './lib'
 import { ErrorBanner, Sec } from '../../pages/common'
@@ -183,6 +184,7 @@ function AccessLog() {
 }
 
 export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
+  const { devMode } = useApp()
   const [rows, setRows] = useState<SecretRow[] | null>(null)
   const [tools, setTools] = useState<VaultTool[]>([])
   const [err, setErr] = useState<unknown>(null)
@@ -202,7 +204,7 @@ export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
       {rows && rows.length > 0 && (
         <ul className="list">{rows.map((s) => <Row key={s.id} s={s} canReveal={touch} onEdit={() => setDlg(s)} onDeleted={load} onError={setErr} />)}</ul>
       )}
-      <AccessLog />
+      {devMode && <AccessLog />}
       {dlg && <SecretDialog secret={dlg === 'new' ? undefined : dlg} tools={tools} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); load() }} />}
     </Sec>
   )

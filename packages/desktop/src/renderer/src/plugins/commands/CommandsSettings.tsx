@@ -18,7 +18,7 @@ export function CommandsSettings() {
   const engine = SEARCH_ENGINES.find((e) => e.id === s.search)
   return (
     <>
-      <SettingRow setting="voice.commands" label="Instant commands" desc={`Hold fn and say a command to run it at once, with no Bot. Anything that sends or buys still asks first. ${FIXED} Your speech is turned into text on this Mac.${engine ? ` Searches use your search engine in General (${engine.label}).` : ''}`}>
+      <SettingRow setting="voice.commands" label="Hold fn and speak" desc={`Hold fn and say a command to run it at once, with no Bot. Anything that sends or buys still asks first. ${FIXED} Your speech is turned into text on this Mac.${engine ? ` Searches use your search engine in General (${engine.label}).` : ''}`}>
         <Switch checked={s.on} label="Instant commands" onChange={(v) => save({ on: v })} />
       </SettingRow>
     </>

@@ -9,7 +9,7 @@ import { emit, on } from '../lib/bus'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
-import { clampHalf, clampRatio, cycleLayout, frontCount, getLastFull, itemOf, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
+import { clampHalf, clampRatio, cycleLayout, frontCount, getLastFull, itemOf, openPanel, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { loadLayouts, putLayout, sameLayout, saveLayouts, type BotLayout } from '../lib/botLayout'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
@@ -157,6 +157,14 @@ export function ChatStage() {
   const F = useRef(front); F.current = front
   const { tabs: pageTabs, active: lit_ } = useStripTabs(bots)
   const T = useRef(pageTabs); T.current = pageTabs
+  // The Stage just opened with nothing of this Bot in front (⌘I, a layout button): its newest page, else Details. Never an empty pane.
+  const wasShown = useRef(st.shown)
+  useEffect(() => {
+    const was = wasShown.current; wasShown.current = st.shown
+    if (!st.shown || was || F.current || !owner) return
+    const page = T.current.filter((t) => t.kind !== 'pane' && t.kind !== 'newtab').at(-1) ?? T.current.at(-1)
+    if (page) stageDispatch({ t: 'focus', id: page.id }); else openPanel(owner, 'Details')
+  }, [st.shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const L = useRef(lit_); L.current = lit_ // the tab lit in the strip: what ⌘W closes (a followed Bot page lights its Bot's tab)
   // Something of another Bot put in front on purpose (a file from the Open box, a link): that Bot's chat comes with it, so it is not left hidden.
   useEffect(() => {
@@ -358,7 +366,7 @@ export function ChatStage() {
             {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} half={half} stacked={stacked} focused={front === i.id} />)}
             {ids.length === 2 && <div className="stage-divider stage-half" role="separator" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-label="Resize the two items" aria-valuenow={Math.round(half * 100)} tabIndex={0} style={stacked ? { top: `${half * 100}%` } : { left: `${half * 100}%` }} onPointerDown={splitDivide} onKeyDown={splitKey} onDoubleClick={() => stageDispatch({ t: 'half', half: 0.5 })} />}
             {ids.length === 0 && (
-              <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
+              <div className="stage-empty"><p className="hint">Nothing open yet.</p><Button variant="ghost" icon="plus" onClick={() => emit('new-tab')}>New tab ({MAC ? '⌘' : 'Ctrl+'}T)</Button></div>
             )}
           </div>
           {strip && !expanded && <FullPill style={box.pill} open={drawer} onOpen={(by) => { openBy.current = by; setDrawer(true) }} onClick={() => { if (!drawer) setDrawer(true); else if (openBy.current === 'hover') openBy.current = 'click'; else setDrawer(false) }} />}

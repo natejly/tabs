@@ -5,6 +5,7 @@ import { api } from '../../api'
 import { buildCron, FREQUENCIES, lastText, nextText, parseCron, routineSubtitle, WEEKDAYS, type Frequency } from '../../lib/routines'
 import { Field, Switch, Tip, Button, Select } from '../../ui'
 import { Icon } from '../../components/icons'
+import { useApp } from '../../context'
 
 /** One routine as its own card: title + toggle, schedule, next/last, a 2-line prompt preview, a footer of actions. Shared by every routines list. */
 export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEditDone, onOpen, onRun, onDelete, onToggle, onError, onContextMenu, onMore, children }: {
@@ -26,6 +27,7 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
   onMore?: (at: { x: number; y: number }) => void
   children?: ReactNode
 }) {
+  const { devMode } = useApp()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(r.name)
   const [text, setText] = useState(r.reminder ?? r.prompt)
@@ -58,8 +60,17 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
         <span className="routine-title item-title truncate" title={r.name}>{r.name}</span>
         {r.state !== 'done' && <span onClick={stop}><Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={onToggle} /></span>}
       </div>
-      <div className="hint truncate">{routineSubtitle(r)}{agentName ? ` · ${agentName}` : ''}</div>
-      <div className="hint truncate">{next} · {lastText(r, now)}</div>
+      {devMode ? (
+        <>
+          <div className="hint truncate">{routineSubtitle(r)}{agentName ? ` · ${agentName}` : ''}</div>
+          <div className="hint truncate">{next} · {lastText(r, now)}</div>
+        </>
+      ) : (
+        <>
+          <div className="hint truncate">{r.reminder ? `Reminder: ${r.reminder}` : 'Your Bot does this on its own and tells you the result.'}</div>
+          <div className="hint truncate">{routineSubtitle(r)}{agentName ? ` · ${agentName}` : ''}{r.state === 'active' && r.nextRunAt ? ` · next ${next}` : ''}</div>
+        </>
+      )}
       {editing ? (
         <form className="stack" onClick={stop} onSubmit={(e) => { e.preventDefault(); void save() }}>
           <input className="input" aria-label="Routine name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
@@ -79,7 +90,8 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
           </div>
         </form>
       ) : (
-        body && <button type="button" className={`routine-prompt${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => { stop(e); setOpen(!open) }}>{plainRoutineText(body)}</button>
+        body && !devMode && !open ? <Button type="button" variant="ghost" size="sm" aria-expanded={false} onClick={(e) => { stop(e); setOpen(true) }}>Show prompt</Button>
+        : body && <button type="button" className={`routine-prompt${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => { stop(e); setOpen(!open) }}>{plainRoutineText(body)}</button>
       )}
       {children}
       <div className="routine-foot row" onClick={stop}>

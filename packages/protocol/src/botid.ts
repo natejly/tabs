@@ -140,7 +140,7 @@ function firstPhrase(instructions: string): string {
 export function fallbackRole(name: string, instructions: string, plugins: string[] = []): string {
   const p = firstPhrase(instructions)
   if (p) return clampRole(titleCase(p))
-  const hit = PLUGIN_ROLE.find(([id]) => plugins.includes(id))
+  const hit = caps(plugins).length === 1 ? PLUGIN_ROLE.find(([id]) => plugins.includes(id)) : undefined // a Bot with many apps on (the default) has no one role: the first app must not name it
   if (hit) return hit[1]
   return clampRole(name) || 'Helper'
 }

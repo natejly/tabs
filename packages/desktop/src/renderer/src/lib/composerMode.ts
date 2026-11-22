@@ -1,17 +1,17 @@
-import { chatStep, chatStepPatch, skipPatch, type Autonomy, type PermissionStep } from '@boathouse/protocol'
+import { chatStep, chatStepPatch, PERMISSION_STEPS, skipPatch, type Autonomy, type PermissionStep } from '@boathouse/protocol'
 import type { MenuEntry } from '../ui/Menu'
 
 /** What the composer's mode chip shows: one of the three permission levels, or Skip permissions. Plan first is separate and combines with any of them. */
 export type ComposerMode = PermissionStep | 'skip'
 
-/** Chip labels. The level names match the menu; Settings keeps the longer PERMISSION_STEPS labels. */
+/** Chip labels (Auto is the short form of the menu's "Auto (review, then act)"). */
 export const MODE_LABEL: Record<ComposerMode, string> = { ask: 'Ask first', review: 'Auto', act: 'Act on its own', skip: 'Skip permissions' }
 
 /** The three levels in menu order, with the menu copy. */
 export const LEVEL_ITEMS: { id: PermissionStep; label: string; desc: string }[] = [
-  { id: 'ask', label: 'Ask first', desc: 'Asks before every write or send' },
-  { id: 'review', label: 'Auto (review, then act)', desc: 'A reviewer checks writes and sends' },
-  { id: 'act', label: 'Act on its own', desc: 'Runs without asking, except sending as you, payments, force pushes and saved secrets' },
+  { id: 'ask', label: PERMISSION_STEPS[0].label, desc: 'Asks before every write or send' },
+  { id: 'review', label: PERMISSION_STEPS[1].label, desc: 'A reviewer checks writes and sends' },
+  { id: 'act', label: PERMISSION_STEPS[2].label, desc: 'Runs without asking, except sending as you, payments, force pushes and saved secrets' },
 ]
 export const PLAN_DESC = 'Writes a plan for you to approve before acting'
 export const SKIP_DESC = 'Never asks. Dangerous'

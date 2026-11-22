@@ -9,5 +9,5 @@ test('the composer shows the mode chip; the default level is in Settings', async
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'privacy')
   const level = page.getByRole('radiogroup', { name: 'Autonomy level' })
-  await expect(level.getByRole('radio')).toHaveText(['Ask first', 'Review, then act', 'Act on its own'])
+  await expect(level.getByRole('radio')).toHaveText(['Ask first', 'Auto (review, then act)', 'Act on its own'])
 })

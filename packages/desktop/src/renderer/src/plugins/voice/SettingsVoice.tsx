@@ -4,6 +4,7 @@ import { api, errText, voiceInfo } from '../../api'
 import { acceleratorFrom, prettyAccelerator } from '../../lib/accelerator'
 import { dictateLabel } from '../../lib/dictateHold'
 import { sidebarKeyLabel, threadKeysLabel } from '../../lib/shortcuts'
+import { emit } from '../../lib/bus'
 import { speak, stopSpeaking } from '../../lib/speaker'
 import { useVoiceSettings, vd } from './voiceApi'
 import { ModelPicker } from '../../components/ModelPicker'
@@ -62,10 +63,10 @@ export function VoiceSection() {
       <LocalFallbackHint feature="voice" />
       <LocalFallbackHint feature="dictation" />
       {info && !info.local.ready && !info.transcriber.openaiReady && <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />}
-      <SettingRow setting="voice.dictation-key" label="Dictate in a chat"><span className="hint">{dictateLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
-      <SettingRow setting="voice.sidebar-key" label="Hide the sidebar"><span className="hint">{sidebarKeyLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
+      <SettingRow setting="voice.dictation-key" label="Dictate in a chat" desc={dictateLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}><Button size="sm" onClick={() => emit('cheatsheet')}>All shortcuts</Button></SettingRow>
+      <SettingRow setting="voice.sidebar-key" label="Hide the sidebar" desc={sidebarKeyLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}><Button size="sm" onClick={() => emit('cheatsheet')}>All shortcuts</Button></SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SettingRow setting="voice.voice" label="Voice">
+      <SettingRow setting="voice.voice" label="Reply voice">
         {(id) => (
           <>
             <select id={id} aria-label="Voice" value={value} onChange={(e) => void pick(e.target.value)}>
@@ -84,7 +85,7 @@ export function VoiceSection() {
         {(id) => (
           <>
             <input id={id} type="range" aria-label="Speaking speed" min={MIN_WPM} max={MAX_WPM} step={5} value={vs.speechWpm} onChange={(e) => void save({ speechWpm: Number(e.target.value) })} />
-            <span className="hint tnum">{vs.speechWpm}</span>
+            <span className="hint tnum">{vs.speechWpm} wpm</span>
           </>
         )}
       </SettingRow>
