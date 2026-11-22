@@ -27,7 +27,7 @@ import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
-import { dropJobFiles, resume, steer, stop } from './runner.js'
+import { dropJobFiles, interrupt, resume, resumeNow, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
@@ -181,6 +181,18 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = ctx.gate.pendingCard(w.approvalId)
     if (!b) return c.json(null)
     return c.json(b)
+  })
+  // Stop the current turn, keep the session (queued messages go out next). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
+  app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = get(c.req.param('id'))
+    if (s.live && (s.state === 'running' || s.state === 'waiting')) await interrupt(ctx, s.id)
+    return c.json({ ok: true })
+  })
+  app.post('/api/claude-code/sessions/:id/resume-now', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    resumeNow(ctx, get(c.req.param('id')).id)
+    return c.json({ ok: true })
   })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {

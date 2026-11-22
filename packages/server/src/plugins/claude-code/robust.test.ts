@@ -7,7 +7,7 @@ import { done, Gate, init, installFake, newRec, say, setup, type Step } from './
 import { mem } from './memory.js'
 import { MAX_RESTARTS, RESTART_WINDOW_MS, allowRestart, errorExcerpt } from './recover.js'
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
-import { interrupt, startSession, steer, stop, timing } from './runner.js'
+import { interrupt, resumeNow, startSession, steer, stop, timing } from './runner.js'
 import { env as runnerEnv } from './runner.js'
 import { env as clock, events, sessions, type Rec } from './store.js'
 
@@ -134,6 +134,18 @@ t('a usage limit with a reset time parks the session as waiting, then continues 
   assert.match(sentText(x.fakes[0]!)[1]!, /Continue/)
   assert.equal(x.get(id).state, 'running')
   assert.equal(x.audit('claude_code_limit_wait'), 1)
+})
+
+t('Resume now ends the usage-limit wait at once; with no wait there is nothing to resume', [[init(), failedResult(limitMsg), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).state === 'waiting')
+  assert.match(x.get(id).step!, /^Resumes at /)
+  assert.ok(!x.get(id).waiting, 'no ask: the header must not call it Needs you')
+  resumeNow(x.ctx, id)
+  await waitFor(() => sentText(x.fakes[0]!).length === 2)
+  assert.match(sentText(x.fakes[0]!)[1]!, /Continue/)
+  assert.equal(x.get(id).state, 'running')
+  assert.throws(() => resumeNow(x.ctx, id), (e: { status?: number }) => e.status === 409)
 })
 
 t('a usage limit without a reset time fails as before', [[init(), failedResult('Claude AI usage limit reached'), { wait: new Gate().promise }]], async (x) => {
