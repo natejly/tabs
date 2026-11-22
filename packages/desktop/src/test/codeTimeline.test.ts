@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { CodeEvent } from '@boathouse/protocol'
+import { buildTimeline, commandText, duration, stripAnsi, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
+
+let n = 0
+const ev = (e: Record<string, unknown>): CodeEvent => ({ seq: ++n, at: n * 1000, ...e }) as unknown as CodeEvent
+const use = (id: string, name: string, input: unknown, x: Record<string, unknown> = {}) => ev({ kind: 'tool_use', id, name, input, ...x })
+const res = (id: string, tail = '', isError = false) => ev({ kind: 'tool_result', toolUseId: id, tail, isError })
+const text = (t: string) => ev({ kind: 'text', text: t })
+const done = (durationMs = 22_000, subtype = 'success') => ev({ kind: 'result', costUsd: 0.1, turns: 1, durationMs, subtype })
+const kinds = (xs: Item[]) => xs.map((x) => x.kind)
+const works = (it: Item): Work[] => (it.kind === 'group' ? it.works : it.kind === 'work' ? [it.w] : [])
+
+test('pairing: a result settles its call by id; failures keep the exit code and ANSI is stripped', () => {
+  n = 0
+  const t = buildTimeline([use('a', 'Bash', { command: 'bash -lc "pnpm test"' }), use('b', 'Read', { file_path: '/r/src/x.ts' }), res('b'), res('a', '\u001b[31mExit code 2\nboom\u001b[0m', true)])
+  const [a, b] = [works(t[0]!)[0]!, works(t[0]!)[1]!]
+  assert.equal(a.status, 'error'); assert.equal(a.exit, 2); assert.equal(a.output, 'Exit code 2\nboom'); assert.equal(a.command, 'pnpm test'); assert.equal(a.label, 'Failed pnpm test')
+  assert.equal(b.status, 'ok'); assert.equal(b.tone, 'read'); assert.equal(b.label, 'Read x.ts')
+  assert.equal(stripAnsi('\u001b[1mhi\u001b[0m'), 'hi'); assert.equal(commandText("sh -c 'ls'"), 'ls')
+})
+
+test('tools map to kinds, edits count +/- lines', () => {
+  n = 0
+  const t = buildTimeline([
+    use('1', 'Edit', { file_path: 'a.ts', old_string: 'x\ny', new_string: 'x\nz\nw' }), res('1'),
+    use('2', 'Grep', { pattern: 'foo', path: '/r/src' }), res('2'), use('3', 'WebFetch', { url: 'https://a.dev/x' }), res('3'), use('4', 'mcp__gh__list_prs', { repo: 'a' }), res('4'), use('5', 'Write', { file_path: 'b.ts', content: 'a\nb\n' }), res('5'),
+  ])
+  const w = works(t[0]!)
+  assert.deepEqual(w.map((x) => x.tone), ['edit', 'search', 'web', 'tool', 'edit'])
+  assert.deepEqual([w[0]!.add, w[0]!.del], [3, 2]); assert.deepEqual([w[4]!.add, w[4]!.del], [2, 0])
+  assert.equal(w[1]!.label, 'Searched foo in src'); assert.equal(w[3]!.label, 'Used gh: list prs')
+})
+
+test('grouping: runs of 2+ merge under a summary, one stays a plain row, text breaks the run', () => {
+  n = 0
+  const t = buildTimeline([use('1', 'Bash', { command: 'a' }), res('1'), text('mid'), use('2', 'Bash', { command: 'b' }), res('2'), use('3', 'Bash', { command: 'c' }), res('3'), use('4', 'Read', { file_path: 'x' }), res('4')])
+  assert.deepEqual(kinds(t), ['work', 'row', 'group'])
+  assert.equal((t[2] as Extract<Item, { kind: 'group' }>).label, 'Ran 2 commands and read 1 file')
+})
+
+test('summary: max two clauses by priority, leftovers, thoughts only', () => {
+  const w = (tone: Work['tone'], file?: string): Work => ({ seq: 0, id: '', tone, label: '', status: 'ok', at: 0, ...(file ? { file } : {}) })
+  assert.equal(summarizeWorks([w('command'), w('command'), w('command'), ...Array(5).fill(w('read'))]), 'Ran 3 commands and read 5 files')
+  assert.equal(summarizeWorks([w('command'), w('edit', 'a'), w('edit', 'a'), w('read'), w('search'), w('tool')]), 'Ran 1 command and changed 1 file, performed 3 other actions')
+  assert.equal(summarizeWorks([w('thought')]), 'Thought'); assert.equal(summarizeWorks([w('thought'), w('thought')]), 'Thought (×2)')
+  assert.equal(summarizeWorks([w('web'), w('web'), w('tool')]), 'Searched the web 2 times and used 1 tool')
+})
+
+test('fold: a settled turn keeps only the final text, owner messages stay, the rest sits behind Worked for', () => {
+  n = 0
+  const t = buildTimeline([ev({ kind: 'note', text: 'Owner: go', from: 'owner' }), text('Plan: do it'), use('1', 'Bash', { command: 'a' }), res('1'), use('2', 'Bash', { command: 'b' }), res('2'), text('All done.'), done(), ev({ kind: 'status', state: 'idle' })])
+  assert.deepEqual(kinds(t), ['row', 'fold', 'row', 'row'])
+  const fold = t[1] as Extract<Item, { kind: 'fold' }>
+  assert.equal(fold.label, 'Worked for 22s'); assert.deepEqual(kinds(fold.items), ['row', 'group'])
+  assert.equal((t[2] as Extract<Item, { kind: 'row' }>).row.kind, 'text')
+  // a failed turn, or one with no work, is not folded
+  n = 0
+  assert.ok(!kinds(buildTimeline([use('1', 'Bash', { command: 'a' }), res('1'), text('x'), done(5, 'error_max_turns')])).includes('fold'))
+  assert.ok(!kinds(buildTimeline([text('hi'), done()])).includes('fold'))
+})
+
+test('live: the trailing run while running is one live row on the running call; a cut-off call is stopped when nothing runs', () => {
+  n = 0
+  const evs = [text('go'), use('1', 'Bash', { command: 'a' }), res('1'), ev({ kind: 'thinking', text: 'hmm' }), use('2', 'Bash', { command: 'sleep 9' })]
+  const live = buildTimeline(evs, { live: true })
+  assert.deepEqual(kinds(live), ['row', 'live'])
+  const l = live[1] as Extract<Item, { kind: 'live' }>
+  assert.equal(l.latest.id, '2'); assert.equal(l.latest.status, 'running'); assert.equal(l.works.length, 3); assert.equal(l.thought, 'hmm')
+  const cold = buildTimeline(evs, { live: false })
+  assert.ok(!kinds(cold).includes('live')); assert.equal(works(cold[1]!).at(-1)!.status, 'stopped')
+})
+
+test('thoughts: label is the one-line text, grouped with tools, alone they are Thought', () => {
+  n = 0
+  const t = buildTimeline([ev({ kind: 'thinking', text: 'First line\n\nsecond **bold**' }), use('1', 'Read', { file_path: 'a' }), res('1')])
+  const g = t[0] as Extract<Item, { kind: 'group' }>
+  assert.equal(g.label, 'Read 1 file'); assert.equal(g.works[0]!.label, 'First line second bold'); assert.equal(g.works[0]!.text, 'First line\n\nsecond **bold**')
+  n = 0
+  assert.equal((buildTimeline([ev({ kind: 'thinking', text: 'a' }), ev({ kind: 'thinking', text: 'b' })])[0] as Extract<Item, { kind: 'group' }>).label, 'Thought (×2)')
+})
+
+test('subagents: calls made inside a Task card nest under it (by parent id, else by type); the card stays out of groups', () => {
+  n = 0
+  const t = buildTimeline([
+    use('T', 'Task', { subagent_type: 'reviewer', description: 'Review the diff' }),
+    use('c1', 'Read', { file_path: 'a' }, { agent: 'reviewer', parent: 'T' }), res('c1'),
+    use('c2', 'Bash', { command: 'git diff' }, { agent: 'reviewer' }), res('c2'), // an older log: no parent id
+    ev({ kind: 'thinking', text: 'checking', agent: 'reviewer', parent: 'T' }),
+    res('T', 'LGTM'),
+    use('x', 'Bash', { command: 'ls' }), res('x'),
+  ])
+  assert.deepEqual(kinds(t), ['work', 'work'])
+  const card = (t[0] as Extract<Item, { kind: 'work' }>).w
+  assert.equal(card.tone, 'agent'); assert.equal(card.label, 'Review the diff'); assert.equal(card.status, 'ok'); assert.equal(card.children!.length, 3)
+  assert.equal(card.end, card.at + 6000)
+})
+
+test('approval: the pending call becomes an approval row at the foot', () => {
+  n = 0
+  const t = buildTimeline([use('1', 'Read', { file_path: 'a' }), res('1'), use('2', 'Bash', { command: 'rm -rf build' })], { approval: { title: 'Run a command', command: 'rm -rf build' } })
+  assert.deepEqual(kinds(t), ['work', 'approval'])
+})
+
+test('duration text', () => { assert.equal(duration(42_000), '42s'); assert.equal(duration(185_000), '3m 05s'); assert.equal(duration(3_720_000), '1h 02m') })

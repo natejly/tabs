@@ -8,7 +8,7 @@ import { showInline } from '../../../lib/inlineAsks'
 import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { formatElapsed } from '../../../lib/talk/pill'
-import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner, useNow } from '../../../ui'
+import { Banner, Button, EmptyState, modalOpen, Skeleton, useNow } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
@@ -50,7 +50,7 @@ function LivePlan({ s, askId, text, onDone }: { s: CodeSession; askId: string; t
 /** The one muted line above the composer while a turn runs (T3's thread status line): what it is doing and for how long. */
 function Working({ since, step }: { since: number; step?: string }) {
   const ms = Math.max(0, useNow(1000) - since)
-  return <p className="ct-status" role="status"><Spinner label="Working" /><span className="truncate">{step && step !== 'Starting' ? step : 'Working'} · <span className="tnum">{formatElapsed(ms)}</span></span></p>
+  return <p className="ct-status" role="status"><span className="truncate tl-shine">{step && step !== 'Starting' ? step : 'Working'} · <span className="tnum">{formatElapsed(ms)}</span></span></p>
 }
 
 /** Opens a secondary view (Diff, Terminal, Files) beside the transcript through the Stage split. */
