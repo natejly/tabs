@@ -17,6 +17,8 @@ import { config, saveConfig, sessions, events, type Rec } from '../claude-code/s
 import { killGroup, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { pickModel } from './models.js'
+import { switchModel } from '../claude-code/modelswitch.js'
+import { limitsOf, resetAtOf } from './usage.js'
 import { asksEscalation, commandCall, mcpApprovalCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
 import { APPROVAL_POLICY, OWNER_GIT_NOTE, PROFILE_REFUSED } from './query.js'
 import { denyPaths, PROFILE, profileConfig } from './profile.js'
@@ -1038,4 +1040,73 @@ t('browser: no option labelled exactly "Allow" (relabelled or reordered): nothin
   const a = lines().find((e) => e.mcpAnswer !== undefined)!
   assert.equal(a.mcpAnswer, ''); assert.deepEqual(a.answers, {})
   assert.equal(br.gates(), 0); assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
+})
+
+// ---- S3: sub-agents, usage, model switch ----
+const rows = (x: H, id: string) => events(x.ctx, id, 0, 400)
+for (const late of [false, true]) {
+  t(`a Codex sub-agent (${late ? 'thread named on completion' : 'thread named up front'}) becomes child rows under its spawn call; its tokens are spend`, async (x) => {
+    const id = await x.start({ prompt: `SPAWN${late ? ' LATE' : ''}` })
+    await idle(x, id)
+    const r = rows(x, id)
+    const spawn = r.find((e) => e.kind === 'tool_use' && e.name === 'Agent')
+    assert.ok(spawn && spawn.kind === 'tool_use' && spawn.id === 'spawn-1' && (spawn.input as { description: string }).description === 'review the diff' && !spawn.parent, JSON.stringify(spawn))
+    const cmd = r.find((e) => e.kind === 'tool_use' && e.id === 'kid-cmd')
+    assert.ok(cmd && cmd.kind === 'tool_use' && cmd.parent === 'spawn-1' && cmd.agent === 'review the diff', JSON.stringify(cmd))
+    const think = r.find((e) => e.kind === 'thinking')
+    assert.ok(think && think.kind === 'thinking' && think.text === 'child says hi' && think.parent === 'spawn-1' && think.agent === 'review the diff', JSON.stringify(think))
+    assert.ok(r.some((e) => e.kind === 'tool_result' && e.toolUseId === 'kid-cmd' && e.tail === 'diff-out'))
+    assert.ok(r.some((e) => e.kind === 'tool_result' && e.toolUseId === 'spawn-1' && !e.isError && e.tail === 'looks fine'))
+    assert.ok(!r.some((e) => e.kind === 'text' && /child says hi/.test(e.text)), 'a child\'s words are never the session\'s answer')
+    assert.ok(r.some((e) => e.kind === 'text' && e.text === 'Spawned.'))
+    assert.deepEqual(x.get(id).tokens, { input: 15 + 7, output: 10 + 3, cacheRead: 5, cacheWrite: 0 }) // main 20 in (5 cached) / 10 out, child 7 / 3
+  })
+}
+
+t('token deltas: a turn adds only its own spend to the session and to the usage ledger; a resume starts from the replayed total', async (x) => {
+  const calls = (): { input: number; output: number; cache_read: number; source: string; billing: string; session_id: string }[] => x.ctx.db.prepare("SELECT input, output, cache_read, source, billing, session_id FROM usage_calls WHERE source='codex' ORDER BY at, rowid").all() as never
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  assert.deepEqual(x.get(id).tokens, { input: 15, output: 10, cacheRead: 5, cacheWrite: 0 })
+  const turns = x.get(id).turns
+  await steer(x.ctx, id, 'say more')
+  await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 30_000)
+  assert.deepEqual(x.get(id).tokens, { input: 30, output: 20, cacheRead: 10, cacheWrite: 0 }) // the second total (40 in) minus the first (20)
+  assert.deepEqual(calls().map((c) => [c.input, c.output, c.cache_read]), [[15, 10, 5], [15, 10, 5]])
+  assert.ok(calls().every((c) => c.source === 'codex' && c.billing === 'subscription' && c.session_id === id)) // the fake signs in with ChatGPT: the owner's own plan
+  await stop(x.ctx, id)
+  const before = x.get(id).turns
+  await resume(x.ctx, id, 'again', undefined, undefined, { from: 'owner' })
+  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
+  assert.deepEqual(x.get(id).tokens, { input: 45, output: 30, cacheRead: 15, cacheWrite: 0 }) // the replayed 1500-token history is a baseline, not new spend
+  assert.equal(calls().length, 3)
+})
+
+t('rate limits: the newest snapshot per session is kept, with when it resets', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const l = limitsOf(id)!
+  assert.equal(l.primary?.usedPercent, 42)
+  assert.equal(l.primary?.resetsAt, 2_000_000_000)
+  assert.equal(resetAtOf(id), undefined) // not used up
+})
+
+t('model switch: Codex gets the new model and effort on the next turn/start only; a model it does not list is refused', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  const sent = () => lines().filter((l) => l.turnParams).map((l) => l.turnParams)
+  assert.deepEqual(sent(), [{}])
+  await assert.rejects(() => switchModel(x.ctx, x.get(id), { model: 'gpt-nope' }), /Codex does not offer gpt-nope/)
+  assert.notEqual(x.get(id).model, 'gpt-nope')
+  const r = await switchModel(x.ctx, x.get(id), { model: 'fake-codex-1', effort: 'max' })
+  assert.deepEqual(r, { applied: 'next-turn', model: 'fake-codex-1', effort: 'max' })
+  assert.equal(x.get(id).model, 'fake-codex-1')
+  const turns = x.get(id).turns
+  await steer(x.ctx, id, 'next one')
+  await waitFor(() => x.get(id).turns > turns && x.get(id).state === 'idle', 30_000)
+  assert.deepEqual(sent().at(-1), { model: 'fake-codex-1', effort: 'xhigh' }) // Boathouse's max is Codex's xhigh
+  const t2 = x.get(id).turns
+  await steer(x.ctx, id, 'and another')
+  await waitFor(() => x.get(id).turns > t2 && x.get(id).state === 'idle', 30_000)
+  assert.deepEqual(sent().at(-1), {}) // applied once: the thread keeps it
 })
