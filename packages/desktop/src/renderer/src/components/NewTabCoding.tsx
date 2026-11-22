@@ -34,7 +34,7 @@ export function primeStartBox(o: { repoId: string; engine: string; model?: strin
   const p = load()
   keep({ ...p, repoId: o.repoId, engine: o.engine, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
 }
-const WORKSPACES = [{ value: 'new', label: 'New worktree' }, { value: 'current', label: 'Current checkout' }]
+const WORKSPACES = [{ value: 'current', label: 'Current checkout' }, { value: 'new', label: 'New worktree' }]
 /** A fresh id the start page's files are staged under (the server's STAGE pattern). */
 const newStage = (): string => `st-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
@@ -157,7 +157,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [engines, setEngines] = useState<CodeEngineView[] | null>(null)
   const [prefs, setPrefs] = useState<Prefs>(load)
   const [picked, setPicked] = useState<CodeMode | undefined>() // this box's own pick; a repo change drops it so a trusted project can default to Act
-  const [workspace, setWorkspace] = useState<'new' | 'current'>('new')
+  const [workspace, setWorkspace] = useState<'new' | 'current'>('current')
   const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
@@ -313,7 +313,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   ]
   const whereItems: MenuEntry[] = scratch
     ? [{ label: 'Scratch folder', desc: 'A fresh folder of its own, no worktree', checked: true, onSelect: () => undefined }]
-    : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Work in the repo folder itself', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))
+    : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude makes its own worktree to edit', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))
   const plusItems: MenuEntry[] = [
     { label: 'Attach files…', desc: 'Pictures, PDFs and text files', icon: 'attach', onSelect: () => pickFile.current?.click() },
     { label: 'Mention a file or project', shortcut: '@', onSelect: () => insertAt('@') },
