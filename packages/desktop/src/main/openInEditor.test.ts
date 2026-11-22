@@ -8,6 +8,7 @@ const io = (o: Partial<EditorIo> & { log?: string[] } = {}): EditorIo => ({
   reveal: (f) => { o.log?.push(`reveal ${f}`) },
   openExternal: async (u) => { o.log?.push(`ext ${u}`) },
   openPath: async (f) => { o.log?.push(`path ${f}`); return '' },
+  openApp: async (a, f) => { o.log?.push(`app ${a} ${f}`); return true },
   ...o,
 })
 
@@ -32,4 +33,14 @@ test('opens in VS Code, then Cursor; a file with no editor is revealed, never op
   assert.equal(await openInEditor('rel/b.ts', io()), false)
   assert.equal(await openInEditor('/missing', io({ exists: () => false })), false)
   assert.equal(await openInEditor(42, io()), false)
+})
+
+test('a named editor opens through `open -a` with its fixed app name; an unknown name falls back to the default order; a missing app is false', async () => {
+  const log: string[] = []
+  assert.equal(await openInEditor('/w', io({ log }), 'zed'), 'default')
+  assert.deepEqual(log, ['app Zed /w'])
+  const log2: string[] = []
+  assert.equal(await openInEditor('/w', io({ log: log2 }), 'rm -rf'), 'vscode')
+  assert.deepEqual(log2, ['ext vscode://file/w'])
+  assert.equal(await openInEditor('/w', io({ openApp: async () => false }), 'cursor'), false)
 })

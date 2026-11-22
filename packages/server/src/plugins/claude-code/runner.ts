@@ -676,7 +676,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { eng?.admit(ctx) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let sdkEnv: Record<string, string | undefined>
   // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: a turn's end means the session is finished, so background agents/commands would be lost
-  try { sdkEnv = eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id } : { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { sdkEnv = eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined

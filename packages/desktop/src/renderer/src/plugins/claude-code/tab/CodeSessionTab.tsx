@@ -25,6 +25,7 @@ import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
 import { HandoffLinks } from './Handoff'
+import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Transcript } from './Transcript'
 import './tab.css'
 
@@ -63,6 +64,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const id = tab.ref
   const { agents, openHref, selectedId, offline, devMode } = useApp()
   const [gone, setGone] = useState(false)
+  const [details, setDetails] = useState(detailsOpen)
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
   const [tick, setTick] = useState(0)
@@ -175,6 +177,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
   const views = secondaryViews.filter((v) => v.id === 'diff' || v.id === 'files') // the only header buttons: everything else is said in words or with a / command
   return (
+    <div className="ct-frame">
     <div className="ct" ref={root} data-testid="code-session" data-phase={phase}>
       <header className="ct-head">
         <div className="ct-row">
@@ -184,7 +187,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           {s.step && phase === 'running' && s.step !== 'Starting' && <span className="hint truncate">{s.step}</span>}
           <span className="grow" />
-          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}</span>
+          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         <div className="ct-row ct-meta">
           <span>{engineLabel(s)}</span>
@@ -217,6 +220,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} queued={queued} busy={busy} onSend={send} onGoal={setGoal} onStop={stop} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+    </div>
+    {details && <DetailsPanel s={s} devMode={devMode} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
   )
 }
