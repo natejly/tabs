@@ -841,7 +841,7 @@ button.sysline:hover { color: var(--text-2); }
 .approval-more > summary::-webkit-details-marker { display: none; }
 .approval-more > summary:hover, .approval-more[open] > summary { background: var(--surface-hover); color: var(--text); }
 /* opens upward: the floating composer and the scroller would clip a downward popover */
-.approval-more > .bar-pop { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 2px; z-index: 6; min-width: 200px; }
+.approval-more > .bar-pop { left: 0; right: auto; top: auto; bottom: 100%; margin-top: 0; margin-bottom: 2px; z-index: 6; min-width: 200px; }
 .approval-more .bar-pop.menu .btn, .approval-more .bar-pop.menu .ui-btn { height: auto; min-height: 28px; flex-direction: column; align-items: flex-start; gap: 0; padding-block: var(--s-1); text-align: left; }
 .approval-more .menu-hint { font-size: var(--fs-1); color: var(--text-3); font-weight: normal; }
 
@@ -2213,7 +2213,7 @@ button.reaction-pill { cursor: pointer; }
 .call-live[data-tone='warn'] i { background: var(--warn); }
 .call-live[data-tone='off'] i { background: var(--text-3); }
 .call-body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
-.call-art { position: relative; display: flex; align-items: center; justify-content: center; }
+.call-art { flex: none; position: relative; display: flex; align-items: center; justify-content: center; }
 .call-ring { position: absolute; border-radius: 50%; box-sizing: border-box; border: 3px solid var(--bot, var(--accent)); opacity: 0; will-change: transform, opacity; }
 .call-ring2 { border-width: 1px; box-shadow: none; }
 .call-art[data-stage='speaking'] .call-ring:not(.call-ring2) { opacity: 0.5; border-width: 2px; border-color: var(--ok); box-shadow: none; }
