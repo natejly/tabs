@@ -20,7 +20,7 @@ import { assistant, done, Gate, init, installFake, newRec, progress, say, setup,
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
 import { termEntry } from './term.js'
-import { evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
+import { closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
 
@@ -1932,4 +1932,42 @@ t('rewind: the next resume carries resumeSessionAt, the init clears it, and the 
   assert.equal((x.fakes[1]!.options as Record<string, unknown>).resumeSessionAt, 'a-uuid-0')
   assert.equal(x.fakes[1]!.options.resume, 'sdk-r')
   await waitFor(() => x.get(id).resumeAt === undefined)
+})
+
+t('a turn that ends in an error is logged as failed and keeps its error while idle (never a quiet finish)', [[init(), done({ subtype: 'error_during_execution', errors: ['boom'] })]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  const r = events(x.ctx, id, 0, 100).find((e) => e.kind === 'result')!
+  assert.equal(r.kind === 'result' && r.failed, true)
+  assert.equal(x.get(id).error, 'boom')
+  assert.equal(x.get(id).live, true)
+})
+
+t('a dropped queue names the messages that were lost', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  await steer(x.ctx, id, 'please also update the changelog', 'next')
+  await stop(x.ctx, id)
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && /1 queued message not delivered: the session ended first \("please also update the changelog"\)/.test(e.text)))
+})
+
+t('an idle live session can be closed for a rewind and resumes at the rewound-to message; a running one cannot', [[init(), done()], [init(), done()]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await idle(x, id)
+  assert.equal(isIdleLive(x.get(id)), true)
+  assert.equal(closeIdle(x.ctx, id), true)
+  assert.equal(x.get(id).live, false)
+  assert.equal(x.get(id).state, 'idle', 'closing is not a stop')
+  sessions(x.ctx).put({ ...x.get(id), resumeAt: 'a-uuid-1' }) // what the rewind route stores
+  await ownerSend(x.ctx, id, 'carry on', false)
+  await waitFor(() => x.fakes.length === 2)
+  assert.equal((x.fakes[1]!.options as Record<string, unknown>).resumeSessionAt, 'a-uuid-1')
+  assert.equal(closeIdle(x.ctx, id), false, 'a session that is running is not closed')
+})
+
+test('branch names are short and free of punctuation', () => {
+  assert.equal(slug('Run the build watcher. SCEN:hang'), 'run-the-build-watcher')
+  assert.equal(slug('Fix: the (very) long, rambling title about the login page'), 'fix-the-very-long')
+  assert.equal(slug('!!!'), 'session')
+  assert.ok(slug('x'.repeat(200)).length <= 32)
 })

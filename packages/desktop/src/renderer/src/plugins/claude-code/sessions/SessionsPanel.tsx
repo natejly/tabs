@@ -9,13 +9,13 @@ import { itemFor, openItem } from '../../../lib/stage'
 import { Button, EmptyState, Skeleton, useNow } from '../../../ui'
 import { codeApi } from '../api'
 import { ImportPane } from './ImportPane'
-import { group, LIST_STATE, snippetParts, stateOf } from './model'
+import { group, snippetParts, stateLabel, stateOf } from './model'
 import './sessions.css'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
 export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
 
-const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' ? 'ready' : 'ended' }
+const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' || st === 'waiting' ? 'ready' : 'ended' }
 
 /** The Stage's Sessions list (the thread list): the coding composer on top (a start opens that session's tab), then every coding session grouped by project, state, branch and engine, pin and settle on each row, a quiet search box, and a small Import link. */
 export function SessionsPanel({ agent }: { agent: Agent }) {
@@ -53,7 +53,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
           <span className="ss-main">
             <span className="truncate item-title" title={s.title}>{s.title}</span>
-            <span className="hint truncate">{[LIST_STATE[st], s.branch, engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>
+            <span className="hint truncate">{[stateLabel(s), s.branch, engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>
           </span>
           {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
         </Button>

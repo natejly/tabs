@@ -37,6 +37,7 @@
 .ss { flex: 1 0 auto; gap: var(--s-4); }
 .ss-hero { --hero-h: max(280px, calc(100vh - 230px)); width: 100%; max-width: 640px; margin: 0 auto; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-start; padding-top: calc((var(--hero-h) - 182px) / 2); /* centred for the empty composer (~150px), anchored from the top: an attach strip grows the card downward instead of lifting it */ min-height: var(--hero-h); padding-bottom: var(--s-8); box-sizing: border-box; }
 .ss > :not(.ss-hero) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
+.ss:not([data-empty]) .ss-hero { min-height: 0; flex: none; padding-top: var(--s-6); padding-bottom: var(--s-2); } /* with sessions to list, the composer is just the top of the page: no empty gap above the list */
 .ss[data-empty] .ss-hero { --hero-h: max(280px, calc(100vh - 200px)); }
 .ss-recent { display: flex; align-items: center; gap: var(--s-2); }
 .ss-recent-h { margin: 0; font-size: var(--t-12); font-weight: 500; color: var(--text-3); }

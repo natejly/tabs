@@ -131,7 +131,7 @@ export function FoldRow({ label, children }: { label: string; children: ReactNod
 const STATUS: Record<Work['status'], string> = { running: 'Running', ok: 'Completed', error: 'Failed', stopped: 'Stopped' }
 
 /** A subagent as a compact card; what it did opens inline beneath it (there is no child-thread pane here). */
-export function AgentCard({ w, children, live, inGroup }: { w: Work; children?: (items: Item[]) => ReactNode; live: boolean; /** A row of a subagent group: the status is spelled out on the right (nothing for a finished one). */ inGroup?: boolean }) {
+export function AgentCard({ w, children, live, inGroup, engine }: { w: Work; children?: (items: Item[]) => ReactNode; live: boolean; /** Codex's subagents wear the terminal glyph, not Claude's spark. */ engine?: string; /** A row of a subagent group: the status is spelled out on the right (nothing for a finished one). */ inGroup?: boolean }) {
   const [open, setOpen] = useState(false)
   const running = w.status === 'running' && live
   const now = useNow(1000, running)
@@ -141,7 +141,7 @@ export function AgentCard({ w, children, live, inGroup }: { w: Work; children?: 
   return (
     <div className="tl-agent" data-testid="tl-agent">
       <button type="button" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!kids.length && !w.detail}>
-        <span className="tl-avatar"><Icon name="asterisk" size={14} /><span className={`tl-dot ${w.status}`} title={STATUS[w.status]} /></span>
+        <span className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} /><span className={`tl-dot ${w.status}`} title={STATUS[w.status]} /></span>
         <span className="tl-agent-main"><span className="tl-agent-title truncate">{visible(w.label)}</span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{kids.length ? ` · ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>
         {inGroup && w.status !== 'ok' ? <span className={`tl-agent-status ${w.status}`}>{STATUS[w.status]}</span> : null}
         {end !== undefined && w.at ? <span className="tl-agent-time tnum">{duration(end - w.at)}</span> : null}
@@ -153,7 +153,7 @@ export function AgentCard({ w, children, live, inGroup }: { w: Work; children?: 
 }
 
 /** Subagents launched side by side as one card (V2SubagentGroup): stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
-export function AgentGroup({ g, children, live }: { g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean }) {
+export function AgentGroup({ g, children, live, engine }: { g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
   const [open, setOpen] = useState(false)
   const running = g.active && live
   const now = useNow(1000, running)
@@ -164,14 +164,14 @@ export function AgentGroup({ g, children, live }: { g: Extract<Item, { kind: 'ag
     <div className={`tl-agentgroup${calm ? ' calm' : ''}`} data-testid="tl-agentgroup">
       <button type="button" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="tl-avatars">
-          {shown.map((a) => <span key={a.id} className="tl-avatar"><Icon name="asterisk" size={14} /></span>)}
+          {shown.map((a) => <span key={a.id} className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} /></span>)}
           {g.agents.length > 3 && <span className="tl-avatar more tnum">+{g.agents.length - 3}</span>}
         </span>
         <span className="tl-agent-main"><span className="tl-agent-title truncate">{g.label}</span><span className={`tl-agent-sub truncate${g.active ? ' info' : g.failed ? ' bad' : ''}`}>{g.status}</span></span>
         {end !== undefined ? <span className="tl-agent-time tnum">{duration(end - g.at)}</span> : null}
         <span className={`tl-chev down${open ? ' open' : ''}`}><Icon name="chevronDown" size={14} /></span>
       </button>
-      {open && <div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup children={children} />)}</div>}
+      {open && <div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} children={children} />)}</div>}
     </div>
   )
 }
