@@ -60,6 +60,7 @@ const FLOOD_WINDOW_MS = 60_000
 const FLOOD_PAUSE_MS = 300_000
 const PREWARM_MS = 240_000 // P8
 const UNWIND_MS = 10_000 // L10: longest wait for a stopped run to unwind before it is detached
+const STOP_TTL_MS = 60_000 // a Stop naming a send that never arrives is forgotten after this
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
@@ -485,7 +486,9 @@ export class Loop {
     req.images?.forEach(checkImage)
     if (req.sessionId && req.sessionId !== agent.currentSessionId && !ctx.plugins.list().some((p) => p.ownsSession?.(ctx, req.sessionId!))) throw new HttpError(409, 'This chat is read-only.')
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
-    const stoppedEarly = this.stoppedIds.delete(req.messageId)
+    const stoppedAt = this.stoppedIds.get(req.messageId)
+    this.stoppedIds.delete(req.messageId)
+    const stoppedEarly = stoppedAt !== undefined && Date.now() - stoppedAt <= STOP_TTL_MS
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
 
@@ -844,7 +847,7 @@ export class Loop {
   interrupt(agentId: string, messageId?: string, chat?: string, pending?: string[]): boolean {
     // Sends the client has in flight that this server has not seen yet: when one lands it is kept in the transcript but starts no turn (a Stop must not be lost to the race).
     const now = Date.now()
-    for (const [id, at] of this.stoppedIds) if (now - at > 60_000) this.stoppedIds.delete(id)
+    for (const [id, at] of this.stoppedIds) if (now - at > STOP_TTL_MS) this.stoppedIds.delete(id)
     for (const id of pending ?? []) if (!this.ctx.tx.get(id)) this.stoppedIds.set(id, now)
     const driver = this.ctx.plugins.threadDriver(agentId)
     if (driver) return driver.threads!.interrupt(this.ctx, agentId)
