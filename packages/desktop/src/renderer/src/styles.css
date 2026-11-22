@@ -2028,25 +2028,6 @@ button.bchip { cursor: pointer; }
   background: linear-gradient(var(--overlay-bg) 30%, transparent) top / 100% 28px no-repeat local, linear-gradient(transparent, var(--overlay-bg) 70%) bottom / 100% 28px no-repeat local,
     linear-gradient(var(--border), transparent) top / 100% 8px no-repeat scroll, linear-gradient(transparent, var(--border)) bottom / 100% 8px no-repeat scroll; }
 .cd-list { margin: 0; padding-left: var(--s-4); }
-.cd-files { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
-.cd-file { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); min-width: 0; }
-.cd-file > summary { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); cursor: pointer; font-size: var(--t-13); list-style: none; background: var(--surface); border-radius: var(--radius-md); }
-.cd-file > summary::-webkit-details-marker { display: none; }
-.cd-file > summary > svg { flex: none; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
-.cd-file[open] > summary > svg { transform: rotate(90deg); }
-.cd-file[open] > summary { border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.cd-file > summary:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
-.cd-status { flex: none; font-size: var(--t-12); color: var(--text-3); }
-.cd-count { flex: none; display: inline-flex; gap: var(--s-2); font: var(--t-12)/1 var(--mono); font-variant-numeric: tabular-nums; }
-.cd-no { display: inline-block; width: 4ch; margin-right: var(--s-2); text-align: right; color: var(--text-3); user-select: none; }
-.cd-path { flex: 1; min-width: 0; font-family: var(--mono); }
-.cd-a { color: var(--ok); } .cd-d { color: var(--bad); }
-.cd-patch { margin: 0; padding: var(--s-1) 0; overflow-x: auto; border-top: 1px solid var(--border); font: 12px/1.5 var(--mono); }
-.cd-line { padding: 0 var(--s-2); white-space: pre; min-width: max-content; }
-.cd-line.add { background: var(--ok-soft); color: var(--ok); }
-.cd-line.del { background: var(--bad-soft); color: var(--bad); }
-.cd-line.hunk, .cd-line.meta { color: var(--text-3); }
-.cd-line.add .cd-no, .cd-line.del .cd-no { color: inherit; }
 .code-term { flex: 1; min-height: 0; min-width: 0; background: var(--bg); }
 .sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s-2); }
 .sources .chip { font: inherit; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; color: var(--text-2); }
