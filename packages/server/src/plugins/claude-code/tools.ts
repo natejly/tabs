@@ -236,7 +236,7 @@ export const codeTools: ToolDef[] = [
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
       profile: S("start: which of the owner's signed-in accounts for that engine, in their words, e.g. work, personal ('use my work claude' = engine claude, profile work). Omit for the default account. An unknown name is refused, never swapped."),
-      worktree: S("start: 'new' (default: a new worktree off the repo's base branch), 'none' (the repo checkout itself) or the path of an existing worktree"),
+      worktree: S("start: 'none' (default: the repo checkout itself; Claude makes its own worktree when it edits), 'new' (a new worktree off the repo's base branch) or the path of an existing worktree"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
       from: S("start: move or copy an existing session onto the engine/model above ('continue this on codex'): the new session is seeded with that session's goal, transcript summary, files, diff stat, todos and last plan. Default: same worktree, the old one ends. With worktree 'new': a fork into a new worktree, the old one keeps running. prompt is then optional."),
       attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along (at most 6): ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
@@ -288,7 +288,7 @@ export const codeTools: ToolDef[] = [
       const mark = engineFor({ engine: eng })?.enforcesAsk === false ? AGENT_DECIDES : {}
       if (scratch) return { ...mapped, ...mark, scratch: true, shipPreview: { mode: 'branch', why: SCRATCH_WHY } } // the card says where it works: no repo to name, nothing to push
       if (repo) noClash(c, startCwd(repo.path, w, opt(q.resume)), opt(q.resume)) // the same default create() uses
-      if (!repo || opt(q.resume) || (w && w !== 'new')) return { ...mapped, ...mark }
+      if (!repo || opt(q.resume) || w !== 'new') return { ...mapped, ...mark }
       const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60), config(c.ctx).branchPrefix)
       const url = await git(repo.path, ['remote', 'get-url', 'origin']).catch(() => undefined)
       const why = url === undefined ? 'There is no origin remote' : await forgeProblem(url, repo.forge)

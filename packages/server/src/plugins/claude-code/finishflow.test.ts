@@ -7,14 +7,14 @@ import { test } from 'node:test'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { done, Gate, init, installFake, newRec, say, setup } from './fakesdk.js'
+import { done, Gate, init, installFake, newRec, say, setup, toolResult } from './fakesdk.js'
 import { fakeGh, fixture, type FakeGh, type Fix } from './gitfix.js'
 import { mem } from './memory.js'
 import { cleanupWorktree, pollPrs } from './finish.js'
 import { ownWorktree } from './ship.js'
 import { buildReport } from './report.js'
 import plugin from './index.js'
-import { create, env as runnerEnv, liveRec, recoverAll, save, tick, watch } from './runner.js'
+import { create, env as runnerEnv, liveRec, recoverAll, resume, save, stop, tick, watch } from './runner.js'
 import { sessionRoutes } from './routes.sessions.js'
 import { config, env as clock, saveConfig, sessions, type Rec } from './store.js'
 import { env as watchEnv } from './watch.js'
@@ -157,7 +157,7 @@ h('saving config is not blocked by a stale repo path, but a newly typed bad path
 
 h('a sibling started on another session\'s worktree does not own it: cleanup and Bot-delete leave the first intact', async (x) => {
   installFake([[init(), say('a'), done()], [init('sdk-2'), say('b'), done()]])
-  const s1 = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'one', title: 'One' }) as Rec
+  const s1 = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'one', title: 'One', worktree: 'new' }) as Rec
   await waitFor(() => !liveRec(x.ctx, s1.id) || x.get(s1.id).state === 'idle')
   const s2 = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'two', title: 'Two', worktree: s1.cwd }) as Rec
   assert.equal(x.get(s1.id).madeWt, s1.cwd)
@@ -293,7 +293,7 @@ h('discard: clean pushed work is removed; a dirty tree or unpushed commits are k
 h('discard stops a live session first, then applies the same rule', async (x) => {
   const gate = new Gate()
   installFake([[init(), say('working'), { wait: gate.promise }]]) // replaces the harness fake; restored by its cleanup
-  const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'go', title: 'Live' }) as Rec
+  const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'go', title: 'Live', worktree: 'new' }) as Rec
   await waitFor(() => !!liveRec(x.ctx, s.id))
   const res = await x.app().request(`/api/claude-code/sessions/${s.id}/discard`, { method: 'POST' })
   assert.equal(res.status, 200)
@@ -419,7 +419,7 @@ h('wake-gap guard: a tick gap far beyond the interval resets live activity clock
   const gate = new Gate()
   installFake([[init(), say('working'), { wait: gate.promise }]])
   x.ctx.settings.put({ plugins: { 'claude-code': { stallMin: 1 } } }, 'owner')
-  const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'go', title: 'Sleeper' }) as Rec
+  const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'go', title: 'Sleeper', worktree: 'new' }) as Rec
   await waitFor(() => liveRec(x.ctx, s.id)?.state === 'running')
   tick(x.ctx) // establishes the tick clock
   x.tick(10 * 60_000) // the Mac slept for ten minutes; stallMin is 1
@@ -447,4 +447,24 @@ h('discard right after a measure started keeps discardedAt (the measure merges i
   assert.ok(x.get(r.id).discardedAt, 'discard was not lost')
   assert.equal(x.get(r.id).phase, 'done')
   assert.equal(out.discardedAt, x.get(r.id).discardedAt)
+})
+
+h('a session started in the checkout follows the EnterWorktree result: cwd, branch and madeWt become the worktree', async (x) => {
+  const wt = path.join(x.fix.repo, '.claude', 'worktrees', 'enter-1')
+  x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', 'worktree-enter-1', wt, 'origin/main')
+  const fake = installFake([[init(), say('a'), toolResult('tu1', 'ok', { structured: { worktreePath: wt, worktreeBranch: 'worktree-enter-1', message: 'Created' } }), done()], [init(), say('b'), done()]])
+  const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'user', repoId: 'r1', prompt: 'go', title: 'Checkout start' }) as Rec
+  assert.equal(s.madeWt, '')
+  await waitFor(() => x.get(s.id).cwd === wt)
+  assert.equal(x.get(s.id).branch, 'worktree-enter-1')
+  assert.equal(x.get(s.id).madeWt, wt)
+  assert.equal(ownWorktree(x.get(s.id)), true)
+  // Resume: the SDK runs from the launch folder (the CLI keys the transcript by it and restores the worktree itself); rec.cwd stays the worktree.
+  await waitFor(() => !liveRec(x.ctx, s.id) || x.get(s.id).state === 'idle')
+  await stop(x.ctx, s.id)
+  await resume(x.ctx, s.id, 'again', undefined, undefined, { from: 'owner' })
+  await waitFor(() => fake.fakes.length > 1)
+  assert.equal(fake.fakes[1]!.options.cwd, x.fix.repo)
+  assert.equal((fake.fakes[1]!.options as { resume?: string }).resume, 'sdk-1')
+  assert.equal(x.get(s.id).cwd, wt)
 })

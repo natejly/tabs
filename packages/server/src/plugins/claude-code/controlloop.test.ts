@@ -167,12 +167,13 @@ test('RT3: a start on a live worktree, or resuming its SDK id, is refused even w
   assert.ok((await startDirect(w.ctx, w.id, 'ignored', { worktree: s!.cwd })).s)
 }))
 
-test('RT3b: resume with no worktree defaults to the repo checkout, exactly as create() does, so a live checkout is protected', opts, () => world(async (w) => {
+test('RT3b: resume with no worktree defaults to the repo checkout, exactly as create() does; a live SDK session is still protected', opts, () => world(async (w) => {
   const { s } = await startDirect(w.ctx, w.id, 'b-3b', { worktree: 'none' })
   const tc = tcOf(w.ctx, w.id)
   const resume = '5b4c1a0e-0000-4000-8000-000000000002'
-  await assert.rejects(code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', resume }, tc), /Not started: that worktree/)
-  await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', resume }, tc), /Not started: that worktree/)
+  s!.sdkSessionId = resume; sessions(w.ctx).put(s!)
+  await assert.rejects(code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', resume }, tc), /Not started: that session/)
+  await assert.rejects(code().run({ action: 'start', repo: 'r1', prompt: 'x', resume }, tc), /Not started: that session/)
   assert.equal(sessions(w.ctx).list().filter((x) => x.live).length, 1)
 }))
 

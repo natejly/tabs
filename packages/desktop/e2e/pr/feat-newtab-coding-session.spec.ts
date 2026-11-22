@@ -81,7 +81,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await ncs.getByRole('button', { name: 'Add context or options' }).click() // owner-only unless a Bot is picked in the + menu
   await expect(page.getByRole('menuitemcheckbox', { name: 'With: nobody' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible()
+  await expect(ncs.getByRole('button', { name: 'Workspace: Current checkout' })).toBeVisible()
   await shot('3-chosen')
 
   // Shift+Enter is a newline; Enter starts
@@ -105,7 +105,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await reply.fill('also cover the 404 case'); await reply.press('Enter')
   await expect(session.locator('.ct-owner .ct-bubble').filter({ hasText: 'also cover the 404 case' })).toBeVisible()
   const sent = await page.evaluate(() => (window as any).__starts)
-  expect(sent).toEqual([{ repoId: ids['beta-api'], engine: 'claude-code', model: 'sonnet', mode: 'review', workspace: 'new', prompt: 'Add a /health route\nand a test for it' }])
+  expect(sent).toEqual([{ repoId: ids['beta-api'], engine: 'claude-code', model: 'sonnet', mode: 'review', workspace: 'current', prompt: 'Add a /health route\nand a test for it' }])
   const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title.startsWith('Add a /health route'))
   expect(made.source).toBe('user'); expect(made.origin).toBe('user'); expect(made.parent.agentId).toBe('owner')
   expect(made.cwd).not.toBe(beta) // its own worktree
@@ -191,11 +191,11 @@ test('an engine that decides shows why, warns on the current checkout, and the c
   await card.getByRole('option', { name: 'Composer' }).click()
   await expect(ncs.getByTestId('ncs-decides')).toBeVisible()
   await expect(ncs.getByRole('button', { name: /^Mode:/ })).toHaveCount(0) // no mode to promise
-  await expect(ncs.getByTestId('ncs-warn')).toHaveCount(0) // a new worktree: no warning
-  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click()
-  await expect(ncs.getByTestId('ncs-warn')).toContainText("decides what it asks")
+  await expect(ncs.getByTestId('ncs-warn')).toContainText('decides what it asks') // current checkout is the default
   await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
+  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'New worktree' }).click()
+  await expect(ncs.getByTestId('ncs-warn')).toHaveCount(0) // a new worktree: no warning
   await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
   await ncs.getByRole('button', { name: /^Engine and model/ }).click()
   await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: 'Claude Code', exact: true }).click()
