@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
@@ -210,7 +211,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
-  handle('desktop:openInEditor', (file) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f) }))
+  handle('desktop:openInEditor', (file, editor) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))) }, editor))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')

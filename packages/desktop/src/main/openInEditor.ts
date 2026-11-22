@@ -12,14 +12,20 @@ export interface EditorIo {
   reveal(file: string): void
   openExternal(url: string): Promise<void>
   openPath(file: string): Promise<string>
+  /** `open -a <app> <file>`: resolves false when the app is not installed. */
+  openApp(app: string, file: string): Promise<boolean>
 }
+
+/** The apps the details panel's "Open in" menu can name (never an arbitrary app name from the renderer). */
+export const EDITOR_APPS: Record<string, string> = { cursor: 'Cursor', vscode: 'Visual Studio Code', zed: 'Zed', xcode: 'Xcode', finder: 'Finder', terminal: 'Terminal' }
 
 /**
  * Open an absolute path in VS Code, else Cursor. A folder with neither opens in Finder. A FILE is never handed to the OS's default app (`openPath` would run an
  * executable, a .command or a .terminal file from a worktree an agent wrote): with no editor it is revealed in Finder instead. false = no such path.
  */
-export async function openInEditor(file: unknown, io: EditorIo): Promise<'vscode' | 'cursor' | 'default' | false> {
+export async function openInEditor(file: unknown, io: EditorIo, editor?: unknown): Promise<'vscode' | 'cursor' | 'default' | false> {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !io.exists(file)) return false
+  if (typeof editor === 'string' && Object.hasOwn(EDITOR_APPS, editor)) return (await io.openApp(EDITOR_APPS[editor]!, file)) ? 'default' : false // a named app opens the path itself (a file reveals in Finder, not runs)
   try { await io.openExternal(vscodeUrl(file)); return 'vscode' } catch { /* no VS Code installed */ }
   try { await io.openExternal(cursorUrl(file)); return 'cursor' } catch { /* no Cursor either */ }
   if (io.isDir(file)) return (await io.openPath(file)) === '' ? 'default' : false // a folder opens in Finder; nothing runs

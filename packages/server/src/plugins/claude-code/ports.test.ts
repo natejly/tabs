@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { attribute, io, parseEnvPs, parseLsof, sessionPorts } from './ports.js'
+
+const LSOF = ['p100', 'cnode', 'n*:3000', 'n[::]:3000', 'p200', 'cTabs\\x20Helper', 'n127.0.0.1:4000', 'p300', 'cpython3.13', 'n[::1]:24287', 'n127.0.0.1:24288', ''].join('\n')
+const PS = [
+  '  100 node server.js PATH=/usr/bin HOME=/Users/x BOATHOUSE_CC_SESSION=sess-a LANG=en_US.UTF-8',
+  '  200 /Applications/Tabs.app/Contents/Frameworks/Tabs Helper PATH=/usr/bin',
+  '  300 python3 -m http.server BOATHOUSE_CC_SESSION=sess-b XBOATHOUSE_CC_SESSION=nope',
+  '',
+].join('\n')
+
+test('lsof -F output: one row per pid and port, escaped names decoded, ipv4 and ipv6 merged', () => {
+  assert.deepEqual(parseLsof(LSOF), [
+    { pid: 100, command: 'node', port: 3000 },
+    { pid: 200, command: 'Tabs Helper', port: 4000 },
+    { pid: 300, command: 'python3.13', port: 24287 },
+    { pid: 300, command: 'python3.13', port: 24288 },
+  ])
+})
+
+test('ps -E output: only pids whose environment carries the marker, as a whole word', () => {
+  assert.deepEqual([...parseEnvPs(PS)], [[100, 'sess-a'], [300, 'sess-b']])
+})
+
+test("attribution keeps one session's listeners, by port", () => {
+  const owners = parseEnvPs(PS)
+  assert.deepEqual(attribute(parseLsof(LSOF), owners, 'sess-b'), [{ port: 24287, pid: 300, process: 'python3.13' }, { port: 24288, pid: 300, process: 'python3.13' }])
+  assert.deepEqual(attribute(parseLsof(LSOF), owners, 'sess-a'), [{ port: 3000, pid: 100, process: 'node' }])
+  assert.deepEqual(attribute(parseLsof(LSOF), owners, 'nobody'), [])
+})
+
+test('sessionPorts scans once for several reads, and asks ps once for the pids it has not seen', async () => {
+  const calls: string[] = []
+  const real = io.run
+  io.run = async (f, a) => { calls.push(`${f} ${a.includes('-p') ? a[a.indexOf('-p') + 1] : ''}`.trim()); return f === 'lsof' ? LSOF : PS }
+  try {
+    assert.equal((await sessionPorts('sess-a')).length, 1)
+    assert.equal((await sessionPorts('sess-b')).length, 2)
+    assert.deepEqual(calls, ['lsof', 'ps 100,200,300'])
+  } finally { io.run = real }
+})
