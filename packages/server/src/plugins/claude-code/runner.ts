@@ -100,6 +100,8 @@ interface Live {
   retries?: number
   retryTimer?: NodeJS.Timeout
   limitTimer?: NodeJS.Timeout
+  /** Ends the usage-limit wait now (the timer calls it too). */
+  liftLimit?: (early: boolean) => void
   /** A crash restart is waiting out its backoff: messages are queued for the new process. */
   respawn?: () => void
   idleAt?: number
@@ -478,11 +480,12 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
     s.costUsd = Math.max(s.costUsd, r.total_cost_usd)
     accrue(ctx, l, mu)
   }
-  addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype })
   let err: string | undefined
   if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
   else if (r.is_error) err = r.result
-  if (l.interrupted && r.subtype === 'error_during_execution') err = undefined // the result of our own interrupt
+  const cut = !!l.interrupted && r.subtype === 'error_during_execution'
+  if (cut) err = undefined // the result of our own interrupt
+  addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype, ...(cut ? { stopped: true as const } : err ? { failed: true as const } : {}) }) // the divider says stopped or failed, never finished
   const byOwner = !!l.interrupted
   l.interrupted = false
   if (err && !byOwner && isTransient(err) && retryInPlace(ctx, l, err)) { clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false; return }
@@ -678,16 +681,19 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
   note(ctx, s, `Usage limit reached. Resumes at ${when}`)
   ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
   s.step = `Resumes at ${when}`
-  l.limitTimer = setTimeout(() => {
+  l.liftLimit = (early) => {
+    clearTimeout(l.limitTimer)
     l.limitTimer = undefined
+    l.liftLimit = undefined
     if (l.done) return
-    note(ctx, s, 'Usage limit lifted: continuing')
+    note(ctx, s, early ? 'Resumed by the owner before the limit lifted' : 'Usage limit lifted: continuing')
     s.step = 'Thinking'
     l.activeAt = clock.now()
     l.seq = (l.seq ?? 0) + 1
     setState(ctx, s, 'running')
     l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
-  }, Math.round((at - clock.now()) * timing.retryScale))
+  }
+  l.limitTimer = setTimeout(() => l.liftLimit?.(false), Math.round((at - clock.now()) * timing.retryScale))
   l.limitTimer.unref?.()
   setState(ctx, s, 'waiting')
 }
@@ -715,7 +721,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (state === 'stopped') (delete s.error, forgetRestarts(s.id)) // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
   delete s.step
-  if (l.queuedNext?.length) note(ctx, s, `${l.queuedNext.length} queued message${l.queuedNext.length === 1 ? '' : 's'} not delivered: the session ended first`)
+  if (l.queuedNext?.length) note(ctx, s, droppedNote(l.queuedNext))
   if (state === 'failed' && error) {
     s.error = error
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
@@ -731,6 +737,12 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (state === 'idle') { l.sealing = true; sealThen(ctx, l, () => { if (l.sealing) (l.sealing = false, publish()) }, () => { l.sealing = false }) }
   else publish()
 }
+/** Which held messages died with the session, by their first words (the owner can send them again). */
+export function droppedNote(q: { text: string }[]): string {
+  const cut = (t: string) => { const one = t.replace(/\s+/g, ' ').trim(); return `"${one.length > 40 ? `${one.slice(0, 39)}…` : one}"` }
+  return `${q.length} queued message${q.length === 1 ? '' : 's'} not delivered: the session ended first (${q.slice(0, 3).map((m) => cut(m.text)).join(', ')}${q.length > 3 ? `, and ${q.length - 3} more` : ''})`
+}
+
 function shut(l: Live): void {
   l.input.close()
   l.abort.abort()
@@ -1076,7 +1088,8 @@ function drainStart(ctx: Ctx, id: string): void {
 /** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
 export const shipNote = (ship: CodeShip): string => `${ship.mode === 'pr' ? `Ships as a pull request into ${ship.base}${ship.authorised ? ' (authorised when the owner approved the start)' : ''}` : `Ships as a branch only (nothing is pushed): ${ship.why}`}.${ship.baseStale ? ' The base could not be refreshed from the remote (offline), so the local copy of it was used.' : ''}`
 
-const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
+/** A short branch name: the first four words of the title, letters and digits only ("Run the build watcher. SCEN:hang" gives run-the-build-watcher). */
+export const slug = (t: string): string => t.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 4).join('-').slice(0, 32).replace(/-+$/, '') || 'session'
 /** The task branch name for a title; the start card shows it before the session exists. */
 export const defaultBranch = (title: string, prefix = ''): string => {
   const tail = `-${uid().slice(0, 4)}`
@@ -1289,6 +1302,26 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   denyWaiting(ctx, s)
   l.idleAt = clock.now()
   await new Promise<void>((done) => sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!ctx.settings.get().halted) flushQueued(ctx, l); done() }, done)) // messages the owner queued still go out as the next turn (not after Stop all)
+}
+
+/** The owner ends a usage-limit wait early ("Resume now"): the held turn goes out at once. */
+export function resumeNow(ctx: Ctx, id: string): void {
+  need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (!l?.liftLimit || !l.limitTimer) throw new HttpError(409, 'The session is not waiting for a usage limit')
+  l.liftLimit(true)
+}
+
+/** A live session between turns: nothing running, no approval. Rewind may close it (see `closeIdle`). */
+export const isIdleLive = (s: Pick<Rec, 'live' | 'state' | 'waiting'>): boolean => s.live && s.state === 'idle' && !s.waiting
+
+/** Closes an idle live session's process without ending its story (state stays idle; the next message resumes it, which is where a rewind's `resumeSessionAt` takes effect). False when it is not idle or holds queued messages. */
+export function closeIdle(ctx: Ctx, id: string): boolean {
+  const l = livesOf(ctx).get(id)
+  if (!l || !isIdleLive(l.rec) || l.queuedNext?.length || startBuf.has(id)) return false
+  finish(ctx, l, 'idle')
+  shut(l)
+  return true
 }
 
 export async function stop(ctx: Ctx, id: string): Promise<void> {
