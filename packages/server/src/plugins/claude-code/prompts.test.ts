@@ -12,7 +12,7 @@ import { policyEnv, policyInput, taintedAllows } from './policy.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { haltSessions, recoverSessions, setState } from './runner.js'
+import { haltSessions, recoverSessions, setState, stop } from './runner.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 mem.level = () => 80 // resume() refuses below 20% free: the host's real memory must not decide these tests
@@ -312,7 +312,7 @@ function restarted(name: string, fn: (x: X, fake: ReturnType<typeof installFake>
   t(name, async (x) => {
     setup(x.ctx, x.root, { permissions: perms() })
     const fake = installFake([[init('sdk-9'), { wait: new Promise<void>(() => {}) }]])
-    try { await fn(x, fake) } finally { for (const f of fake.fakes) f.close(); fake.restore() }
+    try { await fn(x, fake) } finally { await stop(x.ctx, x.rec.id).catch(() => {}); for (const f of fake.fakes) f.close(); fake.restore() }
   }, { rec: { live: true, state: 'waiting', sdkSessionId: 'sdk-9', startedAt: 1, ...rec } })
 }
 

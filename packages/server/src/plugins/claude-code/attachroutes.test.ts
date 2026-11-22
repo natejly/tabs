@@ -63,7 +63,7 @@ function t(name: string, fn: (x: X) => Promise<void>, gate?: Gate): void {
     ;(x as { gate?: unknown }).gate = gate
     try { await fn(x) } finally {
       for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => {})
-      fake.restore(); mem.level = orig; WAIT.pollMs = pollMs; cleanup(); fs.rmSync(repo, { recursive: true, force: true })
+      fake.restore(); mem.level = orig; WAIT.pollMs = pollMs; cleanup(); fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     }
   })
 }

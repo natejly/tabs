@@ -13,7 +13,7 @@ import { capEventInput, sha256, subOf, subWords, trackSub, answerPlan } from './
 import { ask, restoreWaiting, type Verdict } from './prompts.js'
 import { planRoutes } from './routes.plan.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
-import { startSession } from './runner.js'
+import { startSession, stop } from './runner.js'
 
 mem.level = () => 80
 
@@ -173,7 +173,7 @@ t('plan message path: the owner\'s answer is sent to the session as a message', 
     assert.equal((await x.post('plan', { decision: 'reject', reason: 'too big' })).status, 200)
     await waitFor(() => fake.fakes.length === 1)
     assert.match(fake.fakes[0]!.pushed.map((m) => (m.message as { content: string }).content).join('\n'), /The owner rejected your plan: too big\. Revise it/)
-  } finally { for (const f of fake.fakes) f.close(); fake.restore() }
+  } finally { await stop(x.ctx, x.rec.id).catch(() => {}); for (const f of fake.fakes) f.close(); fake.restore() }
 }, { rec: { live: false, sdkSessionId: 'sdk-p', startedAt: 1 } })
 
 // ---- subagents ----
@@ -210,14 +210,15 @@ t('subagents: an ask raised by a subagent is labelled with its name on the card 
 t('subagents: the runner logs a subagent\'s call with its agent label and a CLI-side canUseTool gets the name through the toolUseID', async (x) => {
   const fake = installFake([[init(), assistant({ type: 'tool_use', id: 'T1', name: 'Task', input: { subagent_type: 'tester', description: 'run tests' } }), { ...assistant({ type: 'tool_use', id: 'B1', name: 'Bash', input: { command: 'ls' } }), parent_tool_use_id: 'T1' } as never, { wait: new Promise<void>(() => {}) }]])
   setup(x.ctx, x.root, { permissions: { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: false } })
+  let r: Rec | undefined
   try {
-    const r = newRec(x.agentId, x.root, { origin: 'user' })
+    r = newRec(x.agentId, x.root, { origin: 'user' })
     await startSession(x.ctx, r)
     const sid = r.id
     await waitFor(() => events(x.ctx, sid, 0, 50).some((e) => e.kind === 'tool_use' && e.name === 'Bash'))
     const evs = events(x.ctx, sid, 0, 50).filter((e) => e.kind === 'tool_use') as { name: string; agent?: string }[]
     assert.deepEqual(evs.map((e) => [e.name, e.agent]), [['Task', undefined], ['Bash', 'tester']])
-  } finally { for (const f of fake.fakes) f.close(); fake.restore() }
+  } finally { if (r) await stop(x.ctx, r.id).catch(() => {}); for (const f of fake.fakes) f.close(); fake.restore() }
 })
 
 // ---- review fixes (probes P1-P5 of the #1074 review, kept as tests) ----
@@ -328,7 +329,7 @@ t('M1/P4: after a restart a plan\'s resume card offers only Deny or propose-agai
     await waitFor(() => fake.fakes.length === 1)
     assert.match(fake.fakes[0]!.pushed.map((m) => (m.message as { content: string }).content).join('\n'), /Propose the plan again with ExitPlanMode/)
     assert.equal(sessions(x.ctx).get(x.rec.id)?.once, undefined)
-  } finally { for (const f of fake.fakes) f.close(); fake.restore() }
+  } finally { await stop(x.ctx, x.rec.id).catch(() => {}); for (const f of fake.fakes) f.close(); fake.restore() }
   const v = x.ask('ExitPlanMode', { plan }) // the same plan asked again is a card again: nothing pre-approved it
   await waiting(x)
   x.ctx.approvals.denyAll('done'); assert.equal((await v).behavior, 'deny')
