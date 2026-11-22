@@ -1323,6 +1323,9 @@ export function haltSessions(ctx: Ctx): number {
 /** The attached pty's pid, for crash recovery's liveness check. */
 export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
 
+/** The running session's query, for a mid-session model switch (modelswitch.ts). */
+export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec } } // rec: the live record, the one the runner keeps writing
+
 /** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
 /** `by` is the caller's, never the session's: the owner's route, a Bot's tool call and the post-restart relay each name themselves. */
 export async function resume(ctx: Ctx, id: string, prompt?: undefined, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined>

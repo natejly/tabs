@@ -25,6 +25,7 @@ import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
 import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
+import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
 import { dropJobFiles, resume, steer, stop } from './runner.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
@@ -63,6 +64,7 @@ const Steer = z.object({
   text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
+const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional() })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
 const Send = z.object({ text: z.string().max(4000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
@@ -154,6 +156,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const s = get(c.req.param('id'))
     const r = await ownerSendWith(ctx, s, b)
     return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
+  })
+  // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so owner only. `applied`: now (the SDK took it) or next-turn.
+  app.post('/api/claude-code/sessions/:id/model', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, ModelBody)
+    return c.json(await switchModel(ctx, get(c.req.param('id')), b))
   })
   // Participants: the owner (or a paired phone) hands the session to a Bot, or takes one out. No card: it is the owner's own session.
   app.post('/api/claude-code/sessions/:id/bots', async (c) => {
