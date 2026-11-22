@@ -416,12 +416,12 @@ t('Bot Skip permissions: force push, hard reset, sends and payments still ask; d
   assert.equal((await x.ask('Bash', { command: 'rm -rf ~' })).behavior, 'deny')
 })
 
-t('Skip waives an MCP tool (Bot Skip) but not a send-named one; a startMode other than skip decides instead; an imported session still asks', async (x) => {
+t('Skip waives an MCP tool (Bot Skip) but not a send-named one; a picked mode does not beat it; an imported session still asks', async (x) => {
   skipOn(x)
   for (const [tool, input] of [['mcp__serena__execute_shell_command', { command: 'ls' }], ['mcp__vercel__deploy', {}]] as const) assert.equal((await x.ask(tool, { ...input })).behavior, 'allow', tool)
   await asks(x, '', 'mcp__mail__send_email', {}) // a send is a floor
-  x.rec.startMode = 'review' // the owner picked a mode: it decides, not the Bot's Skip
-  await asks(x, '', 'mcp__vercel__deploy', {})
+  x.rec.startMode = 'review' // the Bot's live Skip beats a picked mode
+  assert.equal((await x.ask('mcp__vercel__deploy', {})).behavior, 'allow')
   x.rec.startMode = undefined
   x.rec.taintSources = ['import']
   await asks(x, '', 'mcp__vercel__deploy', {})
@@ -477,6 +477,25 @@ t('Allow in this chat does not bypass taint', async (x) => {
   assert.equal((await p).behavior, 'allow')
   x.rec.tainted = true
   await asks(x, 'pnpm test')
+})
+
+t("Bot Skip beats an 'act' session: plain Bash allowed, floors and imports still ask, Skip off asks", async (x) => {
+  x.rec.startMode = 'act'
+  await asks(x, 'touch /tmp/outside.txt') // Skip off: as before
+  skipOn(x)
+  assert.equal((await x.ask('Bash', { command: 'touch /tmp/outside.txt' })).behavior, 'allow')
+  await asks(x, 'git push --force origin feat')
+  x.rec.taintSources = ['import']
+  await asks(x, 'touch /tmp/outside.txt')
+})
+
+t("turning Skip on approves a pending card of an 'act' session", async (x) => {
+  x.rec.startMode = 'act'
+  const p = x.ask('Bash', { command: 'touch /tmp/outside.txt' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  skipOn(x)
+  approveSkipped(x.ctx, x.agentId)
+  assert.equal((await p).behavior, 'allow')
 })
 
 t('turning Skip on approves a pending card that now qualifies', async (x) => {
