@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Entry, EntryBody } from '@boathouse/protocol'
+import { addMac, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
+import { ack, activityNote, buildUser, cleanAck, SYSTEM } from './ack.js'
+
+const entry = (body: EntryBody, createdAt: number) => ({ body, createdAt }) as Entry
+const call = (name: string, createdAt: number) => entry({ kind: 'tool_call', toolUseId: 't', name, input: {}, status: 'done' } as EntryBody, createdAt)
+
+test('cleanAck: first line, strips quotes/emoji/markdown, rejects empty or long', () => {
+  assert.equal(cleanAck('"On it, switching to B." 👍\nextra'), 'On it, switching to B.')
+  assert.equal(cleanAck('**Sure**, `B` it is'), 'Sure, B it is')
+  assert.equal(cleanAck(''), undefined)
+  assert.equal(cleanAck('   '), undefined)
+  assert.equal(cleanAck(42), undefined)
+  assert.equal(cleanAck(Array(25).fill('word').join(' ')), undefined) // too long: rejected, not cut
+})
+
+test('prompt: constant system, user carries the message and the activity note', () => {
+  assert.doesNotMatch(SYSTEM, /\d{4}|\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/)
+  const u = buildUser('do B instead', 'Searching the web')
+  assert.match(u, /<new_message>do B instead<\/new_message>/)
+  assert.match(u, /<current_activity>Searching the web<\/current_activity>/)
+  assert.equal(activityNote([call('web_search', 1), call('host_shell', 5)], 3), activityNote([call('host_shell', 5)], 0))
+  assert.equal(activityNote([call('host_shell', 1)], 3), 'Thinking') // older than this turn
+})
+
+async function steerRun(reviewer: (r: { source?: string }) => unknown) {
+  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [text('ok, B')]], (r) => reviewer(r))
+  // hold the steered continuation (call 1) so the turn is still running when the ack lands
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const stream = claude.stream.bind(claude)
+  claude.stream = async (req, h) => (claude.calls.length === 1 && (await gate), stream(req, h))
+  const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
+  const main = ctx.agents.ensureMain()
+  await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'a', text: 'do A' })
+  await waitFor(() => ctx.tx.page(main.id).some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+  assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 's1', text: 'do B instead' })).mode, 'steered')
+  return { ctx, claude, main, cleanup, release }
+}
+const acks = (ctx: { tx: { page(id: string): Entry[] } }, id: string) => ctx.tx.page(id).flatMap((e) => (e.body.kind === 'assistant_text' && e.body.replyTo === 's1' ? [e.body] : []))
+
+test('steer ack: cheap-model text lands as a reply to the steering message; the steer is unchanged', async () => {
+  const { ctx, claude, main, cleanup, release } = await steerRun((r) => (r.source === 'steer_ack' ? { ack: 'On it, switching to B.' } : { verdict: 'allow', reason: '' }))
+  try {
+    await waitFor(() => acks(ctx, main.id).length === 1) // lands while the turn is held
+    release()
+    await ctx.loop.idle(main.id)
+    const r = claude.reviews.find((x) => x.source === 'steer_ack')!
+    assert.match(r.user, /<new_message>do B instead<\/new_message>/)
+    assert.equal(claude.calls.length, 2) // same turn, two steps
+    // the model history (separate msgs store) never sees the ack
+    assert.ok(!JSON.stringify(ctx.msgs.load(main.currentSessionId)).includes('On it, switching'))
+    assert.deepEqual(acks(ctx, main.id).map((b) => b.text), ['On it, switching to B.']) // replyTo s1 by construction of acks()
+  } finally { cleanup() }
+})
+
+test('steer ack: direct ack() posts only while the turn runs; timeout, throw, junk and no-model post nothing', async () => {
+  const { ctx, claude, main, cleanup, release } = await steerRun(() => ({ ack: 'Noted.' }))
+  try {
+    release()
+    await ctx.loop.idle(main.id)
+    const t = { agentId: main.id, sessionId: main.currentSessionId, since: 0, messageId: 's1', text: 'do B instead' }
+    const n = () => ctx.tx.page(main.id).length
+    const before = n()
+    await ack(ctx, t) // idle now: late
+    assert.equal(n(), before)
+    ctx.agents.setStatus(main.id, 'working')
+    claude.reviewer = () => new Promise(() => {})
+    await ack(ctx, t, 20) // never resolves
+    claude.reviewer = () => { throw new Error('boom') }
+    await ack(ctx, t)
+    claude.reviewer = () => ({ ack: '' })
+    await ack(ctx, t)
+    assert.equal(n(), before)
+    claude.reviewer = () => ({ ack: 'Noted.' })
+    await ack(ctx, t)
+    assert.equal(n(), before + 1)
+    const calls = claude.reviews.length
+    ctx.agents.update(main.id, { model: 'local:x' })
+    await ack(ctx, t)
+    assert.equal(claude.reviews.length, calls) // no cheap model: no call
+  } finally { cleanup() }
+})
