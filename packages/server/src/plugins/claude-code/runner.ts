@@ -22,6 +22,7 @@ import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { save, saveWith } from './save.js'
+import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
@@ -190,8 +191,9 @@ export const isolation = (global: boolean): Pick<Options, 'settingSources' | 'st
  */
 export function briefFor(s: Rec, eng?: { hint: string }): { hint: string; contract?: string } | undefined {
   if (originOf(s) === 'user') return undefined
-  const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
-  return { hint: eng?.hint ?? CARD_HINT, ...(withContract ? { contract: contractFor(s.ship!, s.branch!, s.engine) } : {}) }
+  const co = inCheckout(s) && !eng // a Bot-started session in the checkout: its own worktree comes first, so the branch contract (written for a made worktree) waits
+  const withContract = !co && !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
+  return { hint: `${eng?.hint ?? CARD_HINT}${co ? `\n${WORKTREE_HINT}` : ''}`, ...(withContract ? { contract: contractFor(s.ship!, s.branch!, s.engine) } : {}) }
 }
 /**
  * The owner's USER-level MCP servers (`$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, top-level `mcpServers`), passed explicitly so `strictMcpConfig` can stay on:
@@ -209,7 +211,10 @@ export function userMcpServers(home: string = os.homedir(), configDir: string | 
  * a tainted one (an import, or a Continue-on/fork of a session that read untrusted content) keeps the isolated setup, so the owner's allow rules, hooks and MCP never answer calls the taint rules must see.
  * Env stays Boathouse's (childEnv strips credentials) and canUseTool stays the approval floor. Bot sessions keep `isolation`.
  */
-export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code' }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers() }) } : isolation(false))
+/** An owner session starts in the repo checkout (like a terminal run); Claude makes its own worktree before editing. runner.handle follows EnterWorktree / ExitWorktree. */
+export const WORKTREE_HINT = 'You start in the main checkout of this project, which belongs to the user. Before you edit files for a task, create your own git worktree with the EnterWorktree tool and work there; never edit the main checkout directly. Small read-only questions do not need a worktree. Commit your work on the worktree branch.'
+const inCheckout = (s: Rec): boolean => !s.scratch && !s.engine && s.madeWt === '' && !s.sdkSessionId
+export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code', ...(inCheckout(s) ? { append: WORKTREE_HINT } : {}) }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers() }) } : isolation(false))
 /** Anti-goals, enforced in code: the runner never auto-approves anything. */
 export function assertSafe(o: Options): void {
   if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
@@ -300,6 +305,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     }
     const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
     if (typeof fp === 'string') addFile(s, fp)
+    if (!s.engine && (m.tool_use_result as { worktreePath?: unknown } | undefined)?.worktreePath) void followWorktree(ctx, s, m.tool_use_result).then((moved) => moved && save(ctx, s, true), (e) => log.warn('cc', `follow worktree: ${errMsg(e)}`)) // EnterWorktree / ExitWorktree
     save(ctx, s)
   } else if (m.type === 'tool_progress') {
     s.step = `${l.base ?? stepPhrase(m.tool_name)?.doing ?? 'Working'} · ${Math.round(m.elapsed_time_seconds)}s`
@@ -968,7 +974,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
   const title = (o.title?.trim() || o.prompt.trim().split('\n')[0]!.slice(0, 60) || 'Resumed session').slice(0, 200)
-  const wt = o.worktree || (o.resume ? 'none' : 'new')
+  const wt = o.worktree || 'none'
   const id = uid()
   let cwd = repo?.path ?? ''
   let branch: string | undefined
