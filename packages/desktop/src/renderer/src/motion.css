@@ -89,7 +89,8 @@ html[data-input='key'] :is(.chat, .page, .modal-backdrop, .palette) { animation:
 /* 2. Pointer-opened popovers scale out of their trigger. Entry only (they unmount on close); a transition, so a quick re-open retargets. */
 .thread-menu { transform-origin: top left; }
 .bar-pop { transform-origin: top right; }
-.ctx-pop, .approval-more > .bar-pop { transform-origin: bottom right; }
+.ctx-pop { transform-origin: bottom right; }
+.approval-more > .bar-pop { transform-origin: bottom left; }
 html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
 @starting-style {
   html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { opacity: 0; scale: 0.96; }

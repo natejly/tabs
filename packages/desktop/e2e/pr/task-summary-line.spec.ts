@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 
+// A plan with a step to go shows in the dock and its line is hidden (6af7bebdc); a finished plan has no dock, so the one-line record stays: these tasks are already completed.
 test('multiple tasks in one turn collapse to a summary line expandable via chevron', async ({ page, env }) => {
   const raw = readFileSync(env.fakeScript, 'utf8')
   const script = JSON.parse(raw) as Record<string, unknown>
@@ -9,9 +10,9 @@ test('multiple tasks in one turn collapse to a summary line expandable via chevr
     tool: 'todo_write',
     input: {
       todos: [
-        { id: 'a', content: 'Check applications and past finds', status: 'pending' },
-        { id: 'b', content: 'Find and verify new matching employer postings', status: 'pending' },
-        { id: 'c', content: 'Update the job dashboard and share new matches', status: 'pending' },
+        { id: 'a', content: 'Check applications and past finds', status: 'completed' },
+        { id: 'b', content: 'Find and verify new matching employer postings', status: 'completed' },
+        { id: 'c', content: 'Update the job dashboard and share new matches', status: 'completed' },
       ],
     },
   }
@@ -47,7 +48,7 @@ test('single task in one turn still shows the original line format', async ({ pa
   script['task-summary-single'] = {
     match: 'task-summary-single',
     tool: 'todo_write',
-    input: { todos: [{ id: 'a', content: 'Ship it', status: 'pending' }] },
+    input: { todos: [{ id: 'a', content: 'Ship it', status: 'completed' }] },
   }
   writeFileSync(env.fakeScript, JSON.stringify(script))
   try {
