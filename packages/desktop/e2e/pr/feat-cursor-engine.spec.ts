@@ -87,16 +87,16 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
   // First a start card that says Boathouse cannot prove every path is gated, in any mode.
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Cursor run')?.waiting?.toolName, { timeout: 60_000 }).toBe('mcp__cursor__start_session')
   await showChat(page)
-  const start = page.getByRole('group', { name: /^Coding "Cursor run"/ })
+  const start = page.locator('.approval.pending').filter({ hasText: 'cannot prove' })
   await expect(start).toContainText('cannot prove')
   await shot(page, 'start-card', theme)
-  await start.getByRole('button', { name: 'Approve', exact: true }).click()
+  await start.getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click') // a real click lands beside the button while the card scrolls and grows its key hints
   // Then the command itself asks, with its exact text, through the hook; nothing ran before the answer.
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Cursor run')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
   expect((await sessions()).find((s) => s.title === 'Cursor run')?.waiting?.detail).toContain('echo cursor-ran')
   expect(existsSync(join(repo, 'ran.txt'))).toBe(false)
   await shot(page, 'command-card', theme)
-  await page.getByRole('group', { name: /^Coding "Cursor run"/ }).getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.locator('.approval.pending').filter({ hasText: 'echo cursor-ran' }).getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click')
   await expect.poll(() => existsSync(join(repo, 'ran.txt')), { timeout: 60_000 }).toBe(true)
   expect(readFileSync(join(repo, 'ran.txt'), 'utf8').trim()).toBe('cursor-ran')
   const row = (await sessions()).find((s) => s.title === 'Cursor run')!
@@ -123,7 +123,7 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
     if (w) {
       seenTools.add(w)
       await showChat(page)
-      await page.getByRole('group', { name: /^Coding "Cursor long"/ }).getByRole('button', { name: 'Approve', exact: true }).click({ timeout: 3000 }).catch(() => undefined)
+      await page.locator('.approval.pending').first().getByRole('button', { name: 'Approve', exact: true }).dispatchEvent('click', undefined, { timeout: 3000 }).catch(() => undefined)
     }
     await page.waitForTimeout(500)
   }

@@ -62,3 +62,10 @@ export async function attachOpenPage(page: Page, title: RegExp | string): Promis
 export async function dismissAddress(page: Page): Promise<void> {
   await page.keyboard.press('Escape')
 }
+
+/** The session card is gone from the chat (#1149): a coding session tab opens from its row in the Sessions panel. */
+export async function openSessionTab(page: Page, id: string): Promise<void> {
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator(`[data-session="${id}"]`).dispatchEvent('click') // a needs-you toast can sit over the row
+}
