@@ -125,12 +125,14 @@ test.describe('viewer shell', () => {
     const full = await openLib(page, 'offsite-plan.md')
     await expect(full.locator('.lp')).toHaveCount(0)
     await expect(full.locator('.viewer-doc .md')).toBeVisible()
-    const view = await full.locator('.viewer-doc').boundingBox()
     await expect(full.getByRole('complementary', { name: 'Outline' })).toBeVisible() // 5+ headings
+    await expect.poll(async () => Math.round((await full.locator('.viewer-doc').boundingBox())!.width)).toBeGreaterThan(0)
+    let prev = -1
+    await expect.poll(async () => { const w = Math.round((await full.locator('.viewer-doc').boundingBox())!.width); const same = w === prev; prev = w; return same }).toBe(true) // layout settled
+    const view = await full.locator('.viewer-doc').boundingBox()
     await full.getByRole('radio', { name: 'Edit' }).click()
     await expect(full.locator('.lp.viewer-doc')).toBeVisible()
-    const edit = await full.locator('.lp.viewer-doc').boundingBox()
-    expect(Math.round(edit!.width)).toBe(Math.round(view!.width))
+    await expect.poll(async () => Math.round((await full.locator('.lp.viewer-doc').boundingBox())!.width)).toBe(Math.round(view!.width))
     // clicking a paragraph edits it in place: the editor uses the page's own font, not a monospace block
     await full.locator('.lp-block', { hasText: 'Two days in the second week' }).click()
     await expect(full.locator('.lp-block.editing .cm-content')).toBeVisible()
@@ -138,7 +140,7 @@ test.describe('viewer shell', () => {
     expect(fam).not.toMatch(/mono|Menlo|Courier/i)
     await page.keyboard.press('Escape')
     // select rendered text: toolbar + Ask chip
-    await full.locator('.lp-block', { hasText: 'Two days in the second week' }).getByText('Two days in the second week').dblclick()
+    await full.locator('.lp-block', { hasText: 'Two days in the second week' }).getByText('Two days in the second week').dblclick({ position: { x: 12, y: 8 } }) // the first word: the box centre can land on the trailing "." in a wide window, and **.** is not bold
     await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Bold' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ask Bot 02 about this' })).toBeVisible()
