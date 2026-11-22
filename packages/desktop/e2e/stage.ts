@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /** A Bot's panels: Details, Computer and Library are pinned icon tabs in the top rail; Context opens as an ordinary tab from the context ring (Dev mode). The shown panel item: */
 export const PANEL = '.stage-item[data-kind="pane"]:not(.kept)'
@@ -44,9 +44,13 @@ export async function gotoUrl(page: Page, url: string): Promise<void> {
   await ntp.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {})
   const onNtp = await ntp.isVisible().catch(() => false)
   const field = onNtp ? ntp : page.locator('.stage-item[data-kind="web"]:not(.kept)').getByTestId('omnibox').getByRole('textbox')
-  await field.fill(url)
-  // The New tab field has inline completion from history: Delete drops it. The toolbar's address bar has none, and it selects all on focus a frame after fill(), so Delete there would wipe what was just typed (no navigation).
-  if (onNtp) await field.press('Delete')
+  const starters = page.getByTestId('newtab').getByRole('option').filter({ hasText: /^Summarize this page/ })
+  // The New tab page can drop what was typed while it settles (its rows then show the empty-query starters, and Enter would run "Summarize this page"): type again until the starters are gone.
+  await expect(async () => {
+    await field.fill(url)
+    // The New tab field has inline completion from history: Delete drops it. The toolbar's address bar has none, and it selects all on focus a frame after fill(), so Delete there would wipe what was just typed (no navigation).
+    if (onNtp) { await field.press('Delete'); await expect(starters).toHaveCount(0, { timeout: 1500 }) }
+  }).toPass({ timeout: 15_000 })
   await field.press('Enter')
 }
 
