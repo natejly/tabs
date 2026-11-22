@@ -84,7 +84,7 @@ export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boole
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
-          {view === 'connections' && <Group title="Connections" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>}
+          {view === 'connections' && <Group title="Apps" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>}
           {view === 'engines' && <Group title="Built-in features" help="Built-in abilities you can turn on or off." setting="apps.plugins">{plugins.map(appCard)}</Group>}
           {view === 'connections' && <Group title="Skills" help="Step-by-step know-how a Bot follows for a kind of task." setting="apps.skills">
             {mine.map((s) => (
