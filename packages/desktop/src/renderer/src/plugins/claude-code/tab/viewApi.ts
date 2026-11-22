@@ -14,6 +14,23 @@ export interface ScriptInfo { name: string; command: string; pre?: string; post?
 export interface Scripts { pm: string; pmPath: string | null; pmError?: string; scripts: ScriptInfo[]; baseKnown: boolean; changed: string[] }
 export interface TermPage { text: string; next: number; reset: boolean; source: 'pty' | 'log' }
 
+export interface Details {
+  machine: string; cwd: string; editors: { id: string; label: string }[]; live: boolean; forge?: string; folderGone: boolean
+  branch?: string
+  /** `base` null = nothing to compare with, so these are the uncommitted changes. */
+  changes?: { add: number; del: number; files: number; base: string | null }
+}
+export interface ServerPort { port: number; pid: number; process: string }
+export interface LineageItem { id?: string; agentId?: string; title: string; relation: string; state?: string }
+/** The Details panel's routes (owner only). */
+export const detailsApi = {
+  get: (id: string) => req<Details>('GET', `${at(id)}/details`),
+  branches: (id: string) => req<{ current: string; branches: string[] }>('GET', `${at(id)}/branches`),
+  switchBranch: (id: string, name: string) => req<{ branch: string }>('POST', `${at(id)}/branch`, { name }),
+  ports: async (id: string) => (await req<{ ports: ServerPort[] }>('GET', `${at(id)}/ports`)).ports,
+  lineage: async (id: string) => (await req<{ items: LineageItem[] }>('GET', `${at(id)}/lineage`)).items,
+}
+
 /** The Terminal and Files views' routes. All owner-only on the server (a phone gets 403). */
 export const viewApi = {
   scripts: (id: string) => req<Scripts>('GET', `${at(id)}/scripts`),

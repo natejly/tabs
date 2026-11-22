@@ -26,6 +26,7 @@ const SHAPES: Pat[][] = [
   ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'], ['rev-parse', '--git-path', 'index'],
   ['merge-base', ref, 'HEAD', '--'],
   ['worktree', 'list', '--porcelain'],
+  ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], ['switch', branchArg], // the details panel's branch picker (never --force or --discard-changes: git refuses a switch that would lose work)
   ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', branchArg, pathArg, ref],
   ['check-ref-format', (a) => /^refs\/heads\/[\w./-]{1,130}$/.test(a)],
