@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import type { Entry, EntryBody } from '@boathouse/protocol'
 import type { Block, Msg } from './claude.js'
 import { createApp } from './http.js'
@@ -804,6 +804,23 @@ test('Stop that arrives before its send reaches the server: message kept, no tur
     await ctx.loop.idle(main.id)
     assert.equal(claude.calls.length, 1)
   } finally {
+    cleanup()
+  }
+})
+
+test('a Stop naming a send that arrives after the TTL is forgotten: the late message runs normally', async () => {
+  const claude = new FakeClaude([[text('late reply')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  const real = Date.now()
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.loop.interrupt(main.id, undefined, undefined, ['late'])
+    mock.method(Date, 'now', () => real + 61_000)
+    assert.deepEqual(await send(ctx, main.id, 'late', 'hello'), { dispatched: true, mode: 'started' })
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 1)
+  } finally {
+    mock.restoreAll()
     cleanup()
   }
 })
