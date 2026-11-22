@@ -16,7 +16,7 @@ import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInpu
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
 import { isBrowserCall } from './browsermcp.js'
-import { modeLevel, ownerWords, skipBlocked, skipOn } from './startmode.js'
+import { modeLevel, ownerWords, skipOn } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
@@ -269,7 +269,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     ...(keys.length ? { remember: 'Always allow for this session' } : {}), // a taint-floor card never offers it: one tap would whitelist e.g. Bash:curl for the whole tainted session
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
-    ...(plan || rec.taintSources?.includes('import') || (skipBlocked(rec) && rec.startMode !== 'skip') ? { skip: false } : rec.startMode === 'skip' ? { skip: true } : {}), // the Bot's Skip never accepts a plan or an adopted session's calls; a picked mode beats the Bot's Skip, and the session's own Skip permissions waives everything but the gate's floors
+    ...(plan || rec.taintSources?.includes('import') ? { skip: false } : rec.startMode ? { skip: skipOn(ctx, rec) } : {}), // Skip never accepts a plan or an adopted session's calls; for a session with a picked mode the Bot's live Skip beats it (the gate reads the Bot's switch itself for the rest), and Skip waives everything but the floors
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source,
     onAsk: (approvalId) => {
