@@ -85,7 +85,7 @@ test.describe('approval card', () => {
       await card.getByRole('button', { name: 'Allow for this chat' }).click()
       const chip = page.locator('.chat-rules .chip')
       await expect(chip).toHaveCount(1)
-      const done = page.locator('.assistant .md', { hasText: 'Done.' })
+      const done = page.locator('.assistant .md', { hasText: /^Done\.$/ }) // exact: hasText is case-insensitive and the failed-step reply says "not done."
       await expect(done).toHaveCount(1, { timeout: 20_000 })
       await send(page, 'qa1028 chip write')
       await expect(done).toHaveCount(2, { timeout: 20_000 }) // the repeat ran without asking
@@ -95,7 +95,7 @@ test.describe('approval card', () => {
       await send(page, 'qa1028 chip write')
       await expect(card).toBeVisible({ timeout: 20_000 }) // revoked: asks again
       await card.getByRole('button', { name: /^Not now/ }).click()
-    } finally { restore(); await page.reload().catch(() => {}); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}) } // reload first: deleting the open Bot under a live page logs a 404
+    } finally { restore(); await page.reload().catch(() => {}); await openBot(page, 'Bot 01').catch(() => {}); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}); await page.reload().catch(() => {}) } // reload first: deleting the open Bot under a live page logs a 404
   })
 })
 

@@ -23,7 +23,10 @@ test('Bot title never has transcript text under it once the chat scrolls', async
   // A Bot's own chat has no header bar: the opaque .chat-id name chip sits over the transcript.
   const box = page.locator('.composer textarea')
   const long = 'scroll filler '.repeat(40)
-  for (let i = 0; i < 8; i++) { await box.fill(`${i} ${long}`); await box.press('Enter') }
+  for (let i = 0; i < 8; i++) {
+    await box.fill(`${i} ${long}`); await box.press('Enter')
+    await expect(page.locator('.transcript .assistant')).toHaveCount(i + 1, { timeout: 30_000 }) // let the turn finish: a send while busy is a steer, not a new bubble
+  }
   const tr = page.locator('.transcript').first()
   await expect.poll(() => tr.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(300)
   await tr.evaluate((e) => { e.scrollTop = e.scrollHeight / 2 })
