@@ -5,6 +5,7 @@ import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
 import { emit, on } from '../../../lib/bus'
 import { showInline } from '../../../lib/inlineAsks'
+import { isTypingTarget } from '../../../lib/keynav'
 import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { formatElapsed } from '../../../lib/talk/pill'
@@ -12,7 +13,8 @@ import { Banner, Button, EmptyState, modalOpen, Skeleton, useNow } from '../../.
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
-import { phaseChip } from '../cardModel'
+import { codeError } from '../errors'
+import { limitUntil, statusOf } from '../status'
 import { usd } from '../text'
 import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
@@ -64,7 +66,7 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
 export function CodeSessionTab({ tab }: TabViewProps) {
   usePanelOpen()
   const id = tab.ref
-  const { agents, openHref, selectedId, offline, devMode } = useApp()
+  const { agents, openHref, selectedId, offline, devMode, toast } = useApp()
   const [gone, setGone] = useState(false)
   const [details, setDetails] = useState(detailsOpen)
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
@@ -100,6 +102,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [queued, setQueued] = useState(0)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
   useEffect(() => { // the tab's keys: only while this tab is on screen and the key came from inside it (or from nowhere, while it is the front tab); never from another tab, the chat or a dialog
@@ -109,7 +112,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       const st = stageGet()
       if (!shownIds(st).includes(tab.id)) return
       const t = e.target as HTMLElement | null
-      if (!t || !(el.contains(t) || (t === document.body && st.current === tab.id))) return
+      const cur = st.items.find((i) => i.id === st.current)
+      const sibling = cur?.kind === 'codeview' && cur.ref.endsWith(`:${id}`) // this session's Diff or Files view is the front tab: its chords are still this session's
+      if (!t || !(el.contains(t) || (t === document.body && st.current === tab.id) || (sibling && !isTypingTarget(t)))) return
       const k = codeKey(e, mac)
       if (!k || modalOpen()) return
       e.preventDefault()
@@ -117,7 +122,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tab.id, mac])
+  }, [tab.id, mac, id])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); noEvents.current = false }, [id])
   const live = !!s?.live
@@ -170,7 +175,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       onUp: (v) => { if (idNow.current === mine) setUp(v) },
     })
   }, [id, hasS, gone, front, visible, take])
-  useEffect(() => { if (!live) setQueued(0) }, [live])
+  const idleNow = s?.state === 'idle'
+  useEffect(() => { if (!live || idleNow) setQueued(0) }, [live, idleNow]) // a queued message starts the moment its turn ends, so nothing is queued while idle
   // The pages chip follows the session's browser: a finished browser tool call (tab opened or closed) re-reads the session, which carries the page list.
   const browserDone = (() => { const ids = new Set(events.filter((e) => e.kind === 'tool_use' && e.name.endsWith('boathouse_browser')).map((e) => (e as { id: string }).id)); return events.filter((e) => e.kind === 'tool_result' && ids.has(e.toolUseId)).length })()
   useEffect(() => { if (browserDone && live) void run.reload() }, [browserDone]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
@@ -183,7 +189,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const todos = todosOf(events)
   const phase = phaseOf(s)
-  const chip = phaseChip(phase, s.step, s.state)
+  const status = statusOf(s)
+  const chip = status
   const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>) => {
@@ -192,14 +199,22 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }
   const send = (text: string, steer: boolean, extras?: CodeSendExtras) => act(async () => { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1) })
   const setGoal = (text: string | null) => act(() => tabApi.goal(id, text))
-  const stop = () => void act(() => codeApi.stop(id))
+  const end = () => void act(() => codeApi.stop(id)) // kills the session's process (Force stop, /end)
+  const unresponsive = s.live && /^Not responding/.test(s.step ?? '')
+  const stopTurn = () => { // stops the current turn only: queued messages go out next, the session stays. The route answers when the process confirms, or after 10 s.
+    if (stopping) return
+    setStopping(true); setErr(null)
+    codeApi.interrupt(id).catch((e) => setErr(errText(e))).finally(() => { setStopping(false); void run.reload(); emit('code:update', { sessionId: id }) })
+  }
+  const resumeNow = () => void act(() => codeApi.resumeNow(id))
+  const retry = () => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id)))
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && (!x.devOnly || devMode)) // Terminal is Dev mode only
   keyAct.current = (k) => {
     if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
     else if (k === 'ask') root.current?.querySelector<HTMLElement>('.ct-ask :is(.approval.pending, .ct-askroot)')?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
-    else if (k === 'stop') { if (s.live) stop() }
+    else if (k === 'stop') { if (s.live && (s.state === 'running' || s.state === 'waiting')) (unresponsive ? end() : stopTurn()) }
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
-    else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label) }
+    else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label); else if (k === 'terminal') toast('The terminal is part of Dev mode. Turn Dev mode on in Settings to open it.') }
   }
   const w = s.waiting
   const planAsk = planAskId(s)
@@ -207,14 +222,14 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const views = secondaryViews.filter((v) => v.id === 'diff' || v.id === 'files') // the only header buttons: everything else is said in words or with a / command
   return (
     <div className="ct-frame">
-    <div className="ct" ref={root} data-testid="code-session" data-phase={phase}>
+    <div className="ct" ref={root} data-testid="code-session" data-phase={phase} data-status={status.kind}>
       <header className="ct-head">
         <div className="ct-row">
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <strong className="ct-title truncate" title={s.title}>{s.title}</strong>
           <Chip tone={chip.tone}>{chip.label}</Chip>
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
-          {s.step && phase === 'running' && s.step !== 'Starting' && <span className="hint truncate">{s.step}</span>}
+          {s.step && status.kind === 'running' && s.step !== 'Starting' && <span className="hint truncate">{s.step}</span>}
           <span className="grow" />
           <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
@@ -236,7 +251,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       <Transcript events={events} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
-      {s.error && <Banner kind="error">{s.error}</Banner>}
+      {s.error && <Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : retry} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner>}
       {needsYou(s) && w && (
         <div className="ct-ask">
           {planAsk ? <LivePlan s={s} askId={planAsk} text={planTextFor(events, w.toolUseId)} onDone={afterAnswer} />
@@ -247,8 +262,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       )}
       <Todos todos={todos} />
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
+      {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {status.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
-        : <CodeComposer s={s} queued={queued} busy={busy} onSend={send} onGoal={setGoal} onStop={stop} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+        : <CodeComposer s={s} queued={queued} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
     {details && <DetailsPanel s={s} devMode={devMode} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>

@@ -9,7 +9,7 @@ export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | '
 export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: string }[] = [
   { id: 'composer', keys: () => '/', label: 'Focus the message box' },
   { id: 'ask', keys: (m) => (m ? '⌘⇧A' : 'Ctrl+Shift+A'), label: 'Focus the pending request' },
-  { id: 'stop', keys: (m) => (m ? '⌘⇧.' : 'Ctrl+Shift+.'), label: 'Stop the session' },
+  { id: 'stop', keys: (m) => (m ? '⌘⇧.' : 'Ctrl+Shift+.'), label: 'Stop the current turn' },
   { id: 'prev', keys: (m) => (m ? '⌘⌥←' : 'Ctrl+Alt+←'), label: 'Previous session tab' },
   { id: 'next', keys: (m) => (m ? '⌘⌥→' : 'Ctrl+Alt+→'), label: 'Next session tab' },
   { id: 'diff', keys: (m) => (m ? '⌘⇧D' : 'Ctrl+Shift+D'), label: 'Open the diff' },

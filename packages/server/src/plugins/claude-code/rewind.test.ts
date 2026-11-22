@@ -6,7 +6,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { applyMove, beginTurn, endTurn, previewMove, refs, turnsOf, type Opts } from './checkpoint.js'
-import { conversationProblem, resumeAtOptions } from './rewind.js'
+import { conversationProblem, ownerNote, resumeAtOptions } from './rewind.js'
 import type { Rec } from './store.js'
 
 let gitOk = true
@@ -80,4 +80,10 @@ test('resume options carry resumeSessionAt only when a rewind set it; codex rewi
   assert.deepEqual(resumeAtOptions({}), {})
   const base = { id: 's', sdkSessionId: 'x', rewindPts: [{ turn: 1, seq: 3, uuid: 'u-1' }] } as unknown as Rec
   assert.match(conversationProblem({} as Ctx, { ...base, engine: 'codex' } as Rec, 1) ?? '', /only the files are rewound/)
+})
+
+test('the owner reads a plain rewind note, not the worker brief', () => {
+  assert.equal(ownerNote(3, 2, 0, true), 'Rewound to turn 3 · restored 2 files. A backup of the files was saved.')
+  assert.equal(ownerNote(1, 1, 2, false), 'Rewound to turn 1 · restored 1 file, removed 2 files · the conversation was not cut. A backup of the files was saved.')
+  assert.doesNotMatch(ownerNote(1, 1, 1, true), /[\[\]{}"]/)
 })

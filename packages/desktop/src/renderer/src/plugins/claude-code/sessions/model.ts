@@ -1,13 +1,13 @@
 import type { CodeSession } from '@boathouse/protocol'
+import { statusOf, type StatusSrc } from '../status'
 
-/** The sessions list's words (running, needs you, ready, done). The rest of a session's phases fold into those, except a failure, which is never hidden. */
-export type ListState = 'running' | 'needs-you' | 'ready' | 'done' | 'failed'
-export const LIST_STATE: Record<ListState, string> = { running: 'Running', 'needs-you': 'Needs you', ready: 'Ready', done: 'Done', failed: 'Failed' }
-export const stateOf = (s: Pick<CodeSession, 'phase' | 'state' | 'live'>): ListState => {
-  const p = s.phase ?? (s.state === 'waiting' ? 'needs_you' : s.live ? 'running' : s.state === 'failed' ? 'failed' : 'done')
-  return p === 'running' ? 'running' : p === 'needs_you' ? 'needs-you' : p === 'ready' ? 'ready' : p === 'failed' ? 'failed' : 'done'
-}
-const RANK: Record<ListState, number> = { 'needs-you': 0, running: 1, ready: 2, failed: 3, done: 4 }
+/** The sessions list's words: the same reading as the tab header (status.ts). A stopped or finished session folds into Done; a failure is never hidden. */
+export type ListState = 'running' | 'idle' | 'needs-you' | 'waiting' | 'ready' | 'done' | 'failed'
+export const LIST_STATE: Record<ListState, string> = { running: 'Running', idle: 'Idle', 'needs-you': 'Needs you', waiting: 'Waiting', ready: 'Ready', done: 'Done', failed: 'Failed' }
+export const stateOf = (s: StatusSrc): ListState => { const k = statusOf(s).kind; return k === 'stopped' ? 'done' : k }
+/** The row's word: "Waiting until 17:25" for a usage-limit wait, else the plain list word. */
+export const stateLabel = (s: StatusSrc): string => { const k = stateOf(s); return k === 'waiting' ? statusOf(s).label : LIST_STATE[k] }
+const RANK: Record<ListState, number> = { 'needs-you': 0, running: 1, waiting: 2, idle: 2, ready: 2, failed: 3, done: 4 }
 
 export interface Group { repoId: string; label: string; rows: CodeSession[] }
 export interface Grouped { groups: Group[]; settled: CodeSession[] }

@@ -15,6 +15,7 @@ import { gitCommit, gitPr } from './gitCommands'
 import { ContinueDialog, openSession } from './Handoff'
 import { keptSessions, mentionRows, sessionToken } from './mentions'
 import { DeleteScratchDialog, TurnIntoProjectDialog } from './ScratchActions'
+import { limitUntil } from '../status'
 import { enforcesAsk } from './model'
 import { useEngineCommands } from './useCommands'
 
@@ -50,12 +51,15 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
 }
 
 /** Send or steer, any time: the starting Bot may be sending too. Enter sends (queues while a turn runs), ⌘Enter steers. */
-export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }: {
+export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stopping, onView, busy }: {
   s: CodeSession; queued: number
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
-  /** `/stop`: stop the running turn. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onView?(v: 'diff' | 'files'): void
+  /** `/stop` and the Stop button: stop the current turn, keep the session. `/end` and Force stop: end the session's process. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onEnd?(): void; /** An interrupt was sent and is not confirmed yet. */ stopping?: boolean; onView?(v: 'diff' | 'files'): void
 }) {
   const [text, setText] = useState('')
+  const running = s.live && (s.state === 'running' || s.state === 'waiting')
+  const limit = !!limitUntil(s)
+  const unresponsive = running && /^Not responding/.test(s.step ?? '')
   const [caret, setCaret] = useState(0)
   const [refs, setRefs] = useState<string[]>([])
   const [files, setFiles] = useState<string[] | null>(null)
@@ -116,7 +120,8 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
     if (c.action === 'model') { setContinueOpen(true); return true }
     if (c.action === 'mode') { setModeOpen(true); return true }
     if (c.action === 'clear') return fresh(arg)
-    if (c.action === 'stop') { if (!s.live) { att.setNotice('Nothing is running.'); return false } att.setNotice(null); onStop?.(); return true }
+    if (c.action === 'stop') { if (!running) { att.setNotice('Nothing is running.'); return false } att.setNotice(null); onStop?.(); return true } // the turn, not the session
+    if (c.action === 'end') { if (!s.live) { att.setNotice('The session is already closed.'); return false } att.setNotice(null); onEnd?.(); return true }
     if (c.action === 'project') { if (!s.scratch) return false; setScratchDlg({ kind: 'project', ...(arg ? { name: arg } : {}) }); return true }
     if (c.action === 'discard') { if (!s.scratch) return false; setScratchDlg({ kind: 'discard' }); return true }
     if (c.action === 'diff' || c.action === 'files') { onView?.(c.action); return true }
@@ -132,8 +137,8 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
     if (c.action === 'goal') { if (!arg) { att.setNotice('Say what done looks like, like "/goal all tests pass". "/goal clear" removes it.'); return false } return onGoal ? onGoal(/^(clear|off|none)$/i.test(arg) ? null : arg) : false }
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
-  const running = s.live && (s.state === 'running' || s.state === 'waiting')
-  const go = async (steer: boolean) => {
+  const go = async (steer0: boolean) => {
+    const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
     if ((!t && !att.ids.length) || busy || att.busy) return
     const g = parseGoal(t)
@@ -155,7 +160,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       <textarea
         ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={4000}
-        placeholder={running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session'}
+        placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session'}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
@@ -177,7 +182,8 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onView, busy }
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
-        {running && <Button size="sm" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(true)}>Steer</Button>}
+        {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" data-testid="ct-stop" loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop}>{unresponsive ? 'Force stop' : stopping ? 'Stopping…' : 'Stop'}</Button>}
+        {running && !limit && <Button size="sm" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(true)}>Steer</Button>}
         {running ? <Button size="sm" variant="primary" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)}>Queue</Button>
           : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />}
       </div>
