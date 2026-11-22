@@ -786,3 +786,24 @@ test('steer: Stop this reply during a tool round keeps the steered message queue
     cleanup()
   }
 })
+
+
+test('Stop that arrives before its send reaches the server: message kept, no turn, no reply; the next message runs normally', async () => {
+  const claude = new FakeClaude([[text('reply to second')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.loop.interrupt(main.id, undefined, undefined, ['first']) // Stop names the in-flight send; no run exists yet
+    assert.deepEqual(await send(ctx, main.id, 'first', 'hello'), { dispatched: true, mode: 'queued' })
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 0)
+    assert.equal(ctx.tx.get('first')?.body.kind, 'user_message')
+    assert.equal(bodies(ctx, main.id).some((b) => b.kind === 'assistant_text'), false)
+    // keyed to the message id: the next message is not stopped
+    assert.deepEqual(await send(ctx, main.id, 'second', 'again'), { dispatched: true, mode: 'started' })
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 1)
+  } finally {
+    cleanup()
+  }
+})
