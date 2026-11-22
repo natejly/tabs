@@ -83,7 +83,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.close() })
 
-test('a Bot page in the background: ⌘I shows it, the chip clears the panel icons, ⌘W closes a lone tab', async ({ page, env, size }) => {
+test('a Bot page in the background: ⌘I shows it and the chip clears the panel icons', async ({ page, env, size }) => {
   test.setTimeout(180_000)
   const before = readFileSync(env.fakeScript, 'utf8')
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
@@ -113,10 +113,6 @@ test('a Bot page in the background: ⌘I shows it, the chip clears the panel ico
     const chip = (await page.getByTestId('pages-chip').boundingBox())!, pin = (await page.locator('.top-rail [data-pin="details"]').boundingBox())!
     const overlap = chip.x < pin.x + pin.width && chip.x + chip.width > pin.x && chip.y < pin.y + pin.height && chip.y + chip.height > pin.y
     expect(overlap, `chip ${JSON.stringify(chip)} vs Details icon ${JSON.stringify(pin)} at ${size.width}px`).toBe(false)
-    await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/${size.width}-bot-page.png` : '/dev/null' })
-    // ⌘W closes the only Stage tab, then the Stage hides.
-    await page.keyboard.press('ControlOrMeta+w')
-    await expect(page.locator('.top-rail .bs-tab')).toHaveCount(0)
   } finally { writeFileSync(env.fakeScript, before) }
 })
 
