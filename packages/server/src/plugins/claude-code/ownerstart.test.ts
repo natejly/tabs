@@ -88,8 +88,8 @@ test('Claude Code on its own login is not ready until that sign-in says so', opt
   assert.equal(sessions(w.ctx).list().length, 0)
 }, 'cli'))
 
-test('a start: source user, no start card, a new worktree, the prompt is the owner message, the mode rides the record', opts, () => world(async (w) => {
-  const r = await w.post(w.as('owner'), body({ model: 'opus', mode: 'ask' }))
+test('a start: source user, no start card, a new worktree when asked, the prompt is the owner message, the mode rides the record', opts, () => world(async (w) => {
+  const r = await w.post(w.as('owner'), body({ model: 'opus', mode: 'ask', workspace: 'new' }))
   assert.equal(r.status, 200)
   const { id } = (await r.json()) as { id: string }
   const s = sessions(w.ctx).get(id)!
@@ -107,14 +107,14 @@ test('a start: source user, no start card, a new worktree, the prompt is the own
   assert.deepEqual(cards.map((e) => (e.body as { type?: string }).type), ['claude-code.session']) // only the session's own status card, as for any session
 }))
 
-test('current checkout runs in the repo itself, and a second worker on it is refused', opts, () => world(async (w) => {
+test('current checkout runs in the repo itself, and several sessions may share it (each makes its own worktree)', opts, () => world(async (w) => {
   const app = w.as('owner')
   const a = await w.post(app, body({ workspace: 'current' }))
   assert.equal(a.status, 200)
   const s = sessions(w.ctx).get(((await a.json()) as { id: string }).id)!
   assert.equal(s.cwd, w.repo); assert.equal(s.madeWt, '')
-  assert.equal((await w.post(app, body({ workspace: 'current', prompt: 'another' }))).status, 409)
-  assert.equal(sessions(w.ctx).list().length, 1)
+  assert.equal((await w.post(app, body({ workspace: 'current', prompt: 'another' }))).status, 200)
+  assert.equal(sessions(w.ctx).list().length, 2)
 }))
 
 test('engine readiness: a not-ready engine is not offered; an engine that decides takes no mode', opts, () => world(async (w) => {
@@ -149,6 +149,14 @@ test('With: <Bot> adds that Bot at start with no card; an unknown Bot is refused
   const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
   assert.deepEqual(s.bots, [bot.id])
   assert.equal(w.ctx.tx.page(bot.id).filter((e) => e.body.kind === 'approval').length, 0)
+}))
+
+test('a start with no workspace runs in the repo checkout: no worktree is made up front', opts, () => world(async (w) => {
+  const r = await w.post(w.as('owner'), body())
+  assert.equal(r.status, 200)
+  const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
+  assert.equal(s.cwd, w.repo)
+  assert.equal(s.madeWt, '')
 }))
 
 test('the mode the owner picked beats the main Bot\'s Skip, Act included: cards still appear, even for a tainted curl POST', opts, () => world(async (w) => {

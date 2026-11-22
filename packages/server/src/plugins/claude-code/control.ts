@@ -5,7 +5,7 @@ import { postInstead } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import { liveRec, save } from './runner.js'
 import { termEntry } from './term.js'
-import { env, sessions, type Rec } from './store.js'
+import { config, env, sessions, type Rec } from './store.js'
 
 /** Co-input (docs/t3-parity.md section 3): the owner and the Bot that started a session may both send, queue and steer it at any time. There is no holder and no take or give. What is left here is who takes part (participant Bots), the owner's hand-over,  the one-worker-per-folder rules, and the recent-owner-input clock. */
 
@@ -20,11 +20,13 @@ const reserved = new Set<string>()
 export const reserve = (cwd: string): (() => void) => { const k = real(cwd); reserved.add(k); return () => void reserved.delete(k) }
 
 /** The folder a start uses: what create() resolves (`new` = a fresh one, so undefined). */
-export const startCwd = (repoPath: string, worktree: string | undefined, resume: string | undefined): string | undefined => { const w = worktree || (resume ? 'none' : 'new'); return w === 'new' ? undefined : w === 'none' ? repoPath : w }
+export const startCwd = (repoPath: string, worktree: string | undefined, resume: string | undefined): string | undefined => { const w = worktree || 'none'; return w === 'new' ? undefined : w === 'none' ? repoPath : w }
 
 /** Why a start on this folder or SDK session must be refused, in plain words, or undefined. One live worker per folder: a second LIVE or queued session there is refused (use message). Two workers collide; co-input is about who sends, not how many workers. */
+/** A repo's own checkout is shared on purpose: sessions start there and each makes its own worktree before editing (EnterWorktree), so several may run in it. */
+const sharedCheckout = (ctx: Ctx, cwd: string): boolean => config(ctx).repos.some((r) => real(r.path) === real(cwd))
 export function clashOf(ctx: Ctx, botId: string | undefined, cwd: string | undefined, resumeId: string | undefined): string | undefined {
-  const want = cwd ? real(cwd) : undefined
+  const want = cwd && !sharedCheckout(ctx, cwd) ? real(cwd) : undefined
   if (want && reserved.has(want)) return 'another start on that worktree is in progress'
   const hit = sessions(ctx).list().find((s) => !s.discardedAt && ((want && real(s.cwd) === want) || (resumeId && s.sdkSessionId === resumeId)) && (s.live || s.state === 'queued' || (botId !== undefined && !botsOf(s).includes(botId)))) // an ended session is refused only to a Bot that is not part of it
   if (!hit) return undefined
@@ -37,6 +39,7 @@ export function clashOf(ctx: Ctx, botId: string | undefined, cwd: string | undef
 export function resumeProblem(ctx: Ctx, s: Rec): string | undefined {
   if (s.continuedOn) return `"${s.title}" was continued on ${CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']} (session ${s.continuedOn.sessionId}); use that session. Two workers in one worktree would overwrite each other.`
   const want = real(s.cwd)
+  if (sharedCheckout(ctx, s.cwd)) return undefined
   if (reserved.has(want)) return 'another start or switch on that worktree is in progress'
   const o = sessions(ctx).list().find((x) => x.id !== s.id && !x.discardedAt && real(x.cwd) === want && (x.live || x.state === 'queued'))
   return o ? `"${o.title}" (${o.id}) is running in that worktree; only one session runs per worktree, so this one cannot be resumed now` : undefined
