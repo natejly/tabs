@@ -40,7 +40,9 @@ test('the card’s Open shows the session as a tab the owner can type into at on
     }
   }, { agentId: env.throwaway, sessionId })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await page.locator('.wg').filter({ hasText: 'refactor' }).getByRole('button', { name: 'Open', exact: true }).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator('[data-session="s-live"]').click()
   await expect(page.getByTestId('code-session')).toBeVisible()
   await page.getByTestId('code-session').getByLabel('Message to the session').focus()
   await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the terminal is the session tab's Terminal view (Dev mode): its key, no header button

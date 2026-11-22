@@ -1,6 +1,5 @@
 import { expect, test } from '../fixtures'
 import { createHash } from 'node:crypto'
-import { showChat } from '../stage'
 
 // The coding tab's plan card, todo checklist, question card and subagent labels, in a STUBBED session (events, asks) so every answer path can be read back from the
 // request the page made. Shots in both themes at both sizes go to qa-shots/tab-plan.
@@ -67,10 +66,10 @@ async function boot(page: any, env: any, o: Opts) {
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await showChat(page)
-  const card = page.locator('.wg').filter({ hasText: 'Add greeting helper' })
-  await card.getByRole('button', { name: /^(Open|Open plan|Read plan)$/ }).first().click()
-  return { tab: page.getByTestId('code-session'), card }
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
+  return { tab: page.getByTestId('code-session') }
 }
 const shot = (page: any, name: string, info: any) => page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}.png` })
 const posts = (page: any) => page.evaluate(() => (window as any).__posts)
@@ -140,8 +139,7 @@ test('todo checklist: one compact line above the composer that opens into the li
   const todos = tab.getByTestId('ct-todos')
   await expect(todos).toContainText('1 of 4', { timeout: 15_000 })
   await expect(todos).toContainText('Writing the helper')
-  await expect(tab.locator('.ct-agent')).toHaveText('code-reviewer')
-  await expect(tab.locator('.ct-scroll')).toContainText('Subagent code-reviewer: Review the helper')
+  await expect(tab.getByTestId('tl-agent')).toContainText('Review the helper') // the subagent card (T3-style timeline)
   await shot(page, 'todos-collapsed', info)
   await todos.getByRole('button').click()
   await expect(todos.locator('li')).toHaveCount(4)
@@ -195,26 +193,6 @@ test('acp progress plan: a read-only card, no actions', async ({ page, env }, in
   const plan = tab.getByTestId('ct-plan')
   await expect(plan).toHaveAttribute('data-status', 'shown', { timeout: 15_000 })
   await expect(plan.getByRole('button')).toHaveCount(0)
-})
-
-test('chat: a long or marked plan says to read it in the tab first', async ({ page, env }, info) => {
-  test.setTimeout(90_000); info.annotations.push(NOISE)
-  const { tab, card } = await boot(page, env, { ask: 'plan', holder: 'bot' })
-  await expect(tab.getByTestId('ct-plan')).toBeVisible({ timeout: 15_000 })
-  await showChat(page)
-  await expect(card.getByRole('button', { name: 'Accept' })).toHaveCount(0)
-  await expect(card).toContainText('Open the plan to read all of it')
-  await shot(page, 'chat-plan-card-long', info)
-})
-test('chat: a short plan is a compact card with Accept and Reject', async ({ page, env }, info) => {
-  test.setTimeout(90_000); info.annotations.push(NOISE)
-  const { tab, card } = await boot(page, env, { ask: 'shortplan', holder: 'bot' })
-  await expect(tab.getByTestId('ct-plan')).toBeVisible({ timeout: 15_000 })
-  await showChat(page)
-  await expect(card.getByRole('button', { name: 'Accept' })).toBeVisible()
-  await expect(card.getByRole('button', { name: 'Reject' })).toBeVisible()
-  await page.waitForTimeout(400)
-  await shot(page, 'chat-plan-card', info)
 })
 
 test('plan card: a plan the server cut cannot be accepted as it is, only edited', async ({ page, env }, info) => {
