@@ -49,9 +49,9 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await expect(row.getByText('Ready')).toBeVisible({ timeout: 30_000 })
   await expect(row).toContainText(/OpenCode \d+\.\d+\.\d+/)
   await expect(page.locator('[data-setting="models.coding-engine"] select')).toHaveValue('claude-code')
-  // Claude plan, Engine accounts, then Coding engine in its own card, then OpenCode.
+  // API keys and ChatGPT plan first (#1191), then the plugin cards: Claude plan, Engine accounts, Coding engine in its own card, OpenCode.
   const order = await page.locator('.provider-routes > .card').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
-  expect(order.slice(0, 4)).toEqual(['Claude plan', 'Engine accounts', 'Coding engine', 'OpenCode'])
+  expect(order.slice(0, 6)).toEqual(['API keys', 'ChatGPT plan', 'Claude plan', 'Engine accounts', 'Coding engine', 'OpenCode'])
   await row.scrollIntoViewIfNeeded()
   await shot(page, 'settings-models', theme)
 
