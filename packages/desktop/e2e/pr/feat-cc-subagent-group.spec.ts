@@ -111,7 +111,7 @@ test('chat approval card shows the command, the session title and an Open sessio
   const show = page.getByRole('button', { name: /show chat/ }) // a narrow window starts with the chat folded away
   if (await show.count()) await show.click()
   const card = stage.locator('.approval.pending')
-  await expect(card).toContainText('Claude Code: Bash', { timeout: 15_000 })
+  await expect(card).toContainText('Run a complex command', { timeout: 15_000 }) // the act is the title, the engine the context line (#1181)
   await expect(card.locator('.approval-preview')).toContainText(command) // not an empty Details
   await expect(card.locator('.approval-context')).toContainText('Add greeting helper')
   await expect(card.getByRole('button', { name: 'Open session' })).toBeVisible()

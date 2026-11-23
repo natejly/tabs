@@ -97,7 +97,7 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   const card = page.locator('.approval.pending').first()
   await expect(card).toBeVisible()
   await expect(card.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
-  await expect(card).toContainText('OpenCode: Bash') // the card names the engine
+  await expect(card.locator('.approval-context')).toContainText('OpenCode') // the context line names the engine (#1181)
   expect((await sessions()).find((x) => x.title === 'OpenCode approve')?.waiting?.detail).toContain('echo e2e-approved') // the exact command is what the owner is asked about
   await expect(page.getByRole('group', { name: /^Needs you: OpenCode approve/ })).toHaveCount(0)
   await expect(page.locator('.approval.pending')).toHaveCount(1)

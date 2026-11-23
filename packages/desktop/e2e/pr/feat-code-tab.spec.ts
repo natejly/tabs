@@ -34,7 +34,7 @@ test('the card’s Open shows the session as a tab the owner can type into at on
       if (path.endsWith('/events')) return json([]) // the session tab's transcript
       if (path === '/api/claude-code/sessions') return json([session])
       if (path === '/api/claude-code/sessions/s-live') return json(session)
-      if (path === '/api/claude-code/sessions/s-live/stop') { w.__stops++; return json({ ok: true }) }
+      if (path === '/api/claude-code/sessions/s-live/interrupt') { w.__stops++; return json({ ok: true }) } // /stop stops the turn (interrupt); /end ends the session (#1172)
       if (path === '/api/claude-code/sessions/s-live/term') return json({ text: screen, next: screen.length, reset: false, source: 'pty' })
       return orig(input, init)
     }
@@ -53,7 +53,7 @@ test('the card’s Open shows the session as a tab the owner can type into at on
   await expect(tab.getByRole('button', { name: 'Take over' })).toHaveCount(0)
   await expect.poll(() => tab.locator('.xterm-rows').innerText()).toContain('refactor the paging code')
   await expect(head.getByRole('button', { name: /Take over|^Hand to / })).toHaveCount(0)
-  for (const n of ['Stop', 'Open in editor', 'More actions']) await expect(head.getByRole('button', { name: n, exact: true })).toHaveCount(0) // no button slop: /stop is the way
+  for (const n of ['Stop', 'Open in editor', 'More actions']) await expect(head.locator('.ct-head').getByRole('button', { name: n, exact: true })).toHaveCount(0) // no button slop in the header: Stop lives in the composer while a turn runs (#1172)
 
   // No take over first: the owner's keys reach the session straight away.
   await tab.getByTestId('code-term').click()
