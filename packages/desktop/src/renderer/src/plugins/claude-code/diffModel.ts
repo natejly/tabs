@@ -72,3 +72,6 @@ export function buildTree(paths: string[]): TreeNode[] {
   }
   return tidy(root).children
 }
+
+/** The Diff header's one line: "3 files · +10 −2". */
+export const diffSummary = (files: number, add: number, del: number): string => `${files} ${files === 1 ? 'file' : 'files'} · +${add} −${del}`

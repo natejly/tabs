@@ -112,7 +112,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
   /** Start a fresh session with this one's repo, engine, model and mode: with words after /clear it starts at once; bare, it opens the start box set up the same way to type into. */
   const fresh = async (prompt: string): Promise<boolean> => {
     const engine = s.engine ?? 'claude-code'
-    if (!prompt) { primeStartBox({ repoId: s.scratch ? 'scratch' : s.repoId, engine, ...(s.model ? { model: s.model } : {}), ...(s.startMode && s.startMode !== 'skip' ? { mode: s.startMode } : {}) }); requestCodeComposer(s.agentId); return true }
+    if (!prompt) { primeStartBox({ repoId: s.scratch ? 'scratch' : s.repoId, engine, botId: s.agentId, ...(s.model ? { model: s.model } : {}), ...(s.startMode && s.startMode !== 'skip' ? { mode: s.startMode } : {}) }); requestCodeComposer(s.agentId); return true }
     try {
       const r = await codeApi.start({ repoId: s.scratch ? 'scratch' : s.repoId, ...(s.scratch ? { scratch: true } : {}), engine, ...(s.model ? { model: s.model } : {}), ...(carriedMode(s.startMode) ? { mode: carriedMode(s.startMode)! } : {}), ...(s.scratch ? {} : { workspace: 'new' as const }), prompt })
       openSession(r.id, r.agentId, r.title)

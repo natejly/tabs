@@ -10,6 +10,8 @@ import { runOwnerTool, taskGrantOk } from './toolpipeline.js'
 export interface Gate {
   ask: Approvals['gate']
   settle(approvalId: string, resolution: 'allow-once' | 'deny'): boolean
+  /** The owner steered past this card: it settles as skipped, not denied. */
+  skip(approvalId: string, why: string): boolean
   isPending(approvalId: string): boolean
   /** Read-only: a pending approval's own card (full detail, intent, hash), as the chat shows it. Undefined once it is answered. */
   pendingCard(approvalId: string): Extract<EntryBody, { kind: 'approval' }> | undefined
@@ -23,6 +25,7 @@ export interface Gate {
 export const makeGate = (ctx: Ctx): Gate => ({
   ask: (p) => ctx.approvals.gate(p),
   settle: (id, resolution) => ctx.approvals.resolve(id, resolution),
+  skip: (id, why) => ctx.approvals.skip(id, why),
   isPending: (id) => ctx.approvals.isPending(id),
   pendingCard: (id) => {
     const p = ctx.approvals.pending().find((x) => x.approvalId === id)
