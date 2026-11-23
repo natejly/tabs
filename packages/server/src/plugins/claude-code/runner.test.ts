@@ -816,6 +816,23 @@ t('stop while waiting denies the pending approval', [[init()]], async (x) => {
   assert.equal(((await p) as { behavior: string }).behavior, 'deny')
 })
 
+t('a steer closes the approval it interrupted: card skipped, session leaves Needs you, the call is told why', [[init(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  const can = x.fakes[0]!.options.canUseTool!
+  const p = can('Bash', { command: 'git push --force' }, { signal: new AbortController().signal, toolUseID: 'tu1', title: 'Run sleep 1', displayName: 'Bash' } as never)
+  await waitFor(() => x.get(id).state === 'waiting')
+  await steer(x.ctx, id, 'use tabs not spaces')
+  const r = (await p) as { behavior: string; message: string }
+  assert.equal(r.behavior, 'deny')
+  assert.match(r.message, /replied in chat/)
+  const card = x.ctx.tx.page(x.agentId, undefined, 100).find((e) => e.body.kind === 'approval') as unknown as { body: { status: string } }
+  assert.equal(card.body.status, 'skipped')
+  await waitFor(() => x.get(id).state === 'running')
+  assert.equal(x.get(id).waiting, undefined)
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Skipped: Bash (you steered)'))
+})
+
 // ---- budget hard stop ----
 const overspend = (x: H, source = 'claude-code') => x.ctx.usage.record({ agentId: x.agentId, source, model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) // ~$30
 const budgetRefusals = (x: H) => x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal')

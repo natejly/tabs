@@ -169,6 +169,7 @@ const DECISION = [
   { re: /^Waiting for approval: (\S+)/, say: () => null },
   { re: /^Approved: (\S+)/, say: () => 'Approved' },
   { re: /^Denied: (\S+)/, say: () => 'Denied' },
+  { re: /^Skipped: (\S+) \(you steered\)/, say: () => 'Skipped: you steered' },
   { re: /^Auto-approved(?: by ([^:]+))?: (\S+)[^\n]*?(?: [\u2014-] ([^\n]+))?$/, say: (m: RegExpExecArray) => `Auto-approved${m[1] ? ` by ${m[1]}` : ''}${m[3] ? `: ${m[3]}` : ''}` },
 ]
 const SHIPS = /^(?:Ships as a branch only|Not pushed: |Will go up as a pull request)/ // the old wording stays for sessions recorded before the plain one

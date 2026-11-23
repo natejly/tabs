@@ -489,7 +489,8 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   else if (r.is_error) err = r.result
   const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error (budget...) stays a failure
   if (cut) err = undefined // the result of our own interrupt
-  addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype, ...(cut ? { stopped: true as const } : err ? { failed: true as const } : {}) }) // the divider says stopped or failed, never finished
+  const cutBySteer = l.steered && !l.interrupted && !cut && (r.subtype === 'success' || r.subtype === 'error_during_execution') // our steer aborted the turn: the message it carries is still to be worked on
+  addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype, ...(cut ? { stopped: true as const } : err && !cutBySteer ? { failed: true as const } : cutBySteer ? { steered: true as const } : {}) }) // the divider says stopped or failed, never finished
   const byOwner = !!l.interrupted
   l.interrupted = false
   if (err && !byOwner && isTransient(err) && retryInPlace(ctx, l, err)) { clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false; return }
@@ -1261,7 +1262,10 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
   }
   l.seq = (l.seq ?? 0) + 1
-  if (priority === 'now' && !wake) l.steered = true // the CLI aborts what is in flight and answers with a result: not an end of turn
+  if (priority === 'now' && !wake) { // the CLI aborts what is in flight and answers with a result: not an end of turn
+    l.steered = true
+    for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut
+  }
   const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
   const msg = userMsg((wake ? beginTurn(s, said) : said) + tail, priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
