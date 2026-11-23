@@ -65,9 +65,16 @@ const TAIL = 200
 /** `cut`: the server cut this text (the entry's structured `detailCut`, never a marker inside the text itself). The card says so, and shows the end of it beside the start. */
 function Preview({ view, open = false, cut = false }: { view: NonNullable<ReturnType<typeof previewOf>>; open?: boolean; cut?: boolean }) {
   const [all, setAll] = useState(open)
+  const clamped = view.long && !all
+  const lines = view.text.split('\n')
+  const hidden = Math.max(lines.length - PREVIEW_LINES, 0)
+  const noun = /^command$/i.test(view.label) ? 'command' : 'text'
   return (
     <div className="approval-preview">
-      <pre className={`approval-preview-text${view.mono ? ' mono' : ''}${view.long && !all ? ' clamp' : ''}`} aria-label={view.label}>{view.text}</pre>
+      <pre className={`approval-preview-text${view.mono ? ' mono' : ''}${clamped ? ' clamp' : ''}`} aria-label={view.label}>{view.text}</pre>
+      {/* A clamped preview must never hide its end: say so, and show the last line (padding past the clamp is how a command hides its tail). */}
+      {clamped && <p className="approval-cut" role="note">{hidden ? `${hidden} more ${hidden === 1 ? 'line' : 'lines'} hidden` : `This ${noun} is longer than shown`}. Read the end before you approve.</p>}
+      {clamped && !cut && <pre className="approval-preview-text mono approval-tail" aria-label={`End of ${view.label.toLowerCase()}`}>…{(lines.filter((l) => l.trim()).pop() ?? '').slice(-TAIL)}</pre>}
       {cut && !open && <pre className="approval-preview-text mono approval-tail" aria-label={`End of ${view.label.toLowerCase()}`}>…{view.text.slice(-TAIL)}</pre>}
       {cut && <p className="approval-cut" role="note">Cut: the middle of {/^command$/i.test(view.label) ? 'this command' : 'this text'} is not shown. Deny it unless you recognize all of it.</p>}
       {view.long && <button type="button" className="approval-preview-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>{all ? 'Show less' : 'Show all'}</button>}

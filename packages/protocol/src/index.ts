@@ -1016,7 +1016,7 @@ export interface Presentation {
 }
 /** 'skipped': the owner replied in chat while it was pending (steering); nothing ran. */
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped' | 'stopped'
-export type DecidedBy = 'user' | 'auto-review' | 'auto-mode' | 'mode' | 'stop-all'
+export type DecidedBy = 'user' | 'auto-review' | 'auto-mode' | 'mode' | 'stop-all' | 'system'
 /** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
 export type ApprovalStrength = 'normal' | 'touchid'
 /** What the turn has used so far, stamped on its assistant text when that text is final (Dev-mode footer). usd is 0 when the model has no known price. */
