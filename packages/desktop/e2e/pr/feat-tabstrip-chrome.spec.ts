@@ -40,7 +40,8 @@ test('chips stay put when another is clicked; Chrome-style chips', async ({ page
   await expect(chips).toHaveCount(7)
   await page.mouse.move(vp.width / 2, vp.height - 100); await page.waitForTimeout(500)
 
-  const rects = () => chips.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { id: (e as HTMLElement).dataset.tabId!, x: r.x, w: r.width } }))
+  // x is relative to the first chip: since #1181 chips keep a 128px minimum and the strip scrolls, so clicking one may scroll it into view; chips must not move against each other
+  const rects = () => chips.evaluateAll((els) => { const x0 = els[0]!.getBoundingClientRect().x; return els.map((e) => { const r = e.getBoundingClientRect(); return { id: (e as HTMLElement).dataset.tabId!, x: r.x - x0, w: r.width } }) })
   const base = await rects()
   const same = async (label: string) => {
     for (let i = 0; i < 20; i++) {
@@ -58,7 +59,7 @@ test('chips stay put when another is clicked; Chrome-style chips', async ({ page
   for (const c of base) {
     const chip = page.locator(`.top-rail .bs-tab[data-tab-id="${c.id}"]`)
     await chip.locator('.bs-body, .bs-field').first().click()
-    await page.mouse.move(base[0]!.x + 10, 20) // hover another chip
+    await page.mouse.move(40, 20) // hover another chip
     await same(`after clicking ${c.id}`)
   }
   for (const c of [...base].reverse()) { await page.locator(`.top-rail .bs-tab[data-tab-id="${c.id}"] .bs-body, .top-rail .bs-tab[data-tab-id="${c.id}"] .bs-field`).first().click(); await same(`reverse ${c.id}`) }

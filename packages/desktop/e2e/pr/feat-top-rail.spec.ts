@@ -472,7 +472,8 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
   await page.mouse.move(gx, hb.y + 200); await page.mouse.down(); await page.mouse.move(gx - 80, hb.y + 200, { steps: 6 }); await page.mouse.up()
   const w1 = await wOf('file')
   expect(Math.abs(w1 - w0)).toBeGreaterThan(40) // dragged
-  await half.focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft')
+  const key = w1 <= 342 ? 'ArrowRight' : 'ArrowLeft' // a narrow Stage drags the file to its 340px minimum (PANE_MIN): key away from it
+  await half.focus(); await page.keyboard.press(key); await page.keyboard.press(key)
   expect(await wOf('file')).not.toBe(w1) // and keyed
   await shot('two-up')
   // Panel side left: the same two-up, mirrored with the panel

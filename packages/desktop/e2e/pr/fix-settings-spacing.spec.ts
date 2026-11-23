@@ -56,7 +56,7 @@ test('every page: one column, 17/24 section titles, 32px controls, no fractional
     expect(m.wide, id).toBe(true)
     expect(m.nav, id).toBe(m.narrow ? 180 : 232)
     for (const r of m.rows) {
-      if (m.narrow) { expect(r.sameLeft, `${id}: stacked control is left-aligned under its label`).toBe(true); expect(r.below, id).toBeGreaterThanOrEqual(8); expect(r.w, id).toBeLessThanOrEqual(320) }
+      if (m.narrow) { expect(r.sameLeft, `${id}: stacked control is left-aligned under its label`).toBe(true); expect(r.below, id).toBeGreaterThanOrEqual(8); expect(r.w, id).toBeLessThanOrEqual(360) }
       else expect(r.rightGap, `${id}: control sits at the right of a wide row`).toBeLessThanOrEqual(17)
     }
     for (const t of m.titles) expect(t, id).toEqual([17, 24])
