@@ -5,7 +5,7 @@ import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, ApiError, errText } from '../../api'
+import { api, ApiError, fileErrText } from '../../api'
 import { decideRemote, editSession, lineDiff, resolveConflict } from '../../lib/editing'
 import { findMatches, replaceAll, step } from '../../lib/find'
 import { markdownNotes } from '../../lib/uploads'
@@ -81,8 +81,8 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
           try {
             const f2 = await api.file(fileRef.current.id)
             if (f2.version > base.current || f2.updatedAt !== rev.current) { setTheirs(f2); cb.current.onSeen(base.current); setStatus({ k: 'error', msg: 'Not saved yet' }) } // else: already resolved (Take theirs) while this save was in flight
-          } catch (e2) { setStatus({ k: 'error', msg: errText(e2) }) }
-        } else setStatus({ k: 'error', msg: errText(e) })
+          } catch (e2) { setStatus({ k: 'error', msg: fileErrText(e2) }) }
+        } else setStatus({ k: 'error', msg: fileErrText(e) })
         throw e // keeps the text pending for a retry, and blocks the commit
       }
     },
@@ -260,7 +260,7 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   }
 
   const bits = <>
-    <span className={`hint tnum${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite">
+    <span className={`hint tnum vh-status${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite" title={status.k === 'error' ? status.msg : undefined}>
       {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? 'Saved' : status.msg}
     </span>
   </>
