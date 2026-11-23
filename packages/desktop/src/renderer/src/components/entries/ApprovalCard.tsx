@@ -1,6 +1,7 @@
 import type { EntryBody } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../../context'
+import { useInlineAsks } from '../../lib/inlineAsks'
 import { loadWidgets, reviews, widgetsReady } from '../../widgets/registry'
 import { ApprovalCardView } from './ApprovalCardView'
 import './approval-fidelity.css'
@@ -15,6 +16,9 @@ export function ApprovalCard({ approval, agentId, fullPreview }: { approval: Ext
   const { devMode, agents } = useApp()
   const [on, setOn] = useState(widgetsReady())
   useEffect(() => { let dead = false; void loadWidgets().then(() => { if (!dead) setOn(true) }); return () => { dead = true } }, [])
+  const inline = useInlineAsks()
+  // A tab in front already shows this ask with its buttons: the chat keeps one quiet line, not a second copy (the first answer wins either way).
+  if (!fullPreview && approval.status === 'pending' && inline.has(approval.approvalId)) return <p className="approval-elsewhere" role="status" data-testid="approval-elsewhere">Waiting for your answer in the open session tab: {(approval.title || '').split('\n')[0]}</p>
   if (!on) return <ApprovalPlaceholder resolved={approval.status !== 'pending'} />
   return <ApprovalCardView key={approval.approvalId} approval={approval} dev={devMode} agents={agents} reviews={reviews} agentId={agentId} fullPreview={fullPreview} />
 }

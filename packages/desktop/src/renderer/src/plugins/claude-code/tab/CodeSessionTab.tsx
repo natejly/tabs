@@ -86,6 +86,15 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     ro.observe(c)
     return () => { ro.disconnect(); document.documentElement.style.removeProperty('--stage-toast-lift') }
   }, [front, !!s])
+  useEffect(() => { // the Details overlay (a narrow frame) starts under the header, so the toggle that closes it stays in reach
+    const head = root.current?.querySelector<HTMLElement>('.ct-head'), frame = root.current?.parentElement
+    if (!head || !frame || typeof ResizeObserver === 'undefined') return
+    const set = () => frame.style.setProperty('--ct-head-h', `${head.offsetHeight}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(head)
+    return () => ro.disconnect()
+  }, [!!s])
   const agentOf = s?.agentId
   useEffect(() => { // a stream event for this session (or, without one, this Bot) re-reads it; bursts count once
     let t: ReturnType<typeof setTimeout> | undefined
@@ -218,6 +227,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }
   const w = s.waiting
   const planAsk = planAskId(s)
+  const inlineAsk = !!(planAsk || (w?.kind === 'approval' && w.approvalId) || ((w?.kind === 'question' || w?.kind === 'resume') && w.entryId))
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
   const views = secondaryViews.filter((v) => v.id === 'diff' || v.id === 'files') // the only header buttons: everything else is said in words or with a / command
   return (
@@ -229,22 +239,21 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <strong className="ct-title truncate" title={s.title}>{s.title}</strong>
           <Chip tone={chip.tone}>{chip.label}</Chip>
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
-          {s.step && stat.kind === 'running' && s.step !== 'Starting' && <span className="hint truncate">{s.step}</span>}
           <span className="grow" />
           <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         <div className="ct-row ct-meta">
-          <span>{engineLabel(s)}</span>
+          <span className="ct-engine">{engineLabel(s)}</span>
           <ModelChip s={s} />
           {s.scratch && <span title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder, no project</span>}
-          {s.branch && <span title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
-          <span className="tnum" title="Cost so far">{usd(s.costUsd)}</span>
+          {s.branch && <span className="ct-branch" title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
+          {s.costUsd > 0 && <span className="tnum" title="Cost so far">{usd(s.costUsd)}</span>}
         </div>
         {(s.continuedOn || s.continuedFrom || s.forkedFrom) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
       </header>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {needsYou(s) && w && (
+      {needsYou(s) && w && !inlineAsk && ( // the card pinned under the transcript is the ask; the banner only points at one answered in chat
         <div className="ct-needs" role="status" data-testid="ct-needs">
           <strong>Needs you</strong>
           <span className="truncate">{w.title.split('\n')[0]}</span>

@@ -127,6 +127,16 @@ export function beginTurn(cwd: string, sid: string): Promise<void> {
     await take(cwd, sid, `${(last?.turn ?? 0) + 1}-pre`)
   })
 }
+/** A session that started in the checkout and has just entered its own worktree (EnterWorktree) is mid-turn with no `<n>-pre`: take it now, so the work from here on is recorded. Nothing happens when a turn is already open.
+ *  ponytail: the pre is the worktree as entered (a fresh one equals HEAD, so every edit after it is in the turn); a second EnterWorktree in the same turn keeps the first turn open rather than starting another. */
+export function openTurn(cwd: string, sid: string): Promise<void> {
+  if (!SID.test(sid)) return Promise.reject(new Error('bad session id'))
+  return serial(sid, async () => {
+    const ts = turnsOf(await refs(cwd, sid)), last = ts[ts.length - 1]
+    if (last?.pre && !last.end) return
+    await take(cwd, sid, `${(last?.turn ?? 0) + 1}-pre`)
+  })
+}
 /** A turn ended (idle, stopped or failed): take the open turn's `<n>-end`. */
 export function endTurn(cwd: string, sid: string): Promise<void> {
   if (!SID.test(sid)) return Promise.reject(new Error('bad session id'))

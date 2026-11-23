@@ -18,6 +18,9 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 .tl-chev.open { transform: rotate(90deg); }
 .tl-entry.stopped .tl-label { opacity: .7; }
 
+/* Approval and automation notes folded under their call */
+.tl-note { margin: -2px 0 2px 28px; font-size: var(--t-12); line-height: var(--lh-1); color: var(--text-3); opacity: .8; }
+
 /* Expanded bodies line up under the label (icon cell + gap) */
 .tl-body { margin: 2px 0 6px 28px; display: flex; flex-direction: column; gap: var(--s-2); max-height: 384px; overflow: auto; padding: 2px; min-width: 0; }
 .tl-mono { font: var(--t-12)/var(--lh-1) var(--mono); }
