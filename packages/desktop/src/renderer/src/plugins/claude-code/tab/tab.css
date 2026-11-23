@@ -13,7 +13,7 @@
 .ct-meta > * + *::before { content: '·'; margin-right: var(--s-2); color: var(--text-3); }
 /* Model and effort: one compact chip, the same box running or idle (a disabled one only dims the chevron) */
 .ct-modelbox { display: inline-flex; align-items: center; min-width: 0; }
-.ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 20px; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); cursor: pointer; }
+.ct-model.ui-btn, .ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 20px; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); cursor: pointer; }
 .ct-model > svg { flex: none; color: var(--text-3); }
 .ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model:disabled { cursor: default; color: var(--text-3); }
@@ -160,3 +160,8 @@
 .gx-hint { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; }
 /* Button primitive under the rewind link skin. */
 .ct-rewind.ui-btn { height: auto; font-weight: inherit; font-size: inherit; line-height: inherit; }
+/* Button primitive under the model chip skin (see timeline.css). */
+.ct-model.ui-btn { font-weight: inherit; white-space: nowrap; }
+.ct-model > .ui-btn-label { display: contents; }
+.ct-model.ui-btn:hover:not(:disabled), .ct-model.ui-btn[aria-expanded='true'] { background: var(--surface-hover); }
+.ct-model.ui-btn:disabled { background: none; }
