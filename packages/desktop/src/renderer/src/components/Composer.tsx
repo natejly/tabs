@@ -431,7 +431,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
       {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
       <form
-        ref={formRef}
+        ref={formRef} data-toast-clear
         className={`composer${dragging ? ' dragging' : ''}${plan ? ' mode-plan' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >

@@ -66,6 +66,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
   const [sheet, setSheet] = useState(false)
   const gv = git.data
   const can = (k: 'commit' | 'push' | 'pr') => gv?.can[k]
+  const nothingToDo = !!gv && gv.can.commit === 'Nothing to commit.' &&!!gv.can.push && !!gv.can.pr // a clean tree with nothing to push either: the sheet would only say so
   const gitItems: MenuEntry[] = [
     { label: 'Commit', icon: 'check', desc: can('commit'), disabled: !!can('commit') || !gv, onSelect: () => setSheet(true) },
     { label: 'Push', icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => void act('git', () => gitPush(id)) },
@@ -139,8 +140,8 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
               )}
             </MenuTrigger>
             <div className="dp-split" data-testid="dp-commit">
-              <Button variant="ghost" className="dp-row" disabled={busy === 'git'} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
-                {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">{gv && final(gv.can.push) ? 'Commit' : 'Commit, push & PR'}</span>
+              <Button variant="ghost" className="dp-row" disabled={busy === 'git' || nothingToDo} title={nothingToDo ? 'Nothing to commit' : undefined} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
+                {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">{nothingToDo ? 'Nothing to commit' : gv && final(gv.can.push) ? 'Commit' : 'Commit, push & PR'}</span>
               </Button>
               <MenuTrigger label="Git actions" align="end" items={gitItems}>
                 {(p) => <Button {...p} variant="ghost" className="dp-chev" aria-label="More git actions"><Icon name="chevronDown" /></Button>}

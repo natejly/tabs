@@ -8,7 +8,21 @@ import { toastParts } from './toastText'
 const ID_CLASS = 'bh-toast-'
 let seq = 0
 // `id` works at runtime (createToast reads it) but is missing from sileo's SileoOptions type.
-const put = (kind: 'info' | 'success' | 'error', o: SileoOptions & { id: string }) => sileo[kind](o)
+const put = (kind: 'info' | 'success' | 'error', o: SileoOptions & { id: string }) => { clearComposers(); sileo[kind](o) }
+
+/** Any composer (chat or coding) marks itself `data-toast-clear`; the toast stack sits above whichever is on screen at the bottom right, never over Send, mic or Stop. */
+function clearComposers() {
+  try {
+    const edge = window.innerWidth - 460 // the toast column's left edge
+    let top = window.innerHeight
+    for (const el of document.querySelectorAll<HTMLElement>('[data-toast-clear]')) {
+      const r = el.getBoundingClientRect()
+      if (r.width > 0 && r.height > 0 && r.right > edge && r.bottom > window.innerHeight - 400) top = Math.min(top, r.top)
+    }
+    const lift = window.innerHeight - top
+    document.documentElement.style.setProperty('--toast-lift', lift > 0 ? `${lift + 12}px` : '0px')
+  } catch { /* no layout (tests) */ }
+}
 // sileo only auto-expands a description when the toast has a duration, and collapses it at duration - 2 s. So the description gets expand 150 ms and collapse at the end,
 // and an error gets a ~24-day duration (a setTimeout's ceiling) instead of null: with null a long error would stay a bare "Failed" until hovered.
 const FOREVER = 2_147_000_000
@@ -59,7 +73,8 @@ export function ToastLayer() {
       if (id) sileo.dismiss(id)
     }
     document.addEventListener('click', click); document.addEventListener('keydown', key)
-    return () => { alertSink = null; document.removeEventListener('click', click); document.removeEventListener('keydown', key) }
+    const follow = setInterval(() => { if (live().length) clearComposers() }, 300) // the composer in front can change (a tab opens, a draft grows) while a toast is up
+    return () => { alertSink = null; clearInterval(follow); document.removeEventListener('click', click); document.removeEventListener('keydown', key) }
   }, [])
   // No `theme` prop: it stamps data-theme on the viewport, which re-scopes our colour tokens to the OS scheme instead of the app's.
   // In <body> and data-ui-live: a modal makes the app root inert, which would silence the alert and block the toasts.

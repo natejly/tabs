@@ -11,7 +11,7 @@ import { useRovingFocus } from './hooks'
 import { Tooltip } from './Tooltip'
 import { cx } from './util'
 
-export type SegmentOption<T extends string> = { value: T; label: string; icon?: IconName; /** Tooltip in icon mode; defaults to the label. */ tip?: string; disabled?: boolean; /** Replaces the label text in text mode (a badge, a count). */ content?: ReactNode }
+export type SegmentOption<T extends string> = { value: T; label: string; icon?: IconName; /** Tooltip in icon mode (defaults to the label); on a disabled segment, the reason, in every mode. */ tip?: string; disabled?: boolean; /** Replaces the label text in text mode (a badge, a count). */ content?: ReactNode }
 
 /**
  * Pick-one control for 2 to 5 short options, 32px tall with 24px segments. A radio group: Tab lands on the selected segment, arrows move and select, Home and End jump. Never wraps its labels:
@@ -65,7 +65,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, l
             {asIcons ? <Icon name={o.icon!} size={16} /> : <>{o.icon && <Icon name={o.icon} size={14} />}{o.content ?? o.label}</>}
           </button>
         )
-        return asIcons ? <Tooltip key={o.value} label={o.tip ?? o.label}>{btn}</Tooltip> : btn
+        return asIcons ? <Tooltip key={o.value} label={o.tip ?? o.label}>{btn}</Tooltip> : off && o.tip ? <Tooltip key={o.value} label={o.tip}>{btn}</Tooltip> : btn // a disabled segment says why in every mode
       })}
     </div>
   )

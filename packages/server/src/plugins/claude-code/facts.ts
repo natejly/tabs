@@ -113,7 +113,7 @@ export function measuredLine(r: CodeResult | undefined): string {
   if (r.filesChanged !== undefined) p.push(`${plural(r.filesChanged, 'file')} changed (+${r.insertions ?? 0} −${r.deletions ?? 0})`)
   if (r.pushed !== undefined) p.push(r.pushed ? 'pushed' : 'not pushed')
   if (r.dirty !== undefined) p.push(r.dirty ? 'uncommitted changes remain' : 'working tree clean')
-  if (r.baseStale) p.push('base not refreshed (offline)')
+  if (r.baseStale) p.push(`couldn't check ${r.base ?? 'the base branch'} for updates`)
   return p.length ? `Measured: ${p.join(', ')}` : 'Measured: git could not be read.'
 }
 
