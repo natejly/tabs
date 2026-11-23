@@ -20,10 +20,11 @@ test('Library: New folder keeps its dialog and text on a bad name; a long name t
   await page.getByRole('button', { name: 'New folder' }).first().click()
   const dlg = page.getByRole('dialog', { name: 'New folder' })
   const input = dlg.getByLabel('New folder name')
-  await input.fill('a/b')
-  await expect(dlg.getByRole('alert')).toContainText('cannot contain a slash')
+  await expect(input).toHaveAttribute('placeholder', /a\/b makes nested folders/)
+  await input.fill('a//b')
+  await expect(dlg.getByRole('alert')).toContainText('cannot be empty')
   await expect(dlg.getByRole('button', { name: 'Create' })).toBeDisabled()
-  await expect(input).toHaveValue('a/b') // the typed name stays
+  await expect(input).toHaveValue('a//b') // the typed name stays
   await input.fill('x'.repeat(101))
   await expect(dlg.getByRole('alert')).toContainText('100 characters')
   await shot(page, 'r4-folder-error', theme)
@@ -35,6 +36,12 @@ test('Library: New folder keeps its dialog and text on a bad name; a long name t
   await expect(card).toBeVisible()
   expect(await card.locator('.lib-card-name').evaluate((e) => getComputedStyle(e).textOverflow)).toBe('ellipsis')
   expect((await card.boundingBox())!.height).toBeLessThan(110) // one line, not a ten-line card
+
+  await page.getByRole('button', { name: 'New folder' }).first().click()
+  await dlg.getByLabel('New folder name').fill('r4 outer/r4 inner')
+  await dlg.getByRole('button', { name: 'Create' }).click()
+  await expect(dlg).toHaveCount(0)
+  await expect(page.locator('.lib-folder', { hasText: 'r4 outer/r4 inner' })).toBeVisible() // nested path made
 
   await page.getByRole('button', { name: 'New note' }).first().click()
   const pane = page.getByRole('complementary', { name: 'New note' })
@@ -78,6 +85,8 @@ test('Routines: a one-off can have its time edited, and Edit from the detail put
   const [bot1] = (await bots(env)).filter((b) => b.name === 'Bot 01')
   const at = Date.now() + 5 * 3_600_000
   const r = await call('POST', '/api/routines', { agentId: bot1!.id, name: 'R4 once thing', prompt: 'Say hi', trigger: { kind: 'once', at } })
+  await page.reload() // the list loads on start: do not race the event stream
+  await page.locator('.rail').waitFor()
   await openBotEditor(page, bot1!.id, 'Routines')
   await page.getByRole('button', { name: 'R4 once thing', exact: true }).click()
   const detail = page.getByRole('dialog', { name: 'R4 once thing' })

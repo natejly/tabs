@@ -63,15 +63,19 @@ export function emptyFolders(folders: readonly string[], filePaths: readonly str
   return folders.filter((f) => !used.some((p) => p.startsWith(`${f.toLowerCase()}/`)))
 }
 
-/** Longest folder name the New folder dialog takes (the card truncates, but the name still has to be readable in a path). */
+/** Longest one folder name (a path segment) the New folder dialog takes; the card truncates, but the name still has to be readable in a path. */
 export const FOLDER_NAME_MAX = 100
 
-/** Why a New folder name will not do, in plain words, or null when it is fine. One folder at a time: no slashes. */
+/** Why a New folder name will not do, in plain words, or null when it is fine. "a/b" makes nested folders: each part is checked on its own. */
 export function folderNameError(raw: string): string | null {
   const name = raw.trim()
   if (!name) return null
-  if (/[\\/]/.test(name)) return 'A folder name cannot contain a slash. Create one folder at a time.'
-  if (name.includes('..')) return 'A folder name cannot contain two dots in a row.'
-  if (name.length > FOLDER_NAME_MAX) return `Use ${FOLDER_NAME_MAX} characters or fewer (now ${name.length}).`
+  if (name.includes('\\')) return 'Use / between folder names, not a backslash.'
+  if (name.startsWith('/')) return 'A folder path cannot start with a slash.'
+  const parts = name.split('/')
+  if (parts.some((x) => !x.trim())) return 'A folder name cannot be empty (check for a double or trailing slash).'
+  if (parts.some((x) => x === '.' || x === '..')) return 'A folder name cannot be "." or "..".'
+  const long = parts.find((x) => x.length > FOLDER_NAME_MAX)
+  if (long) return `Use ${FOLDER_NAME_MAX} characters or fewer for each folder name (now ${long.length}).`
   return null
 }
