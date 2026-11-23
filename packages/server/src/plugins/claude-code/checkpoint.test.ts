@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { applyMove, beginTurn, canCheckpoint, diffTurn, endTurn, noteFor, previewMove, prune, redoOf, refs, startCheckpoints, takeUndoNote, turnsOf, undoGuard, type Opts } from './checkpoint.js'
+import { applyMove, beginTurn, canCheckpoint, diffTurn, endTurn, noteFor, openTurn, previewMove, prune, redoOf, refs, startCheckpoints, takeUndoNote, turnsOf, undoGuard, type Opts } from './checkpoint.js'
 import { commitsSince, diffCommit, env as gitEnv, git, GitRefused, gitIndexed } from './git.js'
 import { addEvent, events, DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 
@@ -385,4 +385,17 @@ test('a checkpoint that cannot be taken says so once in the session log, and the
     await beginTurn(wt2, 'mb')
     assert.ok(seen.includes(256 * 1024 * 1024) && seen.includes(8 * 1024 * 1024))
   } finally { gitEnv.execFile = orig }
+})
+
+test('openTurn: a session that entered its worktree mid-turn gets that turn recorded; an open turn is left alone', opts, async () => {
+  const { wt } = fixture()
+  await endTurn(wt, 'o1') // no pre yet (the turn began in the checkout): nothing to close
+  assert.deepEqual(turnsOf(await refs(wt, 'o1')), [])
+  await openTurn(wt, 'o1') // EnterWorktree followed
+  await openTurn(wt, 'o1') // a second entry in the same turn does not start another
+  w(wt, 'a.txt', 'a-worked\n')
+  await endTurn(wt, 'o1')
+  const t = turnsOf(await refs(wt, 'o1'))
+  assert.deepEqual(t.map((x) => [x.turn, !!x.pre, !!x.end]), [[1, true, true]])
+  assert.deepEqual((await diffTurn(wt, 'o1', 1)).map((f) => `${f.status} ${f.path}`), ['M a.txt'])
 })

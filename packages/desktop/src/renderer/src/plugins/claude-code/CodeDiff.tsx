@@ -5,7 +5,7 @@ import { Icon } from '../../components/icons'
 import { loadHighlight } from '../../components/Markdown'
 import { langOf } from '../../lib/fileReview'
 import { Banner, Button, Dialog, Segmented, Select, Skeleton } from '../../ui'
-import { Combobox } from '../../ui/index'
+import { Combobox, SegmentedControl } from '../../ui/index'
 import { usePoll } from '../coding/hooks'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
@@ -27,6 +27,8 @@ function useHl() {
   return hl
 }
 
+/** Narrowest diff body (px) that still reads side by side. */
+export const SPLIT_MIN = 640
 const LINE_MAX = 600 // a minified line would stall the tokenizer
 const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' : ' ')
 
@@ -104,6 +106,15 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
   const [shut, setShut] = useState<Set<string>>(() => new Set())
   const [active, setActive] = useState<string | null>(null)
   const body = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false) // two side-by-side columns need room: below SPLIT_MIN the body is shown stacked, whatever was picked
+  useEffect(() => {
+    const el = body.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setNarrow(e!.contentRect.width < SPLIT_MIN))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [n])
+  const shown: Layout = narrow ? 'stacked' : layout
   const flip = (set: Set<string>, k: string) => { const s = new Set(set); if (!s.delete(k)) s.add(k); return s }
   const total = parsed.reduce((t, p) => ({ add: t.add + p.add, del: t.del + p.del }), { add: 0, del: 0 })
   const pick = (path: string) => {
@@ -117,13 +128,13 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
     <>
       <div className="cd-bar cd-sum">
         <Button size="sm" variant="ghost" icon="panel" aria-pressed={treeOn === 'on'} aria-label={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} tip={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOn(treeOn === 'on' ? 'off' : 'on')} />
-        <span className="hint cd-hint">{n} {n === 1 ? 'file' : 'files'} against {data.base}<span className="cd-count"><span className="cd-a">+{total.add}</span><span className="cd-d">−{total.del}</span></span></span>
+        <span className="hint cd-hint"><span className="truncate">{n} {n === 1 ? 'file' : 'files'} against {data.base}</span><span className="cd-count"><span className="cd-a">+{total.add}</span><span className="cd-d">−{total.del}</span></span></span>
         <Button size="sm" variant="ghost" onClick={() => setCollapsed(allShut ? new Set() : new Set(data.files.map((f) => f.path)))}>{allShut ? 'Expand all' : 'Collapse all'}</Button>
-        <Segmented label="Layout" value={layout} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split' }]} onChange={(v) => setLayout(v as Layout)} />
+        <SegmentedControl label="Layout" value={shown} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split', ...(narrow ? { disabled: true, tip: 'Needs a wider pane' } : {}) }]} onChange={(v) => setLayout(v as Layout)} />
       </div>
       <div className="cd-main" ref={body}>
         {treeOn === 'on' && <nav className="cd-tree" aria-label="Changed files"><TreeRows nodes={tree} depth={0} stats={stats} shut={shut} toggleDir={(p) => setShut((s) => flip(s, p))} pick={pick} active={active} /></nav>}
-        <div className="cd-files">{data.files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={layout} hl={hl} />)}</div>
+        <div className="cd-files">{data.files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} />)}</div>
       </div>
     </>
   )

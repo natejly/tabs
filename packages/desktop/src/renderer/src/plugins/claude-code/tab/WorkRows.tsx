@@ -83,6 +83,7 @@ export function WorkRow({ w, shine }: { w: Work; shine?: boolean }) {
       {can
         ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} /><Chev open={open} /></Button>
         : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} /></div>}
+      {w.notes?.map((n, i) => <div key={i} className="tl-note truncate" title={n}>{visible(n)}</div>)}
       {open && can && <Body w={w} />}
     </div>
   )
