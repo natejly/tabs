@@ -9,6 +9,8 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const lum = (c: string) => { const [r, g, b] = c.match(/[\d.]+/g)!.slice(0, 3).map((v) => { const x = Number(v) / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
 const contrast = (a: string, b: string) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05) }
 const colors = (l: Locator) => l.evaluate((e) => { const s = getComputedStyle(e); return { color: s.color, bg: s.backgroundColor, fill: s.fill } })
+// #1184: the goo canvas (pill) is hidden; the card is the toast's ::before, painted --surface-2
+const cardFill = (l: Locator) => l.evaluate((e) => getComputedStyle(e, '::before').backgroundColor)
 const toasts = (page: Page) => page.locator('[data-sileo-toast]:not([data-exiting="true"])')
 const shot = async (page: Page, name: string) => { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(900); await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}.png` }) } // spring settles first
 
@@ -19,11 +21,11 @@ test('an info toast is sentence case, matches the app surface and closes itself'
   const title = t.locator('[data-sileo-title]').first()
   await expect(title).toHaveText('Dev mode on')
   expect(await title.evaluate((e) => getComputedStyle(e).textTransform)).toBe('none')
-  const [fill, surface] = await page.evaluate(() => {
-    const p = document.querySelector('[data-sileo-toast] [data-sileo-pill]')!
+  const fill = await cardFill(t)
+  const surface = await page.evaluate(() => {
     const probe = Object.assign(document.createElement('i'), { style: 'background: var(--surface-2)' }); document.body.append(probe)
     const s = getComputedStyle(probe).backgroundColor; probe.remove()
-    return [getComputedStyle(p).fill, s]
+    return s
   })
   expect(fill).toBe(surface)
   await shot(page, 'info')
@@ -66,7 +68,7 @@ test.describe('gallery toasts', () => {
     await expect(btn).toBeVisible()
     await page.waitForTimeout(900)
     await shot(page, 'undo')
-    const fill = (await colors(t.locator('[data-sileo-pill]'))).fill
+    const fill = await cardFill(t)
     const label = await colors(btn)
     const note = (n: string, v: number) => console.log(`CONTRAST ${test.info().project.name} ${n} ${v.toFixed(2)}`)
     for (const [name, c] of [['title', (await colors(t.locator('[data-sileo-title]').first())).color], ['description', (await colors(t.locator('[data-sileo-description]'))).color]] as const) { note(name, contrast(c, fill)); expect(contrast(c, fill), name).toBeGreaterThanOrEqual(4.5) }
@@ -93,14 +95,16 @@ test.describe('gallery toasts', () => {
       })
       // the spring and the text fade take a moment, longer under load: measure once the text sits inside the body
       await expect.poll(async () => { const m = await measure(); return m.d.top >= m.t.top - 1 && m.d.bottom <= m.t.bottom + 1 }, { timeout: 8000 }).toBe(true)
-      await expect(t.locator('[data-sileo-title]').first()).toHaveText(kind === 'error' ? 'Failed' : 'Note')
-      expect((await desc.textContent())!.length).toBeGreaterThanOrEqual(120)
+      // the title is the message's first line, cut with an ellipsis; the description carries the whole message (#1184)
+      const full = (await desc.textContent())!
+      expect(full.length).toBeGreaterThanOrEqual(120)
+      expect(full.startsWith((await t.locator('[data-sileo-title]').first().textContent())!.replace(/…$/, '').trim()), 'title is the start of the message').toBe(true)
       await shot(page, `long-${kind}`)
       const m = await measure()
       expect(m.clipped, 'description is not clipped').toBe(false)
       expect(m.t.left).toBeGreaterThanOrEqual(0); expect(m.t.top).toBeGreaterThanOrEqual(0); expect(m.t.right).toBeLessThanOrEqual(m.w); expect(m.t.bottom).toBeLessThanOrEqual(m.h)
       expect(m.d.top).toBeGreaterThanOrEqual(m.t.top - 1); expect(m.d.bottom).toBeLessThanOrEqual(m.t.bottom + 1) // the text sits inside the toast body
-      const fill = (await colors(t.locator('[data-sileo-pill]'))).fill
+      const fill = await cardFill(t)
       expect(contrast((await colors(desc)).color, fill), 'description contrast').toBeGreaterThanOrEqual(4.5)
       expect(contrast((await colors(t.locator('[data-sileo-title]').first())).color, fill), 'title contrast').toBeGreaterThanOrEqual(4.5)
     })

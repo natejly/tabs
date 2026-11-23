@@ -31,8 +31,9 @@ test('details never covers the composer, the diff falls back to stacked, the com
   const s = await call(env, 'GET', `/api/claude-code/sessions/${started.id}`)
   writeFileSync(join(s.cwd, 'src/greeting.ts'), 'export const greet = () => "hi"\nexport const bye = () => "bye"\n')
 
-  if (!(await page.locator('button[aria-label="Sessions"]').count())) { await page.locator('.rail-bot').first().click(); await page.waitForTimeout(500); if (!(await page.locator('button[aria-label="Sessions"]').count())) { await page.locator('button[aria-label^="Layout"]').click(); await page.waitForTimeout(700) } }
-  await page.locator('button[aria-label="Sessions"]').click({ force: true })
+  await page.locator('.rail .rail-bot').first().click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i') // the Sessions pin is a top-rail tab now
+  await page.locator('.top-rail [data-pin="sessions"]').click()
   await page.locator(`[data-session="${started.id}"]`).click()
   const tab = page.getByTestId('code-session').last()
   await expect(tab).toBeVisible()
