@@ -6,7 +6,7 @@ import { dismissAddress } from '../stage'
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/newtab-wiring'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
-test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place; Esc clears then closes; ⌘L on a panel is ⌘T; not restored', async ({ page, theme, size: vp }) => {
+test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place; Esc clears then closes; ⌘L on a panel focuses the composer; not restored', async ({ page, theme, size: vp }) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` })
@@ -51,14 +51,15 @@ test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place;
   await page.keyboard.press('Escape')
   await expect(tabs).toHaveCount(0)
 
-  // ⌘L on a panel acts like ⌘T
+  // ⌘L on a panel focuses the composer; it no longer opens a New tab (#1193)
   await page.locator('.top-rail [data-pin="details"]').click()
   await page.locator('.stage-item[data-kind="pane"]:not(.kept)').click({ position: { x: 60, y: 120 } })
   await page.keyboard.press(`${MOD}+l`)
+  await expect(tabs).toHaveCount(0)
+  await expect(page.locator('.composer textarea').first()).toBeFocused()
+  await page.keyboard.press(`${MOD}+t`)
   await expect(tabs).toHaveCount(1)
-  await expect(field).toBeFocused()
-  await page.keyboard.press(`${MOD}+l`) // and on the New tab itself it focuses the field
-  await expect(tabs).toHaveCount(1)
+  await expect(field).toBeFocused() // ⌘L goes to the composer everywhere now; the New tab's own field takes focus when it opens
 
   // not restored after a reload
   await page.reload(); await page.locator('.rail').waitFor()

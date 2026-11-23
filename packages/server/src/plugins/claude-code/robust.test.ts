@@ -155,7 +155,7 @@ t('a usage limit without a reset time fails as before', [[init(), failedResult('
 })
 
 t('stopping or messaging the session cancels the scheduled resume', [[init(), failedResult(limitMsg), { wait: new Gate().promise }], [init(), failedResult(limitMsg), { wait: new Gate().promise }]], async (x) => {
-  timing.retryScale = 0.00005
+  timing.retryScale = 0.0003 // ~1 s: long enough that a loaded machine still sees 'waiting'
   const a = await x.start()
   await waitFor(() => x.get(a).state === 'waiting')
   await stop(x.ctx, a)
@@ -163,7 +163,7 @@ t('stopping or messaging the session cancels the scheduled resume', [[init(), fa
   await waitFor(() => x.get(b).state === 'waiting')
   await steer(x.ctx, b, 'never mind, do this instead') // ends the wait and goes out now
   assert.equal(x.get(b).state, 'running')
-  await new Promise((r) => setTimeout(r, 400)) // past the 180 ms resume
+  await new Promise((r) => setTimeout(r, 1500)) // past the ~1.1 s resume
   assert.equal(sentText(x.fakes[0]!).length, 1, 'the stopped session got no continue')
   assert.equal(sentText(x.fakes[1]!).length, 2)
   assert.match(sentText(x.fakes[1]!)[1]!, /never mind/)
