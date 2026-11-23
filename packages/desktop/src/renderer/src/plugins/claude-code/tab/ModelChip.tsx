@@ -1,12 +1,12 @@
-import type { CodeEngineOption, CodeSession } from '@boathouse/protocol'
+import { engineLabel, type CodeEngineOption, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { Button, Menu, type MenuEntry } from '../../../ui'
 import { tabApi } from './api'
-import { modelLabel } from './labels'
+import { modelLabel, modelShown } from './labels'
 
-export { friendlyModel, modelLabel } from './labels'
+export { friendlyModel, modelLabel, modelShown } from './labels'
 
 const EFFORTS = [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }]
 const CAN_SWITCH = new Set(['claude-code', 'codex'])
@@ -24,7 +24,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (CAN_SWITCH.has(eng)) void tabApi.engines().then((r) => setModels(r.engines.find((e) => e.id === eng)?.models ?? [])).catch(() => undefined) }, [eng])
   const switchable = CAN_SWITCH.has(eng) && !!s.live
-  const text = [modelLabel(s.model, models), EFFORTS.find((e) => e.value === effort)?.label].filter(Boolean).join(' · ')
+  const text = [modelShown(modelLabel(s.model, models), engineLabel(s)), EFFORTS.find((e) => e.value === effort)?.label].filter(Boolean).join(' · ')
   if (!text && !switchable) return null
   const set = async (b: { model?: string; effort?: string }) => {
     setNote(''); setErr('')

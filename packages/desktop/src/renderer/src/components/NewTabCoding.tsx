@@ -7,6 +7,7 @@ import { codeModeEntries, MODE_LABEL } from '../lib/composerMode'
 import { codeApi } from '../plugins/claude-code/api'
 import { tabApi } from '../plugins/claude-code/tab/api'
 import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
+import { startEngineId } from '../lib/startEngine'
 import { useEngineCommands } from '../plugins/claude-code/tab/useCommands'
 import { askConfirm, Button, Popover, Tip } from '../ui'
 import { Menu, type MenuEntry } from '../ui/Menu'
@@ -24,15 +25,15 @@ const ADD = '__add__'
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
 /** The dictation host (plugins/voice) inserts into whoever listens for this id, so the chat's own composer never also takes the words. */
 const DICTATE_ID = 'code-start'
-interface Prefs { repoId?: string; engine?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, Effort> }
+interface Prefs { repoId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, Effort> }
 // "Act on its own" and Skip permissions are never remembered: every start that wants them asks again (a trusted project defaults to Act without it).
 const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined } : p)
 const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Prefs) } catch { return {} } }
 const keep = (p: Prefs): void => { try { localStorage.setItem(KEY, JSON.stringify(clean(p))) } catch { /* private window: the choices just are not remembered */ } }
 /** `/clear` in a session: set the start box up with that session's repo, engine, model and (non-Skip) mode, to type the next prompt into. */
-export function primeStartBox(o: { repoId: string; engine: string; model?: string; mode?: PermissionStep }): void {
+export function primeStartBox(o: { repoId: string; engine: string; botId?: string; model?: string; mode?: PermissionStep }): void {
   const p = load()
-  keep({ ...p, repoId: o.repoId, engine: o.engine, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
+  keep({ ...p, repoId: o.repoId, engine: o.engine, engineBot: o.botId, ...(o.mode ? { mode: o.mode } : {}), models: { ...p.models, ...(o.model ? { [o.engine]: o.model } : {}) } })
 }
 const WORKSPACES = [{ value: 'current', label: 'Current checkout' }, { value: 'new', label: 'New worktree' }]
 /** A fresh id the start page's files are staged under (the server's STAGE pattern). */
@@ -198,7 +199,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
   const scratch = prefs.repoId === SCRATCH
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
-  const engine = ready.find((e) => e.id === prefs.engine) ?? ready[0]
+  const engine = ready.find((e) => e.id === startEngineId(ready.map((e) => e.id), agent, prefs))
   const workspace = pickedWs ?? engine?.defaultWorkspace ?? 'current'
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
@@ -353,7 +354,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
           <span className="grow" />
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as Effort } })} onSetup={() => navigate('settings:models')} />}
+          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as Effort } })} onSetup={() => navigate('settings:models')} />}
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
