@@ -18,7 +18,7 @@ import { CALLS } from '../lib/bean'
 import './rail-bots.css'
 import './rail-fidelity.css'
 import { BotCrewmate } from './crewmate/BotCrewmate'
-import { ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -506,7 +506,7 @@ export function Sidebar() {
       )}
       <div className="rail-nav">
         {wide
-          ? <Tip label="New Bot" side="right"><button data-nav-item="" data-id="new-bot" className="rail-row rail-row-nav" aria-label="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={20} />New Bot</button></Tip>
+          ? <Tip label="New Bot" side="right"><Button variant="ghost" data-nav-item="" data-id="new-bot" className="rail-row rail-row-nav" aria-label="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={20} />New Bot</Button></Tip>
           : <Tile id="new-bot" label="New Bot" tip="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={20} /></Tile>}
         {navBtn(FOOT[0]!)}
         {wide
