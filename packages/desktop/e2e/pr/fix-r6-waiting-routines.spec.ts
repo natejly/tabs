@@ -72,10 +72,11 @@ test('waiting: the toast times out, the list is wide, and answering keeps it ope
 test('routines: Undo survives a click on the toast body; Add routine stays on Details; Run now shows Running at once', async ({ page, env }) => {
   const call = api(env)
   const bot = await call('POST', '/api/agents', { name: 'R6 Routine Bot' })
-  await openBot(page, 'R6 Routine Bot')
-  const pane = await openDetails(page)
   await call('POST', '/api/routines', { agentId: bot.id, name: 'R6 Keep', prompt: 'x', trigger: { kind: 'cron', cron: '0 10 * * 1-5' } })
   await call('POST', '/api/routines', { agentId: bot.id, name: 'R6 Brief', prompt: 'Summarize', trigger: { kind: 'cron', cron: '0 9 * * 1-5' } })
+  await page.reload(); await page.locator('.rail').waitFor() // the app reads routines at load
+  await openBot(page, 'R6 Routine Bot')
+  const pane = await openDetails(page)
   await expect(pane.getByRole('button', { name: 'More for R6 Keep' })).toBeVisible()
 
   await test.step('#4 Add routine is at the top of the list although routines exist', async () => {
@@ -112,8 +113,9 @@ test('routines: Undo survives a click on the toast body; Add routine stays on De
 
 test('a routine suggestion offers Make it a routine, prefilled', async ({ page, env }) => {
   const call = api(env)
-  const bot = await call('POST', '/api/agents', { name: 'R6 Suggester' })
-  await openBot(page, 'R6 Suggester')
+  const name = `R6 Suggester ${[...String(Date.now() % 100000)].map((d) => 'abcdefghij'[+d]).join('')}` // one fresh Bot per project: a repeat suggestion on the same Bot is refused
+  const bot = await call('POST', '/api/agents', { name })
+  await openBot(page, name)
   await call('POST', '/api/sendPrompt', { agentId: bot.id, messageId: crypto.randomUUID(), text: 'r6 sugg' })
   const card = page.getByRole('group', { name: /New routine: Weekday digest/ })
   await expect(card).toBeVisible({ timeout: 30_000 })
