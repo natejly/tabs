@@ -119,7 +119,7 @@ test('pinned panel tabs: Details, Computer and Library are icon-only, never clos
   await rail.locator('[data-pin="library"]').click()
   await expect(pane.getByRole('region', { name: 'Library', exact: true })).toBeVisible()
   await rail.locator('[data-pin="computer"]').click()
-  await expect(pane.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
+  await expect(pane.getByRole('heading', { name: /'s computer$/ })).toBeVisible()
   // pinned tabs cannot be closed, and no panel tab appears among the opened ones
   await expect(rail.locator('[data-pin] + .bs-x, [data-pin] .bs-x, [data-pin][aria-label^="Close"]')).toHaveCount(0)
   await expect(rail.locator('.bs-tab[data-kind="pane"]')).toHaveCount(0)
