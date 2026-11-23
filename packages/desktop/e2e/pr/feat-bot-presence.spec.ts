@@ -1,3 +1,4 @@
+import { toggleFull } from '../stage'
 import { expect, test } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -68,7 +69,7 @@ test('Bot presence: solid edge and cursor while it drives, stop pill in browse, 
     await expect(page.getByTestId('stop-pill')).toHaveCount(0) // split view keeps Stop in the toolbar
 
     // Browse (Focus page): the pill at the bottom centre of the page.
-    await page.getByTestId('fullscreen').click()
+    await toggleFull(page)
     const pill = page.getByTestId('stop-pill')
     if (vp.width > 1000) {
       await expect(pill).toBeVisible()

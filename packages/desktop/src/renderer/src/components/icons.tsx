@@ -9,6 +9,8 @@ const P = {
   plus: 'M8 3v10M3 8h10',
   chevron: 'M6 3.5 10.5 8 6 12.5',
   panel: 'M2.5 3h11v10h-11zM10 3v10',
+  layoutFull: 'M2.5 3h11v10h-11zM5 5.5h6v5H5z',
+  layoutChat: 'M2.5 3h11v10h-11zM5 6.5h6M5 9.5h4',
   edit: 'M10.5 2.5l3 3L5 14H2v-3zM9 4l3 3',
   newchat: 'M12.5 9v3.5a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1H7M11.5 2l2.5 2.5L9 9.5H6.5V7z',
   send: 'M8 13V3M3.5 7.5 8 3l4.5 4.5',

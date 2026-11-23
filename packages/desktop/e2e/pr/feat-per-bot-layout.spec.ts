@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { openStagePanel } from '../stage'
+import { openStagePanel, toggleFull } from '../stage'
 
 // Each Bot keeps its own window layout: Stage out or hidden, full view and the full-view chat (docked sidebar). Switching restores it, and so does a reload.
 // Full view and the docked chat only exist in a wide window; the narrow projects check the Stage out/hidden part.
@@ -20,7 +20,7 @@ test('per-Bot layout: switch A to B to A restores each, and a reload keeps them'
   await go(botA)
   await openStagePanel(page, 'Details'); await out('on')
   if (wide) {
-    await page.getByTestId('fullscreen').click(); await full(true)
+    await toggleFull(page); await full(true)
     await page.getByTestId('full-pill').click()
     await expect(page.locator('.cs-chat.strip.drawer')).toHaveCount(1)
   }

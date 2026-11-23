@@ -123,7 +123,7 @@ export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: t
     <section className={`pane-section screen-card${pop ? ' popped' : ''}`}>
       <ErrorBanner error={err} onRetry={() => { setErr(null); void refresh() }} onDismiss={() => setErr(null)} />
       <div className="row gap">
-        {tab ? <span className="grow" /> : <h3 className="pane-title grow">Screen</h3>}
+        <span className="grow" /> {/* the Computer pane's one heading ("Bot's computer") is above */}
         <span className={`badge ${v.badge.tone}`}>{v.badge.text}</span>
       </div>
       <div className="row gap wrap">
