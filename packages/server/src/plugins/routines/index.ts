@@ -8,6 +8,7 @@ import type { PluginManifest } from '../types.js'
 import { actOn, liveItems } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
 import { runWatches, watchRoutes } from './watch.js'
+import { closeStaleRuns, listRuns } from './runs.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
 const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
@@ -22,7 +23,7 @@ const routines: PluginManifest = {
   version: '1.0.0',
   description: 'Recurring tasks on a schedule',
   tools: [...routineTools, ...outcomeTools],
-  collections: ['outcomes', 'pagewatch'],
+  collections: ['outcomes', 'pagewatch', 'routineruns'],
   halt: () => 0, // the page-watch job's signal aborts on Stop all; nothing else of ours runs in the background
   jobs: [{ id: 'page-watch', every: 5 * 60_000, run: runWatches }],
   hot: [],
@@ -42,8 +43,9 @@ const routines: PluginManifest = {
     } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>` } }
   },
   context: (ctx, agent) => outcomeContext(ctx, agent.id),
-  onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id) },
-  migrate: migrateRoutines,
+  onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id); ctx.store('routineruns').delByAgent(id) },
+  onRoutineRemove: (ctx, id) => { ctx.store('routineruns').del(id) },
+  migrate: (ctx) => { migrateRoutines(ctx); closeStaleRuns(ctx) },
   // Failure items stay while their routine exists; "Run now" runs it again.
   inbox: { act: (ctx, item, action) => actOn(ctx, item, action.id), reconcile: liveItems },
   routes: (app, ctx) => {
@@ -65,6 +67,7 @@ const routines: PluginManifest = {
       return c.json(pub(ctx, ctx.scheduler.update(r.id, { ...b, ...(b.reminder ? { reminderUntrusted: false } : {}) }, actorOf(c)) as Stored))
     })
     app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
+    app.get('/api/routines/:id/runs', (c) => c.json(listRuns(ctx, mine(c.req.param('id')).id)))
     app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
     // Owner-created routine (no approval card: the owner is the one asking).
     app.post('/api/routines', async (c) => {

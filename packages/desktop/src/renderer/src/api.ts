@@ -1,5 +1,6 @@
 import { DEFAULT_BUDGET, speechSpeed, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
+import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
 import type {
   Agent, AgentInput, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, OpenCodeStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
@@ -334,6 +335,7 @@ export const api = {
   setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
   deleteRoutine: (id: string) => req<void>('DELETE', `/api/routines/${id}`),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
+  routineRuns: (id: string) => req<RoutineRun[]>('GET', `/api/routines/${id}/runs`),
   createRoutine: (b: { agentId: string; name: string; prompt?: string; reminder?: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
   updateRoutine: (id: string, b: { name?: string; reminder?: string; prompt?: string; cron?: string }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
   /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */

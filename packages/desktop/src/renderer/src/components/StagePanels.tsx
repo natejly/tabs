@@ -35,6 +35,8 @@ import { ScreenCard } from '../plugins/computer/ScreenCard'
 import { computerItem, itemFor, openItem, openPanel, type PanelName, type StageItem } from '../lib/stage'
 import { useChatInfo, type ChatInfo } from '../lib/chatInfo'
 import { SessionsPanel } from '../plugins/claude-code/sessions/SessionsPanel'
+import { AddRoutine } from './AddRoutine'
+import { emptyCopy } from '../plugins/waiting/waiting'
 import './stagepanels.css'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
@@ -150,7 +152,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
           {meetings > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">Meetings · {meetings}</span><Icon name="chevron" size={14} /></Button>}
         </section>
       )}
-      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && <EmptyState title="Nothing running" desc="Plans, background work and routines for this Bot show up here." />}
+      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && <EmptyState {...emptyCopy(agent.status === 'waiting')} action={<AddRoutine agentId={agent.id} variant="primary" size="md" />} />}
     </>
   )
 }
