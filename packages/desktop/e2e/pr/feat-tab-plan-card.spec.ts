@@ -162,7 +162,8 @@ test('question card: options and free text go back to the engine; dismiss closes
 test('subagent ask: the card heading names the subagent', async ({ page, env }, info) => {
   test.setTimeout(90_000); info.annotations.push(NOISE)
   const { tab } = await boot(page, env, { ask: 'subagent', holder: 'bot' })
-  await expect(tab.getByTestId('ct-needs')).toContainText('subagent "code-reviewer"', { timeout: 15_000 })
+  // the pending card is the ask, so the "Needs you" banner is not shown (CodeSessionTab: !inlineAsk); the heading lives on the card
+  await expect(tab.locator('.approval.pending')).toContainText('subagent "code-reviewer"', { timeout: 15_000 })
   await expect(tab.locator('.approval.pending')).toContainText('code-reviewer')
   await page.waitForTimeout(400)
   await shot(page, 'subagent-ask', info)

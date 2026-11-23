@@ -86,7 +86,7 @@ async function mock(page: Page, rules: Record<string, unknown>): Promise<void> {
     }
   }, rules)
 }
-const SESSION = { id: 's1', agentId: '', repoId: 'r', cwd: '/tmp/x', title: 'Fix the login bug', prompt: 'Fix the login bug', source: 'agent', state: 'running', live: true, step: 'Editing auth.ts', files: ['auth.ts', 'login.tsx'], costUsd: 0, turns: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: Date.now() }
+const SESSION = { id: 's1', agentId: '', repoId: 'r', cwd: '/tmp/x', title: 'Fix the login bug', prompt: 'Fix the login bug', source: 'agent', origin: 'user', state: 'running', live: true, step: 'Editing auth.ts', files: ['auth.ts', 'login.tsx'], costUsd: 0, turns: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: Date.now() }
 
 test('pinned panel tabs: Details, Computer and Library are icon-only, never close, and open their panel; Context is the ring, as a closable tab', async ({ page, theme, size: vp }) => {
   test.setTimeout(150_000)

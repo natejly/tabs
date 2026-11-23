@@ -54,9 +54,9 @@ function Body({ f, p, layout, hl }: { f: CodeDiffFile; p: Parsed; layout: Layout
 function FileDiff({ f, p, open, onToggle, layout, hl }: { f: CodeDiffFile; p: Parsed; open: boolean; onToggle: () => void; layout: Layout; hl: typeof import('../../lib/highlight') | null }) {
   return (
     <section className="cd-file" data-path={f.path} data-open={open}>
-      <button type="button" className="cd-head" aria-expanded={open} onClick={onToggle}>
+      <Button variant="ghost" className="cd-head" aria-expanded={open} onClick={onToggle}>
         <Icon name="chevron" size={12} /><span className="truncate cd-path" title={f.path}>{f.path}</span><span className={`cd-status ${f.status}`}>{statusWord(f.status)}</span>{!f.binary && !f.error && <span className="cd-count"><span className="cd-a">+{p.add}</span><span className="cd-d">−{p.del}</span></span>}
-      </button>
+      </Button>
       {open && (f.error ? <p className="error-text">{f.error}</p>
         : f.binary ? <p className="hint pad">Binary file.</p>
         : p.lines.length === 0 ? <p className="hint pad">No textual changes.</p>
@@ -78,16 +78,16 @@ function TreeRows({ nodes, depth, stats, shut, toggleDir, pick, active }: { node
           const closed = shut.has(n.path)
           return (
             <div key={n.path}>
-              <button type="button" className="cd-tn dir" style={pad} aria-expanded={!closed} onClick={() => toggleDir(n.path)}><span className={`cd-chev${closed ? '' : ' open'}`}><Icon name="chevron" size={12} /></span><Icon name="folder" size={14} /><span className="truncate">{n.name}</span></button>
+              <Button variant="ghost" className="cd-tn dir" style={pad} aria-expanded={!closed} onClick={() => toggleDir(n.path)}><span className={`cd-chev${closed ? '' : ' open'}`}><Icon name="chevron" size={12} /></span><Icon name="folder" size={14} /><span className="truncate">{n.name}</span></Button>
               {!closed && <TreeRows nodes={n.children} depth={depth + 1} stats={stats} shut={shut} toggleDir={toggleDir} pick={pick} active={active} />}
             </div>
           )
         }
         return (
-          <button key={n.path} type="button" className={`cd-tn file${active === n.path ? ' on' : ''}`} style={pad} title={n.path} onClick={() => pick(n.path)}>
+          <Button key={n.path} variant="ghost" className={`cd-tn file${active === n.path ? ' on' : ''}`} style={pad} title={n.path} onClick={() => pick(n.path)}>
             <span className={`cd-dot ${st?.f.status ?? 'M'}`} aria-hidden="true" /><span className="truncate">{n.name}</span>
             {st && !st.f.binary && <span className="cd-count"><span className="cd-a">+{st.p.add}</span><span className="cd-d">−{st.p.del}</span></span>}
-          </button>
+          </Button>
         )
       })}
     </>
