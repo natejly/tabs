@@ -43,7 +43,8 @@ function InlineApproval({ s }: { s: CodeSession }) {
   const w = s.waiting!
   const { data } = usePoll(() => tabApi.approval(s.id), 2000, w.approvalId)
   if (!data || data.approvalId !== w.approvalId) return <p className="hint">Loading the request…</p>
-  return <ApprovalCard key={w.approvalId} approval={approvalView(data)} agentId={s.agentId} fullPreview />
+  const { open: _here, context: _title, ...card } = approvalView(data) // the card lives in its own session: no "Open session" link back to it, no repeat of its title
+  return <ApprovalCard key={w.approvalId} approval={card} agentId={s.agentId} fullPreview />
 }
 
 /** The plan the session waits on, answered here (Accept, Edit, Reject): the full text comes from the plan event, else from the gate's own card. */
