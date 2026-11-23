@@ -91,6 +91,7 @@ export function screenView(d: DisplayResponse | null, conn: Conn): ScreenView {
 /** Reset deletes the computer and its saved site logins. The Files folder on this Mac stays. */
 export const RESET_CONFIRM = "Reset this Bot's computer? Installed programs and saved site logins will be erased. Files in the Files list stay."
 export const BOX_STOP_FAIL = "Couldn't stop this Bot's computer. Try again."
+export const BOX_START_FAIL = "Couldn't start this Bot's computer. Try again."
 export const BOX_RESET_FAIL = "Couldn't reset this Bot's computer. Try again."
 
 // ---- approval card marker ----

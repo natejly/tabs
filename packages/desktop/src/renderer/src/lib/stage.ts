@@ -319,7 +319,7 @@ export const layoutOf = (s: StageState): Layout => (!s.shown ? 'hidden' : s.full
 let lastFull = false // what ⌘I brings back: the layout the Stage had when it was hidden
 export const getLastFull = (): boolean => lastFull
 export const setLastFull = (v: boolean): void => { lastFull = v }
-const setLayout = (l: Layout): void => {
+export const setLayout = (l: Layout): void => {
   if (l === 'hidden') { lastFull = get().full; stageDispatch({ t: 'hide' }); return }
   stageDispatch({ t: 'show' }); stageDispatch({ t: 'full', on: l === 'full' })
 }

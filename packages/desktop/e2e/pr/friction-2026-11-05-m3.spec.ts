@@ -1,3 +1,4 @@
+import { toggleFull } from '../stage'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
@@ -118,7 +119,7 @@ test('file viewer (expanded) and side panel use the same heading scale', async (
     await expect(pane.locator('.viewer-doc .md h6')).toBeVisible()
     checkScale(await headFacts(pane.locator('.viewer-doc')), 'side panel', undefined, false)
     await shot(testInfo, pane, 'side-panel')
-    await page.getByTestId('fullscreen').click() // expanded over the window: the same scale // top-bar full screen: a tab's viewer has no Expand
+    await toggleFull(page) // expanded over the window: the same scale // top-bar full screen: a tab's viewer has no Expand
     const full = pane
     await expect(full.locator('.viewer-doc .md h6')).toBeVisible()
     const g = await headFacts(full.locator('.viewer-doc'))

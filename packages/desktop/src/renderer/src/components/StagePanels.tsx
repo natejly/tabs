@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { Avatar, Button, EmptyState, Skeleton, Spinner, useNow } from '../ui'
+import { askConfirm, Avatar, Button, EmptyState, Skeleton, useNow } from '../ui'
 import { Icon } from './icons'
 import { roleLine } from '../lib/crew'
 import { libraryRows } from '../lib/library'
@@ -21,8 +21,8 @@ import { useRecorder } from '../plugins/meetings/hooks'
 import { on } from '../lib/bus'
 import { loadPaneState, savePaneState } from '../lib/paneState'
 import { BackgroundWorkers } from './Workers'
-import { BOX_RESET_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
-import { clickConfirm, resetCopy } from '../plugins/computer/boxes'
+import { BOX_RESET_FAIL, BOX_START_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
+import { resetCopy } from '../plugins/computer/boxes'
 import { ChromeImport } from '../plugins/chromeimport/ChromeImport'
 import { CodingSessions, useShellTasks } from './CodingSessions'
 import { useCodingSessions } from '../lib/codingSessions'
@@ -38,13 +38,6 @@ import { SessionsPanel } from '../plugins/claude-code/sessions/SessionsPanel'
 import { AddRoutine } from './AddRoutine'
 import { emptyCopy } from '../plugins/waiting/waiting'
 import './stagepanels.css'
-
-const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
-  running: { text: 'Running', badge: 'ok' },
-  stopped: { text: 'Stopped', badge: '' },
-  absent: { text: 'Not created yet', badge: '' },
-  unavailable: { text: 'Unavailable', badge: 'warn' },
-}
 
 // Was the last click a ⌘-click (Ctrl elsewhere)? Panel lists read it to open an item beside the front tab.
 let modClick = false
@@ -257,7 +250,7 @@ function ComputerTab({ agent }: { agent: Agent }) {
       {hasBox && (
         <section className="cs-screen" aria-label="Live screen">
           <div className="cs-screen-bar">
-            <span className="grow">Screen</span>
+            <h3 className="pane-title grow">Bot's computer</h3>
             <Button variant="ghost" className="icon" aria-expanded={shown} aria-label={shown ? 'Collapse the screen' : 'Expand the screen'} onClick={() => setShown((v) => !v)}><span className="cs-collapse"><Icon name="chevron" size={16} /></span></Button>
           </div>
           {shown && <Computer agent={agent} />}
@@ -273,50 +266,41 @@ function Computer({ agent }: { agent: Agent }) {
   const { devMode } = useApp()
   const [box, setBox] = useState<BoxResponse | null>(null)
   const [err, setErr] = useState<unknown>(null)
-  const [resetting, setResetting] = useState(false)
-  const [armed, setArmed] = useState(false) // two-click Reset
-  const [snapAt, setSnapAt] = useState<number | undefined>()
-  const [snap, setSnap] = useState<'loading' | 'ok' | 'err'>('loading')
-  const [stopping, setStopping] = useState(false)
+  const [busy, setBusy] = useState<'reset' | 'stop' | 'start' | null>(null)
   const [, bump] = useState(0)
   useEffect(() => { const a = on('open-pane', () => bump((n) => n + 1)); const b = on('take-control', () => bump((n) => n + 1)); return () => { a(); b() } }, []) // a handoff click grants the screen
   const showScreen = screenShown(devMode, agent.id) // the screen is Dev mode only (a handoff click grants it); sessions stay in the list below
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
-  useEffect(() => { if (!armed) return; const h = setTimeout(() => setArmed(false), 8000); return () => clearTimeout(h) }, [armed])
   const reset = async () => {
-    const c = clickConfirm(armed ? 'reset' : null, 'reset')
-    if (!c.act) {
-      setArmed(true); setSnap('loading')
-      api.computerBoxes().then((bs) => { setSnapAt(bs.find((b) => b.agentId === agent.id)?.snapshotAt); setSnap('ok') }).catch(() => setSnap('err'))
-      return
-    }
-    setArmed(false); setResetting(true)
-    try { await api.boxAct(agent.id, 'restore', { wipe: resetCopy(snapAt).wipe }); await loadBox() } catch { setErr(new Error(BOX_RESET_FAIL)) } finally { setResetting(false) }
+    const snapAt = await api.computerBoxes().then((bs) => bs.find((b) => b.agentId === agent.id)?.snapshotAt).catch(() => undefined)
+    const c = resetCopy(snapAt)
+    if (!(await askConfirm({ title: "Reset this Bot's computer?", body: `${c.text} Installed programs and saved site logins are erased. Files in the Library stay.`, confirmLabel: 'Reset computer', danger: true }))) return
+    setBusy('reset')
+    try { await api.boxAct(agent.id, 'restore', { wipe: c.wipe }); await loadBox() } catch { setErr(new Error(BOX_RESET_FAIL)) } finally { setBusy(null) }
   }
-  const stop = async () => {
-    setStopping(true)
-    try { await api.stopBox(agent.id); await loadBox() } catch { setErr(new Error(BOX_STOP_FAIL)) } finally { setStopping(false) }
+  const run = async (k: 'stop' | 'start') => {
+    setBusy(k)
+    try { if (k === 'stop') await api.stopBox(agent.id); else await api.boxAct(agent.id, 'start'); await loadBox() } catch { setErr(new Error(k === 'stop' ? BOX_STOP_FAIL : BOX_START_FAIL)) } finally { setBusy(null) }
   }
-  const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
+  const state = box?.state
   return (
     <>
     <section className="pane-section">
       <ErrorBanner error={err} onRetry={() => { setErr(null); void loadBox() }} onDismiss={() => setErr(null)} />
-      <h3 className="pane-title">Bot's computer</h3>
       <div className="card">
         {!box ? <Skeleton lines={2} /> : (
-          <div className="row gap">
-            <span className={`badge ${label?.badge}`}>{label?.text}</span>
-            <span className="hint mono truncate grow">{box.label || box.provider}</span>
-          </div>
+          <>
+            {state === 'absent' && <div className="hint">Not created yet</div>}
+            {state === 'unavailable' && <div className="hint">Unavailable</div>}
+            {devMode && <div className="hint mono truncate">{box.label || box.provider}</div>}
+          </>
         )}
         <div className="row gap">
-          <Button size="sm" disabled={stopping || box?.state !== 'running'} loading={stopping} onClick={stop}>Stop</Button>
-          <Button size="sm" variant="danger" disabled={resetting || box?.state === 'unavailable' || (armed && snap !== 'ok')} loading={resetting} onClick={reset}>{armed ? 'Confirm reset' : 'Reset'}</Button>
-          {armed && <Button size="sm" onClick={() => setArmed(false)}>Keep</Button>}
+          {state === 'running' && <Button size="sm" disabled={busy !== null} loading={busy === 'stop'} onClick={() => void run('stop')}>Stop</Button>}
+          {state === 'stopped' && <Button size="sm" variant="primary" disabled={busy !== null} loading={busy === 'start'} onClick={() => void run('start')}>Start</Button>}
+          <Button size="sm" className="btn-danger-outline" disabled={busy !== null || !box || state === 'unavailable' || state === 'absent'} loading={busy === 'reset'} onClick={() => void reset()}>Reset</Button>
         </div>
-        {armed && <div className="hint">{snap === 'loading' ? <><Spinner label="Checking" /> Checking for a snapshot…</> : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
     </section>
     {agent.kind === 'bot' && showScreen && <ScreenCard key={`screen:${agent.id}`} agent={agent} />}

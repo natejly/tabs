@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../context'
 import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
-import { cycleLayout, itemId, layoutOf, openPanel, stageDispatch, toggleStage, useStage, type Layout, type PanelName } from '../lib/stage'
+import { itemId, layoutOf, openPanel, setLayout, stageDispatch, toggleStage, useStage, type Layout, type PanelName } from '../lib/stage'
 import { useCodingSessions } from '../lib/codingSessions'
 import { boxExists } from '../lib/stagePanes'
 import { useBoxState } from './useBoxState'
@@ -21,7 +21,7 @@ import './toprail.css'
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const MOD = MAC ? '⌘' : 'Ctrl+'
 const SHIFT = MAC ? '⇧' : 'Shift+'
-const LAYOUT: Record<Layout, { icon: IconName; label: string }> = { split: { icon: 'panel', label: 'Split' }, full: { icon: 'panel', label: 'Full' }, hidden: { icon: 'panel', label: 'Chat only' } }
+const LAYOUT: Record<Layout, { icon: IconName; label: string }> = { split: { icon: 'panel', label: 'Split' }, full: { icon: 'layoutFull', label: 'Full' }, hidden: { icon: 'layoutChat', label: 'Chat only' } }
 
 /**
  * The one 40px rail across the top of the chat and the Stage (in the title-bar row, clear of the traffic lights): the Bot pill (its menu: Start fresh, Bot settings, Members),
@@ -68,6 +68,11 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   ] : []
   const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has it
+  const layoutItems: MenuEntry[] = [
+    ...(narrow ? [] : [{ label: 'Split', icon: 'panel' as const, shortcut: `${MOD}${SHIFT}B`, checked: lay === 'split', onSelect: () => setLayout('split') }]),
+    { label: 'Full', icon: 'layoutFull', shortcut: `${MOD}${SHIFT}B`, checked: lay === 'full', onSelect: () => setLayout('full') },
+    { label: 'Hide panel', icon: 'layoutChat', shortcut: `${MOD}I`, checked: lay === 'hidden', onSelect: () => { if (layout !== 'hidden') toggleStage() } },
+  ]
   const rail = (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
       <div className={`tr-chat${full ? ' left' : ''}`}>
@@ -95,10 +100,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
           {bar && (
             <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
           )}
-          {layout !== 'hidden' && (
-            <Button variant="ghost" icon={st.full ? 'collapse' : 'expand'} className={`tr-full${st.full ? ' on' : ''}`} data-testid="fullscreen" aria-label={st.full ? 'Exit full screen' : 'Full screen'} aria-pressed={st.full} tip={`${st.full ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} onClick={() => stageDispatch({ t: 'full' })} />
-          )}
-          {(lay !== 'full' || narrow) && <Button variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} onClick={() => cycleLayout(narrow)} />} {/* a popped-out Full has ⤢ to leave and × to close: no layout toggle (a narrow window has no split, so there it stays the chat/Stage switch) */}
+          <MenuTrigger label="Layout" items={layoutItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label}`} />}</MenuTrigger> {/* the one layout control: split, full or hide, replacing the old ⤢ and cycle buttons (full screen was only the full layout) */}
           {layout !== 'hidden' && <Button variant="ghost" icon="x" className="tr-close" aria-label="Close panel" tip="Close panel" shortcut={`${MOD}I`} onClick={toggleStage} />} {/* the top-right ×: same as ⌘I */}
         </div>
       </div>

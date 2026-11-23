@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
+import { currentLayout, layoutButton, setLayout } from './stage'
 
 /** Open a file from the Library page: Files, the Bot in the rail, double-click the card (single click is Quick Look). The file opens as a workbench tab pane (a group named "<Bot> file", since the viewer left the Bot panel); returns that pane. */
 export async function openLibraryFile(page: Page, bot: string, name: string): Promise<Locator> {
@@ -15,7 +16,6 @@ export async function openLibraryFile(page: Page, bot: string, name: string): Pr
 /** The same, then the top bar's full screen: the Stage fills the window (there is no Expand in a tab's viewer); returns the pane. Narrow windows are full already. */
 export async function openLibraryFileFull(page: Page, bot: string, name: string): Promise<Locator> {
   const pane = await openLibraryFile(page, bot, name)
-  const toggle = page.getByTestId('fullscreen')
-  if ((await toggle.count()) && (await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
+  if ((await layoutButton(page).count()) && (await currentLayout(page)) !== 'full') await setLayout(page, 'full')
   return pane
 }

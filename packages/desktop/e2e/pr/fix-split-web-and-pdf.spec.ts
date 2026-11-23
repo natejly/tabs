@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { dismissAddress, gotoUrl } from '../stage'
+import { dismissAddress, gotoUrl, toggleFull } from '../stage'
 import { openLibraryFile } from '../library'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -95,7 +95,7 @@ test('split web tabs: the guest page tracks its pane through every layout change
   // full view: the sidebar goes with it, and comes back as it was
   const railW = async () => (await page.locator('.rail').boundingBox())!.width
   const w0 = await railW()
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   await expect.poll(railW).toBeLessThan(2)
   await settle(page, 'full view')
   const row = await page.evaluate(() => { const f = document.querySelector('.top-rail > :first-child') as HTMLElement, l = f.getBoundingClientRect().left + parseFloat(getComputedStyle(f).paddingLeft), t = document.querySelector('.rail-reveal')!.getBoundingClientRect().right; return { first: l, toggleRight: t } })
@@ -104,14 +104,14 @@ test('split web tabs: the guest page tracks its pane through every layout change
   await expect.poll(railW).toBeGreaterThan(40); await settle(page, 'full view, sidebar peeked')
   await page.getByRole('button', { name: /sidebar$/ }).first().click()
   await expect.poll(railW).toBeLessThan(2); await settle(page, 'full view, peek closed')
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   await expect.poll(railW).toBe(w0); await settle(page, 'left full view')
 
   // full-view chat sidebar (browse mode drawer), expanded
-  await page.getByTestId('fullscreen').click(); await settle(page, 'full again')
+  await toggleFull(page); await settle(page, 'full again')
   const exp = page.getByTestId('chat-expand')
   if (await exp.count()) { await page.keyboard.press(`${MOD}+j`); await page.waitForTimeout(400); await exp.click({ force: true }).catch(() => {}); await settle(page, 'chat sidebar expanded') }
-  await page.getByTestId('fullscreen').click(); await settle(page, 'full view off')
+  await toggleFull(page); await settle(page, 'full view off')
 
   // window resize
   await setMainSize(env.app, page, 1200, 800); await settle(page, 'window resized smaller')
@@ -173,8 +173,8 @@ test('split with a Bot tab: both guests track their panes through divider drags,
     await drag('.stage-half', -150); await bot('half divider')
     expect((await page.locator('.stage-item.split[data-slot="0"]').boundingBox())!.width, 'the divider followed the drag').toBeLessThan(w0 - 100)
     await page.keyboard.press(`${MOD}+b`); await bot('sidebar'); await page.keyboard.press(`${MOD}+b`); await bot('sidebar back')
-    await page.getByTestId('fullscreen').click(); await bot('full view')
-    await page.getByTestId('fullscreen').click(); await bot('full view off')
+    await toggleFull(page); await bot('full view')
+    await toggleFull(page); await bot('full view off')
     await setMainSize(env.app, page, 1200, 800); await bot('window smaller'); await setMainSize(env.app, page, size.width, size.height); await bot('window back')
   } finally { writeFileSync(env.fakeScript, before) }
 })
