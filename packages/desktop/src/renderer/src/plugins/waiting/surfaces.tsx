@@ -1,10 +1,11 @@
 import { useEffect, useRef, type FC } from 'react'
 import { useApp } from '../../context'
-import { usePendingApprovals } from '../../lib/botApprovals'
-import { showToast } from '../../lib/toast'
+import { api } from '../../api'
+import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
+import { showError, showToast } from '../../lib/toast'
 import { Icon } from '../../components/icons'
 import { Button, PopoverTrigger, useNow } from '../../ui'
-import { freshAsks, waitingItems } from './waiting'
+import { freshAsks, waitingItems, waitingToast } from './waiting'
 import './waiting.css'
 
 /** Headless: a toast with Open when a Bot you are not looking at starts waiting for you. */
@@ -13,16 +14,37 @@ function WaitingToasts() {
   const { agents, selectedId, view, select } = useApp()
   const seen = useRef<Set<string> | null>(null)
   const viewing = view === 'chat' ? selectedId : null
+  // Asks that arrive within a moment of each other are one toast ("3 Bots need you"), not a stack of five.
+  const batch = useRef<{ botId: string; botName: string; what: string }[]>([])
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const flush = useRef(() => {})
+  flush.current = () => {
+    const asks = batch.current.splice(0)
+    if (!asks.length) return
+    const parts = waitingToast(asks)
+    const ids = new Set(asks.map((a) => a.botId))
+    const action = ids.size === 1
+      ? { label: 'Open', run: () => select(asks[0]!.botId) }
+      : { label: 'Open list', run: () => document.querySelector<HTMLElement>('[data-id="waiting"]')?.click() }
+    showToast(`${parts.title}: ${parts.description}`, { ms: 8000, parts, action })
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
   useEffect(() => {
     const { next, toast } = freshAsks(pending, seen.current, viewing)
     seen.current = next
     for (const p of toast) {
       const bot = agents.find((a) => a.id === p.botId)
-      if (!bot) continue
-      showToast(`${bot.name} needs you: ${p.intent || p.title}`, { ms: 8000, action: { label: 'Open', run: () => select(bot.id) } })
+      if (bot) batch.current.push({ botId: bot.id, botName: bot.name, what: (p.intent || p.title).trim() })
     }
+    if (batch.current.length) { clearTimeout(timer.current); timer.current = setTimeout(() => flush.current(), 900) }
   }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps -- only a change in the asks toasts; the Bot you view is read at that moment
   return null
+}
+
+/** In-place answer, same endpoint and action hash as the card. Only asks the server marked `inline` (not Touch ID, not forced) get the buttons; the rest need the card. */
+async function answer(i: { id: string; actionHash: string }, r: 'allow-once' | 'deny') {
+  try { await api.resolveApproval(i.id, r, i.actionHash) } catch { showError('Could not answer that. Open the chat to see why.') }
+  refreshPending()
 }
 
 /** The rail's "Waiting for you": a bell with a count (only while something waits) that opens the list. */
@@ -44,7 +66,13 @@ function WaitingBell() {
                 <span className="hint waiting-what">{i.what}</span>
                 <span className="hint tnum">{i.age}</span>
               </div>
-              <Button size="sm" aria-label={`Open ${i.botName}`} onClick={() => { close(); select(i.botId) }}>Open</Button>
+              <div className="waiting-actions">
+                {i.inline && <>
+                  <Button size="sm" variant="primary" aria-label={`Approve for ${i.botName}: ${i.what}`} onClick={() => void answer(i, 'allow-once')}>Approve</Button>
+                  <Button size="sm" aria-label={`Not now for ${i.botName}: ${i.what}`} onClick={() => void answer(i, 'deny')}>Not now</Button>
+                </>}
+                <Button size="sm" variant={i.inline ? 'ghost' : 'secondary'} aria-label={`Open ${i.botName}`} onClick={() => { close(); select(i.botId) }}>Open</Button>
+              </div>
             </li>
           ))}
         </ul>

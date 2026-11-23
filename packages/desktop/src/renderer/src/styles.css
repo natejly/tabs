@@ -492,12 +492,17 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* sileo toasts (lib/toast.tsx). Its blob is a goo-filtered SVG, so the surface is the fill, not a background; its text colours assume a white/black blob (Toaster's `theme` prop is unused: its data-theme attribute would re-scope our tokens). */
 [data-sileo-viewport] { z-index: 150; }
 html [data-sileo-viewport][data-position^='bottom'] { bottom: var(--toast-lift, 0px); } /* lib/toast.tsx measures the composer in front ([data-toast-clear]): a toast stacks above it, never over Send, mic or Stop */
-[data-sileo-viewport] :is([data-sileo-pill], [data-sileo-body]) { fill: var(--surface-2); }
-[data-sileo-viewport] [data-sileo-svg] { filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.28)); }
-[data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); } /* sentence case survives; tone stays on the badge */
-[data-sileo-viewport] [data-sileo-description] { color: var(--text-2); }
+/* One card, not sileo's goo blob: its pill and expanded body are two shapes (the "Open" ended up alone in a detached box). The goo canvas is hidden and the toast paints a single rounded surface; title row on top, text and Open inside it, full width at every size. */
+[data-sileo-viewport] [data-sileo-canvas] { display: none; }
+[data-sileo-viewport] [data-sileo-toast]::before { content: ''; position: absolute; inset: 0; border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-2); }
+html [data-sileo-viewport] [data-sileo-header] { top: 0; bottom: auto; left: 0; right: 0; max-width: none; transform: none; padding: 0 var(--s-3); }
+[data-sileo-viewport] [data-sileo-header-stack], [data-sileo-viewport] [data-sileo-header-inner] { min-width: 0; max-width: 100%; }
+html [data-sileo-viewport] [data-sileo-content] { top: var(--sileo-height); }
+html [data-sileo-viewport] [data-sileo-description] { padding: 0 var(--s-3) var(--s-3); overflow-wrap: anywhere; }
+[data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* sentence case survives; tone stays on the badge */
+html [data-sileo-viewport] [data-sileo-description] { color: var(--text-2); }
 /* Action button: a neutral pill, not sileo's full-width state-tinted bar. */
-[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; --sileo-btn-color: var(--text); --sileo-btn-bg: var(--surface); --sileo-btn-bg-hover: var(--surface-hover); border: 1px solid var(--border-strong); text-decoration: none; font-weight: 600; }
+[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; --sileo-btn-color: var(--text); --sileo-btn-bg: var(--surface); --sileo-btn-bg-hover: var(--surface-hover); border: 1px solid var(--border-strong); text-decoration: none; font-weight: 600; margin: 0 0 0 var(--s-2); vertical-align: middle; }
 
 /* ---------- identity ---------- */
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-idle); display: inline-block; flex: none; }
@@ -2811,3 +2816,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 
 /* Crew settings: the dialog body scrolls; the form and its sections keep their height instead of shrinking to a clipped Members list. */
 .crew-settings-form, .crew-settings-form > * { flex: none; }
+.lib-folders .lib-card-main, .lib-folders .lib-card-head { min-width: 0; max-width: 100%; } /* a long folder name truncates instead of growing the card */
+.lib-folder-err { margin: var(--s-2) 0 0; }
+.lib-note { width: min(560px, 46%); flex: none; min-width: 320px; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); } /* a new note opens beside the grid */
+.lib-note > .viewer { flex: 1; min-height: 0; }

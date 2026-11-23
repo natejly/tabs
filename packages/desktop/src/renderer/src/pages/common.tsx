@@ -30,7 +30,9 @@ export function ErrorBanner({ error, onRetry, onDismiss }: { error: unknown; onR
   if (error instanceof ApiError && error.notImplemented) {
     return <Banner kind="info" onDismiss={onDismiss}>Not available yet</Banner>
   }
-  return <Banner kind="error" onRetry={onRetry} onDismiss={onDismiss}>{shownError(errText(error), dev)}</Banner>
+  // A refused request (4xx other than timeout and rate limit) fails the same way again: no Retry for it.
+  const retry = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429 ? undefined : onRetry
+  return <Banner kind="error" onRetry={retry} onDismiss={onDismiss}>{shownError(errText(error), dev)}</Banner>
 }
 
 export const isUnavailable = (e: unknown) => e instanceof ApiError && e.notImplemented

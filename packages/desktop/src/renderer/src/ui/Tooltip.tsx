@@ -9,6 +9,10 @@ import { createPortal } from 'react-dom'
 import { usePlacement, type Side } from './position'
 import { cx, mergeRefs } from './util'
 
+// Focus handed back after Escape closes a layer is not a keyboard visit: no tip (it would sit over the rail until the next Escape).
+let lastEscape = 0
+if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lastEscape = Date.now() }, true)
+
 export type TooltipProps = {
   /** What the tooltip says. */
   label: ReactNode
@@ -58,7 +62,7 @@ export function Tooltip({ label, side = 'bottom', shortcut, delay = 400, childre
         'aria-describedby': open ? [described, id].filter(Boolean).join(' ') : described,
         onPointerEnter: (e: never) => { p.onPointerEnter?.(e); later() },
         onPointerLeave: (e: never) => { p.onPointerLeave?.(e); hide() },
-        onFocus: (e: React.FocusEvent<HTMLElement>) => { p.onFocus?.(e as never); if (e.currentTarget.matches(':focus-visible')) { clearTimeout(timer.current); setOpen(true) } },
+        onFocus: (e: React.FocusEvent<HTMLElement>) => { p.onFocus?.(e as never); if (Date.now() - lastEscape > 400 && e.currentTarget.matches(':focus-visible')) { clearTimeout(timer.current); setOpen(true) } },
         onBlur: (e: never) => { p.onBlur?.(e); hide() },
         onClick: (e: never) => { hide(); p.onClick?.(e) },
       })}
