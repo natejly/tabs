@@ -82,12 +82,14 @@ test('narrow pane: one-line header, compact model chip, folded approval rows, Sp
 
   // model chip: one button, raw id in plain text for a model the list does not know, never an error colour
   const chip = tab.getByTestId('ct-model')
-  await expect(chip).toContainText('claude-sonnet-4-5')
+  await expect(chip).toContainText('Sonnet') // the compact label, not the raw id (#1174)
   await expect(chip).not.toContainText('Unknown')
   expect(await chip.evaluate((e) => e.tagName)).toBe('BUTTON')
   await chip.click()
+  await page.getByRole('menuitem', { name: /^Model/ }).click() // two sections, each showing its current value (#1174)
   await expect(page.getByRole('menuitemcheckbox', { name: 'Opus 4.5' })).toBeVisible()
-  await expect(page.getByRole('menuitemcheckbox', { name: 'Medium effort' })).toBeVisible()
+  await page.getByRole('menuitem', { name: /^Effort/ }).click()
+  await expect(page.getByRole('menuitemcheckbox', { name: /^Medium/ })).toBeVisible()
   await page.keyboard.press('Escape')
 
   // approval and automation notes are folded into their rows; the two edits are one group
