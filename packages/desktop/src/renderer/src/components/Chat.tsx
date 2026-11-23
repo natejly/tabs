@@ -136,7 +136,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   useEffect(() => load(), [load])
   useEffect(() => on('refresh-chat', () => load(true)), [load])
   const fetched = useRef(false)
-  useEffect(() => { fetched.current = false }, [agentId, sessionId])
+  const viewedAt = useRef(Date.now()) // when this agent/session came into view: a reply made before it is history, not an arrival
+  useEffect(() => { fetched.current = false; viewedAt.current = Date.now() }, [agentId, sessionId])
   // Keep the cache current (cheap Map write; storage is debounced inside).
   useEffect(() => { if (loaded && entries.length) putChat(chatKey(agentId, sessionId), { entries, hasMore, hasPrev: false }, fetched.current) }, [loaded, entries, hasMore, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
@@ -238,9 +239,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   useLayoutEffect(() => {
     // Newest feed entry, tracked on every run (even before the scroller exists). A fresh load or a Dev mode flip is a baseline, not an arrival: reopening a chat keeps today's bottom.
     const last = feed.at(-1)
-    const next: Newest | null = last ? { id: last.entryId, reply: last.body.kind === 'assistant_text', streaming: last.body.kind === 'assistant_text' && !!last.body.streaming } : null
+    const next: Newest | null = last ? { id: last.entryId, reply: last.body.kind === 'assistant_text', streaming: last.body.kind === 'assistant_text' && !!last.body.streaming, at: last.createdAt } : null
     const gen = `${loadGen}:${devMode}`
-    const landed = replyLanded(fetched.current && prevGen.current === gen ? prevNewest.current : null, next)
+    const landed = replyLanded(fetched.current && prevGen.current === gen ? prevNewest.current : null, next, prevNewest.current?.id === next?.id ? undefined : viewedAt.current) // a never-seen reply created after we mounted is an arrival even when a late history fetch resets the baseline in the same render
     prevNewest.current = next; prevGen.current = gen
     if (landing.current && landing.current !== next?.id) landing.current = null
     const el = scroller.current
