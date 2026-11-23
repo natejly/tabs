@@ -28,6 +28,9 @@ test('replyLanded: only a finished reply that is new, or just stopped streaming,
   assert.equal(replyLanded(N('a'), N('a')), false) // re-render
   assert.equal(replyLanded(N('a'), N('b', false)), false) // user message, tool row
   assert.equal(replyLanded(N('a'), null), false)
+  assert.equal(replyLanded(null, { ...N('a'), at: 200 }, 100), true) // first feed arrives with a reply made after mount (slow history fetch)
+  assert.equal(replyLanded(null, { ...N('a'), at: 50 }, 100), false) // made before mount: a baseline
+  assert.equal(replyLanded(null, { ...N('a'), at: 200 }), false) // already seen (dev-mode flip): no since
 })
 
 test('openAtTop: a row taller than the room aligns its top; one that fits is left alone', () => {
