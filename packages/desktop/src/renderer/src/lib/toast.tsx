@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { hasOpenLayer } from '../ui/hooks'
 import { sileo, Toaster, type SileoOptions } from 'sileo'
-import { toastParts } from './toastText'
+import { bodyClickDismisses, toastParts } from './toastText'
 
 // The app's one toast system. sileo keeps its own store, so notifyError works before the Toaster mounts.
 const ID_CLASS = 'bh-toast-'
@@ -10,12 +10,13 @@ let seq = 0
 // `id` works at runtime (createToast reads it) but is missing from sileo's SileoOptions type.
 const put = (kind: 'info' | 'success' | 'error', o: SileoOptions & { id: string }) => { clearComposers(); sileo[kind](o) }
 
-/** Any composer (chat or coding) marks itself `data-toast-clear`; the toast stack sits above whichever is on screen at the bottom right, never over Send, mic or Stop. */
+/** Any composer (chat or coding) marks itself `data-toast-clear`, and a card waiting for an answer counts too (its buttons): the toast stack sits above whichever is on screen at the bottom right, never over Send, mic, Stop or Approve. */
+const CLEAR = '[data-toast-clear], .approval.pending'
 function clearComposers() {
   try {
     const edge = window.innerWidth - 460 // the toast column's left edge
     let top = window.innerHeight
-    for (const el of document.querySelectorAll<HTMLElement>('[data-toast-clear]')) {
+    for (const el of document.querySelectorAll<HTMLElement>(CLEAR)) {
       const r = el.getBoundingClientRect()
       if (r.width > 0 && r.height > 0 && r.right > edge && r.bottom > window.innerHeight - 400) top = Math.min(top, r.top)
     }
@@ -38,6 +39,9 @@ export function showToast(msg: string, opts?: { /** A stable id: showing it agai
     button: (opts?.undo ?? opts?.action) && { title: (opts.undo ?? opts.action)!.label, onClick: () => { sileo.dismiss(id); (opts.undo ?? opts.action)!.run() } },
   })
 }
+
+/** Take a toast down by the id it was shown with (a no-op when it is already gone). */
+export const dismissToast = (id: string) => sileo.dismiss(id)
 
 /** Errors stay until dismissed so a failure is never missed. A repeat of a showing error reuses its toast instead of piling up;
  *  a fresh id otherwise, because sileo's exit timer removes by id and would eat a same-id toast raised right after a dismiss. */
@@ -63,7 +67,7 @@ export function ToastLayer() {
     // sileo only dismisses by swipe: a click (or Enter on the focused toast) dismisses, Escape closes the newest error.
     const click = (e: MouseEvent) => {
       const t = (e.target as Element).closest('[data-sileo-toast]')
-      if (t && !(e.target as Element).closest('[data-sileo-button]')) { const id = idOf(t); if (id) sileo.dismiss(id) }
+      if (t && !(e.target as Element).closest('[data-sileo-button]') && bodyClickDismisses(!!t.querySelector('[data-sileo-button]'))) { const id = idOf(t); if (id) sileo.dismiss(id) }
     }
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || hasOpenLayer()) return // dialogs, menus and popovers own Escape

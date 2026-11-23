@@ -100,7 +100,7 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
         <h3 className="pane-title">Files</h3>
         <BotFiles section={crew} viewOnly onView={onView} {...fo} />
       </section>
-      <RoutineList routines={mine} pane />
+      <RoutineList routines={mine} pane addFor={crew.id} />
     </>
   )
 }
@@ -146,7 +146,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
           <TaskList tasks={jobs} />
         </section>
       )}
-      <RoutineList routines={mine} pane />
+      <RoutineList routines={mine} pane addFor={agent.id} />
       {meetings > 0 && (
         <section className="pane-section" aria-label="More">
           {meetings > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">Meetings · {meetings}</span><Icon name="chevron" size={14} /></Button>}

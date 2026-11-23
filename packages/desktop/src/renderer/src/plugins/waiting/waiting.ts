@@ -20,6 +20,14 @@ export function freshAsks(pending: readonly PendingApproval[], seen: Set<string>
   return { next, toast: pending.filter((p) => !seen.has(p.approvalId) && p.botId !== viewing) }
 }
 
+/** A waiting toast is a heads-up: it times out into the bell. */
+export const WAITING_TOAST_MS = 6000
+
+/** The asks a showing toast is still about: still pending, and not from the Bot the owner has since opened. None left: the toast comes down (answered or opened). */
+export function asksStillWaiting<T extends { botId: string; what: string }>(asks: readonly T[], pending: readonly PendingApproval[], viewing: string | null): T[] {
+  return asks.filter((a) => a.botId !== viewing && pending.some((p) => p.botId === a.botId && (p.intent || p.title).trim() === a.what))
+}
+
 /** One toast for asks that arrived together: a single ask names its Bot and what it wants; several become "3 Bots need you" with the Bot names under it. */
 export function waitingToast(asks: readonly { botName: string; what: string }[]): { title: string; description: string } {
   if (asks.length === 1) return { title: `${asks[0]!.botName} needs you`, description: asks[0]!.what }
