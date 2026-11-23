@@ -20,6 +20,8 @@ export const CODEX_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../se
 export const CODEX_HOME = mkdtempSync(join(tmpdir(), 'codex-e2e-'))
 process.env.BOATHOUSE_CODEX_BIN = CODEX_BIN
 process.env.BOATHOUSE_CODEX_HOME = CODEX_HOME
+export const CODEX_HOME_LOG = join(CODEX_HOME, 'codex-home.jsonl') // fakecodex logs the CODEX_HOME it ran under; set here so a worker's server started by an earlier spec has it too (feat-engine-accounts)
+process.env.FAKE_CODEX_HOME_LOG = CODEX_HOME_LOG
 
 /** Cursor is always the scripted fake SDK (server/src/plugins/cursor-engine/fakesdk.mjs) with its own HOME: never the real @cursor/sdk, ~/.cursor or a Cursor account. */
 export const CURSOR_SDK = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/cursor-engine/fakesdk.mjs')

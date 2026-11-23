@@ -52,7 +52,8 @@ test('a live interactive terminal renders xterm and takes typing', async ({ page
   await expect.poll(sent).toContain('q')
 })
 
-test('an ended terminal is read-only', async ({ page, env }) => {
+test('an ended terminal is read-only', async ({ page, env }, info) => {
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) // the stubbed session has no live event stream on the server (#1172 live events)
   await stub(page, env.throwaway, await sessionOf(env), { live: false, interactive: true })
   await expect(page.locator('[data-testid="code-term"] .xterm')).toBeVisible()
   await page.getByTestId('code-term').click()
