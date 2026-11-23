@@ -51,6 +51,8 @@ export function dedupeEventLines(entries: Entry[]): Entry[] {
 export const PLAIN_ERROR = 'Something went wrong.'
 /** A send that never reached the server. The Composer restores the draft on any failure, so "kept" is true; it does not auto-resend. Agrees with the "Reconnecting…" strip. */
 export const OFFLINE_ERROR = "Tabs can't reach its server. Your message is kept; send it again when it reconnects."
+/** The same dropped connection while saving a file edit: no message is involved, and the editor does retry the pending text. */
+export const FILE_OFFLINE_ERROR = "Couldn't save. Tabs will retry when the connection is back."
 /** fetch rejects with a TypeError when the connection fails (Chromium "Failed to fetch", undici "fetch failed"); an HTTP error is an ApiError instead. */
 export const isNetworkError = (e: unknown): boolean => e instanceof TypeError && /failed to fetch|fetch failed|network|load failed/i.test(e.message)
 

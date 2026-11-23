@@ -129,7 +129,7 @@
   color-scheme: dark;
 }
 /* markdown paper is white in both themes, so in a dark base it takes the light tokens (light themes already have their own); a Bot reply in the transcript (prose or bubble) is not paper, it keeps the theme's tokens */
-:root:not([data-theme='light']) :is(.md:not(.transcript .assistant > .md, .ui-dialog, .subagent-log .md, .ct-text .md, .tl-md .md, .notice-body .md), .viewer-doc), [data-theme='light'] {
+:root:not([data-theme='light']) :is(.md:not(.transcript .assistant > .md, .ui-dialog, .subagent-log .md, .ct-text .md, .tl-md .md, .notice-body .md, .viewer-doc .md)), [data-theme='light'] {
   --bg: #ffffff; /* the panel; the frame behind it is --glass-rail-bg #f6f5f2 */
   --surface: #f0eee9; /* raised: cards, owner bubble, composer (warm, darker than the panel) */
   --surface-2: #f3f1ec;
@@ -266,7 +266,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .lib-main { position: relative; }
 .lib-bar { flex: none; display: flex; align-items: flex-start; gap: var(--s-2); padding-right: var(--s-4); }
 .lib-bar .lib-chips { flex: 1; min-width: 0; }
-.lib-upload { margin-top: var(--s-3); display: inline-flex; align-items: center; gap: var(--s-1); }
+.lib-upload, .lib-new-note, .lib-new-folder { margin-top: var(--s-3); display: inline-flex; align-items: center; gap: var(--s-1); }
 .lib-row-wrap.drop-over { outline: 2px dashed var(--bot-strong, var(--accent)); outline-offset: -2px; background: var(--bot-tint, var(--accent-soft)); }
 /* Drop overlay: solid surface, no motion; the Bot's own color rings it. */
 .lib-drop { position: absolute; inset: var(--s-2); z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-3); border: 2px dashed var(--bot-strong, var(--accent)); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--bot, var(--accent)) 10%, var(--surface)); color: var(--text); font-size: var(--fs-4, 15px); font-weight: 600; pointer-events: none; }
@@ -883,7 +883,7 @@ button.sysline:hover { color: var(--text-2); }
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
 /* syntax colours (no external theme): github-dark-dimmed on dark, github-light on light */
 :root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #8b949e; }
-:root:not([data-theme='light']) :is(.md:not(.transcript .assistant > .md, .ui-dialog, .subagent-log .md, .ct-text .md, .tl-md .md, .notice-body .md), .viewer-doc), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #7a45d6; --hl-builtin: #953800; --hl-comment: #636c76; }
+:root:not([data-theme='light']) :is(.md:not(.transcript .assistant > .md, .ui-dialog, .subagent-log .md, .ct-text .md, .tl-md .md, .notice-body .md, .viewer-doc .md)), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #7a45d6; --hl-builtin: #953800; --hl-comment: #636c76; }
 .md .hljs-comment, .md .hljs-quote { color: var(--hl-comment); }
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-type { color: var(--hl-kw); }
 .md .hljs-string, .md .hljs-regexp, .md .hljs-addition { color: var(--hl-str); }
@@ -1637,6 +1637,8 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .subagent-log .md { background: var(--surface); } /* a subagent's reply is a card on the dark panel, not white paper */ /* Bot prose sits on the panel; in a bubble the bubble is the surface */
 .notice-body .md { background: transparent; padding: 0; } /* a folded notice (a coding report) reads as chat text, not as white paper: on the dark theme its grey tokens vanished on the #fff above */
 .md, .viewer-doc { color: var(--text); }
+:root:not([data-theme='light']) .viewer-doc { background: var(--surface); } /* the file viewer's page is not paper in dark: a white sheet glared against the dark panel (light themes keep the white page) */
+:root:not([data-theme='light']) .viewer-doc .md { background: transparent; }
 .pdf-page canvas { display: block; }
 
 .sheet-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -2786,3 +2788,20 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 
 /* Library and Settings have no top rail: name the page in the window row so the bar is not blank. */
 .window-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; font-size: var(--fs-2); font-weight: 600; color: var(--text-2); }
+
+/* Memory rows: long text wraps (never under the date and buttons) and clamps to three lines until expanded. */
+.memory-row { flex-wrap: wrap; align-items: flex-start; }
+.memory-text { min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
+.memory-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+
+/* Library: empty folders have no file to draw, so they get their own tile row under the grid. */
+.lib-folders { column-width: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s-3); margin-top: var(--s-3); }
+.lib-folders .lib-card { margin-bottom: 0; display: flex; align-items: center; }
+.lib-folders .lib-card-main { cursor: default; }
+.lib-folder-rm { margin-right: var(--s-2); color: var(--text-3); }
+
+/* A save status in the viewer header (including a long error) truncates; it never pushes View/Edit, Share and Close aside. */
+.vh-slot .vh-status { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Crew settings: the dialog body scrolls; the form and its sections keep their height instead of shrinking to a clipped Members list. */
+.crew-settings-form, .crew-settings-form > * { flex: none; }

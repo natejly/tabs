@@ -44,7 +44,7 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
         <Button type="submit" form="crew-settings" disabled={busy || !name.trim()} loading={busy} variant="primary">Save</Button>
       </>
     }>
-      <form id="crew-settings" className="stack gap-4" onSubmit={save}>
+      <form id="crew-settings" className="stack gap-4 crew-settings-form" onSubmit={save}>
         <div className="row gap-3">
           <div className="grow"><Field label="Name">{(fid) => <input id={fid} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field></div>
           <Field label="Color">{(fid) => (
@@ -53,17 +53,6 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
             </select>
           )}</Field>
         </div>
-        <Field label="Instructions">{(fid) => (
-          <>
-            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder="A brief every Bot in this crew reads before it replies."
-              onChange={(e) => setText(e.target.value)} />
-            <span className="hint tnum crew-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_CREW_INSTRUCTIONS.toLocaleString()}</span>
-          </>
-        )}</Field>
-        <fieldset>
-          <legend>Files</legend>
-          <BotFiles section={crew} onOpen={onClose} />
-        </fieldset>
         <fieldset>
           <legend>Members</legend>
           {members.length === 0 ? <span className="hint">No Bots in this crew yet. Add one below.</span> : (
@@ -82,6 +71,17 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
                 onChange={(l) => { const bid = byLabel.get(l); if (bid) void setMembers([...crew.memberIds, bid]) }} />
             )}</Field>
           )}
+        </fieldset>
+        <Field label="Instructions">{(fid) => (
+          <>
+            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder="A brief every Bot in this crew reads before it replies."
+              onChange={(e) => setText(e.target.value)} />
+            <span className="hint tnum crew-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_CREW_INSTRUCTIONS.toLocaleString()}</span>
+          </>
+        )}</Field>
+        <fieldset>
+          <legend>Files</legend>
+          <BotFiles section={crew} onOpen={onClose} />
         </fieldset>
         {err && <div className="error-text" role="alert">{err}</div>}
       </form>

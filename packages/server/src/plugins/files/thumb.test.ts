@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { renderHtmlPng, withRenderCsp, type Runner } from '../../uploads/sandboxRender.js'
 import { canvases } from '../canvas/tools.js'
-import { createThumbs, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
+import { createThumbs, mdPlainLines, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'thumbt-'))
 const svg = (n: string): Out => ({ bytes: Buffer.from(n), type: 'image/svg+xml' })
@@ -106,6 +106,14 @@ test('withRenderCsp keeps a leading doctype first, CSP before everything else', 
 
 const FX = path.join(import.meta.dirname, '../../uploads/fixtures')
 const text = (n: string, t: string) => renderThumb({ name: n, bytes: Buffer.from(t) })
+
+test('markdown thumbnails show plain text: no table rules, fence languages, task boxes or link syntax', () => {
+  const src = ['| a | b |', '|---|---|', '| 1 | 2 |', '- [ ] todo', '- [x] done', '```js', 'let x = 1', '```', 'See [docs](http://x.y) and `code` and **bold**', '---', '> quoted'].join('\n')
+  assert.deepEqual(mdPlainLines(src).map((l) => l.text), ['a   b', '1   2', '• todo', '• done', 'let x = 1', 'See docs and code and bold', 'quoted'])
+  const out = textSvg('n.md', src)
+  for (const raw of ['|---|', '```', 'js<', '[ ]', '](http']) assert.ok(!out.includes(raw), raw)
+  assert.deepEqual(mdPlainLines('# T\n\n\n').map((l) => [l.text, l.heading]), [['T', true]])
+})
 
 test('a short file makes a short tile with no fade; a long one is taller and faded', () => {
   const h = (x: string) => Number(/viewBox="0 0 256 (\d+)"/.exec(x)![1])

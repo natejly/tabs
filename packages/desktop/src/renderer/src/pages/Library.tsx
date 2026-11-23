@@ -8,6 +8,7 @@ import { thumbUrl } from '../components/FileThumb'
 import { QuickLook } from '../components/QuickLook'
 import { TrashList, type TrashRow } from '../components/TrashList'
 import { Icon } from '../components/icons'
+import type { MenuEntry } from '../ui/Menu'
 import { useFileDrop } from '../components/useFileDrop'
 import { stageDispatch } from '../lib/stage'
 import { useApp } from '../context'
@@ -17,9 +18,9 @@ import { uploadTarget } from '../lib/drop'
 import { trashFile } from '../lib/trashActions'
 import { showError } from '../lib/toast'
 import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
-import { badgeOf, baseName, panelItemOf, sourceLine } from '../lib/library'
+import { badgeOf, baseName, emptyFolders, panelItemOf, sourceLine, untitledNote } from '../lib/library'
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
-import { Avatar, EmptyState, SkeletonList, Button, Tip } from '../ui'
+import { Avatar, EmptyState, SkeletonList, Button, Tip, Modal, MenuTrigger } from '../ui'
 import { ErrorBanner } from './common'
 
 const key = qlKey
@@ -112,12 +113,14 @@ function TrashPane({ bots }: { bots: Agent[] }) {
 }
 
 /** One Bot in the rail: select it, "+" adds files, and files dropped on the row go to that Bot. */
-function BotRow({ a, current, onSelect, onAdd }: { a: Agent; current: boolean; onSelect(): void; onAdd(): void }) {
+function BotRow({ a, current, onSelect, onNote, onFolder, onUpload }: { a: Agent; current: boolean; onSelect(): void; onNote(): void; onFolder(): void; onUpload(): void }) {
   const drop = useFileDrop((files) => enqueueUploads(a.id, files))
   return (
     <li className={`lib-row-wrap bot-scope${drop.over ? ' drop-over' : ''}`} style={botStyleOf(a) as React.CSSProperties} {...drop.handlers}>
       <button type="button" className="lib-row" data-nav-item="" aria-current={current ? 'page' : undefined} onClick={onSelect}><Avatar agent={a} size={20} /><span className="truncate grow">{a.name}</span></button>
-      <Button type="button" aria-label={`Add a file to ${a.name}'s library`} tip={`Add a file to ${a.name}`} onClick={onAdd} variant="ghost" size="sm" className="icon lib-add"><Icon name="plus" size={14} /></Button>
+      <MenuTrigger label={`Add to ${a.name}'s library`} side="bottom" align="end" items={[{ label: 'New note', icon: 'file', onSelect: onNote }, { label: 'New folder', icon: 'folder', onSelect: onFolder }, { label: 'Upload', icon: 'plus', onSelect: onUpload }] satisfies MenuEntry[]}>
+        {(p) => <Button {...p} aria-label={`Add to ${a.name}'s library`} tip={`Add to ${a.name}`} variant="ghost" size="sm" className="icon lib-add"><Icon name="plus" size={14} /></Button>}
+      </MenuTrigger>
     </li>
   )
 }
@@ -174,10 +177,35 @@ export function Library() {
   const step = (d: 1 | -1) => { const n = stepIndex(at, d, list.length); if (n !== at && list[n]) setQl((q) => q && { ...q, key: key(list[n]!) }) }
   const ask = (i: LibraryItem) => { if (!i.agentId || i.open?.type !== 'file') return; requestAttach(i.agentId, i.open.id); setQl(null); select(i.agentId); if (window.innerWidth <= 900) stageDispatch({ t: 'hide' }) } // narrow: the chat and the Stage take turns, and the composer is the point
   const target = uploadTarget(bot, bots)
-  const [pending, setPending] = useState<{ files: File[] | null } | null>(null) // asking which Bot: with the dropped files, or null to open the chooser after
+  const [pending, setPending] = useState<{ run(id: string): void } | null>(null) // asking which Bot: what to do once one is picked
   const choose = (id: string) => { upTo.current = id; pick.current?.click() }
-  const addFor = (files: File[] | null) => {
-    if (target.kind === 'bot') { if (files) enqueueUploads(target.id, files); else choose(target.id) } else if (target.kind === 'ask') setPending({ files })
+  const withBot = (run: (id: string) => void) => { if (target.kind === 'bot') run(target.id); else if (target.kind === 'ask') setPending({ run }) }
+  const addFor = (files: File[] | null) => withBot((id) => { if (files) enqueueUploads(id, files); else choose(id) })
+  const [folderFor, setFolderFor] = useState<string | null>(null) // Bot id while the New folder name is being asked
+  const [folderName, setFolderName] = useState('')
+  const [emptyDirs, setEmptyDirs] = useState<{ agentId: string; path: string }[]>([])
+  const botIds = (bot === 'all' ? bots.map((b) => b.id) : bots.some((b) => b.id === bot) ? [bot] : []).join()
+  const loadDirs = useCallback(() => {
+    if (!botIds) { setEmptyDirs([]); return }
+    void Promise.all(botIds.split(',').map((id) => api.fileTree(id).then((t) => emptyFolders(t.folders, t.files.map((f) => f.path ?? f.name)).map((path) => ({ agentId: id, path }))).catch(() => [])))
+      .then((r) => setEmptyDirs(r.flat()))
+  }, [botIds])
+  useEffect(loadDirs, [loadDirs])
+  useEffect(() => subscribeCanvas(loadDirs), [subscribeCanvas, loadDirs])
+  /** Creates "Untitled note.md" in the Bot's files and opens it in the editor beside the chat. */
+  const newNote = async (id: string) => {
+    try {
+      const taken = (await api.fileTree(id)).files.map((f) => f.path ?? f.name)
+      const f = await api.createFile(id, untitledNote(taken), '')
+      load()
+      openTab({ type: 'file', id: f.id, title: f.name, version: f.version, kind: 'md' }, id, { beside: true })
+    } catch (e) { setErr(e) }
+  }
+  const makeFolder = async () => {
+    const id = folderFor, name = folderName.trim()
+    setFolderFor(null); setFolderName('')
+    if (!id || !name) return
+    try { await api.makeFolder(id, name); loadDirs() } catch (e) { setErr(e) }
   }
   const dropZone = useFileDrop((files) => addFor(files), target.kind !== 'none')
   const dropBot = target.kind === 'bot' ? bots.find((x) => x.id === target.id) : undefined
@@ -203,7 +231,7 @@ export function Library() {
           <ul className="lib-bots">
             <li><button type="button" className="lib-row" data-nav-item="" aria-current={bot === 'all' ? 'page' : undefined} onClick={() => setBot('all')}><Icon name="library" size={16} /><span className="truncate grow">All files</span></button></li>
             {bots.map((a) => (
-              <BotRow key={a.id} a={a} current={bot === a.id} onSelect={() => setBot(a.id)} onAdd={() => choose(a.id)} />
+              <BotRow key={a.id} a={a} current={bot === a.id} onSelect={() => setBot(a.id)} onNote={() => void newNote(a.id)} onFolder={() => setFolderFor(a.id)} onUpload={() => choose(a.id)} />
             ))}
             {!!page?.deleted && <li><button type="button" className="lib-row" data-nav-item="" aria-current={bot === 'deleted' ? 'page' : undefined} onClick={() => setBot('deleted')}><Icon name="trash" size={16} /><span className="truncate grow">Deleted agents</span></button></li>}
             <li><Button type="button" variant="ghost" className="lib-row" style={{ width: '100%', justifyContent: 'flex-start' }} data-nav-item="" aria-current={bot === 'trash' ? 'page' : undefined} onClick={() => setBot('trash')}><Icon name="trash" size={16} /><span className="truncate grow">Trash</span></Button></li>
@@ -220,6 +248,8 @@ export function Library() {
                 </button>
               ))}
             </div> : <span className="grow" />}
+            <Button type="button" disabled={target.kind === 'none'} onClick={() => withBot((id) => void newNote(id))} size="sm" className="lib-new-note"><Icon name="file" size={14} />New note</Button>
+            <Button type="button" disabled={target.kind === 'none'} onClick={() => withBot((id) => { setFolderName(''); setFolderFor(id) })} size="sm" className="lib-new-folder"><Icon name="folder" size={14} />New folder</Button>
             <Button type="button" disabled={target.kind === 'none'} tip={target.kind === 'none' ? 'Pick a Bot to add files to its library' : dropBot ? `Add files to ${dropBot.name}'s library` : 'Add files to a Bot\'s library'} onClick={() => addFor(null)} size="sm" className="lib-upload"><Icon name="plus" size={14} />Upload</Button>
           </div>
           {dropZone.over && <div className={`lib-drop${dropBot ? ' bot-scope' : ''}`} aria-hidden="true" style={dropBot ? botStyleOf(dropBot) as React.CSSProperties : undefined}>
@@ -231,12 +261,32 @@ export function Library() {
               <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
                 {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={beside} onTrash={trashTile} onChanged={load} />)}
               </ul>
-            ) : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} />}
+            ) : !err && !(emptyDirs.length && !term && cat === 'all') && <EmptyState title={term ? 'No matches' : 'No files yet'} />}
+            {!term && cat === 'all' && emptyDirs.length > 0 && (
+              <ul className="lib-grid lib-folders" aria-label="Empty folders">
+                {emptyDirs.map((d) => (
+                  <li key={`${d.agentId}:${d.path}`} className="lib-card lib-folder">
+                    <span className="lib-card-main"><span className="lib-card-head"><Icon name="folder" size={16} /><span className="lib-card-name">{d.path}</span></span><span className="lib-card-src">Empty folder{bot === 'all' ? ` · ${label(d.agentId) ?? ''}` : ''}</span></span>
+                    <Button type="button" variant="ghost" size="sm" aria-label={`Remove folder ${d.path}`} tip="Remove folder" className="icon lib-folder-rm" onClick={() => void api.deleteFolder(d.agentId, d.path).then(loadDirs).catch((e) => setErr(e))}><Icon name="trash" size={14} /></Button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {page && page.total > page.items.length && <Button type="button" onClick={() => setLimit((l) => l + PAGE)} size="sm" className="lib-more">Show more ({page.total - page.items.length} left)</Button>}
           </div>
           </>}
         </main>
-        {pending && <BotPicker bots={bots} title="Add to which Bot's library?" onClose={() => setPending(null)} onPick={(id) => { const f = pending.files; setPending(null); if (f) enqueueUploads(id, f); else choose(id) }} />}
+        {folderFor && (
+          <Modal size="sm" title="New folder" onClose={() => setFolderFor(null)} footer={<>
+            <Button type="button" onClick={() => setFolderFor(null)}>Cancel</Button>
+            <Button type="button" variant="primary" disabled={!folderName.trim()} onClick={() => void makeFolder()}>Create</Button>
+          </>}>
+            <form onSubmit={(e) => { e.preventDefault(); void makeFolder() }}>
+              <input className="input" autoFocus aria-label="New folder name" placeholder="Folder name (a/b makes nested folders)" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
+            </form>
+          </Modal>
+        )}
+        {pending && <BotPicker bots={bots} title="Add to which Bot's library?" onClose={() => setPending(null)} onPick={(id) => { const run = pending.run; setPending(null); run(id) }} />}
         {ql && at >= 0 && <QuickLook list={list} index={at} bots={bots} at={ql.at} onStep={step} onClose={() => setQl(null)} onBeside={beside} onAsk={ask} onChanged={load} />}
       </div>
     </div>
