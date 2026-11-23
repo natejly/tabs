@@ -12,6 +12,7 @@ import { openItem, type OpenItem } from '../../lib/stage'
 import { Icon } from '../icons'
 import { Collapse } from './Collapse'
 import { PresentationView, TechnicalDetails } from './PresentationView'
+import { elideUrls } from '../../lib/elideUrl'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { botStyleOf } from '../../lib/botColor'
 import { CALLS } from '../../lib/bean'
@@ -102,7 +103,7 @@ export function plainTarget(t: string): string {
 }
 
 /** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Approved: Fetch a.b": the line is written at approval time, so it states the decision, not an outcome. Verb from the summary, target from the first item or the rest of the summary; `label` is the card title for the Bot. */
-export function resolvedLine(a: Approval, status: Approval['status'], bot: string): string {
+export function resolvedLine(a: Approval, status: Approval['status'], bot: string, elide = true): string {
   const pres = a.presentation
   const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface, intent: a.intent, detail: a.command ?? a.detail }, bot).replace(/\?+$/, '')
   // Rows saved before the server named elements still carry "[e12]": the ref means nothing to the owner.
@@ -112,7 +113,8 @@ export function resolvedLine(a: Approval, status: Approval['status'], bot: strin
   let target = (pres?.items?.[0]?.primary || rest.join(' ')).replace(/\s+(?:into\s+)?\[e?\d+\]/g, '').trim()
   target = plainTarget(target)
   try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
-  if (target.length > 80) target = `${target.slice(0, 79)}…`
+  if (elide) target = elideUrls(target) // an address is cut in the middle (host and end stay readable); the full line is the button's tooltip
+  if (elide && target.length > 80) target = `${target.slice(0, 79)}…`
   // A calendar item carries its time in `secondary`: keep it on the one-liner.
   const when = pres?.items?.length === 1 && pres.items[0]!.icon === 'calendar' && pres.items[0]!.secondary ? ` \u00b7 ${pres.items[0]!.secondary}` : ''
   if (when) target = `\u201c${target}\u201d`
@@ -369,7 +371,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
     >
       {resolved && (
         <div className="approval-row">
-          <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{line}</button>
+          <button type="button" className="approval-line" aria-expanded={open} title={resolvedLine(approval, status, botName, false)} onClick={() => setOpen((o) => !o)}>{line}</button>
           {/* Undo for a denial: the Bot asks again through the normal gate. An approved action already ran, so it has none. */}
           {status === 'denied' && agentId && !undone && <button type="button" className="approval-undo" onClick={() => { setUndone(true); api.sendPrompt(agentId, `I changed my mind about "${title.replace(/\?+$/, '')}". Ask me to approve it again.`).catch((e) => { setUndone(false); setErr(approvalErr(e)) }) }}>Undo</button>}
         </div>
@@ -386,7 +388,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       </div>
       {compact ? (
         <>
-          {oneLine && !repeatsTitle(oneLine, title) && !(preview && repeatsPreview(oneLine, preview.text)) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
+          {oneLine && !repeatsTitle(oneLine, title) && !(preview && repeatsPreview(oneLine, preview.text)) && <div className="approval-sub approval-one" title={oneLine}>{elideUrls(oneLine, 72)}</div>}
           {(approval.context || approval.open || engineWho) && (
             <div className="approval-context">
               {(approval.context || engineWho) && <span className="approval-context-text truncate" title={context}>{context}</span>}

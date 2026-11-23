@@ -19,7 +19,6 @@ import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, HOVER_GRACE_MS, foldsOnLeave, parseExpanded, type OpenBy } from '../lib/dockChat'
 import { Chat } from './Chat'
-import { BotWebHost } from './BotWebHost'
 import { BS_MIME, useStripTabs } from './BrowserStrip'
 import { TopRail } from './TopRail'
 import { FullPill } from './FullPill'
@@ -372,7 +371,6 @@ export function ChatStage() {
           {strip && !expanded && <FullPill style={box.pill} open={drawer} onOpen={(by) => { openBy.current = by; setDrawer(true) }} onClick={() => { if (!drawer) setDrawer(true); else if (openBy.current === 'hover') openBy.current = 'click'; else setDrawer(false) }} />}
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
-        <BotWebHost />
         {dragTab && on_ && ids.length > 0 && <SplitDrop target={body} stacked={stacked && ids.length === 2} />}
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
