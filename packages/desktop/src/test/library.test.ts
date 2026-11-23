@@ -75,12 +75,17 @@ test('only folders with no file and no sub-folder count as empty', () => {
   assert.deepEqual(emptyFolders([], ['x.md']), [])
 })
 
-test('folder names: one level, no dots-dots, at most 100 characters, blank is not an error', () => {
+test('folder names: a/b nests, each part checked; no empty, dot, leading slash or backslash; 100 characters per part', () => {
   assert.equal(folderNameError('Projects'), null)
   assert.equal(folderNameError('   '), null)
-  assert.match(folderNameError('a/b')!, /slash/)
-  assert.match(folderNameError('a\\b')!, /slash/)
-  assert.match(folderNameError('..')!, /two dots/)
-  assert.equal(folderNameError('x'.repeat(FOLDER_NAME_MAX)), null)
-  assert.match(folderNameError('x'.repeat(FOLDER_NAME_MAX + 1))!, /100 characters/)
+  assert.equal(folderNameError('a/b'), null)
+  assert.equal(folderNameError('a..b/c'), null)
+  assert.match(folderNameError('/a')!, /start with a slash/)
+  assert.match(folderNameError('a//b')!, /empty/)
+  assert.match(folderNameError('a/')!, /empty/)
+  assert.match(folderNameError('a/./b')!, /"\." or "\.\."/)
+  assert.match(folderNameError('..')!, /"\." or "\.\."/)
+  assert.match(folderNameError('a\\b')!, /backslash/)
+  assert.equal(folderNameError(`${'x'.repeat(FOLDER_NAME_MAX)}/${'y'.repeat(FOLDER_NAME_MAX)}`), null)
+  assert.match(folderNameError(`a/${'x'.repeat(FOLDER_NAME_MAX + 1)}`)!, /100 characters/)
 })

@@ -293,7 +293,7 @@ export function Library() {
             <Button type="button" variant="primary" loading={folderBusy} disabled={!folderName.trim() || !!folderNameError(folderName)} onClick={() => void makeFolder()}>Create</Button>
           </>}>
             <form onSubmit={(e) => { e.preventDefault(); void makeFolder() }}>
-              <input className="input" autoFocus aria-label="New folder name" aria-invalid={!!nameErr || undefined} aria-describedby={nameErr ? 'folder-err' : undefined} placeholder="Folder name" value={folderName} onChange={(e) => { setFolderName(e.target.value); setFolderErr('') }} />
+              <input className="input" autoFocus aria-label="New folder name" aria-invalid={!!nameErr || undefined} aria-describedby={nameErr ? 'folder-err' : undefined} placeholder="Folder name (a/b makes nested folders)" value={folderName} onChange={(e) => { setFolderName(e.target.value); setFolderErr('') }} />
               {nameErr && <p id="folder-err" className="error-text lib-folder-err" role="alert">{nameErr}</p>}
             </form>
           </Modal>
