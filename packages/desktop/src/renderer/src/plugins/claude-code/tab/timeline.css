@@ -27,6 +27,7 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 .tl-cmd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .tl-prompt { color: var(--text-3); user-select: none; }
 .tl-out { margin: 0; padding: var(--s-1) 0; font: var(--t-12)/var(--lh-1) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; color: var(--text-3); }
+.tl-cut { font-size: var(--t-12); color: var(--text-3); }
 .tl-exit { font-size: var(--t-12); color: var(--bad); }
 .tl-path { color: var(--text-3); overflow-wrap: anywhere; }
 .tl-filehead { display: flex; align-items: baseline; gap: var(--s-2); flex-wrap: wrap; }

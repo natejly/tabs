@@ -147,7 +147,8 @@ test('With: <Bot> adds that Bot at start with no card; an unknown Bot is refused
   const r = await w.post(w.as('owner'), body({ botId: bot.id, workspace: 'current' }))
   assert.equal(r.status, 200)
   const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
-  assert.deepEqual(s.bots, [bot.id])
+  assert.deepEqual(s.bots, [bot.id]) // botId is honoured as the "With" Bot
+  assert.equal(s.agentId, w.ctx.agents.ensureMain().id, 'by design the main Bot hosts an owner-started session (its approvals land there), whichever Bot it was started from')
   assert.equal(w.ctx.tx.page(bot.id).filter((e) => e.body.kind === 'approval').length, 0)
 }))
 

@@ -491,6 +491,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* sileo toasts (lib/toast.tsx). Its blob is a goo-filtered SVG, so the surface is the fill, not a background; its text colours assume a white/black blob (Toaster's `theme` prop is unused: its data-theme attribute would re-scope our tokens). */
 [data-sileo-viewport] { z-index: 150; }
+[data-sileo-viewport][data-position^='bottom'] { bottom: var(--stage-toast-lift, 0px); } /* the front session tab sets the lift to its composer's height: a toast stacks above the composer, never over Send or Stop */
 [data-sileo-viewport] :is([data-sileo-pill], [data-sileo-body]) { fill: var(--surface-2); }
 [data-sileo-viewport] [data-sileo-svg] { filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.28)); }
 [data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); } /* sentence case survives; tone stays on the badge */
@@ -1634,6 +1635,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .pdf-page, .md, .viewer-doc { background: #fff } /* paper stays white in both themes */
 .transcript .assistant > .md { background: transparent }
 .subagent-log .md { background: var(--surface); } /* a subagent's reply is a card on the dark panel, not white paper */ /* Bot prose sits on the panel; in a bubble the bubble is the surface */
+.notice-body .md { background: transparent; padding: 0; } /* a folded notice (a coding report) reads as chat text, not as white paper: on the dark theme its grey tokens vanished on the #fff above */
 .md, .viewer-doc { color: var(--text); }
 .pdf-page canvas { display: block; }
 
