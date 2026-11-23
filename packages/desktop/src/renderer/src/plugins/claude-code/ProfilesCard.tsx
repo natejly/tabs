@@ -61,6 +61,7 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
   const [busy, setBusy] = useState(true)
   const [editing, setEditing] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [showHint, setShowHint] = useState(false)
   const alive = useRef(true)
   useEffect(() => () => void (alive.current = false), [])
   const check = useCallback(async () => {
@@ -84,11 +85,13 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
           </form>
         )}
         {p.default && <span className="hint">{devMode ? "CLI's own sign-in" : 'Your main sign-in'}</span>}
-        <span className={`badge ${b.cls}`.trim()} title={st?.hint}>{b.text}</span>
+        <span className={`badge ${b.cls}`.trim()} title={devMode ? st?.hint : undefined}>{b.text}</span>
         <Button size="sm" disabled={busy} onClick={() => void check()}>Check</Button>
         {!p.default && editing === null && <><Button size="sm" onClick={() => setEditing(p.name)}>Rename</Button><Button size="sm" onClick={() => void remove()}>Remove</Button></>}
       </div>
-      {st && st.state !== 'signed_in' && st.state !== 'signed_out' && st.hint && <p className="hint" role="alert">{st.hint}</p>}
+      {st && st.state !== 'signed_in' && st.state !== 'signed_out' && st.hint && (devMode || showHint
+        ? <p className="hint" role="alert">{st.hint}</p>
+        : <div className="row gap"><span className="hint grow">{st.state === 'not_installed' ? 'This engine is not set up on this Mac yet.' : 'Something is wrong with this account.'}</span><Button size="sm" onClick={() => setShowHint(true)}>Set up</Button></div>)}
       {!p.default && st?.state !== 'signed_in' && st?.state !== 'not_installed' && <SignIn engine={engine} p={p} onDone={() => void check()} />}
       {err && <p className="error-text" role="alert">{err}</p>}
     </li>

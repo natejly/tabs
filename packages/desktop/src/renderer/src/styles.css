@@ -241,6 +241,8 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .hint { color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); }
 .pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tnum { font-variant-numeric: tabular-nums; }
+.skip-link { position: absolute; left: -9999px; top: 8px; z-index: 1000; padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); }
+.skip-link:focus { left: 8px; }
 .sr-only { position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip: rect(0 0 0 0); white-space: nowrap; border: 0 !important; } /* !important: row rules like .settings-page > .sec > :not(.sec-title) otherwise win and draw it */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }

@@ -9,7 +9,8 @@ import { answerText, showsQuote } from '../../lib/replies'
 import { notifyError, useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
-import { pendingSendMode, useSendMode } from '../../lib/sendState'
+import { clipLong } from '../../lib/clipLong'
+import { sendChipText, useSendMode } from '../../lib/sendState'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative, formatShort } from '../../lib/format'
@@ -219,15 +220,26 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
   )
 }
 
-/** "Steered" / "Queued" under a message sent while the Bot was working, until the Bot's next reply shows it was taken up. */
-function SendChip({ entry }: { entry: Entry }) {
+/** The owner's message text; a very long paste collapses behind Show more (still plain selectable text). */
+function UserText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = clipLong(text)
+  return (
+    <>
+      <div className="pre-wrap" data-testid="user-text"><MentionText text={long && !open ? long : text} /></div>
+      {long && <Button type="button" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm" aria-expanded={open}>{open ? 'Show less' : 'Show more'}</Button>}
+    </>
+  )
+}
+
+/** "Steering…" / "Steered" / "Queued" / "Not sent" under a message sent while the Bot was working, until the Bot's next reply shows it was taken up. */
+function SendChip({ entry, steering, unsent }: { entry: Entry; steering?: boolean; unsent?: boolean }) {
   const { entries } = useContext(ChatEntries)
   const mode = useSendMode(entry.entryId)
-  if (!mode) return null
   const i = entries.findIndex((e) => e.entryId === entry.entryId)
   const answered = i >= 0 && entries.slice(i + 1).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming)
-  const m = pendingSendMode(mode, answered)
-  return m ? <div className="steer-chip hint" role="status">{m === 'steered' ? 'Steered' : 'Queued'}</div> : null
+  const t = sendChipText({ unsent, steering, mode, answered }) // what the server did (reply mode, entry flags), never a client guess
+  return t ? <div className="steer-chip hint" role="status">{t}</div> : null
 }
 
 /** `noByline`: the group-chat sender run already shows the name and avatar. */
@@ -281,9 +293,8 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
                 ))}
               </div>
             )}
-            {b.text && <div className="pre-wrap"><MentionText text={answerText(b.text)} /></div>}
-            {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
-            {!b.steering && <SendChip entry={entry} />}
+            {b.text && <UserText text={answerText(b.text)} />}
+            <SendChip entry={entry} steering={b.steering} unsent={b.unsent} />
           </div>
           <ReactionPills entry={entry} reactions={b.reactions} />
           <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />
