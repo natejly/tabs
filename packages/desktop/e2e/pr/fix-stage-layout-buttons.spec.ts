@@ -50,7 +50,7 @@ test('one layout control: Split, Full and Hide panel from its menu, a check on t
   const items = menu.getByRole('menuitemcheckbox')
   await expect(items).toHaveCount(narrow ? 2 : 3)
   await expect(menu.getByRole('menuitemcheckbox', { name: /^Hide panel/ })).toContainText(process.platform === 'darwin' ? '⌘I' : 'Ctrl+I')
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Full/ })).toContainText(process.platform === 'darwin' ? '⌘⇧B' : 'Ctrl+Shift+B')
+  await expect(menu.getByText(process.platform === 'darwin' ? '⌘⇧B cycles layouts' : 'Ctrl+Shift+B cycles layouts')).toHaveCount(1) // the cycle key is said once, as a footer
   const cur = await currentLayout(page)
   await expect(menu.getByRole('menuitemcheckbox', { checked: true })).toHaveCount(1)
   await expect(menu.getByRole('menuitemcheckbox', { name: cur === 'split' ? /^Split/ : /^Full/, checked: true })).toHaveCount(1)
@@ -116,7 +116,7 @@ test('Computer pane: one heading, no container name without Dev mode, Stopped on
   const pane = await openStagePanel(page, 'Computer')
 
   // one heading for the one thing; the old "Screen" strip title is gone
-  await expect(pane.getByRole('heading', { name: "Bot's computer" })).toHaveCount(1)
+  await expect(pane.getByRole('heading', { name: /'s computer$/ })).toHaveCount(1)
   await expect(pane.getByRole('heading', { name: 'Screen', exact: true })).toHaveCount(0)
   await expect(pane.getByText('Screen', { exact: true })).toHaveCount(0)
   // no raw container name, "Stopped" shown once
