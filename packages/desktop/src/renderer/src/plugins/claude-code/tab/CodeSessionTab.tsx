@@ -223,7 +223,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const todos = todosOf(events)
   const phase = phaseOf(s)
   const stat = statusOf(s)
-  const chip = stat
+  const chip = stopping ? { ...stat, label: 'Stopping', tone: undefined } : stat // between the stop and the server's idle the stored step is already gone, which would read "Starting"
   const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>) => {
@@ -249,6 +249,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
     else if (k === 'diff' || k === 'terminal' || k === 'files') { const v = secondaryViews.find((x) => x.id === k && hasView(k)); if (v) openView(s, v.id, v.label); else if (k === 'terminal') toast('The terminal is part of Dev mode. Turn Dev mode on in Settings to open it.') }
   }
+  useEffect(() => on('stop-run', () => { // ⌘. stops the front coding tab's turn too (the Bot chat beside it takes the same event)
+    if (stageGet().current === tab.id && !modalOpen()) keyAct.current('stop')
+  }), [tab.id])
   const w = s.waiting
   const planAsk = planAskId(s)
   const inlineAsk = !!(planAsk || (w?.kind === 'approval' && w.approvalId) || ((w?.kind === 'question' || w?.kind === 'resume') && w.entryId))

@@ -222,11 +222,6 @@ export function ChatStage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = S.current
-      // ⌘L on a file or other non-page tab acts like ⌘T (on a web page the page's own handler takes it; on the New tab, openNewTab just focuses its field).
-      if (e.key.toLowerCase() === 'l' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && !e.defaultPrevented && s.shown && !(e.target as HTMLElement | null)?.closest?.('.cs-chat, .top-rail, [role="dialog"], [role="menu"]')) { // not from the chat (⌘L focuses its composer)
-        const cur = s.items.find((i) => i.id === s.current)
-        if (cur && !isPage(cur)) { e.preventDefault(); e.stopImmediatePropagation(); emit('new-tab'); return }
-      }
       if ((MAC ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'Backslash' && s.shown) { e.preventDefault(); e.stopImmediatePropagation(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
       if (e.key.toLowerCase() === 'j' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && D.current.strip) { // browse mode: ⌘J brings the chat over the page and back (⌘. is Stop in every mode)
         e.preventDefault(); e.stopImmediatePropagation(); flip()
