@@ -5,7 +5,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { changeTotals, installedEditors, machineName, untrackedLines } from './details.js'
-import { BRANCH_NAME, git, mergeBase } from './git.js'
+import { BRANCH_NAME, git, gitHasAttrSource, mergeBase } from './git.js'
 import { sessionPorts } from './ports.js'
 import { liveRec } from './runner.js'
 import { save } from './save.js'
@@ -58,6 +58,7 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
     const s = rec(c.req.param('id'))
     if (s.live && s.state !== 'idle') throw new HttpError(409, 'The session is working. Switch branches when it finishes.')
     if (!fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone.')
+    if (!(await gitHasAttrSource())) throw new HttpError(409, 'Switching branches needs git 2.40 or newer: an older git would run the repo\'s own checkout filters.') // GIT_ATTR_SOURCE (git.ts) is what keeps a filter in .git/config from running
     try { await git(s.cwd, ['switch', p.data.name]) } catch (e) { throw new HttpError(409, `The switch did not go through: ${String((e as { stderr?: unknown }).stderr || errMsg(e)).split('\n').filter(Boolean).slice(0, 2).join(' ').slice(0, 300)}`) }
     const now = rec(s.id)
     now.branch = p.data.name

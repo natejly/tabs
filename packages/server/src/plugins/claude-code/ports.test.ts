@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attribute, io, parseEnvPs, parseLsof, sessionPorts } from './ports.js'
+import { attribute, descends, io, parseEnvPs, parseLsof, parsePpid, sessionPorts } from './ports.js'
+
+const PPID = '  100 50\n  200 1\n  300 1\n   50 1\n'
 
 const LSOF = ['p100', 'cnode', 'n*:3000', 'n[::]:3000', 'p200', 'cTabs\\x20Helper', 'n127.0.0.1:4000', 'p300', 'cpython3.13', 'n[::1]:24287', 'n127.0.0.1:24288', ''].join('\n')
 const PS = [
@@ -33,10 +35,16 @@ test("attribution keeps one session's listeners, by port", () => {
 test('sessionPorts scans once for several reads, and asks ps once for the pids it has not seen', async () => {
   const calls: string[] = []
   const real = io.run
-  io.run = async (f, a) => { calls.push(`${f} ${a.includes('-p') ? a[a.indexOf('-p') + 1] : ''}`.trim()); return f === 'lsof' ? LSOF : PS }
+  io.run = async (f, a) => { calls.push(`${f} ${a.includes('-p') ? a[a.indexOf('-p') + 1] : a.includes('-axo') ? 'tree' : ''}`.trim()); return f === 'lsof' ? LSOF : a.includes('-axo') ? PPID : PS }
   try {
-    assert.equal((await sessionPorts('sess-a')).length, 1)
-    assert.equal((await sessionPorts('sess-b')).length, 2)
-    assert.deepEqual(calls, ['lsof', 'ps 100,200,300'])
+    assert.equal((await sessionPorts('sess-a', 50)).length, 1)
+    assert.equal((await sessionPorts('sess-b', 50)).length, 0) // #12: pid 300 carries the marker but is not under our process tree: a spoof
+    assert.deepEqual(calls, ['lsof', 'ps 100,200,300', 'ps tree'])
   } finally { io.run = real }
+})
+
+test('descends: a pid counts only when it is the root or sits under it', () => {
+  const t = parsePpid(PPID)
+  assert.deepEqual([100, 50, 200, 300].map((p) => descends(p, 50, t)), [true, true, false, false])
+  assert.equal(descends(7, 50, t), false)
 })

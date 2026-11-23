@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Routine } from '@boathouse/protocol'
-import { botDeleteCopy, crewDeleteCopy, deleteWithUndo, providerRemoveCopy, routinePayload, UNDO_MS } from '../renderer/src/lib/undoDelete'
+import { botDeleteCopy, crewDeleteCopy, deleteWithUndo, providerRemoveCopy, undoToken, UNDO_MS } from '../renderer/src/lib/undoDelete'
 
-const base = { id: 'r1', agentId: 'a1', name: 'Digest', prompt: 'Summarise', trigger: { kind: 'cron', cron: '0 9 * * *' }, until: false } as unknown as Routine
-
-test('routine payload re-creates a prompt routine or a plain reminder', () => {
-  assert.deepEqual(routinePayload(base), { agentId: 'a1', name: 'Digest', trigger: base.trigger, until: false, prompt: 'Summarise' })
-  const rem = routinePayload({ ...base, reminder: 'Stretch' })
-  assert.equal((rem as { reminder?: string }).reminder, 'Stretch')
-  assert.equal('prompt' in rem, false)
+test('undo hands the server only the one-time token from the DELETE, never a payload to re-create from', async () => {
+  assert.equal(undoToken({ ok: true, undo: 'tok' }), 'tok')
+  assert.throws(() => undoToken({ ok: true }), /Nothing to restore/)
+  assert.throws(() => undoToken(undefined))
+  let got: unknown
+  let run: () => void = () => {}
+  await deleteWithUndo({ remove: async () => ({ ok: true, undo: 'tok-1' }), restore: async (d) => { got = undoToken(d) }, title: 't', description: 'd', toast: (_m, o) => { run = o.undo.run }, onError: () => {} })
+  run()
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(got, 'tok-1')
 })
 
 test('deleteWithUndo deletes first, toasts for the undo window, and Undo restores', async () => {

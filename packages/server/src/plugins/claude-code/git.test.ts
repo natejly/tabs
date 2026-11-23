@@ -21,6 +21,18 @@ const REFUSED: string[][] = [
   ['diff', '--output=/tmp/x'], ['diff', '--output=/tmp/x', '--', 'a'], ['diff', '-x', '--', 'a'], ['diff', 'abc', '--', '-a'], ['diff', '--no-index', '--', '/dev/null', '-a'],
   ['merge', '--no-ff', '--no-edit', 'x'], ['merge', '--abort'], ['push'], ['diff', '--name-only', '--diff-filter=U'], ['reset', '--hard', 'ORIG_HEAD'], ['merge-base', '-x', 'HEAD'], ['rev-parse', '-x'], ['log', '-1'], ['show', 'HEAD'], ['status'],
 ]
+test('#7: a branch switch reads no .gitattributes, so a checkout filter in .git/config cannot run; a plain status keeps them', opts, async () => {
+  const orig = env.execFile
+  const seen: Record<string, string | undefined>[] = []
+  env.execFile = (async (_f: string, _a: string[], o: { env?: Record<string, string | undefined> }) => (seen.push({ ...o.env }), { stdout: '' })) as never
+  try {
+    await git('/tmp', ['switch', 'feat'])
+    await git('/tmp', ['status', '--porcelain'])
+  } finally { env.execFile = orig }
+  assert.ok(seen[0]!.GIT_ATTR_SOURCE)
+  assert.equal(seen[1]!.GIT_ATTR_SOURCE, undefined)
+})
+
 test('git refuses everything outside the allowed shapes before spawning', opts, async () => {
   const orig = env.execFile
   let spawned = 0

@@ -37,7 +37,7 @@ export function MemoryPage({ botId }: { botId: string }) {
   const del = async (rowId: string) => {
     const row = [...(own ?? []), ...shared].find((r) => r.id === rowId)
     if (!row) return
-    try { await deleteMemoryUndoable(row, botId, shared.some((r) => r.id === rowId), load) } catch (e) { setErr(e) }
+    try { await deleteMemoryUndoable(row, load) } catch (e) { setErr(e) }
   }
   const rows = [...(own ?? []), ...shared]
   const corr = show === 'corrections'

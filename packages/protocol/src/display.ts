@@ -251,7 +251,7 @@ export function approvalTitle(a: { title: string; toolName?: string; surface?: S
     if (wt) return wt // a coding agent's card reads as the act ("Write greeting.ts"); who asks is the card's context line
     const intent = a.intent?.trim()
     const flag = /( \([^)]*\))$/.exec(eng.rest)?.[1] ?? '' // "(merge: the owner decides)" must survive
-    return intent && !/^Bot says:/.test(intent) && intent.length <= 80 ? intent + flag : eng.rest
+    return intent && !/^\W*(Bot|Claude|Worker|Agent|Model) says\b/i.test(intent) && intent.length <= 80 ? intent + flag : eng.rest // worker-written text ("Bot says: ...") is never the headline
   }
   const q = a.title.endsWith('?') ? '?' : '' // server present.ts makes every card title a question
   const base = q ? a.title.slice(0, -1) : a.title

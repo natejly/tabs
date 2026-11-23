@@ -20,3 +20,11 @@ test('only the address inside a sentence is elided', () => {
   assert.equal(elideUrls('Open https://a.com/x on b.com'), 'Open https://a.com/x on b.com')
 })
 test('a port on the address does not stop the repeated host from being dropped', () => assert.equal(elideUrls('New tab http://127.0.0.1:53919/p2 on 127.0.0.1'), 'New tab http://127.0.0.1:53919/p2'))
+test('the whole host and port survive elision, even when it eats the budget', () => {
+  const u = `https://accounts.google.com.verify-login.attacker.example:8443/signin/v2/${'x'.repeat(90)}/end`
+  for (const max of [52, 72, 20]) {
+    const e = elideUrl(u, max)
+    assert.ok(e.startsWith('https://accounts.google.com.verify-login.attacker.example:8443'), `max ${max}: ${e}`)
+  }
+  assert.ok(elideUrls(`Fetch ${u}`, 72).includes('attacker.example:8443'))
+})

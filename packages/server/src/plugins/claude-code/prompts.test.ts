@@ -7,7 +7,7 @@ import { runWidgetAction } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { init, installFake, newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
-import { allowKeys, approveSkipped, ask, callKey, type Verdict } from './prompts.js'
+import { allowKeys, approveSkipped, ask, callKey, denyPendingHalted, type Verdict } from './prompts.js'
 import { policyEnv, policyInput, taintedAllows } from './policy.js'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -514,6 +514,27 @@ t('turning Skip on leaves a pending force push waiting', async (x) => {
   approveSkipped(x.ctx, x.agentId)
   x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
   assert.equal((await p).behavior, 'deny')
+})
+
+t('#3: Skip on with a pending plan, then an agent update: the plan stays pending', async (x) => {
+  const p = x.ask('ExitPlanMode', { plan: '1. add route' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  skipOn(x)
+  approveSkipped(x.ctx, x.agentId) // the hub listener's call on any agent publish
+  assert.equal(x.rec.state, 'waiting')
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+})
+
+t('#8: a system denial (Stop all / crash / session end) is recorded as `system`, never "Denied by you"', async (x) => {
+  const p = x.ask('Bash', { command: 'touch /tmp/outside.txt' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  const id = x.rec.waiting!.approvalId!
+  denyPendingHalted(x.ctx)
+  assert.equal((await p).behavior, 'deny')
+  const e = x.ctx.tx.page(x.agentId, undefined, 50).map((e) => e.body).find((b) => b.kind === 'approval' && b.approvalId === id)
+  assert.ok(e && e.kind === 'approval')
+  assert.deepEqual([e.status, e.decidedBy], ['denied', 'system'])
 })
 
 const noCards = (x: X): number => x.ctx.tx.page(x.agentId, undefined, 50).filter((e) => e.body.kind === 'approval').length
