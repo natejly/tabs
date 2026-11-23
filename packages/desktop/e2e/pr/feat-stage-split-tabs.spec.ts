@@ -67,10 +67,11 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   const d = (await div.boundingBox())!, body = await rect('.stage-body')
   await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2); await page.mouse.down()
   await page.mouse.move(body.x + body.width * 0.3, d.y + 40, { steps: 6 }); await page.mouse.up()
-  expect(Math.abs((await half()) - 0.3)).toBeLessThan(0.03)
+  const PANE_MIN = 340 // Stage.tsx: a pane never goes under it, so at a narrow body the 30% drag stops there
+  expect(Math.abs((await half()) - Math.max(0.3, PANE_MIN / body.width))).toBeLessThan(0.03)
   await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2); await page.mouse.down()
   await page.mouse.move(body.x + 5, d.y + 40, { steps: 6 }); await page.mouse.up()
-  expect((await rect('.stage-item.split[data-slot="0"]')).width).toBeGreaterThanOrEqual(238) // min pane
+  expect((await rect('.stage-item.split[data-slot="0"]')).width).toBeGreaterThanOrEqual(PANE_MIN - 2) // min pane
   await div.dblclick()
   expect(Math.abs((await half()) - 0.5)).toBeLessThan(0.02)
 

@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { dismissAddress, gotoUrl, openStagePanel } from '../stage'
+import { dismissAddress, dragChip, gotoUrl, openStagePanel } from '../stage'
 import { devOn } from '../devMode'
 
 // The Browser segment as a tabbed browser: one strip for your pages and the Bot's, the live page filling the area under one toolbar, the Bot's action
@@ -66,9 +66,11 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
 
   // drag the last tab onto the first: it moves to the front
   const ids = async () => tabs(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tabId))
-  const [a, , , d] = await ids()
-  await tabs(page).nth(3).dragTo(tabs(page).nth(0))
-  await expect.poll(async () => (await ids())[0]).toBe(d)
+  const [a, , c, d] = await ids()
+  const fits = await page.locator('.bs-scroll').evaluate((el) => el.scrollWidth <= el.clientWidth) // at 128px a chip, a narrow strip shows two chips and scrolls (#1181): only the neighbour is reachable by one drag
+  await dragChip(page, tabs(page).nth(3), tabs(page).nth(fits ? 0 : 2))
+  if (fits) await expect.poll(async () => (await ids())[0]).toBe(d)
+  else await expect.poll(async () => { const o = (await ids()) as string[]; return o.indexOf(d!) < o.indexOf(c!) }).toBe(true)
   expect((await ids()).at(-1)).not.toBe(d)
   void a
 
