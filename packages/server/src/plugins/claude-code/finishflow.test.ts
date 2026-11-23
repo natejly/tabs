@@ -307,6 +307,7 @@ h('Inbox: needs_you, ready, failed each publish one idempotent item with the cha
   const r = x.task('i-1', { commit: true, push: true })
   const id = `code:${r.id}`
   const one = () => { const i = x.items(); assert.equal(i.length, 1); return i[0]! }
+  let cur0 = x.get(r.id)
   // ready, with a PR
   let it = one()
   assert.equal(it.id, id)
@@ -320,6 +321,11 @@ h('Inbox: needs_you, ready, failed each publish one idempotent item with the cha
   assert.equal(it.actions?.[0]?.url, URL7)
   save(x.ctx, x.get(r.id), true); save(x.ctx, x.get(r.id), true)
   assert.equal(x.items().length, 1, 'idempotent')
+  // not measured yet: no card, so a run that turns out to have no changes never says Ready for review
+  cur0 = x.get(r.id); const kept = cur0.result; delete cur0.result; save(x.ctx, cur0, true)
+  assert.equal(x.items().length, 0)
+  cur0 = x.get(r.id); cur0.result = kept; save(x.ctx, cur0, true)
+  assert.equal(x.items().length, 1)
   // needs_you: a terminal prompt (no approval item exists for it)
   let cur = x.get(r.id); cur.state = 'waiting'; cur.live = true; cur.waiting = { kind: 'question', title: 'Claude Code is asking something in its terminal' }; save(x.ctx, cur, true)
   it = one()
