@@ -29,8 +29,8 @@ const FOREVER = 2_147_000_000
 let alertSink: ((t: string) => void) | null = null
 
 /** Unique ids stack toasts; sileo's default id would replace the previous one. */
-export function showToast(msg: string, opts?: { ms?: number; undo?: { label: string; run(): void }; /** A plain button (Open), unlike `undo` it does not make the toast read as done. */ action?: { label: string; run(): void };  parts?: { title: string; description?: string } }) {
-  const id = `t${++seq}`
+export function showToast(msg: string, opts?: { /** A stable id: showing it again replaces that toast in place instead of stacking another. */ id?: string; ms?: number; undo?: { label: string; run(): void }; /** A plain button (Open), unlike `undo` it does not make the toast read as done. */ action?: { label: string; run(): void };  parts?: { title: string; description?: string } }) {
+  const id = opts?.id ?? `t${++seq}`
   const { title, description } = opts?.parts ?? toastParts(msg, opts?.undo ? 'done' : 'info')
   const ms = opts?.ms ?? (description ? 8000 : 4000) // a long message needs reading time
   put(opts?.undo ? 'success' : 'info', {

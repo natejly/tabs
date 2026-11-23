@@ -1,4 +1,4 @@
-import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, plainAct, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
@@ -211,7 +211,7 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
 export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId, detailsOpen, fullPreview }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string; /** Tests: render with Details already open (the body is lazy). */ detailsOpen?: boolean; /** Show the whole command or change, not the first four lines (a surface with room, like the coding tab). */ fullPreview?: boolean }) {
   const { touchid, canAlways, remember, request } = approvalOf(approval)
-  const pres = approval.presentation
+  const pres = approval.presentation && { ...approval.presentation, summary: plainAct(approval.presentation.summary ?? '', approval.command ?? approval.detail) }
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
   const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface, intent: approval.intent, detail: approval.command ?? approval.detail }, botName)
   const engineTitle = pres?.title || approval.title
@@ -252,7 +252,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const hasMore = showRemember || showAlways || showRule
   // A pending card is a title and one summary line; everything else sits behind one Details disclosure. Editable previews and secret forms keep their fields.
   const compact = pending && !(approval.review && Object.hasOwn(reviews, approval.review.type)) && !request
-  const oneLine = summaryLine(pres, (pres?.summary || approval.summary || '').replace(/\s+/g, ' ').trim())
+  const oneLine = summaryLine(pres, plainAct((pres?.summary || approval.summary || '').replace(/\s+/g, ' ').trim(), approval.command ?? approval.detail))
   const preview = previewOf(pres, approval.command)
   // The Details disclosure opens only onto something the card does not already show above it.
   const previewField = pres?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim())
@@ -410,12 +410,12 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
         </>
       ) : Review && approval.review ? (
         <>
-          <div className="approval-sub">{pres?.summary || approval.summary}</div>
+          <div className="approval-sub">{plainAct(pres?.summary || approval.summary, approval.command ?? approval.detail)}</div>
           <Review data={approval.review.data} pending={pending} onEdits={onEdits} />
         </>
       ) : pres ? <PresentationView p={pres} agents={agents} /> : (
         <>
-          {(approval.summary || !approval.detail) && <div className="approval-sub">{approval.summary}</div>}
+          {(approval.summary || !approval.detail) && <div className="approval-sub">{plainAct(approval.summary, approval.command ?? approval.detail)}</div>}
           {approval.detail && <TechnicalDetails detail={approval.detail} />}
         </>
       )}

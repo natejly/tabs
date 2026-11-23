@@ -129,12 +129,19 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
       ? [{ label: 'Copy webhook URL', icon: 'copy' as const, onSelect: () => void run(copyWebhook(r.id)) }, { label: 'Regenerate secret', onSelect: () => void askConfirm(REGEN).then((ok) => { if (ok) void run(api.regenerateWebhook(r.id)) }) }, 'sep' as const]
       : []),
   ]
-  const del = (r: Routine) => void run(deleteRoutineUndoable(r, () => setRemoved((s) => { const n = new Set(s); n.add(r.id); return n })))
+  const del = (r: Routine) => {
+    const order = [...shown, ...(showDone ? completed : [])], at = order.findIndex((x) => x.id === r.id)
+    const next = order[at + 1] ?? order[at - 1] // focus goes to the neighbour, not to <body>
+    void run(deleteRoutineUndoable(r, () => {
+      setRemoved((s) => { const n = new Set(s); n.add(r.id); return n })
+      requestAnimationFrame(() => (next && document.querySelector<HTMLElement>(`#routine-${CSS.escape(next.id)} button`)) ? document.querySelector<HTMLElement>(`#routine-${CSS.escape(next.id)} button`)!.focus() : document.querySelector<HTMLElement>('.routine-cards')?.focus())
+    }))
+  }
   const Wrap = pane ? PaneRoutines : Fragment
   return (
     <Wrap>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="routine-cards">
+      <ul className="routine-cards" tabIndex={-1}>
         {[...shown, ...(showDone ? completed : [])].map((r) => (
           <RoutineCard
             key={r.id} routine={r} now={now} editing={editId === r.id} onEdit={() => setEditId(r.id)} onEditDone={() => setEditId(null)} agentName={showAgent ? agentName(r.agentId) : undefined} onError={setErr}
