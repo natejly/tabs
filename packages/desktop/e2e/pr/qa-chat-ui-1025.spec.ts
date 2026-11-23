@@ -64,7 +64,7 @@ test('citation markers are stripped from the rendered reply', async ({ page }) =
   const box = page.locator('.composer textarea')
   await box.fill('see citeturn0search1turn0search3 and citeturn1news2 done')
   await box.press('Enter')
-  const reply = page.getByRole('log', { name: 'Conversation' }).locator('.assistant .md').filter({ hasText: 'done' }).first()
+  const reply = page.getByRole('log', { name: 'Conversation' }).locator('.assistant .md').filter({ hasText: 'Mock reply' }).filter({ hasText: 'done' }).last() // our reply, not an older one that happens to say "done" (HL-MAIN-DONE in a shared Bot)
   await expect(reply).toBeVisible({ timeout: 30_000 })
   const t = (await reply.textContent()) ?? ''
   expect(t).not.toContain('citeturn')

@@ -1264,7 +1264,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   l.seq = (l.seq ?? 0) + 1
   if (priority === 'now' && !wake) { // the CLI aborts what is in flight and answers with a result: not an end of turn
     l.steered = true
-    for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut
+    if (by.from === 'owner') for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut. Only the owner's steer: a Bot never settles an ask (RT2), and gate.skip is recorded as the owner's act
   }
   const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
   const msg = userMsg((wake ? beginTurn(s, said) : said) + tail, priority, extra?.blocks)

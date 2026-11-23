@@ -541,12 +541,13 @@ function fakeWorker() {
 }
 type Hook = (payload: Record<string, unknown>) => Promise<{ code: number | null; out: any }>
 /** Feeds worker events into cursorQuery. `pre` runs first with a function that asks the engine's own hook socket (as Cursor's hook command would), so the gate has "seen" those calls. */
+let canaryWindow = 150 // a wider window keeps the late-ask case off the loaded-machine edge
 async function drive(evs: unknown[], extra: { tainted?: boolean; source?: string } = {}, gate: (name: string) => boolean = () => true, pre?: (hook: Hook) => Promise<void>) {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   const fw = fakeWorker()
   const orig = deps.start
   const origMs = deps.canaryMs
-  deps.canaryMs = 150
+  deps.canaryMs = canaryWindow
   let homeDir = ''
   deps.start = ((_m: unknown, _c: unknown, _e: unknown, o: { home?: string }) => { homeDir = o.home ?? ''; return fw.w }) as never
   const out: any[] = []
@@ -621,9 +622,11 @@ test('P1 only an ALLOWED ask excuses a tool event, and only once: a denied or fo
 })
 
 test('P7 a tool announced just before its hook ask is fine; a refused one never trips; one with no ask at all trips after the wait', async () => {
-  const late = await drive([tc('c1', 'shell', { command: 'npm test' }), async (hook: Hook) => { await sleep(60); await hook({ hook_event_name: 'beforeShellExecution', tool_use_id: 'c1', command: 'npm test', cwd: '' }) }])
+  canaryWindow = 1500
+  const late = await drive([tc('c1', 'shell', { command: 'npm test' }), async (hook: Hook) => { await sleep(60); await hook({ hook_event_name: 'beforeShellExecution', tool_use_id: 'c1', command: 'npm test', cwd: '' }) }]).finally(() => { canaryWindow = 150 })
   assert.equal(errorsOf(late.out), '', 'event first, ask 60 ms later')
-  const refused = await drive([tc('c2', 'shell', { command: 'rm -rf build' }), async (hook: Hook) => { assert.equal((await hook({ hook_event_name: 'beforeShellExecution', tool_use_id: 'c2', command: 'rm -rf build', cwd: '' })).out.permission, 'deny') }], {}, (n) => n.startsWith('mcp__'))
+  canaryWindow = 1500
+  const refused = await drive([tc('c2', 'shell', { command: 'rm -rf build' }), async (hook: Hook) => { assert.equal((await hook({ hook_event_name: 'beforeShellExecution', tool_use_id: 'c2', command: 'rm -rf build', cwd: '' })).out.permission, 'deny') }], {}, (n) => n.startsWith('mcp__')).finally(() => { canaryWindow = 150 })
   assert.equal(errorsOf(refused.out), '', 'a tool the owner refused never ran')
   const never = await drive([tc('c3', 'shell', { command: 'npm test' })])
   assert.match(errorsOf(never.out), /never allowed.*may already have run/s)

@@ -279,7 +279,7 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible()
   await shot('apps')
-  await page.getByRole('button', { name: /Google/ }).first().click()
+  await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Google Workspace/ }).click() // Phone alerts sit above Apps now (#1191) and carry a "Google Play" button
   await expect(page.locator('strong', { hasText: 'sam@example.com' })).toBeVisible()
   await shot('google-account')
   await expect(page.getByLabel('Gmail access')).toHaveValue('read')
