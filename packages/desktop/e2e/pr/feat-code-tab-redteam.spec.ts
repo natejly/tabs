@@ -58,6 +58,8 @@ async function boot(page: any, env: any, cfg: Cfg) {
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await page.waitForTimeout(2000) // the Bot's chat can hold an earlier spec's page link or browser card (a 127.0.0.1 icon lookup as the history mounts); only what the session tab's worker text causes counts
+  reqs.length = 0
   await page.locator('.top-rail [data-pin="sessions"]').click()
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return { tab: page.getByTestId('code-session'), reqs }

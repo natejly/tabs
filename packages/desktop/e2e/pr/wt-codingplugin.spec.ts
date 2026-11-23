@@ -16,8 +16,9 @@ async function setCoding(page: Page, enabled: boolean) {
 
 const sessionCopy = /Your Bot starts Claude Code sessions from chat\.|\d+ running, \d+ queued/
 
-test('coding plugin UI, settings and More entry follow enable and do not stop sessions', async ({ page }) => {
+test('coding plugin UI, settings and More entry follow enable and do not stop sessions', async ({ page }, info) => {
   test.setTimeout(120_000)
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) // the rail's 4s session poll still asks the route the disabled plugin no longer serves; the list falls back to empty
   const errors: string[] = []
   const stops: string[] = []
   page.on('pageerror', (e) => errors.push(String(e)))
