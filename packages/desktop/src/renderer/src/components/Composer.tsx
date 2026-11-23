@@ -38,6 +38,7 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 import { showToast } from '../lib/toast'
+import { getDraft, setDraft } from '../lib/composerDrafts'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
@@ -77,7 +78,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const wb = useStage()
   const pages = openPages(wb)
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null)
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => getDraft(agentId))
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
   const [attachErr, setAttachErr] = useState<string | null>(null)
@@ -146,6 +147,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     pendingCaret.current = pre.length + ins.length; setText(pre + ins + cur.slice(b)); el.focus()
   }), [agentId])
   useEffect(() => setReply(null), [agentId])
+  // Drafts follow the chat: save on every edit, load the other chat's draft on a switch.
+  const draftOwner = useRef(agentId)
+  useEffect(() => {
+    if (draftOwner.current !== agentId) { draftOwner.current = agentId; setText(getDraft(agentId)); return }
+    setDraft(agentId, text)
+  }, [agentId, text])
 
   const active = useRef(true)
   useEffect(() => { if (active.current) area.current?.focus() }, [agentId])
@@ -333,7 +340,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       // The page is one more attachment, marked as web content on the server: the owner's bubble shows it as a chip, the model gets its title and address as a fenced data block, and reads the text with attachment_read, which taints its turn like any page it reads.
       const up = payload.page ? pageUpload(payload.page) : null
       const pageRef = up ? await api.uploadAttachment(agentId, new File([up.file.body], up.file.name, { type: 'text/plain' }), undefined, up.web) : undefined
-      if (busy) markSend(payload.messageId, payload.queue ? 'queued' : 'steered') // before the await: the chip shows while the server triages
       const r = await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
       if (r.mode === 'started') clearSend(payload.messageId); else markSend(payload.messageId, r.mode)
       last.current = null

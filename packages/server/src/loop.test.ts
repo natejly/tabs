@@ -1010,7 +1010,9 @@ test('G3: a full Stop that drops a queued owner message says so in that message\
     assert.equal(ctx.loop.interrupt(main.id), true)
     await ctx.loop.idle(main.id)
     const ns = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
-    assert.equal(ns(oldSid).filter((t) => /not sent to the Bot/.test(t)).length, 1, 'the old chat\'s queued message')
+    assert.equal(ns(oldSid).filter((t) => /was not sent/.test(t)).length, 1, 'the old chat\'s queued message')
+    const u2 = ctx.tx.get('u2')!.body
+    assert.ok(u2.kind === 'user_message' && u2.unsent === true, 'the bubble is marked Not sent')
     assert.deepEqual(ns(newSid).filter((t) => !/fresh conversation/.test(t)), [], 'nothing from the old chat in the new one')
     assert.equal(claude.calls.length, 0)
   } finally { cleanup() }

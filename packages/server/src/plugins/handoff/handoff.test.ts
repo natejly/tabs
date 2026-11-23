@@ -32,7 +32,9 @@ test('buildHandoff: an expired approval is a Needs you item that can be resumed;
   assert.deepEqual([exp.status, exp.needs, exp.resume], ['needs', ['Run a command on Bot (the approval expired)'], 'Run a command on Bot'])
   const den = buildHandoff({ ...base, asks: [{ status: 'denied', title: 'Run a command on Bot' }] })
   assert.equal(den.resume, undefined)
-  assert.deepEqual(den.needs, ['Run a command on Bot (you denied it)'])
+  assert.deepEqual([den.status, den.needs], ['done', []]) // handoff-on-deny: the owner's own denial raises nothing
+  const mode = buildHandoff({ ...base, asks: [{ status: 'denied', title: 'Run a command on Bot', by: 'mode' }] })
+  assert.deepEqual(mode.needs, ['Run a command on Bot (blocked by your approval settings)'])
 })
 
 test('plain chat and a clean read-only turn post no card', async () => {

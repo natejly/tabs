@@ -55,7 +55,7 @@ export function regionKey(e: KeyLike, mac: boolean, ctx: RegionCtx, modal = fals
 
 export type Action =
   | 'scroll-up' | 'scroll-down' | 'page-up' | 'page-down' | 'turn-prev' | 'turn-next' | 'list-next' | 'list-prev' | 'open' | 'back'
-  | 'cheatsheet' | 'search' | 'focus-composer' | 'toggle-sidebar' | 'hide-rail' | 'files' | 'new-note' | 'agent-prev' | 'agent-next' | 'mru-next' | 'mru-prev'
+  | 'cheatsheet' | 'search' | 'focus-composer' | 'focus-approval' | 'toggle-sidebar' | 'hide-rail' | 'files' | 'new-note' | 'agent-prev' | 'agent-next' | 'mru-next' | 'mru-prev'
   | `section:${number}`
 
 /**
@@ -75,7 +75,7 @@ export function keyAction(e: KeyLike, mac: boolean, modal: boolean): Action | nu
     if (inEditor(e)) return null
     if (e.altKey) return e.shiftKey ? null : k === 'ArrowUp' ? 'agent-prev' : k === 'ArrowDown' ? 'agent-next' : null
     const l = k.toLowerCase()
-    if (e.shiftKey) return l === 'e' ? 'files' : l === 'n' ? 'new-note' : null
+    if (e.shiftKey) return l === 'e' ? 'files' : l === 'n' ? 'new-note' : l === 'a' ? 'focus-approval' : null
     return l === 'f' ? 'search' : l === 'l' ? 'focus-composer' : l === 'b' ? 'toggle-sidebar' : null
   }
   // Ctrl-<digit> jumps to a section on the Mac (off the Mac Ctrl-<digit> already picks an agent).
