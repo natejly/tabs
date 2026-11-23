@@ -47,7 +47,7 @@ const stub = (page: Page, o: { agentId: string; repoId: string; sessions: boolea
     if (p === '/api/claude-code/sessions' && (init?.method ?? 'GET') === 'GET') return json(sessions ? list : [])
     if (p === '/api/claude-code/sessions/s1') return json(list[0])
     if (p === '/api/claude-code/sessions/s1/events') return json(ev.filter((e) => e.seq > Number(u.searchParams.get('after') ?? 0)))
-    if (p === '/api/claude-code/sessions/s1/stop') { w.__stops++; return json({ ok: true }) }
+    if (p === '/api/claude-code/sessions/s1/interrupt') { w.__stops++; return json({ ok: true }) }
     if (p.startsWith('/api/claude-code/sessions/s1/')) return json({ error: 'not found' }, 404)
     return orig(input, init)
   }
@@ -83,7 +83,9 @@ for (const withSessions of [false, true]) {
     await expect(panel.getByTestId('ncs-multi')).toHaveCount(0)
     await page.waitForTimeout(400)
     const c = await centre(page)
-    expect(Math.abs(c - 0.5), `the composer's middle is at ${(c * 100).toFixed(0)}% of the panel`).toBeLessThanOrEqual(withSessions ? 0.15 : 0.1) // with recent sessions the list below pulls the card up (start-page anchor, 060dd3556)
+    // with recent sessions the composer is the top of the page above the list (#1172); with none it is centred
+    if (withSessions) expect(c, `the composer's middle is at ${(c * 100).toFixed(0)}% of the panel`).toBeLessThanOrEqual(0.35)
+    else expect(Math.abs(c - 0.5), `the composer's middle is at ${(c * 100).toFixed(0)}% of the panel`).toBeLessThanOrEqual(0.1)
     expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
     mkdirSync(shotPath('coding-minimal'), { recursive: true })
     await page.screenshot({ path: shotPath('coding-minimal', `start-${withSessions ? 'recent' : 'empty'}-${tag}.png`) })
@@ -113,11 +115,11 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   await expect(tab.locator('.ct-meta')).toContainText('cc/s1 ← main')
   await expect(tab.locator('.ct-meta')).toContainText('$0.16')
   const names = await tab.locator('.ct-head').getByRole('button').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()).filter(Boolean))
-  expect(names.filter((n) => !/^(Diff|Files|Details)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
+  expect(names.filter((n) => !/^(Diff|Files|Details|Model and effort.*)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
   expect(names).toEqual(expect.arrayContaining(['Diff', 'Files']))
   for (const t of ['Only you', 'Hand to', 'Review guide', 'Commit', 'Handoff', 'Open in editor']) await expect(tab.locator('.ct-head')).not.toContainText(t)
   await expect(tab.getByRole('combobox', { name: 'Hand to a Bot' })).toHaveCount(0) // the composer has its own mode and model selects now
-  await expect(tab.getByRole('button', { name: /Stop|Hide tool calls|Keyboard shortcuts|More actions/ })).toHaveCount(0)
+  await expect(tab.locator('.ct-head').getByRole('button', { name: /Stop|Hide tool calls|Keyboard shortcuts|More actions/ })).toHaveCount(0) // Stop lives in the composer now (#1172), not the header
   // tool calls stay in the transcript
   await expect(tab.locator('.tl-entry')).toHaveCount(1) // a work row, not the old .ct-tool (#1153)
   // the transcript text and the message box are the chat's size (--fs-3)
@@ -131,7 +133,7 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   expect(sizes.text).toBe(sizes.chat); expect(sizes.box).toBe(sizes.chat)
   mkdirSync(shotPath('coding-minimal'), { recursive: true })
   await page.screenshot({ path: shotPath('coding-minimal', `session-${tag}.png`) })
-  // /stop: in the menu with its line, runs on Enter, calls the stop route once
+  // /stop: in the menu with its line, runs on Enter, calls the interrupt route once (/stop ends the turn, /end the session: #1172)
   const msg = tab.getByLabel('Message to the session')
   await msg.fill('/')
   const menu = page.getByTestId('ct-slash')
