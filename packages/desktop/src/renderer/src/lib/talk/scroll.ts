@@ -17,10 +17,12 @@ function roomOf(el: HTMLElement): number {
   return sc && cs ? sc.clientHeight - (parseFloat(cs.scrollPaddingTop) || 0) - (parseFloat(cs.scrollPaddingBottom) || 0) : Infinity
 }
 
-export type Newest = { id: string; reply: boolean; streaming: boolean }
-/** A reply that finished in this render: newest id changed, or newest went streaming -> finished. `prev` null = baseline (load/reload), never an arrival. */
-export function replyLanded(prev: Newest | null, next: Newest | null): boolean {
-  return !!prev && !!next && next.reply && !next.streaming && (prev.id !== next.id || prev.streaming)
+export type Newest = { id: string; reply: boolean; streaming: boolean; at?: number }
+/** A reply that finished in this render: newest id changed, or newest went streaming -> finished. `prev` null = baseline (load/reload), never an arrival,
+ *  unless `since` (when this view mounted) says the reply was created after we were looking: a slow history fetch can hand us the first feed and the reply in one render, which is no baseline. */
+export function replyLanded(prev: Newest | null, next: Newest | null, since?: number): boolean {
+  if (!next || !next.reply || next.streaming) return false
+  return prev ? prev.id !== next.id || prev.streaming : since !== undefined && (next.at ?? 0) >= since
 }
 
 /** Reply row taller than the room between header and composer: align its top under the header (CSS scroll-padding) and return true. Otherwise false, nothing moved. */
