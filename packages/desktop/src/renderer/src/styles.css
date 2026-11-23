@@ -491,7 +491,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* sileo toasts (lib/toast.tsx). Its blob is a goo-filtered SVG, so the surface is the fill, not a background; its text colours assume a white/black blob (Toaster's `theme` prop is unused: its data-theme attribute would re-scope our tokens). */
 [data-sileo-viewport] { z-index: 150; }
-[data-sileo-viewport][data-position^='bottom'] { bottom: var(--stage-toast-lift, 0px); } /* the front session tab sets the lift to its composer's height: a toast stacks above the composer, never over Send or Stop */
+html [data-sileo-viewport][data-position^='bottom'] { bottom: var(--stage-toast-lift, 0px); } /* the front session tab sets the lift to its composer's height: a toast stacks above the composer, never over Send or Stop */
 [data-sileo-viewport] :is([data-sileo-pill], [data-sileo-body]) { fill: var(--surface-2); }
 [data-sileo-viewport] [data-sileo-svg] { filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.28)); }
 [data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); } /* sentence case survives; tone stays on the badge */
