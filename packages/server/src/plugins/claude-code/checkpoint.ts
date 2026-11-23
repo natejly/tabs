@@ -36,6 +36,9 @@ const BUDGET_MS = 45_000
 const ZERO = /^0+$/
 const IDENT = { GIT_AUTHOR_NAME: 'Tabs', GIT_AUTHOR_EMAIL: 'checkpoint@boathouse.local', GIT_COMMITTER_NAME: 'Tabs', GIT_COMMITTER_EMAIL: 'checkpoint@boathouse.local', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' }
 
+/** Why a session has no turns to rewind or undo, for the tab to say (every engine: only a worktree Tabs made is recorded). */
+export const NO_CHECKPOINTS = 'Turns are recorded once the session works in a worktree of its own. This one is in the repo checkout or a worktree Tabs did not make, so there is nothing to rewind to.'
+
 /** The session's own made worktree, still on disk. */
 export function canCheckpoint(ctx: Ctx, s: Rec): boolean {
   const repo = repoOf(ctx, s.repoId)

@@ -17,6 +17,9 @@ export const sessionRows = (code: readonly CodeSession[], terms: readonly Coding
   return sortSessions([...code.filter((c) => c.agentId === agentId).map(rowOfCode), ...terms.filter((t) => t.agentId === agentId && !ids.has(t.id)).map(rowOfTerminal)])
 }
 
+/** Sessions doing something now, whatever the engine: running, queued or waiting on the owner. One that is idle between turns is not "running". */
+export const activeSessions = (rows: readonly SessionRow[]): SessionRow[] => rows.filter((r) => r.kind === 'code' && r.live && (r.state === 'running' || r.state === 'queued' || r.state === 'waiting'))
+
 // One poll per Bot while something shows the list or the rail asks whether the Computer tab has anything.
 const lists = new Map<string, SessionRow[]>()
 const subs = new Map<string, Set<() => void>>()
