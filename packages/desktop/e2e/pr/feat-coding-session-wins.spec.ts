@@ -64,7 +64,8 @@ test('a plan-Bot report notice renders its body as sanitized markdown; head and 
   await load(page, env, [{ kind: 'notice', text: REPORT }])
   const n = page.locator('.notice-block')
   await expect(n).toBeVisible()
-  await expect(n.locator('> div').first()).toHaveText('Claude Code session "Add greeting" finished its turn.')
+  await expect(n.locator('summary')).toHaveText('Claude Code session "Add greeting" finished its turn.') // the head is the folded line
+  await n.locator('summary').click()
   const body = n.locator('.notice-body')
   await expect(body.locator('h2')).toHaveText('Summary of changes')
   await expect(body.locator('li')).toHaveCount(2)
