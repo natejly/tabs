@@ -24,6 +24,8 @@ export interface ReviewResult {
 const base_ = (p: string) => p.split('/').filter(Boolean).pop() ?? p
 /** Cheap, model-free "what is this call doing" line for the approval card. */
 export function deterministicIntent(toolName: string, input: Record<string, unknown>): string {
+  if (/(^|[._])EnterWorktree$/.test(toolName)) return sanitizeText(typeof input.path === 'string' && input.path ? `Use worktree ${base_(input.path)}` : typeof input.name === 'string' && input.name ? `Create worktree ${input.name}` : 'Create a worktree', 160) // a tool name is not an act
+  if (/(^|[._])ExitWorktree$/.test(toolName)) return 'Leave the worktree'
   if (typeof input.description === 'string' && input.description.trim()) return sanitizeText(`Bot says: ${input.description.trim()}`, 160) // written by the same model as the command: not authoritative
   if (typeof input.command === 'string' && input.command.trim()) return sanitizeText(commandIntent(input.command.trim()), 160)
   const f = [input.file_path, input.notebook_path, input.path].find((x) => typeof x === 'string' && x) as string | undefined

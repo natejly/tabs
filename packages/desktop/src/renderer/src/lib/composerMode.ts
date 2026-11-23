@@ -30,7 +30,7 @@ export const nextMode = (mode: ComposerMode): PermissionStep => mode === 'ask' ?
 /** Agent patch that sets a mode (the same storage as the Bot editor and Settings). */
 export const modePatch = (mode: ComposerMode): ReturnType<typeof chatStepPatch> => mode === 'skip' ? skipPatch() : chatStepPatch(mode)
 
-/** Mod+Shift+M cycles the level (composer only). Shift+Tab is left alone: it is focus navigation. */
+/** Mod+Shift+M cycles the level (composer only). Shift+Tab is left alone on purpose (focus navigation; pinned by harden-4-permissions-settings). */
 export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 

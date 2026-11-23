@@ -473,6 +473,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 .skeleton, .skeleton-line { background: var(--surface-2); border-radius: var(--radius-sm); }
 .skeleton { min-height: 16px; }
+.ui-dialog :is(.skeleton, .skeleton-line) { background: color-mix(in srgb, var(--text) 10%, transparent); } /* a dialog's own surface is surface-2: the plain bar vanished on it in light */
 .skeleton-line { height: 12px; margin: var(--s-2) 0; }
 .skeleton-line:last-child { width: 60%; }
 @media (prefers-reduced-motion: reduce) { .skeleton, .skeleton-line { animation: none; background: var(--surface-2); } }

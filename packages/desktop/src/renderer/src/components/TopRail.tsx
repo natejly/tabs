@@ -69,9 +69,10 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has it
   const layoutItems: MenuEntry[] = [
-    ...(narrow ? [] : [{ label: 'Split', icon: 'panel' as const, shortcut: `${MOD}${SHIFT}B`, checked: lay === 'split', onSelect: () => setLayout('split') }]),
-    { label: 'Full', icon: 'layoutFull', shortcut: `${MOD}${SHIFT}B`, checked: lay === 'full', onSelect: () => setLayout('full') },
+    ...(narrow ? [] : [{ label: 'Split', icon: 'panel' as const, checked: lay === 'split', onSelect: () => setLayout('split') }]),
+    { label: 'Full', icon: 'layoutFull', checked: lay === 'full', onSelect: () => setLayout('full') },
     { label: 'Hide panel', icon: 'layoutChat', shortcut: `${MOD}I`, checked: lay === 'hidden', onSelect: () => { if (layout !== 'hidden') toggleStage() } },
+    'sep', { label: `${MOD}${SHIFT}B cycles layouts`, disabled: true, onSelect: () => {} }, // one hint, not the chord on two rows
   ]
   const rail = (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>

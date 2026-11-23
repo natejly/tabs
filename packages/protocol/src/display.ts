@@ -240,6 +240,9 @@ function worktreeAct(rest: string, detail?: string): string | undefined {
   return undefined
 }
 
+/** A tool name that stands for an act reads as the act wherever the card prints it (the summary line, the Waiting row): "EnterWorktree" becomes "Create worktree x". Anything else is returned as is. */
+export const plainAct = (text: string, detail?: string): string => worktreeAct(text.trim(), detail) ?? text
+
 export function approvalTitle(a: { title: string; toolName?: string; surface?: Surface | string; /** The server's plain one-liner ("Write greeting.ts"). */ intent?: string; /** The card's command text, where a tool's own wording of the act lives. */ detail?: string }, bot: string): string {
   const who = bot || 'the Bot'
   const eng = splitEngineTitle(a.title)

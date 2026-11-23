@@ -50,7 +50,7 @@ test('package install UI: plain mode keeps Add a custom app, hides catalog and U
 
 test('box screen view: no Screen/Terminal toggle and no separate Terminal sessions section; sessions are one list', async ({ page, env }) => {
   await computerTab(page, env.throwaway)
-  await expect(page.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /'s computer$/ })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Terminal sessions' })).toHaveCount(0)
   await expect(page.getByTestId('computer-view')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: /Screen/ })).toHaveCount(0)

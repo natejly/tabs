@@ -79,3 +79,17 @@ export function folderNameError(raw: string): string | null {
   if (long) return `Use ${FOLDER_NAME_MAX} characters or fewer for each folder name (now ${long.length}).`
   return null
 }
+
+/** An existing folder that `name` would silently merge into because it differs only by letter case ("projects" vs "Projects"), or null. Checks each level of "a/b"; `folders` and `filePaths` are the Bot's tree. */
+export function folderCaseCollision(name: string, folders: readonly string[], filePaths: readonly string[]): string | null {
+  const known = new Set<string>(folders)
+  for (const p of filePaths) { const parts = p.split('/'); for (let i = 1; i < parts.length; i++) known.add(parts.slice(0, i).join('/')) }
+  const parts = name.trim().split('/')
+  for (let i = 1; i <= parts.length; i++) {
+    const want = parts.slice(0, i).join('/')
+    if (known.has(want)) continue // the very same folder: nothing merges silently, it is just there
+    const clash = [...known].find((k) => k.toLowerCase() === want.toLowerCase())
+    if (clash) return clash
+  }
+  return null
+}
