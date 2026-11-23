@@ -4,7 +4,7 @@ import { skillBlurb, skillTitle } from '../renderer/src/lib/skillText'
 
 test('skill ids read as names, brand included', () => {
   assert.equal(skillTitle('how-boathouse-works'), 'How Tabs works')
-  assert.equal(skillTitle('pptx-edit'), 'Pptx edit')
+  assert.equal(skillTitle('pptx-edit'), 'PowerPoint edit')
 })
 test('skill blurb is one plain sentence without the model-facing tail', () => {
   assert.equal(skillBlurb('How the Boathouse app looks to the owner: tabs, threads. Load it when the owner asks.'), 'How the Tabs app looks to the owner')

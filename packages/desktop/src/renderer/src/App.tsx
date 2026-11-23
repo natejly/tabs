@@ -7,6 +7,7 @@ import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
 import { RecoveryBanner } from './components/Recovery'
 import { KeyNav } from './components/KeyNav'
+import { emit } from './lib/bus'
 import { ShortcutHints } from './components/ShortcutHints'
 import { Sidebar } from './components/Sidebar'
 import { Omnibox } from './components/Omnibox'
@@ -71,6 +72,8 @@ function Shell() {
   }, [])
   return (
     <div className="app" data-offline={offline || undefined} style={botVars}>
+      <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
+      <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
       <div className="window-row"><RailReveal hidden={railOff} /><div id="top-rail-slot" />{view === 'library' && <div className="window-title">Library</div>}</div>
       <div className="app-body">
       <Sidebar />

@@ -393,6 +393,7 @@ export class Approvals {
     }
     // Auto mode: a classifier may allow or deny a gated call on an attended owner turn. Floors, forced cards and blocked / always-allow surfaces never reach it; unsure falls through to the normal card.
     let autoV: AutoVerdict | undefined
+    let autoDown = false
     if (p.source === 'user' && !skipOn && ctx.settings.autoFor(ctx.agents.get(t.agent.id) ?? t.agent) && (mode === 'needs-approval' || mode === 'auto-review' || p.autoOnly)) {
       const floor = autoFloor(p.surface, p.toolName, p.input, { send: p.floor === 'send', secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.floor ?? p.pluginFloor
       const forced = p.force || strict || p.strength === 'touchid' || p.secret
@@ -402,8 +403,8 @@ export class Approvals {
       else {
         autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: redactValue(p.auditInput ?? p.input) as Record<string, unknown>, ownerMessages: ownerTexts(ctx, t.tAgentId, 3), intent: p.intent?.trim() || deterministicIntent(p.toolName, p.input), agentId: t.agent.id })
         log(autoV)
-        // No key (or the check timed out): the call cards, and the owner hears it once per Bot per day instead of Auto silently doing nothing.
-        if (autoV.reason === UNAVAILABLE) ctx.inbox.publish({ id: `classifier_unavailable:${t.agent.id}:${new Date().toISOString().slice(0, 10)}`, pluginId: 'core', agentId: t.agent.id, kind: 'info', title: 'Auto check unavailable', summary: 'Auto mode could not check this, so it asked you. Check the Background model.', actions: [{ id: 'models', label: 'Open Models settings', navigate: 'settings:models' }], href: `chat/${t.agent.id}`, actionable: false })
+        // No key (or the check timed out): the card itself says so, as a quiet note.
+        if (autoV.reason === UNAVAILABLE) autoDown = true
         if (autoV.verdict === 'allow') { autoRemember(hash); return { ok: true, authorizedBy: 'auto-mode' } }
       }
       mode = 'needs-approval' // an Auto ask is always a card; the older auto-review must not turn it into an allow
@@ -418,7 +419,8 @@ export class Approvals {
     let note: string | undefined
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
     if (floor === 'taint' && !note) note = 'Asked because this chat read outside content.'
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
+    if (autoDown && !note) note = 'Auto check couldn\'t run, so it asked you.'
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason && !autoDown ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
     const cardTitle = approvalTitle({ title: p.presentation?.title || base.title, toolName: p.toolName, surface: p.surface }, t.agent.name) // the card names the tool and Bot on the client; inbox, voice and /api/approvals get the same wording
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined

@@ -68,6 +68,7 @@ test('Cmd combos map; Ctrl is not Cmd on the Mac', () => {
   assert.equal(act('\\', body, { ctrlKey: true }, false), 'hide-rail')
   assert.equal(act('E', body, { metaKey: true, shiftKey: true }), 'files')
   assert.equal(act('N', body, { metaKey: true, shiftKey: true }), 'new-note')
+  assert.equal(act('A', body, { metaKey: true, shiftKey: true }), 'focus-approval')
   assert.equal(act('ArrowUp', body, { metaKey: true, altKey: true }), 'agent-prev')
   assert.equal(act('ArrowDown', body, { metaKey: true, altKey: true }), 'agent-next')
   assert.equal(act('f', body, { ctrlKey: true }), null)
