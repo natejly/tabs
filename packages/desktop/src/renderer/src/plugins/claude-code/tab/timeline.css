@@ -1,7 +1,7 @@
 /* Work-log rows of the coding transcript (WorkRows.tsx), after T3 Code's work log: flat lines, a 20px icon cell, one muted label, hover-only time.
    Tokens only, so light and dark follow the app. Failure = tinted icon + small x. A running call is shimmering text, never a spinner. */
 .tl-entry, .tl-group, .tl-agent, .tl-fold { min-width: 0; }
-.tl-row { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; min-height: 24px; padding: 0 2px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); text-align: left; border-radius: var(--radius-sm); cursor: pointer; }
+.tl-row.ui-btn, .tl-row { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; min-height: 24px; padding: 0 2px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); text-align: left; border-radius: var(--radius-sm); cursor: pointer; }
 .tl-row.static { cursor: default; }
 button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 .tl-row:focus-visible, .tl-foldbtn:focus-visible, .tl-agent-head:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
@@ -53,13 +53,13 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 
 /* Turn fold */
 .tl-fold { border-bottom: 1px solid var(--border); padding: 4px 2px 8px; }
-.tl-foldbtn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0 4px; border-radius: var(--radius-sm); font: inherit; font-size: var(--t-13); color: var(--text-3); cursor: pointer; font-variant-numeric: tabular-nums; }
+.tl-foldbtn.ui-btn, .tl-foldbtn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0 4px; border-radius: var(--radius-sm); font: inherit; font-size: var(--t-13); color: var(--text-3); cursor: pointer; font-variant-numeric: tabular-nums; }
 .tl-foldbtn:hover { color: var(--text); }
 .tl-foldbody { display: flex; flex-direction: column; gap: var(--s-2); padding-top: var(--s-2); }
 
 /* Subagent card */
 .tl-agent { border-radius: var(--radius-md); }
-.tl-agent-head { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px var(--s-2); border: 0; background: none; border-radius: var(--radius-md); font: inherit; text-align: left; color: var(--text); cursor: pointer; }
+.tl-agent-head.ui-btn, .tl-agent-head { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px var(--s-2); border: 0; background: none; border-radius: var(--radius-md); font: inherit; text-align: left; color: var(--text); cursor: pointer; }
 .tl-agent-head:hover:not(:disabled) { background: var(--surface-hover); }
 .tl-agent-head:disabled { cursor: default; }
 .tl-avatar { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-full); border: 1px solid var(--border); background: var(--surface-2); color: #d97757; /* the engine's own mark colour */ }
@@ -94,3 +94,7 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 .tl-agent-status { flex: none; font-size: var(--t-12); color: var(--text-3); }
 .tl-agent-status.running { color: var(--info); } .tl-agent-status.error { color: var(--bad); }
 .tl-agent-list { margin: 2px 0 4px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); display: flex; flex-direction: column; gap: 2px; }
+/* Button primitive under the row skins: the .ui-btn selectors above out-rank primitives.css; keep its fixed height, centring and nowrap out of rows. */
+.tl-row.ui-btn, .tl-foldbtn.ui-btn, .tl-agent-head.ui-btn { height: auto; justify-content: flex-start; font-weight: inherit; white-space: normal; }
+.tl-foldbtn.ui-btn { justify-content: center; white-space: nowrap; }
+.tl-row > .ui-btn-label, .tl-foldbtn > .ui-btn-label, .tl-agent-head > .ui-btn-label { display: contents; }
