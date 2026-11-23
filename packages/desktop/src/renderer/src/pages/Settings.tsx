@@ -142,8 +142,8 @@ export function Settings() {
           {cur === 'safety' && <SafetyPage save={save} />}
           {cur === 'connections' && (
             <>
-            <Apps view="connections" onDetail={setAppOpen} />
             {!appOpen && <><NotifySetup onChanged={() => {}} lead={<PhoneAlertsSwitch save={save} />} />{blocks}</>}
+            <Apps view="connections" onDetail={setAppOpen} />
             </>
           )}
           {cur === 'voice' && <><Placed title="Voice" place="voice" split /><Placed title="Permissions this Mac needs" place="voice-permissions" /></>}

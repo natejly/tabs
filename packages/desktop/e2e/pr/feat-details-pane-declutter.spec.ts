@@ -43,16 +43,9 @@ test('a seeded routine is listed; Run and Delete live in one More menu, keyboard
   // Run now works
   await page.getByRole('menuitem', { name: 'Run now' }).click()
   await expect.poll(async () => (await api(env, 'GET', '/api/routines') as any[]).find((x) => x.id === r.id)?.lastRunAt ?? null, { timeout: 15_000 }).not.toBeNull()
-  // Delete confirms first; Cancel keeps it, confirming removes it
+  // Delete removes at once and offers Undo (fix-undo-settings-pairing-r5 covers the Undo)
   await more.click()
   await page.getByRole('menuitem', { name: 'Delete' }).click()
-  const dlg = page.getByRole('alertdialog') // a danger confirm
-  await expect(dlg).toContainText('Delete routine?')
-  await dlg.getByRole('button', { name: 'Cancel' }).click()
-  expect(((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(true)
-  await more.click()
-  await page.getByRole('menuitem', { name: 'Delete' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(false)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
   await expect(pane).not.toContainText('Nothing running') // deleting the last routine leaves no heading and no empty text (the "This thread" section, 98febe61, stays)

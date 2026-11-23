@@ -6,6 +6,7 @@ import { backgroundChoices } from '../../providers/background.js'
 import { capsInfo } from '../../providers/caps.js'
 import { listCustom } from '../../providers/custom.js'
 import { allProviders, connect, forgetModels, keyProblem, providerInfo, removeKey, resolveKey, storeKey } from '../../providers/keys.js'
+import { ProviderError } from '../../providers/wire.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 
@@ -74,7 +75,11 @@ const providers: PluginManifest = {
       try {
         const models = await listCustom({ id: b.id ?? 'test', name: 'That endpoint', baseUrl: b.baseUrl }, key)
         return c.json({ ok: true, models: models.map((m) => ({ id: m.id.slice(m.id.indexOf(':') + 1), label: m.label })) })
-      } catch (e) { return c.json({ ok: false, error: keyProblem('custom', e, 'That endpoint') }) }
+      } catch (e) {
+        // No HTTP status means nothing answered: the address, not the internet, is the likelier problem (local servers too).
+        const down = !(e instanceof ProviderError && e.status)
+        return c.json({ ok: false, error: down ? "Couldn't reach that address. Check that it is correct and that the server is running." : keyProblem('custom', e, 'That endpoint') })
+      }
     })
     app.post('/api/providers/custom', async (c) => {
       const no = denyNonOwner(c); if (no) return no

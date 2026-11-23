@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, errText, type NotifyView } from '../../api'
 import { ErrorBanner } from '../../pages/common'
-import { Field, Button } from '../../ui'
+import { askConfirm, Field, Button } from '../../ui'
 
 const IOS = 'https://apps.apple.com/app/ntfy/id1625396347'
 const ANDROID = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'
@@ -46,7 +46,7 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
             <>
               {fresh && (
                 <div className="card stack">
-                  <span className="hint">Type this into ntfy now. It is only shown once.</span>
+                  <span className="hint">Type this into ntfy now. After you leave this page only a shortened form is shown.</span>
                   <span className="mono pre-wrap" data-testid="generated-topic">{fresh.topic}</span>
                   <span className="mono hint pre-wrap">{fresh.link}</span>
                   <span className="row"><Button onClick={() => void navigator.clipboard.writeText(fresh.topic)} size="sm">Copy topic</Button></span>
@@ -66,11 +66,12 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
         </li>
         <li className="stack">
           <strong>3. Send a test</strong>
+          <span className="hint desc">Send test posts one real notification through {cfg?.server ?? 'ntfy.sh'}, so it leaves this computer.</span>
           <span className="row gap">
             <Button disabled={busy || !cfg?.configured} onClick={() => act(async () => {
               try { const r = await api.testNotify(); setTest(r.ok ? { ok: true, text: 'Sent. Check your phone.' } : { ok: false, text: r.result === 'limited' ? 'Too many notifications this hour.' : 'The push did not go through. Check the topic and server.' }) } catch (e) { setTest({ ok: false, text: errText(e) }) }
             })}>Send test</Button>
-            {cfg?.configured && <Button disabled={busy} onClick={() => act(async () => { await api.removeNotify(); setCfg(await api.notifyConfig()); setFresh(null); setTest(null) })} variant="danger">Remove</Button>}
+            {cfg?.configured && <Button disabled={busy} onClick={() => void askConfirm({ title: 'Remove your phone address?', body: 'Your phone stops getting alerts from Tabs until you make a new address and subscribe to it in ntfy.', confirmLabel: 'Remove address', danger: true }).then((yes) => { if (yes) void act(async () => { await api.removeNotify(); setCfg(await api.notifyConfig()); setFresh(null); setTest(null) }) })} variant="danger">Remove address</Button>}
           </span>
           {test && <span className={`badge ${test.ok ? 'ok' : 'bad'}`} role="status">{test.text}</span>}
         </li>
