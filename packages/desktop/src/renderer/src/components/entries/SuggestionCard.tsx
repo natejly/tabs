@@ -3,19 +3,22 @@ import { useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { suggestionText } from '../../lib/apps'
-import { humanCron } from '../../lib/routines'
+import { humanCron, suggestionPrefill } from '../../lib/routines'
 import { Banner, Button } from '../../ui'
 import { Markdown } from '../Markdown'
+import { AddRoutineDialog } from '../AddRoutine'
 
 type Suggestion = Extract<EntryBody, { kind: 'suggestion' }>
 const STATUS = { accepted: 'Accepted', dismissed: 'Dismissed' } as const
 
 /** A Bot's proposal (skill, Bot, crew, routine, app): read the full text, then Accept or Dismiss. */
 export function SuggestionCard({ s }: { s: Suggestion }) {
-  const { navigate, devMode } = useApp()
+  const { navigate, devMode, selectedId, agents } = useApp()
+  const bot = agents.find((a) => a.id === selectedId && a.kind === 'bot') // the card sits in its Bot's chat; in a crew chat the dialog asks which Bot
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [making, setMaking] = useState(false)
   const text = suggestionText(s.payload)
   // The stored title carries the raw cron; say it in words.
   const title = s.payload.kind === 'routine' ? `New routine: ${s.payload.name}${humanCron(s.payload.cron) ? ` (${humanCron(s.payload.cron)})` : ''}` : s.title
@@ -41,8 +44,13 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
       {s.status === 'open' && (
         <div className="approval-actions">
           <Button disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))} variant="primary" size="sm">Accept</Button>
+          {s.payload.kind === 'routine' && <Button disabled={busy} onClick={() => setMaking(true)} size="sm">Make it a routine</Button>}
           <Button disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))} size="sm">Dismiss</Button>
         </div>
+      )}
+      {making && s.payload.kind === 'routine' && (
+        // Owner-made, so no second approval; the card is settled once it is saved so Accept cannot add a duplicate.
+        <AddRoutineDialog agentId={bot?.id} initial={suggestionPrefill(s.payload)} onClose={() => setMaking(false)} onSaved={() => void api.dismissSuggestion(s.suggestionId).catch(() => {})} />
       )}
       {s.status === 'accepted' && s.payload.kind === 'integration' && s.note === 'needs connection' && (
         <div><Button onClick={() => navigate(`connect:${(s.payload as { pluginId: string }).pluginId}`)} variant="primary" size="sm">Connect</Button></div>

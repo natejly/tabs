@@ -1,11 +1,11 @@
-import { useEffect, useRef, type FC } from 'react'
+import { useEffect, useRef, useState, type FC, type ReactNode } from 'react'
 import { useApp } from '../../context'
 import { api } from '../../api'
 import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
-import { showError, showToast } from '../../lib/toast'
+import { dismissToast, showError, showToast } from '../../lib/toast'
 import { Icon } from '../../components/icons'
 import { Button, PopoverTrigger, useNow } from '../../ui'
-import { freshAsks, waitingItems, waitingToast } from './waiting'
+import { asksStillWaiting, freshAsks, waitingItems, waitingToast, WAITING_TOAST_MS } from './waiting'
 import './waiting.css'
 
 /** Headless: a toast with Open when a Bot you are not looking at starts waiting for you. */
@@ -23,7 +23,7 @@ function WaitingToasts() {
     const fresh = batch.current.splice(0)
     if (!fresh.length) return
     // A group toast still on screen is updated in place with the new total (same id), not followed by another one.
-    const g = group.current, now = Date.now(), live = now - g.at < 8000
+    const g = group.current, now = Date.now(), live = now - g.at < WAITING_TOAST_MS
     if (!live) { g.id = `waiting-${now}`; g.asks = [] }
     g.at = now
     g.asks = [...g.asks.filter((a) => !fresh.some((f) => f.botId === a.botId && f.what === a.what)), ...fresh]
@@ -33,9 +33,16 @@ function WaitingToasts() {
     const action = ids.size === 1
       ? { label: 'Open', run: () => select(asks[0]!.botId) }
       : { label: 'Open list', run: () => document.querySelector<HTMLElement>('[data-id="waiting"]')?.click() }
-    showToast(`${parts.title}: ${parts.description}`, { id: g.id, ms: 8000, parts, action })
+    showToast(`${parts.title}: ${parts.description}`, { id: g.id, ms: WAITING_TOAST_MS, parts, action })
   }
   useEffect(() => () => clearTimeout(timer.current), [])
+  // Answered somewhere else, or the owner opened that Bot: the heads-up has done its job, take it down (the bell stays the cue).
+  useEffect(() => {
+    const g = group.current
+    if (!g.asks.length || Date.now() - g.at >= WAITING_TOAST_MS) return
+    g.asks = asksStillWaiting(g.asks, pending, viewing)
+    if (!g.asks.length) dismissToast(g.id)
+  }, [pending, viewing]) // eslint-disable-line react-hooks/exhaustive-deps -- group is a ref
   useEffect(() => {
     const { next, toast } = freshAsks(pending, seen.current, viewing)
     seen.current = next
@@ -54,17 +61,28 @@ async function answer(i: { id: string; actionHash: string }, r: 'allow-once' | '
   refreshPending()
 }
 
-/** The rail's "Waiting for you": a bell with a count (only while something waits) that opens the list. */
-function WaitingBell() {
-  const pending = usePendingApprovals()
-  const { agents, select } = useApp()
-  const now = useNow(30_000)
-  const items = waitingItems(pending, agents, now)
-  if (!items.length) return null
+/** Reports while it is mounted, i.e. while the popover is open. */
+function Held({ on, children }: { on: (v: boolean) => void; children: ReactNode }) {
+  useEffect(() => { on(true); return () => on(false) }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per open
+  return <>{children}</>
+}
+
+/** The open list. Answering leaves it open: focus goes to the next row (or the bell when none is left), never to <body>. */
+function WaitingList({ items, close, onOpen }: { items: ReturnType<typeof waitingItems>; close: () => void; onOpen: (botId: string) => void }) {
+  const panel = useRef<HTMLDivElement>(null)
+  const last = useRef(0)
+  useEffect(() => {
+    const p = panel.current
+    if (!p || p.contains(document.activeElement)) return
+    // The row that held focus is gone: the row now at its place, else the last one, else the bell.
+    const rows = p.querySelectorAll<HTMLElement>('.waiting-row')
+    const row = rows[Math.min(last.current, rows.length - 1)]
+    ;(row?.querySelector<HTMLElement>('button') ?? document.querySelector<HTMLElement>('[data-id="waiting"]'))?.focus()
+  }, [items])
   return (
-    <PopoverTrigger label="Waiting for you" side="right" align="end" className="waiting-panel" content={(close) => (
-      <>
-        <h3 className="waiting-head">Waiting for you</h3>
+    <div ref={panel} onFocusCapture={(e) => { const r = (e.target as HTMLElement).closest('.waiting-row'); if (r) last.current = [...r.parentElement!.children].indexOf(r) }}>
+      <h3 className="waiting-head">Waiting for you</h3>
+      {items.length === 0 ? <p className="hint">Nothing is waiting for you.</p> : (
         <ul className="waiting-list">
           {items.map((i) => (
             <li key={i.id} className="waiting-row">
@@ -78,12 +96,27 @@ function WaitingBell() {
                   <Button size="sm" variant="primary" aria-label={`Approve for ${i.botName}: ${i.what}`} onClick={() => void answer(i, 'allow-once')}>Approve</Button>
                   <Button size="sm" aria-label={`Not now for ${i.botName}: ${i.what}`} onClick={() => void answer(i, 'deny')}>Not now</Button>
                 </>}
-                <Button size="sm" variant={i.inline ? 'ghost' : 'secondary'} aria-label={`Open ${i.botName}`} onClick={() => { close(); select(i.botId) }}>Open</Button>
+                <Button size="sm" variant={i.inline ? 'ghost' : 'secondary'} aria-label={`Open ${i.botName}`} onClick={() => { close(); onOpen(i.botId) }}>Open</Button>
               </div>
             </li>
           ))}
         </ul>
-      </>
+      )}
+    </div>
+  )
+}
+
+/** The rail's "Waiting for you": a bell with a count (only while something waits) that opens the list. */
+function WaitingBell() {
+  const pending = usePendingApprovals()
+  const { agents, select } = useApp()
+  const now = useNow(30_000)
+  const items = waitingItems(pending, agents, now)
+  const [held, setHeld] = useState(false) // the list is open: the bell stays after the last answer, so focus has somewhere to go
+  if (!items.length && !held) return null
+  return (
+    <PopoverTrigger label="Waiting for you" side="right" align="end" className="waiting-panel" content={(close) => (
+      <Held on={setHeld}><WaitingList items={items} close={close} onOpen={select} /></Held>
     )}>
       {(p) => (
         <Button {...p} variant="ghost" tip="Waiting for you" data-nav-item="" data-id="waiting" className="rail-waiting" aria-label={`Waiting for you, ${items.length}`}>

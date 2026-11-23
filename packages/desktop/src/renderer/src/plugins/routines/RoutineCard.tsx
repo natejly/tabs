@@ -72,6 +72,7 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
           : <span className="routine-title item-title truncate" title={r.name}>{r.name}</span>}
         {r.state !== 'done' && <span><Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={onToggle} /></span>}
       </div>
+      {runningNow && <div className="routine-running row gap" role="status"><Spinner label="Running" /> Running…</div>}
       {devMode ? (
         <>
           <div className="hint truncate">{routineSubtitle(r)}{agentName ? ` · ${agentName}` : ''}</div>
@@ -114,10 +115,9 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
       <div className="routine-foot row">
         {body && !devMode && !editing && <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide prompt' : 'Show prompt'}</Button>}
         <span className="grow" />
-        {runningNow && <span className="routine-running hint row gap" role="status"><Spinner label="Running" /> Running</span>}
         {r.state !== 'done' && !editing && !onMore && <Button aria-label={`Edit ${r.name}`} onClick={onEdit} variant="ghost" size="sm">Edit</Button>}
         {onMore ? (
-          <Tip label="More"><Button aria-label={`More for ${r.name}`} aria-haspopup="menu" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onMore({ x: b.left, y: b.bottom + 4 }) }} variant="ghost" className="icon routine-more"><Icon name="moreH" size={18} /></Button></Tip>
+          <Tip label="More"><Button aria-label={`More for ${r.name}`} aria-haspopup="menu" disabled={runningNow} onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onMore({ x: b.left, y: b.bottom + 4 }) }} variant="ghost" className="icon routine-more"><Icon name="moreH" size={18} /></Button></Tip>
         ) : (
           <>
             <Button tip="Run now" aria-label={`Run ${r.name} now`} disabled={runningNow} onClick={onRun} variant="ghost" size="sm" className="icon"><Icon name="play" /></Button>
