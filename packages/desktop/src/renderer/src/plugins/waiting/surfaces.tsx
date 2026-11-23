@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FC, type ReactNode } from 'react'
 import { useApp } from '../../context'
 import { api } from '../../api'
 import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
+import { toastedAsks } from '../../lib/askToast'
 import { dismissToast, showError, showToast } from '../../lib/toast'
 import { Icon } from '../../components/icons'
 import { Button, PopoverTrigger, useNow } from '../../ui'
@@ -15,12 +16,12 @@ function WaitingToasts() {
   const seen = useRef<Set<string> | null>(null)
   const viewing = view === 'chat' ? selectedId : null
   // Asks that arrive within a moment of each other are one toast ("3 Bots need you"), not a stack of five.
-  const batch = useRef<{ botId: string; botName: string; what: string }[]>([])
+  const batch = useRef<{ botId: string; botName: string; what: string; approvalId: string }[]>([])
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const flush = useRef(() => {})
-  const group = useRef<{ id: string; at: number; asks: { botId: string; botName: string; what: string }[] }>({ id: 'waiting-0', at: 0, asks: [] })
+  const group = useRef<{ id: string; at: number; asks: { botId: string; botName: string; what: string; approvalId: string }[] }>({ id: 'waiting-0', at: 0, asks: [] })
   flush.current = () => {
-    const fresh = batch.current.splice(0)
+    const fresh = batch.current.splice(0).filter((a) => !toastedAsks.has(a.approvalId)) // the Stage's own toast for the same ask wins
     if (!fresh.length) return
     // A group toast still on screen is updated in place with the new total (same id), not followed by another one.
     const g = group.current, now = Date.now(), live = now - g.at < WAITING_TOAST_MS
@@ -48,7 +49,7 @@ function WaitingToasts() {
     seen.current = next
     for (const p of toast) {
       const bot = agents.find((a) => a.id === p.botId)
-      if (bot) batch.current.push({ botId: bot.id, botName: bot.name, what: (p.intent || p.title).trim() })
+      if (bot) batch.current.push({ botId: bot.id, botName: bot.name, what: (p.intent || p.title).trim(), approvalId: p.approvalId })
     }
     if (batch.current.length) { clearTimeout(timer.current); timer.current = setTimeout(() => flush.current(), 900) }
   }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps -- only a change in the asks toasts; the Bot you view is read at that moment
