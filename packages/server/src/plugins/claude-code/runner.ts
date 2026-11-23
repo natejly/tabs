@@ -16,7 +16,7 @@ import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
 import { commandRefusal, markGoal, pinnedGoal, syncGoal } from './goal.js'
-import { engineFor, pickEngine } from './engines.js'
+import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
@@ -1103,6 +1103,13 @@ export const defaultBranch = (title: string, prefix = ''): string => {
   return `${prefix}${slug(title).slice(0, Math.max(1, room))}${tail}`
 }
 
+/** Where a session starts when nobody said: the repo checkout ('current') only when the agent makes its own worktree and Boathouse follows it (the SDK path, which sees EnterWorktree);
+ *  otherwise Boathouse makes one ('new') so the work is isolated and checkpointed. The pty path has no EnterWorktree hint or follower, so it counts as unable. An explicit choice never reaches here. */
+export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'current' {
+  if (engine !== 'claude-code') return registeredEngine(engine)?.makesOwnWorktree ? 'current' : 'new'
+  const c = config(ctx)
+  return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
+}
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
 export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
@@ -1118,7 +1125,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
   const title = (o.title?.trim() || o.prompt.trim().split('\n')[0]!.slice(0, 60) || 'Resumed session').slice(0, 200)
-  const wt = o.worktree || 'none'
+  const wt = o.worktree || (o.resume || o.scratch || defaultWorkspace(ctx, engine) === 'current' ? 'none' : 'new') // a resume names its own folder
   const id = uid()
   let cwd = repo?.path ?? ''
   let branch: string | undefined
