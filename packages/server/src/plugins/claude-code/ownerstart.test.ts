@@ -160,6 +160,27 @@ test('a start with no workspace runs in the repo checkout: no worktree is made u
   assert.equal(s.madeWt, '')
 }))
 
+test('default workspace per engine: Claude Code (SDK) the checkout, an engine that cannot EnterWorktree a new worktree, an explicit workspace always wins', opts, () => world(async (w) => {
+  const ready = async () => ({ ready: true, models: [{ id: 'm', label: 'M', isDefault: true }] })
+  stubEngine('codex', true, ready) // no makesOwnWorktree: Boathouse makes the worktree
+  registerEngine({ id: 'opencode', enforcesAsk: true, hint: 'h', admit: () => {}, isProcess: () => false, status: ready, makesOwnWorktree: true, query: (_c, _r, o) => new FakeQuery(o.prompt, o.options, [init('sdk-x'), { wait: new Gate().promise }]).asQuery() as never })
+  const by = Object.fromEntries((await engineViews(w.ctx)).map((e) => [e.id, e.defaultWorkspace]))
+  assert.deepEqual([by['claude-code'], by['codex'], by['opencode']], ['current', 'new', 'current'])
+  const start = async (b: Record<string, unknown>) => sessions(w.ctx).get(((await (await w.post(w.as('owner'), body(b))).json()) as { id: string }).id)!
+  const cx = await start({ engine: 'codex' })
+  assert.ok(cx.madeWt && cx.madeWt === cx.cwd && cx.cwd !== w.repo, 'codex gets a Tabs-made worktree')
+  const cxHere = await start({ engine: 'codex', workspace: 'current' })
+  assert.equal(cxHere.cwd, w.repo); assert.equal(cxHere.madeWt, '')
+  assert.equal((await start({ engine: 'opencode' })).cwd, w.repo) // an engine that makes its own worktree starts in the checkout
+  const cc = await start({ workspace: 'new' })
+  assert.ok(cc.madeWt && cc.cwd !== w.repo)
+}))
+
+test('the Claude Code terminal (interactive pty) has no EnterWorktree follower, so its default is a new worktree; an explicit current still wins', opts, () => world(async (w) => {
+  saveConfig(w.ctx, { ...config(w.ctx), interactive: true, auth: 'cli' })
+  assert.equal((await engineViews(w.ctx)).find((e) => e.id === 'claude-code')!.defaultWorkspace, 'new')
+}))
+
 test('the main Bot\'s live Skip beats the picked mode (Ask, Review and Act alike), but the floors still ask, even for a tainted curl POST', opts, () => world(async (w) => {
   const main = w.ctx.agents.ensureMain()
   w.ctx.agents.update(main.id, { skipPermissions: true })
