@@ -1,3 +1,4 @@
+import { toggleFull } from '../stage'
 import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -99,9 +100,9 @@ test('path back: card opens a viewer; full screen, exit, the tab × shows the li
   await createdFile(page, env, boot, 'path')
   await fileCard(page).getByRole('button', { name: /^Open / }).click()
   await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible() // the card opens the file on the Stage
-  await page.getByTestId('fullscreen').click() // top-bar full screen: a tab's viewer has no Expand
+  await toggleFull(page) // top-bar full screen: a tab's viewer has no Expand
   await expect(page.locator('.chat-stage[data-full]')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Exit full screen', exact: true }).click()
+  await toggleFull(page)
   await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
   await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off') // Close drops the file and the Stage hides, the chat is back

@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
-import { dismissAddress } from '../stage'
+import { dismissAddress, setLayout } from '../stage'
 
 // The top rail's new-tab control is icon-only (a quiet +); the light theme's frame and top rail are translucent like dark's.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/plus-light-glass'
@@ -11,7 +11,7 @@ test('+ is icon-only with a name, opens a new tab; light frame and rail are tran
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
   const rail = page.locator('.top-rail')
-  if ((await rail.getAttribute('data-layout')) === 'hidden') await rail.getByRole('button', { name: /^Layout/ }).click() // chat only -> the panel opens
+  if ((await rail.getAttribute('data-layout')) === 'hidden') await setLayout(page, 'split') // chat only -> the panel opens
   await expect(rail).not.toHaveAttribute('data-layout', 'hidden')
   const plus = rail.getByRole('button', { name: 'New tab', exact: true })
   await expect(plus).toHaveCount(1)

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { showChat } from '../stage'
+import { showChat, setLayout } from '../stage'
 
 // Point at on a Bot's web tab and on a Bot's Preview (the owner looking at them), and what an agent Preview still reaches by name. 127.0.0.1 fixture pages only, a scripted model, no provider key.
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -116,7 +116,7 @@ test('point at on a Bot web tab and on a Bot Preview: visible text only, the pag
   await pickViaUi(page, env, web, 'Pick webtab')
   await pickViaUi(page, env, prev, 'Pick prevtab')
   // a Bot's page change ends the mode
-  if (await page.locator('.chat-stage[data-narrow][data-stage="off"]').count()) await page.locator('.top-rail [data-layout-btn]').click() // 900px: the chat took the window to show the chip; the tab strip is the Stage's
+  if (await page.locator('.chat-stage[data-narrow][data-stage="off"]').count()) await setLayout(page, 'split') // 900px: the chat took the window to show the chip; the tab strip is the Stage's
   await page.locator('.bs-tab[data-kind="botweb"]').filter({ hasText: 'Pick prevtab' }).locator('[role="tab"]').first().click()
   await page.locator('.bt-toolbar').getByRole('button', { name: 'Point at an element' }).click()
   await expect(page.locator('.bw-pick')).toBeVisible()

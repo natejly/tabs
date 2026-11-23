@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { gotoUrl, attachOpenPage, dismissAddress } from '../stage'
+import { gotoUrl, attachOpenPage, dismissAddress, setLayout } from '../stage'
 import { expect, test } from '../fixtures'
 
 // Browser tab (kind `web`). Local fixture page only: never the internet. Written for the PR; not run (QA paused by the owner).
@@ -28,7 +28,7 @@ test('⌘T opens a browser page; links with target=_blank open beside; Ask and H
     await attachOpenPage(page, 'Fixture')
     await expect(page.locator('.page-chip').first()).toContainText('Page attached') // two chat panes can each show it
     // (the sent message shows the same `.page-chip`, never the address as prose)
-    if (await page.locator('.stage-item[data-kind="web"]:not(.kept)').count() === 0) { await page.locator('.top-rail [data-layout-btn]').click(); await page.locator('.top-rail .bs-tab', { hasText: 'Fixture' }).locator('[role="tab"]').first().click(); await dismissAddress(page) } // below 1000px the chat replaced the page: return to the Browser page (the page's chip is its address field now: that click opens the Open box, so close it)
+    if (await page.locator('.stage-item[data-kind="web"]:not(.kept)').count() === 0) { await setLayout(page, 'split'); await page.locator('.top-rail .bs-tab', { hasText: 'Fixture' }).locator('[role="tab"]').first().click(); await dismissAddress(page) } // below 1000px the chat replaced the page: return to the Browser page (the page's chip is its address field now: that click opens the Open box, so close it)
     await page.locator('.wtb .wtb-agent').click(); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
     await expect(sheet).toContainText('uses its own browser')
