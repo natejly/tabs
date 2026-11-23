@@ -233,8 +233,19 @@ const TOOLS = {
     claude_code_merge: ['Run checks and merge a Claude Code session', 'merging Claude Code sessions'],
 };
 /** Card title by what will actually happen, not the gate class. A title a tool or plugin chose itself is kept. `bot` is the chat's Bot name. */
+/** "Claude Code: Write" / "Codex (subagent "x"): Bash (merge: ...)": an engine's own card heading, split into who asks and what it is. */
+export function splitEngineTitle(title) {
+    const m = /^(Claude Code|Codex|Cursor|OpenCode)(?: \([^)]*\))?: (.+)$/.exec(title);
+    return m ? { who: m[1], rest: m[2] } : null;
+}
 export function approvalTitle(a, bot) {
     const who = bot || 'the Bot';
+    const eng = splitEngineTitle(a.title);
+    if (eng) { // a coding agent's card reads as the act ("Write greeting.ts"); who asks is the card's context line
+        const intent = a.intent?.trim();
+        const flag = /( \([^)]*\))$/.exec(eng.rest)?.[1] ?? ''; // "(merge: the owner decides)" must survive
+        return intent && !/^Bot says:/.test(intent) && intent.length <= 80 ? intent + flag : eng.rest;
+    }
     const q = a.title.endsWith('?') ? '?' : ''; // server present.ts makes every card title a question
     const base = q ? a.title.slice(0, -1) : a.title;
     if (!GENERIC.has(base))
