@@ -2,7 +2,7 @@ import { MAX_CREW_INSTRUCTIONS, CREW_COLORS, type CrewColor } from '@boathouse/p
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { Avatar, Combobox, Field, Modal, Button } from '../ui'
+import { askConfirm, Avatar, Combobox, Field, Modal, Button } from '../ui'
 import { BotFiles } from './BotFiles'
 
 export const COLOR_LABEL: Record<CrewColor, string> = { blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', violet: 'Violet', gray: 'Gray' }
@@ -15,7 +15,6 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
   const [color, setColor] = useState<CrewColor>(crew?.color ?? 'blue')
   const [text, setText] = useState(crew?.instructions ?? '')
   const [busy, setBusy] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   if (!crew) return null
   const members = crew.memberIds.map((m) => agents.find((a) => a.id === m)).filter((a) => !!a)
@@ -38,7 +37,7 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
   return (
     <Modal title="Crew settings" size="lg" onClose={onClose} footer={
       <>
-        <Button type="button" onClick={() => (confirmDelete ? void remove() : setConfirmDelete(true))} variant="danger">{confirmDelete ? 'Click again to delete the crew' : 'Delete crew'}</Button>
+        <Button type="button" onClick={() => void askConfirm({ title: `Delete ${crew.name}?`, confirmLabel: 'Delete crew', body: `This removes the crew, its chat and its routines. Its shared files move to the main Bot. The Bots in it stay, with their own chats. It can't be undone.`, danger: true }).then((ok) => { if (ok) void remove() })} variant="danger">Delete crew</Button>
         <span className="spacer" />
         <Button type="button" onClick={onClose}>Cancel</Button>
         <Button type="submit" form="crew-settings" disabled={busy || !name.trim()} loading={busy} variant="primary">Save</Button>
