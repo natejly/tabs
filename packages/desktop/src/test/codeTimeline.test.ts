@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
-import { buildTimeline, foldNotes, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
+import { buildTimeline, foldNotes, mid, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
 let n = 0
 const ev = (e: Record<string, unknown>): CodeEvent => ({ seq: ++n, at: n * 1000, ...e }) as unknown as CodeEvent
@@ -162,4 +162,49 @@ test('foldNotes: a note with no call to belong to stays a row; the input rows ar
   const out = foldNotes(rows)
   assert.equal(out.length, 2)
   assert.equal((rows[1] as { notes?: unknown }).notes, undefined)
+})
+
+test('Skip permissions notes fold into their calls, live or settled: 60 steps are 60 lines, not 120, and a Grep is not an Edit', () => {
+  n = 0
+  const evs: CodeEvent[] = []
+  for (let i = 0; i < 60; i++) {
+    const [name, input] = i % 3 === 0 ? ['Write', { file_path: `src/m${i}.ts`, content: 'x' }] as const : i % 3 === 1 ? ['Read', { file_path: 'src/index.ts' }] as const : ['Grep', { pattern: `x${i}`, path: '/r' }] as const
+    evs.push(use(`t${i}`, name, input), note(i % 3 === 2 ? 'Skip permissions: Edit r (Searching)' : `Skip permissions: ${name} m${i}.ts (Editing src/m${i}.ts)`), res(`t${i}`))
+  }
+  const live = buildTimeline(evs, { live: true })
+  assert.ok(!live.some((x) => x.kind === 'row'), 'no audit row is left between the work rows')
+  const all = live.flatMap((x) => (x.kind === 'group' || x.kind === 'live' ? x.works : x.kind === 'work' ? [x.w] : []))
+  assert.equal(all.length, 60)
+  assert.ok(all.every((w) => w.audit?.length === 1), 'each call carries its own audit line (the tooltip), none of them is a visible note')
+  assert.ok(all.every((w) => !w.notes))
+  assert.match(all[2]!.audit![0]!, /^Skip permissions \u00b7 /)
+  assert.equal(all[2]!.tone, 'search', 'the Grep stays a search whatever the note said')
+  const settled = buildTimeline([...evs, text('Done.'), done()])
+  assert.deepEqual(kinds(settled), ['fold', 'row', 'row'])
+})
+
+test('Skip permissions note far from any call stays a row; "approved <Tool>" only folds into that tool', () => {
+  n = 0
+  const lone = foldNotes([{ kind: 'note', seq: 1, text: 'Skip permissions: Read a.ts (Reading a.ts)' }, { kind: 'text', seq: 2, text: 'a' }, { kind: 'text', seq: 3, text: 'b' }, { kind: 'text', seq: 4, text: 'c' }, { kind: 'text', seq: 5, text: 'd' }, { kind: 'tool', seq: 6, id: 'x', name: 'Read', summary: '', status: 'ok' }])
+  assert.equal(lone.filter((r) => r.kind === 'note').length, 1)
+  const named = foldNotes([{ kind: 'tool', seq: 1, id: 'a', name: 'Read', summary: '', status: 'ok' }, { kind: 'tool', seq: 2, id: 'b', name: 'Bash', summary: '', status: 'ok' }, { kind: 'note', seq: 3, text: 'Skip permissions: approved Read' }])
+  assert.equal(named.length, 2)
+  assert.deepEqual([(named[0] as { audit?: string[] }).audit?.length, (named[1] as { audit?: string[] }).audit], [1, undefined])
+})
+
+test('long file names are cut in the middle (the end and extension stay), the whole path is kept for the tooltip', () => {
+  n = 0
+  const long = `src/${'a'.repeat(90)}-very-long-file-name-here.ts`
+  const t = buildTimeline([use('1', 'Write', { file_path: long, content: 'x' }), res('1')])
+  const w = works(t[0]!)[0]!
+  assert.ok(w.label.length < 60 && w.label.startsWith('Edited a') && w.label.endsWith('here.ts') && w.label.includes('\u2026'))
+  assert.equal(w.file, long)
+  assert.equal(mid('short.ts'), 'short.ts')
+})
+
+test('a cut output keeps the server count; a plain one has none', () => {
+  n = 0
+  const t = buildTimeline([use('1', 'Bash', { command: 'cat big.log' }), ev({ kind: 'tool_result', toolUseId: '1', tail: 'line 3990\nline 3991', isError: false, cut: 3990 }), use('2', 'Bash', { command: 'ls' }), res('2', 'a')])
+  const [a, b] = works(t[0]!)
+  assert.equal(a!.cut, 3990); assert.equal(b!.cut, undefined)
 })

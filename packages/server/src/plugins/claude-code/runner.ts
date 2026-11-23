@@ -21,6 +21,7 @@ import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
+import { outputTail } from './outputtail.js'
 import { save, saveWith } from './save.js'
 import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
@@ -319,7 +320,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   } else if (m.type === 'user') {
     const content = m.message.content
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
-      if (b.type === 'tool_result' && b.tool_use_id) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, tail: tailOf(textOf(b.content), 2048), isError: !!b.is_error })
+      if (b.type === 'tool_result' && b.tool_use_id) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error })
     }
     const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
     if (typeof fp === 'string') addFile(s, fp)
@@ -931,7 +932,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
         : typeof r === 'string' ? r
         : r && (typeof r.stdout === 'string' || typeof r.stderr === 'string') ? [r.stdout, r.stderr].filter((x): x is string => typeof x === 'string' && !!x).join('\n')
         : textOf(r?.content) || (typeof h.error === 'string' ? h.error : '')
-      addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: h.tool_use_id, tail: tailOf(out, 2048), isError: ev === 'PostToolUseFailure' || (typeof r === 'object' && !!r?.is_error) })
+      addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: h.tool_use_id, ...outputTail(out), isError: ev === 'PostToolUseFailure' || (typeof r === 'object' && !!r?.is_error) })
     }
     if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
   } else if (ev === 'Notification') {

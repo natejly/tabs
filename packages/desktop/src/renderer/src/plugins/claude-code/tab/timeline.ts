@@ -38,6 +38,11 @@ export interface Work {
   agent?: string
   /** Approval and automation notes folded into this call: a quiet line each under the row. */
   notes?: string[]
+  /** Skip-permissions audit lines folded into this call: the row's tooltip. */
+  audit?: string[]
+  /** Whole lines of output the server left out before `output` (it keeps only the end). */
+  cut?: number
+  partial?: boolean
 }
 
 export interface Approval { title: string; command?: string }
@@ -61,6 +66,9 @@ const ESC = String.fromCharCode(27)
 const ANSI = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]|${ESC}\\][^\\u0007]*(?:\\u0007|${ESC}\\\\)`, 'g')
 export const stripAnsi = (s: string): string => s.replace(ANSI, '')
 const base = (p: string): string => p.replace(/\/+$/, '').split('/').pop() || p
+/** A long name keeps its start and its end (the extension), the middle becomes an ellipsis; the row's tooltip carries the whole path. */
+export const mid = (n: string, max = 36): string => { const a = [...n]; if (a.length <= max) return n; const tail = Math.floor((max - 1) / 2); return `${a.slice(0, max - 1 - tail).join('')}\u2026${a.slice(-tail).join('')}` }
+const nameOf = (p: string): string => mid(base(p))
 const lines = (s: string): string[] => { const l = s.split('\n'); if (l.at(-1) === '') l.pop(); return l }
 const plural = (n: number, w: string, many = `${w}s`): string => `${n} ${n === 1 ? w : many}`
 
@@ -121,7 +129,7 @@ function workOf(r: ToolRow, at: number, end: number | undefined): Work {
   const tone = toneOf(r)
   const i = obj(r.input)
   const status: Status = r.status
-  const w: Work = { seq: r.seq, id: r.id, tone, label: '', status, at, name: r.name, ...(end !== undefined ? { end } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.notes?.length ? { notes: r.notes } : {}) }
+  const w: Work = { seq: r.seq, id: r.id, tone, label: '', status, at, name: r.name, ...(end !== undefined ? { end } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.notes?.length ? { notes: r.notes } : {}), ...(r.audit?.length ? { audit: r.audit } : {}), ...(r.cut !== undefined ? { cut: r.cut } : {}), ...(r.partial ? { partial: true } : {}) }
   const v = (k: 0 | 1 | 2) => VERB[tone === 'agent' || tone === 'thought' ? 'tool' : tone][k]
   const verb = status === 'running' ? v(0) : status === 'error' ? v(2) : v(1)
   const path = str(i.file_path) ?? str(i.path) ?? str(i.notebook_path) ?? str(i.filePath)
@@ -130,13 +138,13 @@ function workOf(r: ToolRow, at: number, end: number | undefined): Work {
   if (tone === 'command') { w.command = commandText(r.command!); w.label = what(one(w.command)) }
   else if (tone === 'edit') {
     w.file = r.file
-    w.label = what(base(r.file!))
+    w.label = what(nameOf(r.file!))
     const d = editDiff(i)
     if (d) { w.add = d.add; w.del = d.del; w.diff = d.diff }
-  } else if (tone === 'read') { w.paths = path ? [path] : []; w.label = what(path ? base(path) : 'a file') }
+  } else if (tone === 'read') { w.paths = path ? [path] : []; w.label = what(path ? nameOf(path) : 'a file') }
   else if (tone === 'search') {
     const q = str(i.pattern) ?? str(i.query) ?? str(i.glob)
-    const where = path ? base(path) : undefined
+    const where = path ? nameOf(path) : undefined
     w.label = what(`${q ? one(q, 60) : 'files'}${where ? ` in ${where}` : ''}`)
   } else if (tone === 'web') { const t = str(i.url) ?? str(i.query); w.label = what(t ? one(t.replace(/^https?:\/\//, ''), 80) : 'the web') }
   else if (tone === 'agent') {
@@ -164,6 +172,9 @@ const DECISION = [
   { re: /^Auto-approved(?: by ([^:]+))?: (\S+)[^\n]*?(?: [\u2014-] ([^\n]+))?$/, say: (m: RegExpExecArray) => `Auto-approved${m[1] ? ` by ${m[1]}` : ''}${m[3] ? `: ${m[3]}` : ''}` },
 ]
 const SHIPS = /^Ships as a branch only/
+/** Auto-approval audit notes: the server words them "Skip permissions: <what> (<detail>)" or "Skip permissions: approved <Tool>"; the tool name is not always in them, so they fold into the nearest call not yet claimed. */
+const SKIP = /^(?:Skip permissions|Approved at start): (?:approved (\S+)$)?/
+const NEAR = 3 // a note folds into a call at most this many rows away; further than that the call it was about is not drawn yet, and the note stays a plain row for now
 
 /** Folds approval notes ("Waiting for approval: X", "Approved: X", "Auto-approved by Bot: X ...") and the branch-only note into the tool row they are about, so the transcript shows work, not bookkeeping. A note with no matching call stays a plain row. */
 export function foldNotes(rows: Row[]): Row[] {
@@ -176,6 +187,16 @@ export function foldNotes(rows: Row[]): Row[] {
   rows = rows.map((r) => (r.kind === 'tool' ? { ...r } : r)) // never mutate the rows the caller keeps
   rows.forEach((r, i) => {
     if (r.kind !== 'note') return
+    const sk = SKIP.exec(r.text)
+    if (sk) {
+      const t = nearest(i, (x, k) => !taken.has(k) && Math.abs(k - i) <= NEAR && (!sk[1] || x.name === sk[1]))
+      if (t === undefined) return
+      taken.add(t)
+      const row = rows[t] as ToolRow
+      row.audit = [...(row.audit ?? []), r.text.replace(/^Skip permissions: /, 'Skip permissions \u00b7 ')]
+      drop.add(i)
+      return
+    }
     for (const d of DECISION) {
       const m = d.re.exec(r.text)
       if (!m) continue

@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react'
+import { errText } from '../../../api'
+import { Banner, Button, Checkbox, Dialog } from '../../../ui'
+import { gitCommit, gitDraft, gitPr, gitPush } from './gitCommands'
+
+type Draft = Awaited<ReturnType<typeof gitDraft>>
+/** Before a commit exists, "nothing to push" and "push first" only mean the commit is still to come; every other reason (no remote, a scratch folder, behind origin) is final. */
+export const final = (r?: string): string | undefined => (r && !/^(Nothing to push: no commits|Commit and push first|Push the branch first)/.test(r) ? r : undefined)
+
+/** The sheet behind "Commit, push & PR": the message to edit, how many files go in, and a step each for push and pull request (off, with the plain reason, when the repo cannot do it). The press on Commit is the owner's approval; the routes and their checks are the ones the old one-click button used. */
+export function CommitSheet({ id, title, onClose, onDone }: { id: string; title: string; onClose: () => void; onDone: (text: string, ok: boolean) => void }) {
+  const [d, setD] = useState<Draft | null>(null)
+  const [msg, setMsg] = useState('')
+  const [push, setPush] = useState(false)
+  const [pr, setPr] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let on = true
+    void gitDraft(id).then((x) => {
+      if (!on) return
+      setD(x); setMsg(x.message)
+      setPush(!final(x.can.push)); setPr(!final(x.can.pr) && !final(x.can.push)) // what the old button did, where the repo can
+    }).catch((e) => on && setErr(errText(e)))
+    return () => { on = false }
+  }, [id])
+  const pushWhy = d ? final(d.can.push) : undefined
+  const prWhy = d ? final(d.can.pr) ?? pushWhy : undefined
+  const noun = d?.noun ?? 'pull request'
+  const commitNeeded = !!d && !d.can.commit
+  const steps = (commitNeeded ? 1 : 0) + (push || pr ? 1 : 0)
+  const label = pr ? (commitNeeded ? 'Commit, push & open' : 'Push & open') : push ? (commitNeeded ? 'Commit & push' : 'Push') : 'Commit'
+  const run = async () => {
+    setBusy(true); setErr('')
+    const out: string[] = []
+    try {
+      if (commitNeeded) out.push(await gitCommit(id, msg.trim()))
+      if (pr) out.push(await gitPr(id, '', title))
+      else if (push) out.push(await gitPush(id))
+      onDone(out.join(' '), true)
+      onClose()
+    } catch (e) {
+      setErr(errText(e))
+      if (out.length) onDone(`${out.join(' ')} Then it stopped: ${errText(e)}`, false) // the commit stays made; say so
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog title="Commit" size="md" onClose={onClose} dismissable={!busy} footer={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} disabled={!d || steps === 0 || (commitNeeded && !msg.trim())} onClick={() => void run()}>{label}</Button></>}>
+      <div className="dp-sheet" data-testid="commit-sheet">
+        {err && <Banner kind="error">{err}</Banner>}
+        {!d && !err && <p className="hint" role="status">Reading the changes…</p>}
+        {d && (commitNeeded ? (
+          <>
+            <p className="hint" data-testid="commit-count">{d.files} {d.files === 1 ? 'file' : 'files'} will be committed{d.branch ? <> to <strong>{d.branch}</strong></> : null}{d.secrets ? `. ${d.secrets} that look like secrets ${d.secrets === 1 ? 'is' : 'are'} left out.` : '.'}</p>
+            <label className="dp-sheet-field"><span>Commit message</span><textarea className="textarea" rows={4} maxLength={2000} aria-label="Commit message" value={msg} onChange={(e) => setMsg(e.target.value)} /></label>
+          </>
+        ) : <p className="hint" data-testid="commit-count">{d.can.commit ?? 'Nothing to commit.'}</p>)}
+        {d && (
+          <div className="dp-sheet-steps">
+            <Checkbox checked={push || pr} disabled={!!pushWhy || pr} onChange={setPush} label="Push the branch" />
+            {pushWhy && <p className="dp-note" data-testid="push-why">{pushWhy}</p>}
+            <Checkbox checked={pr} disabled={!!prWhy} onChange={(v) => { setPr(v); if (v) setPush(true) }} label={`Open a ${noun}`} />
+            {prWhy && prWhy !== pushWhy && <p className="dp-note" data-testid="pr-why">{prWhy}</p>}
+          </div>
+        )}
+      </div>
+    </Dialog>
+  )
+}

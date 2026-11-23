@@ -47,3 +47,11 @@ export async function gitPush(id: string): Promise<string> {
   if (v.can.push) throw new Error(v.can.push)
   return plain((await api.push(id)).line)
 }
+
+/** What the commit sheet shows before anything is committed: the generated message, the files that would go in (likely secrets left out) and why each later step could not run. Nothing is changed. */
+export async function gitDraft(id: string): Promise<{ message: string; files: number; secrets: number; can: GitView['can']; noun: string; branch?: string }> {
+  const v = await api.view(id)
+  const paths = v.changed.filter((f) => !f.secret).map((f) => f.path)
+  const message = paths.length && !v.can.commit ? (await api.message(id, paths).catch(() => ({ message: '' }))).message : ''
+  return { message, files: paths.length, secrets: v.changed.length - paths.length, can: v.can, noun: v.forge.noun, ...(v.branch ? { branch: v.branch } : {}) }
+}
