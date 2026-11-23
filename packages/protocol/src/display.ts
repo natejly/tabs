@@ -223,8 +223,20 @@ const TOOLS: Record<string, [string, string]> = {
 }
 
 /** Card title by what will actually happen, not the gate class. A title a tool or plugin chose itself is kept. `bot` is the chat's Bot name. */
-export function approvalTitle(a: { title: string; toolName?: string; surface?: Surface | string }, bot: string): string {
+/** "Claude Code: Write" / "Codex (subagent "x"): Bash (merge: ...)": an engine's own card heading, split into who asks and what it is. */
+export function splitEngineTitle(title: string): { who: string; rest: string } | null {
+  const m = /^(Claude Code|Codex|Cursor|OpenCode)(?: \([^)]*\))?: (.+)$/.exec(title)
+  return m ? { who: m[1]!, rest: m[2]! } : null
+}
+
+export function approvalTitle(a: { title: string; toolName?: string; surface?: Surface | string; /** The server's plain one-liner ("Write greeting.ts"). */ intent?: string }, bot: string): string {
   const who = bot || 'the Bot'
+  const eng = splitEngineTitle(a.title)
+  if (eng) { // a coding agent's card reads as the act ("Write greeting.ts"); who asks is the card's context line
+    const intent = a.intent?.trim()
+    const flag = /( \([^)]*\))$/.exec(eng.rest)?.[1] ?? '' // "(merge: the owner decides)" must survive
+    return intent && !/^Bot says:/.test(intent) && intent.length <= 80 ? intent + flag : eng.rest
+  }
   const q = a.title.endsWith('?') ? '?' : '' // server present.ts makes every card title a question
   const base = q ? a.title.slice(0, -1) : a.title
   if (!GENERIC.has(base)) return a.title
