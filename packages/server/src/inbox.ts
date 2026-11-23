@@ -82,12 +82,12 @@ export class Inbox {
   }
 
   /** Closes the card (state done, kept in the transcript). A later publish of the same id posts a new message. */
-  retract(id: string): void {
+  retract(id: string, note = 'Resolved'): void {
     if (HAS_CARD.test(id)) return void this.ctx.hub.publish('inbox', { type: 'remove', id }) // the card closes itself; this only tells the phone push to go
     const cur = this.latest(id)
     const d = cur?.body.data as NoticeData | undefined
     if (!cur || !d || d.closed) return
-    this.ctx.tx.update(cur.entryId, { data: { ...d, closed: true }, ...(cur.body.state === 'active' ? { state: 'done', note: 'Resolved' } : {}) } as never)
+    this.ctx.tx.update(cur.entryId, { data: { ...d, closed: true }, ...(cur.body.state === 'active' ? { state: 'done', note } : {}) } as never)
     this.ctx.hub.publish('inbox', { type: 'remove', id })
   }
 

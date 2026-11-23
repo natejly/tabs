@@ -89,3 +89,20 @@ test('gather: result.files carries A, M, D and R from git, not M for everything'
     assert.equal(r.filesChanged, (r.files ?? []).length)
   } finally { fs.rmSync(fix.dir, { recursive: true, force: true }) }
 })
+
+test('gather: uncommitted edits and new untracked files count as the session\'s change (what the Diff tab shows)', async () => {
+  const fix = fixture()
+  try {
+    const wt = path.join(fix.repo, '.claude', 'worktrees', 'dirty')
+    fix.g(fix.repo, 'worktree', 'add', '-q', '-b', 'dirty', wt, 'origin/main')
+    const [mod] = fix.g(wt, 'ls-files').split('\n').filter(Boolean)
+    fs.writeFileSync(path.join(wt, mod!), `${fs.readFileSync(path.join(wt, mod!), 'utf8')}\nmore\n`)
+    fs.writeFileSync(path.join(wt, 'fresh.ts'), 'a\nb\n')
+    const r = await gather({ cwd: wt, branch: 'dirty', ship: { mode: 'pr', base: 'origin/main' }, now: 1, noPr: true })
+    assert.equal(r.commitsAhead, 0)
+    assert.equal(r.dirty, true)
+    assert.equal(r.filesChanged, 2)
+    assert.equal(r.insertions, 4)
+    assert.deepEqual(Object.fromEntries((r.files ?? []).map((f) => [f.path, f.status])), { [mod!]: 'M', 'fresh.ts': 'A' })
+  } finally { fs.rmSync(fix.dir, { recursive: true, force: true }) }
+})

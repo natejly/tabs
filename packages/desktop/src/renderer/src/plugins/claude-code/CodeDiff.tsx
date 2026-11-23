@@ -27,8 +27,8 @@ function useHl() {
   return hl
 }
 
-/** Narrowest diff body (px) that still reads side by side. */
-export const SPLIT_MIN = 640
+/** Narrowest file column (px) that still reads side by side: measured on the column the patches sit in (the tree beside it is already out), the same width `.cd-split-in` needs. */
+export const SPLIT_MIN = 720
 const LINE_MAX = 600 // a minified line would stall the tokenizer
 const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' : ' ')
 
@@ -36,8 +36,10 @@ function Body({ f, p, layout, hl }: { f: CodeDiffFile; p: Parsed; layout: Layout
   const lang = langOf(f.path)
   // ponytail: each line is tokenised alone, so a comment or template string that spans lines loses its colour after line one; highlight whole sides if that matters.
   const code = (l: DiffLine): ReactNode => (hl && lang && l.text.length < LINE_MAX ? hl.highlightCode(lang, l.text) : null) ?? l.text
-  const rows = useMemo(() => (layout === 'split' ? toSplit(p.lines) : []), [layout, p.lines])
-  if (layout === 'stacked') {
+  // A new or deleted file has one side only: split would leave half of it blank, so it reads as the plain patch.
+  const oneSide = f.status === 'A' || f.status === '?' || f.status === 'D'
+  const rows = useMemo(() => (layout === 'split' && !oneSide ? toSplit(p.lines) : []), [layout, oneSide, p.lines])
+  if (layout === 'stacked' || oneSide) {
     return <pre className="cd-patch" tabIndex={0}>{p.lines.map((l, i) => <div key={i} className={`cd-line ${l.kind}`}><span className="cd-no" aria-hidden="true">{l.no ?? ''}</span>{l.kind === 'hunk' || l.kind === 'meta' ? l.text : <>{mark(l.kind)}{code(l)}</>}</div>)}{p.cut && <div className="cd-line meta">… more lines not shown</div>}</pre>
   }
   const cell = (l: DiffLine | undefined) => <div className={`cd-cell ${l?.kind ?? 'empty'}`}><span className="cd-no" aria-hidden="true">{l?.no ?? ''}</span><span className="cd-code">{l ? code(l) : ''}</span></div>
@@ -106,9 +108,10 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
   const [shut, setShut] = useState<Set<string>>(() => new Set())
   const [active, setActive] = useState<string | null>(null)
   const body = useRef<HTMLDivElement>(null)
-  const [narrow, setNarrow] = useState(false) // two side-by-side columns need room: below SPLIT_MIN the body is shown stacked, whatever was picked
+  const filesEl = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false) // two side-by-side columns need room: below SPLIT_MIN the file column is shown stacked, whatever was picked
   useEffect(() => {
-    const el = body.current
+    const el = filesEl.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(([e]) => setNarrow(e!.contentRect.width < SPLIT_MIN))
     ro.observe(el)
@@ -134,7 +137,7 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
       </div>
       <div className="cd-main" ref={body}>
         {treeOn === 'on' && <nav className="cd-tree" aria-label="Changed files"><TreeRows nodes={tree} depth={0} stats={stats} shut={shut} toggleDir={(p) => setShut((s) => flip(s, p))} pick={pick} active={active} /></nav>}
-        <div className="cd-files">{data.files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} />)}</div>
+        <div className="cd-files" ref={filesEl}>{data.files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} />)}</div>
       </div>
     </>
   )

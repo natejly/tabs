@@ -21,12 +21,15 @@ export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   return { ...base, kind: 'result', title: `Ready for review: ${s.title}`, summary: `${where}. ${review}. ${measuredLine(r)}`, ...(r?.pr ? { actions: [{ id: 'pr', label: 'Open pull request', style: 'primary' as const, url: r.pr.url }] } : {}) }
 }
 
+/** What a closed card says, by where the session went next ("Resolved" under a card whose session is still waiting or running read as a lie). */
+const CLOSED: Record<string, string> = { running: 'Resumed', needs_you: 'Waiting on you below', stopped: 'Stopped', done: 'Done', no_changes: 'Finished without changes' }
+
 /** Publish, update or retract the task's item to match its phase. Idempotent; a no-op when nothing changed. Never throws. */
 export function syncInbox(ctx: Ctx, s: Rec): void {
   try {
     const want = itemOf(ctx, s)
     const have = ctx.inbox.get(`code:${s.id}`)
-    if (!want) return have ? ctx.inbox.retract(`code:${s.id}`) : undefined
+    if (!want) return have ? ctx.inbox.retract(`code:${s.id}`, CLOSED[s.phase ?? ''] ?? 'Resolved') : undefined
     if (have && have.title === want.title && have.revision === want.revision && have.actions?.[0]?.url === want.actions?.[0]?.url && have.summary === clean(redactSecrets(want.summary), 300)) return
     ctx.inbox.publish(want)
   } catch { /* the Inbox must never break a session */ }

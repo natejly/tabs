@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import type { CodeResult, CodeShip } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
 import { claimedPr, forgeOf, viewPr } from './forge/index.js'
+import { untrackedLines } from './details.js'
 import { git } from './git.js'
 
 export const MESSAGE_CAP = 100_000
@@ -53,11 +54,15 @@ export async function gather(i: FactsIn): Promise<CodeResult> {
   if (from) {
     const n = await ok(async () => Number((await git(cwd, ['rev-list', '--count', `${from}..HEAD`, '--'], { timeout: T })).trim()))
     if (n !== undefined && Number.isFinite(n)) r.commitsAhead = n
-    const ns = await ok(() => git(cwd, ['diff', '--numstat', '-z', '-M', `${from}...HEAD`, '--'], { timeout: T }))
-    const st = ns === undefined ? undefined : await ok(() => git(cwd, ['diff', '--name-status', '-z', '-M', `${from}...HEAD`, '--'], { timeout: T }))
+    // The session's whole change, as the Diff tab reads it: merge-base to the working tree (committed or not) plus new untracked files. Counting only `from...HEAD` said "0 files" while the Diff showed the uncommitted ones.
+    const mb = (await ok(() => git(cwd, ['merge-base', from, 'HEAD', '--'], { timeout: T })))?.trim() || from
+    const ns = await ok(() => git(cwd, ['diff', '--numstat', '-z', '-M', mb, '--'], { timeout: T }))
+    const st = ns === undefined ? undefined : await ok(() => git(cwd, ['diff', '--name-status', '-z', '-M', mb, '--'], { timeout: T }))
     if (ns !== undefined) {
       const kind = nameStatus(st ?? '')
-      const files = numstat(ns).map((f) => ({ ...f, status: kind.get(f.path) ?? 'M' }))
+      const files: { path: string; add: number; del: number; status: string }[] = numstat(ns).map((f) => ({ ...f, status: kind.get(f.path) ?? 'M' }))
+      const fresh = (await ok(() => git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: T })))?.split('\0').filter(Boolean) ?? []
+      for (const n of fresh.slice(0, 100)) { const [add] = untrackedLines(cwd, [n]); if (add) files.push({ path: n, add, del: 0, status: 'A' }) } // like the Diff tab: an empty new file counts nothing
       r.filesChanged = files.length
       r.insertions = files.reduce((x, f) => x + f.add, 0)
       r.deletions = files.reduce((x, f) => x + f.del, 0)
