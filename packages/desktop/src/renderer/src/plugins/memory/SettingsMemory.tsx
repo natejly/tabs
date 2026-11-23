@@ -5,7 +5,8 @@ import { afterMemoryAdd, memoryBytes, memoryOver, MEMORY_MAX, asViewLine, filter
 import { ErrorBanner, Sec } from '../../pages/common'
 import { rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
-import { askConfirm, Field, Button, Checkbox } from '../../ui'
+import { Field, Button, Checkbox } from '../../ui'
+import { deleteMemoryUndoable } from '../../lib/trashActions'
 
 /** Corrections are memories the Bot wrote when you corrected it. */
 const CORRECTION = 'Correction: '
@@ -34,8 +35,9 @@ export function MemoryPage({ botId }: { botId: string }) {
     try { await api.updateMemory(edit.id, edit.text.trim()); setEdit(null); load() } catch (e) { setErr(e) }
   }
   const del = async (rowId: string) => {
-    if (!await askConfirm({ title: 'Delete memory?', body: 'Delete this memory?', confirmLabel: 'Delete', danger: true })) return
-    try { await api.deleteMemory(rowId); load() } catch (e) { setErr(e) }
+    const row = [...(own ?? []), ...shared].find((r) => r.id === rowId)
+    if (!row) return
+    try { await deleteMemoryUndoable(row, botId, shared.some((r) => r.id === rowId), load) } catch (e) { setErr(e) }
   }
   const rows = [...(own ?? []), ...shared]
   const corr = show === 'corrections'

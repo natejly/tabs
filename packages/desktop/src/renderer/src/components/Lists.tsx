@@ -2,6 +2,7 @@ import type { Routine, Task } from '@boathouse/protocol'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'
+import { deleteRoutineUndoable } from '../lib/trashActions'
 import { formatRelative } from '../lib/format'
 import { subagentCards, subagentState, subagentStep } from '../lib/subagents'
 import { visibleTasks } from '../lib/tasks'
@@ -128,7 +129,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
       ? [{ label: 'Copy webhook URL', icon: 'copy' as const, onSelect: () => void run(copyWebhook(r.id)) }, { label: 'Regenerate secret', onSelect: () => void askConfirm(REGEN).then((ok) => { if (ok) void run(api.regenerateWebhook(r.id)) }) }, 'sep' as const]
       : []),
   ]
-  const del = (r: Routine) => void askConfirm({ title: 'Delete routine?', body: `Delete routine "${r.name}"?`, confirmLabel: 'Delete', danger: true }).then((ok) => { if (ok) void run(api.deleteRoutine(r.id).then(() => setRemoved((s) => new Set(s).add(r.id)))) })
+  const del = (r: Routine) => void run(deleteRoutineUndoable(r, () => setRemoved((s) => { const n = new Set(s); n.add(r.id); return n })))
   const Wrap = pane ? PaneRoutines : Fragment
   return (
     <Wrap>

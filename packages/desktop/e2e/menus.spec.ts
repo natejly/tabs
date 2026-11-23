@@ -87,10 +87,10 @@ test.describe('right-click menus', () => {
     const menu = page.getByRole('menu').first()
     await checkMenu(page, menu, 'Bot menu (throwaway)')
     await menu.getByRole('menuitem').last().click()
-    // The last item is Delete, which keeps the menu open and asks for a second click to confirm (checkMenu already sized the confirm state).
-    await expect(menu.getByRole('menuitem').last()).toContainText('Click to confirm')
-    await expectInside(menu.getByRole('menuitem').last(), page, 'the confirm item inside the window')
-    await page.mouse.click(5, 5) // click away without confirming: other specs in this worker use the throwaway Bot
+    // The last item is Delete, which opens a confirm dialog that names what is lost.
+    const dlg = page.getByRole('alertdialog')
+    await expect(dlg).toContainText('permanently removes')
+    await dlg.getByRole('button', { name: 'Cancel' }).click() // other specs in this worker use the throwaway Bot
     await expect(page.getByRole('menu')).toHaveCount(0)
   })
 
