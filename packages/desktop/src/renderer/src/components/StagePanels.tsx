@@ -247,7 +247,7 @@ function ComputerTab({ agent }: { agent: Agent }) {
             <Button variant="ghost" className="pane-row" data-testid="computer-screen-row" onClick={(e) => openItem(computerItem(agent), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
               <span className={`cs-dot ${box.state === 'running' ? 'running' : 'ended'}`} aria-hidden="true" />
               <span className="grow truncate item-title">{agent.name}'s screen</span>
-              <span className="hint">{box.state === 'running' ? 'Live' : 'Stopped'}</span>
+              <span className="hint">{box.state === 'running' ? 'Running' : 'Stopped'}</span>
             </Button>
           </li>
         </ul>

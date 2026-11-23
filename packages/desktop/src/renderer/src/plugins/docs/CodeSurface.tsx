@@ -1,7 +1,7 @@
 import type { BotFile } from '@boathouse/protocol'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { api, ApiError, errText } from '../../api'
+import { api, ApiError, fileErrText } from '../../api'
 import { loadHighlight } from '../../components/Markdown'
 import { CONFLICT_MSG, clearDrafts, editState, findDraft, langOf, lineRange, putDraft } from '../../lib/fileReview'
 import { AskChange } from './AskChange'
@@ -99,8 +99,8 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
       onSaved(f)
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        try { setTheirs(await api.file(file.id)); setStatus({ err: CONFLICT_MSG }) } catch (e2) { setStatus({ err: errText(e2) }) }
-      } else setStatus({ err: errText(e) })
+        try { setTheirs(await api.file(file.id)); setStatus({ err: CONFLICT_MSG }) } catch (e2) { setStatus({ err: fileErrText(e2) }) }
+      } else setStatus({ err: fileErrText(e) })
     }
   }
   // Keep mine: carry the text over the Bot's version (saves as the next version). Take theirs: drop the unsaved text.
@@ -128,7 +128,7 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
 
   const bits = (
     <>
-      <span className={`hint tnum${dirty ? ' unsaved' : ''}`} role="status" aria-live="polite">
+      <span className={`hint tnum vh-status${dirty ? ' unsaved' : ''}`} role="status" aria-live="polite" title={typeof status === 'object' ? status.err : undefined}>
         {status === 'saving' ? 'Saving…' : typeof status === 'object' ? status.err : dirty ? (restored ? 'Unsaved (restored)' : 'Unsaved') : `Saved v${base}`}
       </span>
       <Button type="button" disabled={!dirty || status === 'saving' || !!theirs} tip="Save (Cmd+S)" onClick={() => void save()} variant="primary" size="sm">Save</Button>

@@ -47,3 +47,18 @@ export function sourceLine(i: Pick<LibraryItem, 'kind' | 'title' | 'author' | 'e
   if (parts.length) return parts.join(' · ')
   return i.kind === 'canvas' ? 'Canvas' : i.kind === 'doc' ? 'Doc' : i.author === 'owner' ? 'Uploaded' : ''
 }
+
+/** "Untitled note.md", then "Untitled note 2.md"...: the first name not already taken (case-insensitive, like the file store). */
+export function untitledNote(taken: Iterable<string>, dir = ''): string {
+  const set = new Set([...taken].map((t) => t.toLowerCase()))
+  const at = (n: string) => (dir ? `${dir}/${n}` : n)
+  let name = 'Untitled note.md'
+  for (let i = 2; set.has(at(name).toLowerCase()); i++) name = `Untitled note ${i}.md`
+  return at(name)
+}
+
+/** Folders that hold nothing at all (no file and no sub-folder): the Library grid only lists files, so these would be invisible. */
+export function emptyFolders(folders: readonly string[], filePaths: readonly string[]): string[] {
+  const used = [...filePaths, ...folders].map((p) => p.toLowerCase())
+  return folders.filter((f) => !used.some((p) => p.startsWith(`${f.toLowerCase()}/`)))
+}

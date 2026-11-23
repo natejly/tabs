@@ -6,10 +6,11 @@ export type MemoryViewLine = MemoryLine & {
   contradicts?: string
 }
 
-/** UTC day, same cut the memory log uses. */
+/** Local calendar day (YYYY-MM-DD): a note written at 8 PM must not show tomorrow's date. */
 export function memoryDay(ms: number): string {
   if (!Number.isFinite(ms)) return ''
-  return new Date(ms).toISOString().slice(0, 10)
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export function memoryMeta(row: MemoryViewLine): string {

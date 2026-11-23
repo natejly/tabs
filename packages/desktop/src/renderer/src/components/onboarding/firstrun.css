@@ -39,7 +39,7 @@
 .setup-quiet:disabled { opacity: 0.4; cursor: default; }
 .setup-who { display: flex; align-items: center; gap: 16px; }
 .setup-who-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.setup-name { display: flex; align-items: center; gap: 12px; }
+.setup-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
 .setup-name label { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-3); flex: none; }
 .setup-shell .setup-name input { width: 160px !important; flex: none; height: 32px; padding: 0 8px !important; border-radius: 8px !important; background: var(--surface); font-size: 13px; font-weight: 600; } /* !important: the global input rule's :not() chain outranks any scoped selector */
 .setup-faces { display: flex; gap: 8px; }
@@ -73,3 +73,5 @@
 
 /* Step 3 is the Chrome sheet inline: same unframed 520 column as steps 2 and 4, not a card. */
 .setup-shell .cis-inline { width: 520px; padding: 0; border: 0; background: none; box-shadow: none; }
+
+.setup-bad .link-btn { color: var(--bad); text-decoration: underline; font-weight: 600; } /* a link in an error reads as one */

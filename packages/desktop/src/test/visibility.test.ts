@@ -267,4 +267,10 @@ test('a send while the server is down says so, instead of "Something went wrong"
   assert.equal(surfaceError(OFFLINE_ERROR, false), OFFLINE_ERROR)
   assert.equal(surfaceError('{"error":"x"}', false), PLAIN_ERROR)
 })
+test('a file save that cannot reach the server uses file wording; the chat wording is unchanged', async () => {
+  const { OFFLINE_ERROR, FILE_OFFLINE_ERROR } = await import('../renderer/src/lib/visibility')
+  assert.match(FILE_OFFLINE_ERROR, /^Couldn't save/)
+  assert.doesNotMatch(FILE_OFFLINE_ERROR, /message/i)
+  assert.match(OFFLINE_ERROR, /Your message is kept/)
+})
 
