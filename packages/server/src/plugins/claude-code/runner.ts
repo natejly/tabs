@@ -484,7 +484,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   let err: string | undefined
   if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
   else if (r.is_error) err = r.result
-  const cut = !!l.interrupted && r.subtype === 'error_during_execution'
+  const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error (budget...) stays a failure
   if (cut) err = undefined // the result of our own interrupt
   addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype, ...(cut ? { stopped: true as const } : err ? { failed: true as const } : {}) }) // the divider says stopped or failed, never finished
   const byOwner = !!l.interrupted

@@ -4,6 +4,8 @@ import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { emit, requestCodeComposer } from '../../../lib/bus'
 import { confirmCodeMode } from '../../../lib/codeMode'
+import { getDraft, setDraft } from '../../../lib/composerDrafts'
+import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { primeStartBox } from '../../../components/NewTabCoding'
 import { Button, Menu, Tip } from '../../../ui'
@@ -56,7 +58,9 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
   /** `/stop` and the Stop button: stop the current turn, keep the session. `/end` and Force stop: end the session's process. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onEnd?(): void; /** An interrupt was sent and is not confirmed yet. */ stopping?: boolean; onView?(v: 'diff' | 'files'): void
 }) {
-  const [text, setText] = useState('')
+  const draftKey = sessionDraftKey(s.id)
+  const [text, setText] = useState(() => getDraft(draftKey)) // survives a Bot switch (the tab remounts) and a reload
+  useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
   const unresponsive = running && /^Not responding/.test(s.step ?? '')
@@ -153,7 +157,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
   const ctx = { session: s }
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
-    <div className="ct-composer" data-testid="ct-composer" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
+    <div className="ct-composer" data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       <AttachStrip items={att.items} onRemove={att.remove} />

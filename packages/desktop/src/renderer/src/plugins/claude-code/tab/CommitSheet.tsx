@@ -7,6 +7,9 @@ type Draft = Awaited<ReturnType<typeof gitDraft>>
 /** Before a commit exists, "nothing to push" and "push first" only mean the commit is still to come; every other reason (no remote, a scratch folder, behind origin) is final. */
 export const final = (r?: string): string | undefined => (r && !/^(Nothing to push: no commits|Commit and push first|Push the branch first)/.test(r) ? r : undefined)
 
+/** One note for the steps that ran: only the last step's "Measured:" line (the earlier ones are stale by then and said twice). */
+export const joinSteps = (out: string[]): string => out.map((l, i) => (i < out.length - 1 ? l.replace(/\s*Measured:[\s\S]*$/, '') : l)).join(' ')
+
 /** The sheet behind "Commit, push & PR": the message to edit, how many files go in, and a step each for push and pull request (off, with the plain reason, when the repo cannot do it). The press on Commit is the owner's approval; the routes and their checks are the ones the old one-click button used. */
 export function CommitSheet({ id, title, onClose, onDone }: { id: string; title: string; onClose: () => void; onDone: (text: string, ok: boolean) => void }) {
   const [d, setD] = useState<Draft | null>(null)
@@ -37,11 +40,11 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
       if (commitNeeded) out.push(await gitCommit(id, msg.trim()))
       if (pr) out.push(await gitPr(id, '', title))
       else if (push) out.push(await gitPush(id))
-      onDone(out.join(' '), true)
+      onDone(joinSteps(out), true)
       onClose()
     } catch (e) {
       setErr(errText(e))
-      if (out.length) onDone(`${out.join(' ')} Then it stopped: ${errText(e)}`, false) // the commit stays made; say so
+      if (out.length) onDone(`${joinSteps(out)} Then it stopped: ${errText(e)}`, false) // the commit stays made; say so
       setBusy(false)
     }
   }
@@ -61,7 +64,7 @@ export function CommitSheet({ id, title, onClose, onDone }: { id: string; title:
             <Checkbox checked={push || pr} disabled={!!pushWhy || pr} onChange={setPush} label="Push the branch" />
             {pushWhy && <p className="dp-note" data-testid="push-why">{pushWhy}</p>}
             <Checkbox checked={pr} disabled={!!prWhy} onChange={(v) => { setPr(v); if (v) setPush(true) }} label={`Open a ${noun}`} />
-            {prWhy && prWhy !== pushWhy && <p className="dp-note" data-testid="pr-why">{prWhy}</p>}
+            {prWhy && <p className="dp-note" data-testid="pr-why">{prWhy === pushWhy ? `No ${noun} either: the branch cannot be pushed.` : prWhy}</p>}
           </div>
         )}
       </div>
