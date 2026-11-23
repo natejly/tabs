@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { call } from '../chatfix'
 
 // r7 polish: one short toast per ask, long Bot name pill, rail scroll cue, Library empty copy.
-const SHOTS = process.env.SHOTS ?? '/private/tmp/claude-501/-Users-natejly/scratchpad/r7-polish'
+const SHOTS = process.env.SHOTS ?? '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/r7-polish'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const tag = (size: { width: number }, theme: string) => `${size.width}-${theme}`
 let before = ''
