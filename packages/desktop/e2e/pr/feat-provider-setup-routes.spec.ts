@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures'
 import { shotPath } from '../shot'
 import { enableDevMode, openSettingsPage } from '../settingsNav'
 
-// Models page: three clear ways to connect (Claude plan, ChatGPT plan, API keys), then the main and background models, then More.
+// Models page: three clear ways to connect (API keys first since #1191, then ChatGPT plan, then Claude plan), then the main and background models, then More.
 const BADGES = ['Connected', 'Not connected', 'Sign-in expired', 'Needs attention', 'Not working']
 
 test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; More is trimmed', async ({ page, theme, size }) => {
@@ -12,7 +12,7 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   const connect = s.locator('section.sec[aria-label="Connect"]')
   await expect(connect.getByText('Your Bots can use any model from what you connect.')).toBeVisible()
 
-  const names = ['Claude plan', 'ChatGPT plan', 'API keys']
+  const names = ['API keys', 'ChatGPT plan', 'Claude plan']
   const ys: number[] = []
   for (const n of names) {
     const g = connect.getByRole('group', { name: n, exact: true })
@@ -22,7 +22,7 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   expect(ys, 'groups appear in order').toEqual([...ys].sort((a, b) => a - b))
   // one status badge on each of the Claude plan and ChatGPT plan cards
   for (const n of ['Claude plan', 'ChatGPT plan']) await expect(connect.getByRole('group', { name: n, exact: true }).locator('.badge'), n).toHaveCount(1)
-  for (const n of names.slice(0, 2)) await expect(connect.getByRole('group', { name: n, exact: true }).locator('.badge').first()).toHaveText(new RegExp(`^(${BADGES.join('|')})$`))
+  for (const n of names.slice(1)) await expect(connect.getByRole('group', { name: n, exact: true }).locator('.badge').first()).toHaveText(new RegExp(`^(${BADGES.join('|')})$`))
 
   // API keys: Anthropic and OpenAI come from the fixture's environment keys; each row has exactly one badge
   const keys = connect.getByRole('group', { name: 'API keys', exact: true })
