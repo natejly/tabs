@@ -79,7 +79,7 @@ let attrSource: Promise<boolean> | undefined
 export const gitHasAttrSource = (): Promise<boolean> => (attrSource ??= env.execFile('git', ['--version'], { cwd: os.tmpdir(), timeout: 5000, maxBuffer: 4096 }).then((r) => { const m = /(\d+)\.(\d+)/.exec(String(r.stdout)); return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 40)) }, () => false))
 /** The empty tree: as the attribute source it makes git read no .gitattributes at all, so no clean/smudge filter or textconv named there runs while a snapshot is taken (checkpoint.ts). */
 const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
-const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object'
+const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object' || args[0] === 'switch' // a branch switch writes files too: a smudge filter named in .git/config must not run
 /** For a plain `git` spawn outside this wrapper (runner.ts evidenceOf): neither a filesystem monitor nor a hook a worker left in .git may run. */
 export const NO_EXEC = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */

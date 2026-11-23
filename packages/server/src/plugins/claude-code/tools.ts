@@ -24,7 +24,7 @@ import { git } from './git.js'
 import { forgeKindFor, forgeOf, forgeProblem } from './forge/index.js'
 import { measuredLine, prLine } from './facts.js'
 import { factsText, reviewFacts } from './reviewguide.js'
-import { create, defaultBranch, defaultWorkspace, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
+import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
 import { addBot, clashOf, goalOf, joinable, ownerActive, startCwd, visibleTo } from './control.js'
 import { config, events, sessions, type Rec } from './store.js'
 
@@ -237,7 +237,7 @@ export const codeTools: ToolDef[] = [
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
       profile: S("start: which of the owner's signed-in accounts for that engine, in their words, e.g. work, personal ('use my work claude' = engine claude, profile work). Omit for the default account. An unknown name is refused, never swapped."),
-      worktree: S("start: 'none' (the repo checkout itself; Claude Code makes its own worktree when it edits), 'new' (a new worktree off the repo's base branch; the default for every engine but Claude Code) or the path of an existing worktree"),
+      worktree: S("start: 'none' (the repo checkout itself; only when the owner asked for it), 'new' (a new worktree off the repo's base branch; the default for every Bot-started session) or the path of an existing worktree"),
       resume: S('start: resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
       from: S("start: move or copy an existing session onto the engine/model above ('continue this on codex'): the new session is seeded with that session's goal, transcript summary, files, diff stat, todos and last plan. Default: same worktree, the old one ends. With worktree 'new': a fork into a new worktree, the old one keeps running. prompt is then optional."),
       attachments: { type: 'array', items: { type: 'string' }, description: 'message: ids of files to send along (at most 6): ones the owner attached to this session, or your own chat uploads. Pictures, PDFs and text files only; not every engine takes pictures. Never a path.' },
@@ -286,7 +286,7 @@ export const codeTools: ToolDef[] = [
       const mapped = { ...rest, engine: eng, ...(prof ? { profile: prof.id, profileName: prof.name } : {}), ...(it.model ? { model: it.model } : {}), ...(it.effort ? { effort: it.effort } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}) }
       const repo = 'repo' in r0 ? r0.repo : undefined
       const w = opt(q.worktree)
-      const wk = w ?? (opt(q.resume) ? undefined : defaultWorkspace(c.ctx, eng) === 'new' ? 'new' : undefined) // create() applies the same default
+      const wk = w ?? (opt(q.resume) ? undefined : 'new') // create() applies the same default: a Bot never edits the owner's checkout unless the owner chose it
       const mark = engineFor({ engine: eng })?.enforcesAsk === false ? AGENT_DECIDES : {}
       if (scratch) return { ...mapped, ...mark, scratch: true, shipPreview: { mode: 'branch', why: SCRATCH_WHY } } // the card says where it works: no repo to name, nothing to push
       if (repo) noClash(c, startCwd(repo.path, wk, opt(q.resume)), opt(q.resume)) // the same default create() uses
@@ -369,7 +369,7 @@ export const codeTools: ToolDef[] = [
         return `Waiting for the owner: an Allow card for ${label} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.`
       }
       const repo = r.repo
-      const wt = opt(i.worktree) ?? (!resume && defaultWorkspace(c.ctx, eff) === 'new' ? 'new' : undefined)
+      const wt = opt(i.worktree) ?? (!resume ? 'new' : undefined)
       noClash(c, startCwd(repo.path, wt, resume), resume)
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
