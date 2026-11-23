@@ -87,8 +87,6 @@ export function ProvidersSec() {
       {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Connect a plan or add a key below.</Banner>}
       <p className="hint">Connect at least one. A plan costs a flat monthly fee and is the easy start; an API key pays per use and works with every model. Your Bots can use any model from what you connect.</p>
       <div className="stack provider-routes">
-        <PluginSettings place="models" />
-        <ChatGptPlan openaiKey={!!list?.find((p) => p.id === 'openai')?.source} />
         <div className="card" role="group" aria-label="API keys">
           <strong>API keys</strong>
           <p className="hint">Pay for what you use with a key from a provider.</p>
@@ -100,6 +98,8 @@ export function ProvidersSec() {
           {list && <AddProvider reload={reload} />}
           <p className="hint">Keys are stored encrypted on this computer and never shown again.</p>
         </div>
+        <ChatGptPlan openaiKey={!!list?.find((p) => p.id === 'openai')?.source} />
+        <PluginSettings place="models" />
       </div>
     </Sec>
   )

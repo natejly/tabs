@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api, errText } from '../api'
 import { keyState } from '../lib/providerStates'
 import { askConfirm, Field, Button } from '../ui'
+import { providerRemoveCopy } from '../lib/undoDelete'
 
 /** Common OpenAI-compatible endpoints. Picking one only fills the name and address below; both stay editable. */
 const PRESETS: { name: string; url: string }[] = [
@@ -70,9 +71,19 @@ function ProviderForm({ id, init, keep, submitLabel, onSubmit, onCancel }: {
         <Button type="button" disabled={busy || !name.trim() || !validUrl(url)} onClick={() => run(() => onSubmit({ name: name.trim(), baseUrl: url, key: key.trim() }))} variant="primary" size="sm">{submitLabel}</Button>
         {onCancel && <Button type="button" disabled={busy} onClick={onCancel} variant="ghost" size="sm">Cancel</Button>}
       </div>
+      {!busy && (!name.trim() || !validUrl(url)) && <p className="hint" data-testid="provider-why">{formWhy(name, url)}</p>}
       {note && <div className={note.ok ? 'hint' : 'error-text'} role={note.ok ? 'status' : 'alert'}>{note.text}</div>}
     </div>
   )
+}
+
+/** Why Add and Test are greyed out. */
+export function formWhy(name: string, url: string): string {
+  const needName = !name.trim(), needUrl = !url.trim()
+  if (needName && needUrl) return 'Enter a name and an address to continue.'
+  if (needName) return 'Enter a name to add the provider.'
+  if (needUrl) return "Enter the provider's address to continue."
+  return 'Fix the address to continue. It must start with http:// or https://.'
 }
 
 /** "Add another provider": a form behind one button. */
@@ -99,7 +110,7 @@ export function CustomProviderCard({ p, reload }: { p: ProviderInfo; reload(): P
   const remove = () => run(async () => {
     const u = await api.customProviderUsers(p.id)
     const who = [...u.bots.map((n) => `Bot ${n}`), ...u.settings]
-    if (who.length && !(await askConfirm({ title: `Remove ${p.name}?`, body: `${who.join(', ')} use${who.length === 1 ? 's' : ''} it and will go back to the default model.`, confirmLabel: 'Remove', danger: true }))) return
+    if (!(await askConfirm({ ...providerRemoveCopy(p.name, who), danger: true }))) return
     await api.removeCustomProvider(p.id, true)
   })
   const k = keyState(p)
@@ -113,6 +124,7 @@ export function CustomProviderCard({ p, reload }: { p: ProviderInfo; reload(): P
           onSubmit={async (v) => { await api.editCustomProvider(p.id, { name: v.name, baseUrl: v.baseUrl, ...(v.key ? { key: v.key } : {}) }); await reload(); setEditing(false) }} />
       ) : (
         <>
+          {!p.connected && <p className="hint">{p.name} didn't list its models, so type one exactly as the provider names it, then press Add model.</p>}
           {!p.connected && (
             <div className="row gap">
               <input aria-label={`Model name for ${p.name}`} className="grow" placeholder="Model name, exactly as the provider lists it" value={model} onChange={(e) => setModel(e.target.value)} />

@@ -23,7 +23,7 @@ export function DevicesPage() {
       <Sec title="Paired devices" setting="devices.paired">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {note && <Banner onDismiss={() => setNote(null)}>{note}</Banner>}
-        {devices && devices.length === 0 && <EmptyState title="No devices yet" />}
+        {devices && devices.length === 0 && <EmptyState title="No devices yet" desc="Pair your phone to get Bots in your pocket." action={<Button onClick={() => document.getElementById('pair-a-phone')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} variant="primary" size="sm">Pair a phone</Button>} />}
         {!devices && !err && <Spinner label="Loading…" />}
         <ul className="plain">
           {(devices ?? []).map((d) => {
@@ -52,7 +52,7 @@ export function DevicesPage() {
           })}
         </ul>
       </Sec>
-      <PairDevice />
+      <div id="pair-a-phone"><PairDevice /></div>
     </>
   )
 }
@@ -66,6 +66,7 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
   const [qr, setQr] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [ok, setOk] = useState<string | null>(null)
   const [port, setPort] = useState('')
   useEffect(() => { void getConnection().then((c) => setPort(portOf(c.url))).catch(() => {}) }, [])
   const refresh = useCallback(() => { window.desktop.tailscaleStatus?.().then(setTs).catch((e) => setErr(errText(e))) }, [])
@@ -79,7 +80,7 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
     if (!pair) return
     QRCode.toDataURL(pairLink(pair.url, pair.code), { margin: 1, width: 200 }).then(setQr).catch(() => setQr(''))
   }, [pair])
-  const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
+  const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); setOk(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
   const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, port })
   const body = () => {
     if (gate.action === 'code' && ts?.serveUrl) {
@@ -111,10 +112,16 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
             <a href={ts.enableUrl} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(ts.enableUrl!).catch(() => {}) }}>Turn it on</a>
           </p>
         )}
+        {gate.recheck && <div className="row gap"><Button onClick={refresh} variant="ghost" size="sm">Check again</Button></div>}
         {gate.action === 'serve' && (
           <div className="row gap">
-            <Button disabled={busy} loading={busy} onClick={() => run(async () => setTs(await window.desktop.tailscaleServe!()))} size="sm">Turn on access</Button>
-            {devMode && <Button onClick={refresh} variant="ghost" size="sm">Check again</Button>}
+            <Button disabled={busy} loading={busy} onClick={() => run(async () => {
+              const next = await window.desktop.tailscaleServe!()
+              setTs(next)
+              if (!next.serveUrl) throw new Error('Access did not turn on. Make sure the private-network app is running and signed in, then try again.')
+              setOk('Access is on. Show a pairing code, then scan it with your phone.')
+            })} size="sm">{busy ? 'Turning on…' : 'Turn on access'}</Button>
+            <Button onClick={refresh} variant="ghost" size="sm">Check again</Button>
           </div>
         )}
       </div>
@@ -123,6 +130,7 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
   return (
     <Sec title="Pair a phone" setting={setting}>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      {ok && <p className="hint" role="status">{ok}</p>}
       {body()}
     </Sec>
   )

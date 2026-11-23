@@ -63,8 +63,8 @@ test('crews: plain mode creates, edits, deletes, and reorders a crew', async ({ 
     }).toBe(true)
 
     await row.click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Delete crew' }).click()
-    await page.getByRole('menuitem', { name: /Delete crew.*Click to confirm/ }).click()
+    await page.getByRole('menuitem', { name: /^Delete crew/ }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: /^Delete crew/ }).click()
     await expect.poll(async () => (await call(env, 'GET', '/api/crews')).crews.some((crew: { id: string }) => crew.id === created.id)).toBe(false)
   } finally {
     const { crews } = await call(env, 'GET', '/api/crews')
