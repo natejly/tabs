@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { gotoUrl } from '../stage'
+import { gotoUrl, toggleFull } from '../stage'
 
 // fix/visual-1120: a downloaded file opened "in browser" has its own chip in the strip; a very long Bot name truncates (pill and toolbar chip); the chat window's expand button never covers
 // the first bubble; /help in a session runs and clears the box; the start page's attach strip does not move the composer.
@@ -134,7 +134,7 @@ test('the chat window in full view starts below its expand button', async ({ pag
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await call(env, 'POST', '/api/sendPrompt', { agentId: env.throwaway, messageId: crypto.randomUUID(), text: 'fp hold please' })
   await page.keyboard.press(`${MOD}+t`); await gotoUrl(page, `http://127.0.0.1:${port}/`)
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   const pill = page.getByTestId('full-pill'); await expect(pill).toBeVisible()
   const b = (await pill.boundingBox())!
   await page.mouse.move(0, 0); await page.mouse.move(b.x - 200, b.y + b.height / 2, { steps: 8 }); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 })

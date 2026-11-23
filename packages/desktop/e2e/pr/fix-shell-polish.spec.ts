@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { gotoUrl } from '../stage'
+import { gotoUrl, toggleFull } from '../stage'
 
 // Shell polish: a hover-opened full-view chat folds when the pointer goes onto the page, the window row follows the sidebar's width transition, and a sideways swipe over a code block keeps the chat following. Local fixture page and the scripted model only.
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -22,7 +22,7 @@ test('hover-opened chat folds when the pointer leaves it onto the page', async (
   await page.keyboard.press(`${MOD}+t`)
   { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') }
   await gotoUrl(page, base)
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   const pill = page.getByTestId('full-pill'), win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
   await expect(pill).toBeVisible()
   await page.mouse.move(0, 0)

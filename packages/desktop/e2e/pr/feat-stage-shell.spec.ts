@@ -1,5 +1,5 @@
 import { expect, setMainSize, test } from '../fixtures'
-import { dismissAddress, openStagePanel, panelNames } from '../stage'
+import { dismissAddress, openStagePanel, panelNames, setLayout } from '../stage'
 import { mkdirSync } from 'node:fs'
 
 // The Stage replaces the tab strip: chat | Stage, hidden until something opens, the Open box (⌘T), the switcher, open beside, and 900px.
@@ -24,12 +24,13 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await expect(rail.locator('.stage-open')).toHaveCount(1) // "+ Open" is the one New tab control, right after the last tab (no separate +)
   await expect(rail.locator('.bs-new')).toHaveCount(0)
   const layoutBtn = rail.getByRole('button', { name: /^Layout/ })
-  await layoutBtn.click() // chat only -> split: the Stage shows beside the chat
+  await setLayout(page, 'split') // chat only -> split: the Stage shows beside the chat
   await expect(stage).toHaveAttribute('data-stage', 'on')
   await expect(rail.locator('[data-pin="details"]')).toBeVisible() // Details is pinned; nothing else is open
   // 900px: the Stage opens as Full, which hides the sidebar, so the window is no longer narrow and there is no layout toggle (Full has ⤢ and ×)
-  if (vp.width > 1000) { await layoutBtn.click({ trial: true }); await shot('empty'); await layoutBtn.click() } else await shot('empty')
-  await expect(layoutBtn).toHaveCount(0) // split -> full: Full has no layout toggle, × closes it
+  await shot('empty')
+  if (vp.width > 1000) await setLayout(page, 'full') // split -> full: the layout control stays, × closes it
+  await expect(layoutBtn).toHaveAttribute('data-layout-btn', 'full')
   await page.keyboard.press(`${MOD}+Shift+b`) // full -> chat only (⌘⇧B: unlike ×, it forgets Full, so the next show is split)
   await expect(stage).toHaveAttribute('data-stage', 'off')
 
@@ -137,7 +138,7 @@ test('Stage at 900px: the Stage has the window, the chat is a tab of the rail', 
   await page.locator('.top-rail .chat-id').click() // the Chat tab: back to the chat
   await expect(page.locator('.cs-chat')).toBeVisible()
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
-  await page.locator('.top-rail [data-layout-btn]').click() // the page is still open: the layout control brings the Stage back
+  await setLayout(page, 'split') // the page is still open: the layout control brings the Stage back
   await expect(page.locator('.stage')).toBeVisible()
 })
 
@@ -206,7 +207,7 @@ test('the rail fits at the Stage minimum and at 900px, never scrolling', async (
   { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   const bar = page.locator('.top-rail')
-  const fits = async () => bar.evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, kids: [...e.querySelectorAll('.tr-full, [data-shortcut="details"]')].every((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.right <= b.right + 1 && r.left >= b.left - 1 }) }))
+  const fits = async () => bar.evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, kids: [...e.querySelectorAll('.tr-layout, .tr-close')].every((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.right <= b.right + 1 && r.left >= b.left - 1 }) }))
   if (vp.width > 1000) await setMainSize(env.app, page, 1000, 700) // the narrowest two-pane window: the Stage at its 360px floor
   if (vp.width > 1000) { // drag the divider as far right as it goes: the Stage at its 360px minimum
     const d = (await page.locator('.stage-divider').boundingBox())!

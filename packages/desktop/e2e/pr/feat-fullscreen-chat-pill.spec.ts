@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { gotoUrl } from '../stage'
+import { gotoUrl, toggleFull } from '../stage'
 import { windowRect } from '../../src/renderer/src/lib/dockChat'
 
 // Full layout: the chat is a tab on the Stage's right edge (the selected Bot); hover or click opens the real chat as a floating window beside it. Local fixture page and the scripted model only.
@@ -29,7 +29,7 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
     { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') }
     await gotoUrl(page, base)
     await expect(page.locator('.bs-tab', { hasText: 'Pill Fixture' })).toBeVisible()
-    await page.getByTestId('fullscreen').click()
+    await toggleFull(page)
     const pill = page.getByTestId('full-pill')
     if (vp.width < 1000) { await expect(pill).toHaveCount(0); return } // a narrow window: the Stage already has the window, the Bot pill in the rail is the way back
     await expect(pill).toBeVisible()
@@ -98,10 +98,10 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
       expect((await page.locator('aside.stage').boundingBox())!.width).toBeGreaterThan(st2.width + 300)
       // leaving full from the expanded sidebar restores the normal chat too
       await win.getByTestId('chat-expand').click(); await expect(page.locator('.cs-chat.strip.expanded')).toBeVisible()
-      await page.getByTestId('fullscreen').click()
+      await toggleFull(page)
       await expect(page.locator('.cs-chat:not(.strip)')).toBeVisible()
       expect(await page.locator('.cs-chat:not(.strip)').evaluate((e) => (e as HTMLElement).style.width)).toBe('')
-      await page.getByTestId('fullscreen').click()
+      await toggleFull(page)
       await expect(page.locator('.cs-chat.strip.expanded')).toBeVisible() // remembered
       await page.getByTestId('chat-expand').click()
       await expect(pill).toBeVisible()
@@ -153,7 +153,7 @@ test('full layout: right-edge tab, hover-open, real chat in a floating window, E
 
     // leaving full with the chat open: the dock's close morph must not leave the docked chat clipped or blank
     await pill.click(); await expect(win).toBeVisible()
-    await page.getByTestId('fullscreen').click()
+    await toggleFull(page)
     // leaving full: the normal side-by-side chat, no pill
     await expect(page.getByTestId('full-dock')).toHaveCount(0)
     await expect(page.locator('.cs-chat:not(.strip)')).toBeVisible()
@@ -176,7 +176,7 @@ test('full layout with a split: the tab and window sit above both panes, the sid
   await page.getByRole('menuitem', { name: 'Split with current tab' }).click()
   const panes = page.locator('.stage-item.split')
   await expect(panes).toHaveCount(2)
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   const pill = page.getByTestId('full-pill'), win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
   await expect(pill).toBeVisible()
   const rect = async (sel: string) => (await page.locator(sel).boundingBox())!
@@ -207,7 +207,7 @@ test('full layout with a split: the tab and window sit above both panes, the sid
   const e2 = await edges()
   expect(Math.abs(e2.a - e0.a)).toBeLessThan(3); expect(Math.abs(e2.b - e0.b)).toBeLessThan(3)
   await fits(0); await fits(1)
-  await page.getByTestId('fullscreen').click() // leaving full: the split and the normal chat are back
+  await toggleFull(page) // leaving full: the split and the normal chat are back
   await expect(panes).toHaveCount(2); await expect(page.locator('.cs-chat:not(.strip)')).toBeVisible()
   await fits(0); await fits(1)
 })

@@ -1,3 +1,4 @@
+import { setLayout } from '../stage'
 import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 
@@ -15,10 +16,10 @@ test('New tab chip has no plus, + is centred on the chips, + on a blank New tab 
   const chips = rail.locator('.bs-tab')
   const mid = (l: typeof chips) => l.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return r.y + r.height / 2 }))
   const aligned = async (label: string) => {
-    const pb = (await plus.boundingBox())!, rb = (await rail.boundingBox())!, full = (await rail.locator('.tr-full').boundingBox())!
+    const pb = (await plus.boundingBox())!, rb = (await rail.boundingBox())!, full = (await rail.locator('.tr-layout').boundingBox())!
     const pc = pb.y + pb.height / 2
     expect(Math.abs(pc - (rb.y + rb.height / 2)), `${label}: + centre ${pc} vs rail centre`).toBeLessThanOrEqual(1)
-    expect(Math.abs(pc - (full.y + full.height / 2)), `${label}: + vs full-screen icon`).toBeLessThanOrEqual(1)
+    expect(Math.abs(pc - (full.y + full.height / 2)), `${label}: + vs layout icon`).toBeLessThanOrEqual(1)
   }
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-${n}.png`, clip: { x: 0, y: 0, width: vp.width, height: 90 } })
 
@@ -38,13 +39,13 @@ test('New tab chip has no plus, + is centred on the chips, + on a blank New tab 
   await page.mouse.move(vp.width / 2, vp.height - 100); await page.waitForTimeout(300)
   await aligned('seven tabs'); await shot('seven')
 
-  // Layout toggle: present in split, gone in Full (⤢ leaves it, × closes).
-  const lay = rail.locator('.tr-layout'), full = rail.locator('.tr-full')
-  const narrow = vp.width < 1000 // no split here: the layout toggle stays the chat/Stage switch
-  if (!narrow) { if (await full.getAttribute('aria-pressed') === 'true') await full.click(); await expect(lay).toHaveCount(1); await full.click() }
-  if (!narrow) await expect(full).toHaveAttribute('aria-pressed', 'true')
-  await expect(lay).toHaveCount(narrow ? 1 : 0)
+  // One layout control, in split and in Full alike (it replaced the separate ⤢ and layout buttons).
+  const lay = rail.locator('.tr-layout')
+  const narrow = vp.width < 1000 // no split here: the Stage has the window
+  if (!narrow) { await setLayout(page, 'split'); await expect(lay).toHaveAttribute('data-layout-btn', 'split'); await setLayout(page, 'full') }
+  await expect(lay).toHaveCount(1)
+  await expect(rail.locator('.tr-full')).toHaveCount(0)
   await page.mouse.move(vp.width / 2, vp.height - 100); await page.waitForTimeout(300)
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-full-right.png`, clip: { x: vp.width - 400, y: 0, width: 400, height: 60 } })
-  if (!narrow) { await full.click(); await expect(lay).toHaveCount(1) }
+  if (!narrow) { await setLayout(page, 'split'); await expect(lay).toHaveCount(1) }
 })

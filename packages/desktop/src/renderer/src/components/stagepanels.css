@@ -22,3 +22,7 @@
 .cs-dot.running, .cs-dot.queued { background: var(--ok); }
 .cs-dot.waiting { background: var(--warn); }
 .cs-dot.failed { background: var(--bad); }
+
+/* Reset erases the computer: outlined, not the loudest button */
+.ui-btn.secondary.btn-danger-outline { background: transparent; color: var(--bad); border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+.ui-btn.secondary.btn-danger-outline:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 12%, transparent); }
