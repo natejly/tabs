@@ -44,3 +44,19 @@ test('a named editor opens through `open -a` with its fixed app name; an unknown
   assert.deepEqual(log2, ['ext vscode://file/w'])
   assert.equal(await openInEditor('/w', io({ openApp: async () => false }), 'cursor'), false)
 })
+
+test('terminal/xcode never get a file (its folder instead), finder reveals a file, paths outside the roots fail closed', async () => {
+  const log: string[] = []
+  assert.equal(await openInEditor('/w/run.command', io({ log }), 'terminal'), 'default')
+  assert.equal(await openInEditor('/w/x.sh', io({ log }), 'xcode'), 'default')
+  assert.equal(await openInEditor('/w/run.command', io({ log }), 'finder'), 'default')
+  assert.deepEqual(log, ['app Terminal /w', 'app Xcode /w', 'reveal /w/run.command'])
+  const log2: string[] = []
+  assert.equal(await openInEditor('/w', io({ log: log2, isDir: () => true }), 'terminal'), 'default')
+  assert.deepEqual(log2, ['app Terminal /w'])
+  const log3: string[] = []
+  assert.equal(await openInEditor('/etc/evil.command', io({ log: log3, roots: ['/w'] }), 'terminal'), false)
+  assert.equal(await openInEditor('/w/../etc/x', io({ log: log3, roots: ['/w'] }), 'terminal'), false)
+  assert.equal(await openInEditor('/w/sub/x', io({ log: log3, roots: ['/w'] }), 'terminal'), 'default')
+  assert.deepEqual(log3, ['app Terminal /w/sub'])
+})

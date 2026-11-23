@@ -194,7 +194,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     resumeNow(ctx, get(c.req.param('id')).id)
     return c.json({ ok: true })
   })
-  app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
+  // Owner-only: the phone's Stop button goes through the widget action route, not this one.
+  app.post('/api/claude-code/sessions/:id/stop', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    get(c.req.param('id'))
+    await stop(ctx, c.req.param('id'))
+    return c.json({ ok: true })
+  })
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Resume, true)
@@ -274,6 +280,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     })
   })
   app.get('/api/claude-code/sessions/:id/events', (c) => {
+    const no = denyNonOwner(c); if (no) return no // thinking text is new content: owner only, like the live stream
     const s = get(c.req.param('id'))
     const n = (v: string | undefined, d: number) => (v !== undefined && Number.isFinite(Number(v)) ? Math.floor(Number(v)) : d)
     return c.json(events(ctx, s.id, Math.max(n(c.req.query('after'), 0), 0), Math.min(Math.max(n(c.req.query('limit'), 200), 1), 1000)))

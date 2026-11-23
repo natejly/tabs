@@ -95,6 +95,9 @@ interface Live {
   rec: Rec
   resumed: boolean
   done: boolean
+  /** Cost of the earlier processes of this crash-restart chain, and of this one: a restart's budget is the cap minus what the chain already spent. */
+  carried?: number
+  procCost?: number
   /** The engine's `system/init` arrived: before it a steer at `now` has no turn to interrupt, so it is queued instead. */
   ready?: boolean
   /** Provider-error tries in a row (reset when a turn ends cleanly) and the timers that hold the session meanwhile (backoff, usage-limit wait). */
@@ -482,6 +485,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   if (!empty) {
     s.turns += r.num_turns
     s.costUsd = Math.max(s.costUsd, r.total_cost_usd)
+    l.procCost = r.total_cost_usd
     accrue(ctx, l, mu)
   }
   let err: string | undefined
@@ -637,7 +641,15 @@ function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
     if (l.done) return // stopped while it waited
     l.done = true
     if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
-    try { spawn(ctx, s, CONTINUE_AFTER_CRASH, undefined, null) } catch (e) { failNow(ctx, s, errMsg(e)); return void env.report(ctx, s, `failed: ${errMsg(e)}`) }
+    const carried = (l.carried ?? 0) + (l.procCost ?? 0)
+    try {
+      // the same gates as a normal resume: plugin on, not halted, a free slot, memory, one worker per folder
+      assertRunning(ctx)
+      if (admit(ctx, false)) throw new HttpError(409, 'Not enough free memory to restart; resume it yourself')
+      const why = resumeProblem(ctx, s)
+      if (why) throw new HttpError(409, `Not restarted: ${why}.`)
+      spawn(ctx, s, CONTINUE_AFTER_CRASH, undefined, null, undefined, carried)
+    } catch (e) { failNow(ctx, s, errMsg(e)); return void env.report(ctx, s, `failed: ${errMsg(e)}`) }
     const nl = livesOf(ctx).get(s.id)
     if (!nl) return
     nl.retries = transient ? n : 0
@@ -667,7 +679,7 @@ function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
   save(ctx, s, true)
   l.retryTimer = setTimeout(() => {
     l.retryTimer = undefined
-    if (l.done) return
+    if (l.done || ctx.settings.get().halted) return
     s.step = 'Thinking'
     l.activeAt = clock.now()
     l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
@@ -690,7 +702,7 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
     clearTimeout(l.limitTimer)
     l.limitTimer = undefined
     l.liftLimit = undefined
-    if (l.done) return
+    if (l.done || l.interrupted || ctx.settings.get().halted) return // stopped, or Stop all, while it waited
     note(ctx, s, early ? 'Resumed by the owner before the limit lifted' : 'Usage limit lifted: continuing')
     s.step = 'Thinking'
     l.activeAt = clock.now()
@@ -705,7 +717,7 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
 
 /** Deny the pending approval (so no card or inbox item stays pending), then clear it. */
 function denyWaiting(ctx: Ctx, s: Rec): void {
-  if (s.waiting?.approvalId) ctx.gate.settle(s.waiting.approvalId, 'deny')
+  if (s.waiting?.approvalId) ctx.gate.cancel(s.waiting.approvalId, 'The session ended or restarted')
   delete s.waiting
 }
 
@@ -800,8 +812,10 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
 /** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
-function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra): void {
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0): void {
   const c = config(ctx)
+  const budgetLeft = c.maxBudgetUsd - carried // a crash restart does not get a fresh cap
+  if (budgetLeft <= 0) return failNow(ctx, s, `Budget of $${c.maxBudgetUsd} reached`)
   const eng = engineFor(s)
   if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, `The ${engineLabel(s)} engine is not available`)
   budgetGate(ctx, s, s.model ?? c.model)
@@ -833,7 +847,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
-      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
+      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: budgetLeft,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
       ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : Object.keys(servers).length ? { mcpServers: servers } : {}), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
@@ -841,7 +855,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     assertSafe(options)
     let q: Query
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
-    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
   if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
@@ -1126,7 +1140,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
   const title = (o.title?.trim() || o.prompt.trim().split('\n')[0]!.slice(0, 60) || 'Resumed session').slice(0, 200)
-  const wt = o.worktree || (o.resume || o.scratch || defaultWorkspace(ctx, engine) === 'current' ? 'none' : 'new') // a resume names its own folder
+  const wt = o.worktree || (o.resume || o.scratch || (o.origin === 'user' && defaultWorkspace(ctx, engine) === 'current') ? 'none' : 'new') // a resume names its own folder
   const id = uid()
   let cwd = repo?.path ?? ''
   let branch: string | undefined

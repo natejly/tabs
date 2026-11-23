@@ -333,7 +333,8 @@ export const api = {
   taskLog: (id: string) => (isMock() ? Promise.resolve({ tail: '' }) : req<{ tail: string }>('GET', `/api/tasks/${id}/log`)),
   routines: async (agentId?: string) => list<Routine>(await req('GET', `/api/routines${q({ agentId })}`), 'routines'),
   setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
-  deleteRoutine: (id: string) => req<void>('DELETE', `/api/routines/${id}`),
+  deleteRoutine: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/routines/${id}`),
+  restoreRoutine: (token: string) => req<Routine>('POST', '/api/routines/restore', { token }),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
   routineRuns: (id: string) => req<RoutineRun[]>('GET', `/api/routines/${id}/runs`),
   createRoutine: (b: { agentId: string; name: string; prompt?: string; reminder?: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
@@ -350,7 +351,8 @@ export const api = {
   /** Same list. The raw body, so a later run can add `tree` / `nodes` without a second route. */
   memoryBody: async (agentId?: string, scope?: 'owner') => req<unknown>('GET', `/api/memories${q({ agentId, scope })}`),
   remember: (agentId: string, text: string, shared?: boolean) => req<unknown>('POST', '/api/memories', { agentId, text, shared }),
-  deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),
+  deleteMemory: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/memories/${id}`),
+  restoreMemory: (token: string) => req<unknown>('POST', '/api/memories/restore', { token }),
   updateMemory: (id: string, text: string) => req<void>('PATCH', `/api/memories/${encodeURIComponent(id)}`, { text }),
   // library
   library: (p: { kind?: string; agentId?: string; author?: string; q?: string; limit?: number; offset?: number; category?: string; deleted?: boolean }) => req<LibraryPage>('GET', `/api/library${q({ ...p, deleted: p.deleted ? 1 : undefined })}`),

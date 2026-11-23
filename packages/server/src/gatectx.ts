@@ -10,6 +10,8 @@ import { runOwnerTool, taskGrantOk } from './toolpipeline.js'
 export interface Gate {
   ask: Approvals['gate']
   settle(approvalId: string, resolution: 'allow-once' | 'deny'): boolean
+  /** A system end of a card (crash restart, session end): denied and recorded as `system`, not as the owner. */
+  cancel(approvalId: string, why: string): boolean
   /** The owner steered past this card: it settles as skipped, not denied. */
   skip(approvalId: string, why: string): boolean
   isPending(approvalId: string): boolean
@@ -25,6 +27,7 @@ export interface Gate {
 export const makeGate = (ctx: Ctx): Gate => ({
   ask: (p) => ctx.approvals.gate(p),
   settle: (id, resolution) => ctx.approvals.resolve(id, resolution),
+  cancel: (id, why) => ctx.approvals.cancel(id, why),
   skip: (id, why) => ctx.approvals.skip(id, why),
   isPending: (id) => ctx.approvals.isPending(id),
   pendingCard: (id) => {
