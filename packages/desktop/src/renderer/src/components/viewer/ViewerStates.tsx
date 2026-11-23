@@ -46,7 +46,7 @@ export function ViewerEmpty({ name, agentId, botName, onAsk }: { name: string; a
 
 /** The file was deleted or never existed. A file the owner trashed says so and can be restored right here. */
 export const ViewerGone = ({ kind, agentId, onRestore }: { kind: string; agentId?: string; onRestore?(): void }) => (
-  <State agentId={agentId} mood="sad" title={kind === 'file' ? 'This file was moved to Trash' : `This ${kind} was deleted`} desc="It stays in Trash for 30 days.">
+  <State agentId={agentId} mood="sad" title={kind === 'file' ? 'This file was moved to Trash' : agentId ? `This ${kind} was deleted` : `This ${kind} isn't available`} desc={agentId ? 'It stays in Trash for 30 days.' : 'It may have been deleted, or the link is out of date.'}>
     {onRestore && <Button type="button" onClick={onRestore} size="sm">Restore</Button>}
   </State>
 )

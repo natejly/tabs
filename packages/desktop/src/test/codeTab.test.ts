@@ -114,3 +114,12 @@ test('rows: imported history and terminal-typed text are never owner bubbles', (
   ] as CodeEvent[])
   assert.deepEqual(rows.map((r) => r.kind), ['imported', 'typed', 'owner'])
 })
+
+test('a message sent while idle is not Queued once its turn runs; a real queue behind a running turn is', () => {
+  const owner = (seq: number, text: string, q = false) => ({ seq, at: 1, kind: 'note', text: `Owner${q ? ' (queued)' : ''}: ${text}`, from: 'owner' }) as CodeEvent
+  const st = (seq: number, state: string) => ({ seq, at: 1, kind: 'status', state }) as CodeEvent
+  const tag = (ev: CodeEvent[]) => buildRows(ev).filter((r) => r.kind === 'owner').map((r) => (r.kind === 'owner' ? `${r.text}:${r.queued}` : ''))
+  assert.deepEqual(tag([st(1, 'idle'), owner(2, 'bash go', true), st(3, 'running'), st(4, 'waiting')]), ['bash go:false'])
+  assert.deepEqual(tag([st(1, 'running'), owner(2, 'later', true)]), ['later:true'])
+  assert.deepEqual(tag([st(1, 'running'), owner(2, 'later', true), st(3, 'idle')]), ['later:false']) // nothing stays queued once the run is not live
+})
