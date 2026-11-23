@@ -79,9 +79,10 @@ test('styled confirm replaces window.confirm (delete a Bot), Cancel keeps it', a
   const row = page.locator('.rail').getByRole('button', { name: 'Throwaway', exact: true })
   await row.scrollIntoViewIfNeeded().catch(() => {})
   await row.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  await expect(page.getByRole('menuitem', { name: 'Delete Throwaway? Click to confirm' })).toBeVisible() // inline two-step confirm, no native dialog
-  await page.keyboard.press('Escape')
+  await page.getByRole('menuitem', { name: 'Delete…', exact: true }).click()
+  const dlg = page.getByRole('alertdialog', { name: 'Delete Throwaway?' }) // styled confirm that names what is lost, no native dialog
+  await expect(dlg).toContainText('memories')
+  await dlg.getByRole('button', { name: 'Cancel' }).click()
   expect((await call(env, 'GET', '/api/agents')).some((a: any) => a.name === 'Throwaway')).toBe(true)
   expect(native).toBe(0)
 })

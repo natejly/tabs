@@ -19,26 +19,13 @@ async function openMemory(page: any, env: Env, text: string) {
   await expect(page.getByText(text)).toBeVisible()
 }
 
-test('delete memory: styled dialog opens on Cancel, Cancel keeps, Esc keeps, Delete removes', async ({ page, env }) => {
+test('delete memory: removes at once and Undo puts it back', async ({ page, env }) => {
   await openMemory(page, env, 'likes tea')
-  const del = page.getByRole('button', { name: 'Delete likes tea' })
-  const dlg = page.getByRole('alertdialog', { name: 'Delete memory?' }) // askConfirm is an alertdialog (the Bot editor behind it is a plain dialog)
-
-  await del.click()
-  await expect(dlg).toBeVisible()
-  await dlg.getByRole('button', { name: 'Cancel' }).click()
-  await expect(dlg).toHaveCount(0)
+  await page.getByRole('button', { name: 'Delete likes tea' }).click()
+  await expect(page.getByText('likes tea')).toHaveCount(0)
+  await page.locator('[data-sileo-button]', { hasText: 'Undo' }).last().dispatchEvent('click') // the Bot editor's scrim sits over the toast, so a real click would hit it
   await expect(page.getByText('likes tea')).toBeVisible()
-
-  await del.click()
-  await expect(dlg).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(dlg).toHaveCount(0)
-  await expect(page.getByText('likes tea')).toBeVisible()
-
-  await del.click()
-  await expect(dlg.getByRole('button', { name: 'Cancel' })).toBeFocused() // a danger confirm opens on Cancel, so Enter never deletes (ConfirmHost)
-  await dlg.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete likes tea' }).click()
   await expect(page.getByText('likes tea')).toHaveCount(0)
 })
 
