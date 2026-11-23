@@ -1,31 +1,29 @@
-import type { Routine } from '@boathouse/protocol'
-
-/** Undo window for deletes that are re-created from the deleted payload (routines, memories). */
+/** Undo window for deletes that are restored server-side from a one-time token (routines, memories). */
 export const UNDO_MS = 10_000
 
 type Toast = (msg: string, o: { ms: number; parts: { title: string; description?: string }; undo: { label: string; run(): void } }) => void
 
-/** What POST /api/routines needs to bring a deleted routine back. Run history and the webhook secret are not restorable. */
-export function routinePayload(r: Routine) {
-  return {
-    agentId: r.agentId, name: r.name, trigger: r.trigger, until: r.until,
-    ...(r.reminder ? { reminder: r.reminder } : { prompt: r.prompt }),
-  }
+/** The one-time token a DELETE returns; a delete with nothing to restore has none. */
+export function undoToken(d: unknown): string {
+  const t = (d as { undo?: unknown } | undefined)?.undo
+  if (typeof t !== 'string' || !t) throw new Error('Nothing to restore')
+  return t
 }
 
-/** Delete now, then offer Undo for UNDO_MS that re-creates it. `onError` gets a failed undo. */
-export async function deleteWithUndo<T>(o: {
-  remove(): Promise<unknown>
-  restore(): Promise<T>
+/** Delete now, then offer Undo for UNDO_MS that restores it. `onError` gets a failed undo. */
+export async function deleteWithUndo<R, T>(o: {
+  /** Resolves to what the server returned (the undo token). */
+  remove(): Promise<R>
+  restore(removed: R): Promise<T>
   title: string
   description: string
   toast: Toast
   onChange?(): void
   onError(e: unknown): void
 }): Promise<void> {
-  await o.remove()
+  const removed = await o.remove()
   o.onChange?.()
-  o.toast(o.title, { ms: UNDO_MS, parts: { title: o.title, description: o.description }, undo: { label: 'Undo', run: () => void o.restore().then(() => o.onChange?.()).catch(o.onError) } })
+  o.toast(o.title, { ms: UNDO_MS, parts: { title: o.title, description: o.description }, undo: { label: 'Undo', run: () => void o.restore(removed).then(() => o.onChange?.()).catch(o.onError) } })
 }
 
 /** Plain-words list: "chats, routines and files". */
