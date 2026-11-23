@@ -256,8 +256,8 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
         {info && <AboutPop name={name} chip={chip} anchor={bar.current} desktop={!!state?.desktop} onClose={() => setInfo(false)} actions={drafting ? { takeOver: () => ctl(true), stop, canTake: !!state?.running && live } : undefined} />}
       </div>
       {held && <div className="bt-held" role="group" aria-label="Your turn" data-testid="held-bar">
-        <span className="bt-held-t truncate">{state?.handoff ? `${name} needs you here. Finish, then hand the page back.` : `Your turn. ${name} is waiting.`}</span>
-        <Button size="sm" variant="primary" onClick={() => ctl(false)}>Done, hand back</Button>
+        {/* Status only: the one hand-back control is Give back in the toolbar (two buttons for one act read as two acts). */}
+        <span className="bt-held-t truncate">{state?.handoff ? `${name} needs you here. Finish, then use Give back.` : working ? `Your turn. ${name} is waiting.` : `You have control of this page. ${name} is paused.`}</span>
       </div>}
       {needs && appr.pend && <ApprovalBar name={name} pend={appr.pend} body={appr.body} labels={appr.labels} step={(state?.steps.find((s) => s.state === 'current') ?? state?.steps.at(-1))?.text} site={addrP.host || undefined} />}
       <div className="bt-body">
