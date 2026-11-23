@@ -99,3 +99,15 @@ export async function setLayout(page: Page, l: StageLayout): Promise<void> {
 export async function toggleFull(page: Page): Promise<void> {
   await setLayout(page, (await currentLayout(page)) === 'full' ? 'split' : 'full')
 }
+
+/** Drag one tab chip onto the left edge of another with real mouse steps. Locator.dragTo scrolls the target into view mid-drag, and since chips keep a 128px minimum (#1181) the strip scrolls at small widths, so the pressed chip slides away and the wrong one is dragged. A drop reads "after" past a chip's midpoint, so the strip is first scrolled to put the leftmost of the two chips at its left edge (a pair wider than the strip keeps the target whole and shows a sliver of the source); the press point is the visible part of the source. */
+export async function dragChip(page: Page, from: Locator, to: Locator): Promise<void> {
+  const strip = page.locator('.top-rail .bs-scroll')
+  const t0 = (await to.boundingBox())!, s0 = (await from.boundingBox())!
+  await strip.evaluate((el, x) => { el.scrollLeft += x - el.getBoundingClientRect().x }, Math.min(t0.x, s0.x))
+  const s = (await from.boundingBox())!, t = (await to.boundingBox())!, v = (await strip.boundingBox())!
+  const sx0 = Math.max(s.x, v.x), sx1 = Math.min(s.x + s.width, v.x + v.width)
+  await page.mouse.move((sx0 + sx1) / 2, s.y + s.height / 2); await page.mouse.down()
+  await page.mouse.move((sx0 + sx1) / 2 - 10, s.y + s.height / 2, { steps: 3 })
+  await page.mouse.move(t.x + 8, t.y + t.height / 2, { steps: 12 }); await page.mouse.up()
+}

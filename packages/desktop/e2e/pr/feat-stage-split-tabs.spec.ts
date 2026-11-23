@@ -62,15 +62,16 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   // 2. The divider: drag, then double-click resets to 50/50. Panes keep their minimum.
   const rect = async (sel: string) => (await page.locator(sel).boundingBox())!
   const half = async () => { const b = await rect('.stage-body'), l = await rect('.stage-item.split[data-slot="0"]'); return l.width / b.width }
-  expect(Math.abs((await half()) - 0.5)).toBeLessThan(0.02)
+  await expect.poll(async () => Math.abs((await half()) - 0.5), { message: 'a fresh split opens 50/50 (the panes animate in first)' }).toBeLessThan(0.02)
   const div = page.locator('.stage-half')
   const d = (await div.boundingBox())!, body = await rect('.stage-body')
   await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2); await page.mouse.down()
   await page.mouse.move(body.x + body.width * 0.3, d.y + 40, { steps: 6 }); await page.mouse.up()
-  expect(Math.abs((await half()) - 0.3)).toBeLessThan(0.03)
+  const PANE_MIN = 340 // Stage.tsx: a pane never goes under it, so at a narrow body the 30% drag stops there
+  expect(Math.abs((await half()) - Math.max(0.3, PANE_MIN / body.width))).toBeLessThan(0.03)
   await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2); await page.mouse.down()
   await page.mouse.move(body.x + 5, d.y + 40, { steps: 6 }); await page.mouse.up()
-  expect((await rect('.stage-item.split[data-slot="0"]')).width).toBeGreaterThanOrEqual(238) // min pane
+  expect((await rect('.stage-item.split[data-slot="0"]')).width).toBeGreaterThanOrEqual(PANE_MIN - 2) // min pane
   await div.dblclick()
   expect(Math.abs((await half()) - 0.5)).toBeLessThan(0.02)
 
