@@ -30,14 +30,16 @@ export function ModelChip({ s }: { s: CodeSession }) {
     setNote(''); setErr('')
     try { const r = await tabApi.setModel(s.id, b); setNote(r.applied === 'now' ? 'Applied' : 'Next turn') } catch (e) { setNote('Failed'); setErr(errText(e)) }
   }
+  // Two sections, each showing its current value, so neither list has to be read to know where it stands. An unset effort says so (nothing checked) instead of guessing.
+  const modelItems: MenuEntry[] = (eng === 'claude-code' && !models.some((m) => m.id === 'default') ? [{ id: 'default', label: 'Default' }] : []).concat(models).map((m) => ({ label: m.label, checked: m.id === s.model, onSelect: () => void set({ model: m.id }) }))
+  const effortLabel = EFFORTS.find((e) => e.value === effort)?.label
   const items: MenuEntry[] = [
-    ...(eng === 'claude-code' && !models.some((m) => m.id === 'default') ? [{ id: 'default', label: 'Default' }] : []).concat(models).map((m) => ({ label: m.label, checked: m.id === s.model, onSelect: () => void set({ model: m.id }) })),
-    'sep' as const,
-    ...EFFORTS.map((e) => ({ label: `${e.label} effort`, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })),
+    { label: `Model \u00b7 ${modelLabel(s.model, models) || 'Default'}`, sub: modelItems },
+    { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: EFFORTS.map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
   ]
   return (
     <span className="ct-modelbox">
-      <Button ref={btn} variant="ghost" size="sm" className="ct-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || 'Model and effort'} onClick={() => setOpen((o) => !o)}>
+      <Button ref={btn} variant="ghost" size="sm" className="ct-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? 'Model and effort' : CAN_SWITCH.has(eng) ? 'This session is closed. Resume it to change its model.' : 'Model and effort')} onClick={() => setOpen((o) => !o)}>
         <span className="truncate">{note || text || 'Model'}</span><Icon name="chevronDown" size={12} />
       </Button>
       {open && <Menu anchor={btn} items={items} label="Model and effort" onClose={() => setOpen(false)} />}

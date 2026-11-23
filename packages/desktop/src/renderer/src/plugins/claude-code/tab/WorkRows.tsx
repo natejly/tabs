@@ -12,11 +12,11 @@ const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 
 const time = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '')
 
 /** The shared line: 20px icon cell, one truncated label, trailing slot. A failure tints the icon and adds a small x. */
-function Line({ icon, failed, label, shine, trailing, at }: { icon: IconName; failed?: boolean; label: ReactNode; shine?: boolean; trailing?: ReactNode; at?: number }) {
+function Line({ icon, failed, label, shine, trailing, at, tip }: { icon: IconName; failed?: boolean; label: ReactNode; shine?: boolean; trailing?: ReactNode; at?: number; tip?: string }) {
   return (
     <>
       <span className={`tl-ico${failed ? ' bad' : ''}`}><Icon name={icon} size={14} /></span>
-      <span className={`tl-label${shine ? ' tl-shine' : ''}`}>{label}</span>
+      <span className={`tl-label${shine ? ' tl-shine' : ''}`} title={tip}>{label}</span>
       {trailing}
       {at ? <span className="tl-time tnum">{time(at)}</span> : null}
       {failed && <span className="tl-x" aria-label="failed"><Icon name="x" size={10} /></span>}
@@ -38,7 +38,7 @@ function Diff({ w }: { w: Work }) {
 /** The expanded body of one entry. */
 function Body({ w }: { w: Work }) {
   const out = w.output?.trim()
-  const output = out ? <pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre> : null
+  const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{w.cut > 0 ? `\u2026 ${w.cut.toLocaleString('en-US')} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. '}Tabs keeps only the end of a command's output; the rest is not stored.</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
   if (w.tone === 'thought') return <div className="tl-body tl-md"><PlainMarkdown text={visible(capped(w.text ?? '', 8000))} /></div>
   if (w.tone === 'command') {
     return (
@@ -78,11 +78,12 @@ export function WorkRow({ w, shine }: { w: Work; shine?: boolean }) {
   const failed = w.status === 'error'
   const label = w.tone === 'thought' ? (open ? (w.status === 'running' ? 'Thinking' : 'Thought') : w.label) : visible(w.label)
   const counts = w.tone === 'edit' && w.add !== undefined ? <span className="tl-counts tnum"><span className="tl-add">+{w.add}</span> <span className="tl-del">-{w.del}</span></span> : null
+  const tip = [w.file ?? w.paths?.[0], ...(w.audit ?? [])].filter(Boolean).map((x) => visible(x!)).join('\n') || undefined // the whole path (a long name is cut in the middle) and the auto-approval audit
   return (
     <div className={`tl-entry ${w.status}`}>
       {can
-        ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} /><Chev open={open} /></Button>
-        : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} /></div>}
+        ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} tip={tip} /><Chev open={open} /></Button>
+        : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} tip={tip} /></div>}
       {w.notes?.map((n, i) => <div key={i} className="tl-note truncate" title={n}>{visible(n)}</div>)}
       {open && can && <Body w={w} />}
     </div>

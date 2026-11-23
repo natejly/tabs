@@ -2590,7 +2590,7 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'text'; text: string }
     | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string; /** The Task/Agent call (its tool_use id) this call ran inside; with `agent`, how the tab nests it under that subagent's card. */ parent?: string }
     | { kind: 'thinking'; text: string; /** The subagent that thought (see tool_use.agent). */ agent?: string; parent?: string }
-    | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
+    | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean; /** The server kept only the end of the output: how many whole lines before it were left out. Structured so worker text cannot fake or hide it. */ cut?: number; /** The kept text still starts mid-line (its last line alone is longer than the cap). */ partial?: true }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string; /** The turn ended in an error (not our own interrupt). */ failed?: true; /** The owner stopped this turn. */ stopped?: true }
     | { kind: 'status'; state: CodeSessionState }
     | { kind: 'rewind'; /** Rewound to the end of this turn. */ to: number; /** The log position where that turn ended: rows after it, up to this event, are void. */ after: number }
