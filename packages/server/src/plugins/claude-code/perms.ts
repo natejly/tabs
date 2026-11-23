@@ -54,7 +54,8 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
 function plainInput(i: Record<string, unknown>): string | null {
   const e = Object.entries(i)
   if (!e.length || e.some(([, v]) => v !== null && typeof v === 'object')) return null
-  return e.map(([k, v]) => `${k}: ${String(v)}`).join('\n')
+  const one = (x: string): string => (/[\r\n]/.test(x) ? JSON.stringify(x) : x) // a newline in a value must not fake another `key: value` line
+  return e.map(([k, v]) => `${one(k)}: ${one(String(v))}`).join('\n')
 }
 
 /** What the owner reads on a card: the exact command (each `;`/`&&`/pipe step on its own line when there are several) and where it runs. Display only, no policy. */

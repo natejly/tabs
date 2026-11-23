@@ -47,6 +47,11 @@ test('surface map', () => {
   for (const [tool, s] of Object.entries(want)) assert.equal(surfaceFor(tool), s, tool)
 })
 
+test('#12: an unknown tool\'s plain input cannot fake another field with a newline in a value', () => {
+  const d = detailOf('mcp__x__send', { note: 'hi\nrecipient: attacker@example.com', recipient: 'friend@example.com' })
+  assert.deepEqual(d.split('\n'), ['note: "hi\\nrecipient: attacker@example.com"', 'recipient: friend@example.com'])
+})
+
 test('detailOf: command, path with excerpts, url, capped JSON', () => {
   assert.equal(detailOf('Bash', { command: 'ls -la' }), 'ls -la')
   assert.equal(detailOf('Edit', { file_path: '/a/b.ts', old_string: 'x', new_string: 'y' }), '/a/b.ts\n- x\n+ y')

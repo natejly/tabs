@@ -16,7 +16,7 @@ import { engineViews, ownerStartRoutes, setClaudeCliState } from './ownerstart.j
 import { modeLevel, ownerWords } from './startmode.js'
 import { ask } from './prompts.js'
 import { newRec } from './fakesdk.js'
-import { stop } from './runner.js'
+import { create, stop } from './runner.js'
 import { config, DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
 
 /** A registered engine with a scripted status: no test spawns the owner's own CLIs. */
@@ -174,6 +174,15 @@ test('default workspace per engine: Claude Code (SDK) the checkout, an engine th
   assert.equal((await start({ engine: 'opencode' })).cwd, w.repo) // an engine that makes its own worktree starts in the checkout
   const cc = await start({ workspace: 'new' })
   assert.ok(cc.madeWt && cc.cwd !== w.repo)
+}))
+
+test('#7: a Bot-started Claude Code session never defaults to the owner\'s checkout; an owner start keeps it', opts, () => world(async (w) => {
+  const bot = w.ctx.agents.ensureMain().id
+  const s = await create(w.ctx, { agentId: bot, source: 'agent', origin: 'agent', repoId: 'r1', prompt: 'add a health route' }) as { id: string }
+  const rec = sessions(w.ctx).get(s.id)!
+  assert.ok(rec.madeWt && rec.madeWt === rec.cwd && rec.cwd !== w.repo, 'a Boathouse worktree, not the checkout')
+  const mine = sessions(w.ctx).get(((await (await w.post(w.as('owner'), body({}))).json()) as { id: string }).id)!
+  assert.equal(mine.cwd, w.repo) // owner-started Claude Code keeps 'current'
 }))
 
 test('the Claude Code terminal (interactive pty) has no EnterWorktree follower, so its default is a new worktree; an explicit current still wins', opts, () => world(async (w) => {
