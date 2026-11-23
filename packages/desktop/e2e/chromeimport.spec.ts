@@ -71,7 +71,7 @@ async function openComputer(page: Page, botId: string) {
   await page.locator(`.rail-bot[data-id="${botId}"]`).click()
   await openStagePanel(page, 'Details')
   await openStagePanel(page, 'Computer')
-  await expect(page.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /'s computer$/ })).toBeVisible()
 }
 test.describe('Chrome import', () => {
   test('the Computer tab offers Import from Chrome; an empty list has no Re-import', async ({ page, env }, info) => {

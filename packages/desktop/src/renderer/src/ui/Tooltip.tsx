@@ -66,7 +66,7 @@ export function Tooltip({ label, side = 'bottom', shortcut, delay = 400, childre
         onBlur: (e: never) => { p.onBlur?.(e); hide() },
         onClick: (e: never) => { hide(); p.onClick?.(e) },
       })}
-      {open && createPortal(
+      {open && !(children.props as { 'aria-expanded'?: boolean | 'true' })['aria-expanded'] && createPortal( // a trigger whose menu is open says nothing: the tip would sit on the menu's first row
         <div ref={tip} id={id} role="tooltip" data-ui-layer className={cx('ui-tip', place?.side)} style={{ left: place?.x ?? 0, top: place?.y ?? 0 }}>
           {label}{shortcut && <kbd className="ui-kbd">{shortcut}</kbd>}
         </div>, document.body)}

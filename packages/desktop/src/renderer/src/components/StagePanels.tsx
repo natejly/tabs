@@ -257,7 +257,7 @@ function ComputerTab({ agent }: { agent: Agent }) {
       {hasBox && (
         <section className="cs-screen" aria-label="Live screen">
           <div className="cs-screen-bar">
-            <h3 className="pane-title grow">Bot's computer</h3>
+            <h3 className="pane-title grow">{agent.name}'s computer</h3>
             <Button variant="ghost" className="icon" aria-expanded={shown} aria-label={shown ? 'Collapse the screen' : 'Expand the screen'} onClick={() => setShown((v) => !v)}><span className="cs-collapse"><Icon name="chevron" size={16} /></span></Button>
           </div>
           {shown && <Computer agent={agent} />}

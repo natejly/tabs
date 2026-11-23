@@ -1,3 +1,4 @@
+import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { toggleRail } from './lib/railHidden'
@@ -401,6 +402,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const e = m.data
         const b = e.body
         if (b.kind === 'approval' || (b.kind === 'widget' && b.pluginId === 'claude-code')) emit('code:update', { agentId: e.agentId }) // a coding card or approval changed: the open coding tab re-reads
+        if (b.kind === 'approval') refreshPending() // an ask arrived or was answered (here or elsewhere): the Waiting list and bell follow the event, not the 1.5 s poll
         moments.current.entry(e)
         const { view: v, selectedId: sel } = viewRef.current
         const flag = watcher.current.flags(e, v === 'chat' ? sel : null)

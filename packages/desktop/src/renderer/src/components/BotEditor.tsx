@@ -7,6 +7,7 @@ import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
 import { agentBoxLabel } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
+import { contrastOn } from '../lib/botColor'
 import { botDeleteCopy } from '../lib/undoDelete'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
@@ -390,7 +391,7 @@ export function BotEditor() {
           <span className="spacer" />
           {!name.trim() && !busy && <span className="hint" id="ed-why">Give the Bot a name to {existing ? 'save' : 'create it'}.</span>}
           <Button type="button" onClick={close} className="ed-cancel">Cancel</Button>
-          <Button type="submit" form="bot-editor" style={{ '--ed': tint } as CSSProperties} disabled={busy || !name.trim()} aria-describedby={!name.trim() ? 'ed-why' : undefined} loading={busy} variant="primary" className="ed-save">{existing ? 'Save' : 'Create'}</Button>
+          <Button type="submit" form="bot-editor" style={{ '--ed': tint, '--ed-contrast': contrastOn(tint) } as CSSProperties} disabled={busy || !name.trim()} aria-describedby={!name.trim() ? 'ed-why' : undefined} loading={busy} variant="primary" className="ed-save">{existing ? 'Save' : 'Create'}</Button>
         </>
       }
     >

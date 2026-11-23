@@ -249,6 +249,8 @@ function worktreeAct(rest, detail) {
         return /remove/i.test(detail ?? '') ? 'Leave and remove the worktree' : 'Leave the worktree';
     return undefined;
 }
+/** A tool name that stands for an act reads as the act wherever the card prints it (the summary line, the Waiting row): "EnterWorktree" becomes "Create worktree x". Anything else is returned as is. */
+export const plainAct = (text, detail) => worktreeAct(text.trim(), detail) ?? text;
 export function approvalTitle(a, bot) {
     const who = bot || 'the Bot';
     const eng = splitEngineTitle(a.title);
