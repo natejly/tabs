@@ -10,6 +10,8 @@ export interface FileReviewProps extends ViewerHost {
   agentId?: string
   /** Shown until the file loads. */
   title?: string
+  /** Open straight into the editor with the caret in it (a new empty note). */
+  edit?: boolean
 }
 
 /**
@@ -18,8 +20,8 @@ export interface FileReviewProps extends ViewerHost {
  * "Ask <Bot> to change this" on selected lines, Open in VS Code / Reveal. Binary kinds get their own viewers. It is the existing file viewer with those parts in it, so it needs
  * only the app context (agents, navigation), not a panel; host props (onClose, expanded...) are optional and pass through to the header.
  */
-export function FileReview({ fileId, agentId, title = '', ...host }: FileReviewProps) {
-  const item = useMemo<PanelItem>(() => ({ type: 'file', id: fileId, title }), [fileId, title])
+export function FileReview({ fileId, agentId, title = '', edit, ...host }: FileReviewProps) {
+  const item = useMemo<PanelItem>(() => ({ type: 'file', id: fileId, title, ...(edit ? { edit } : {}) }), [fileId, title, edit])
   return <Viewer {...host} item={item} agentId={agentId} />
 }
 

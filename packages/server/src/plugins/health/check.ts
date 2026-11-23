@@ -11,7 +11,7 @@ import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE, DISK_WARN_FREE, GB } from '../../uploads/limits.js'
 
 /** `parts`: what makes up this finding; a new part re-alerts just like a new id. */
-export interface Finding { id: string; title: string; summary: string; parts?: string[] }
+export interface Finding { id: string; title: string; summary: string; parts?: string[]; /** A button on the morning card: label and the in-app link it follows (see NAVIGATE in inbox.ts). */ go?: { label: string; navigate: string } }
 
 export interface Bins { claude: boolean }
 
@@ -33,26 +33,27 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   if (googleUsed(ctx)) {
     const rows = accounts(ctx).list()
     if (!rows.length) {
-      out.push({ id: 'gmail', title: 'Gmail is not connected', summary: 'Fix: open Settings › Connections and sign in to Google.' })
-      out.push({ id: 'calendar', title: 'Calendar is not connected', summary: 'Fix: open Settings › Connections and sign in to Google.' })
+      const go = { label: 'Connect Google', navigate: 'connect:google' }
+      out.push({ id: 'gmail', title: 'Gmail is not connected', summary: 'Fix: open Settings › Connections and sign in to Google.', go })
+      out.push({ id: 'calendar', title: 'Calendar is not connected', summary: 'Fix: open Settings › Connections and sign in to Google.', go })
     } else for (const a of rows) {
       if (a.invalid) {
-        out.push({ id: `google:${a.id}`, title: `Google sign-in for ${a.email} expired`, summary: 'Fix: open Settings › Connections and sign in to that account again.' })
+        out.push({ id: `google:${a.id}`, title: `Google sign-in for ${a.email} expired`, summary: 'Fix: open Settings › Connections and sign in to that account again.', go: { label: 'Sign in again', navigate: `connect:google:${encodeURIComponent(a.id)}` } })
         continue
       }
       const p = permsOf(a)
       if (p.gmail === 'off') out.push({ id: `gmail:${a.id}`, title: `Gmail is off for ${a.email}`, summary: 'Fix: turn Gmail on for this account in Settings › Connections.' })
       if (p.calendar === 'off') out.push({ id: `calendar:${a.id}`, title: `Calendar is off for ${a.email}`, summary: 'Fix: turn Calendar on for this account in Settings › Connections.' })
-      if (needsGrant(a) && p.gmail !== 'off' && p.calendar !== 'off') out.push({ id: `grant:${a.id}`, title: `Google access for ${a.email} is about to break`, summary: 'Some scopes are not granted yet. Fix: grant access in Settings › Connections.' })
+      if (needsGrant(a) && p.gmail !== 'off' && p.calendar !== 'off') out.push({ id: `grant:${a.id}`, title: `Google access for ${a.email} is about to break`, summary: 'Some scopes are not granted yet. Fix: grant access in Settings › Connections.', go: { label: 'Grant access', navigate: `connect:google:${encodeURIComponent(a.id)}` } })
     }
   }
   if (!bins.claude) out.push({ id: 'claude', title: 'Claude CLI is missing', summary: 'Fix: install the claude CLI, or set its path in Settings.' })
   const model = ctx.settings.get().model
   const provider = providerOf(model || 'anthropic:claude')
-  if (!resolveKey(ctx, provider)) out.push({ id: 'model', title: `${provider} API key is missing`, summary: `Fix: add a ${provider} key in Settings. The current model is ${model || provider}.` })
+  if (!resolveKey(ctx, provider)) out.push({ id: 'model', title: `${provider} API key is missing`, summary: `Fix: add a ${provider} key in Settings. The current model is ${model || provider}.`, go: { label: 'Open Models', navigate: 'settings:models' } })
   const macs = ctx.bridge.listMachines().filter((m) => (m.platform ?? 'darwin') === 'darwin')
-  if (!macs.length) out.push({ id: 'daemon', title: 'Mac daemon is not connected', summary: 'Fix: open the Tabs app on this Mac.' })
-  else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Mac daemon is about to drop', summary: 'The Mac is paired but offline. Fix: open Tabs on the Mac.' })
+  if (!macs.length) out.push({ id: 'daemon', title: 'The Tabs app on your Mac is not connected', summary: 'Fix: open the Tabs app on this Mac.' })
+  else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Your Mac is paired but offline', summary: 'Bots cannot use it until it is back. Fix: open Tabs on the Mac.' })
   const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
   // First: the inbox summary is capped, and a full disk is the one that can crash the app.
   if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.` })
@@ -103,6 +104,9 @@ function tampered(ctx: Ctx): Finding[] {
   return out
 }
 
+/** "Fix: open X." reads as "Open X." under the sentence it fixes. */
+export const hintOf = (summary: string): string => summary.replace(/Fix: (.)/, (_m, c: string) => c.toUpperCase())
+
 const ITEM = 'health:daily'
 export const RESUME_HALT = 'resume-halt-paused'
 interface HealthState { id: string; tokens: string[]; gen: number }
@@ -126,9 +130,11 @@ export function publishHealth(ctx: Ctx, findings: Finding[]): void {
   state.put({ id: 'findings', tokens, gen })
   const title = findings.length === 1 ? findings[0]!.title : `${findings.length} things need a look`
   const summary = findings.map((f) => `${f.title}. ${f.summary}`).join(' ')
+  // The desktop draws these as a checklist (a sentence, what to do, a button) instead of the run-on summary.
+  const items = findings.map((f) => ({ text: f.title, hint: hintOf(f.summary), ...(f.go ? { label: f.go.label, navigate: f.go.navigate } : {}) }))
   const resume = findings.some((f) => f.id === 'halt-paused-routines')
   ctx.inbox.publish({
-    id: ITEM, pluginId: 'health', agentId: main.id, kind: 'info', title, summary, href: `chat/${main.id}`, revision,
+    id: ITEM, pluginId: 'health', agentId: main.id, kind: 'info', title, summary, items, href: `chat/${main.id}`, revision,
     ...(findings.some((f) => f.id === 'unattended') ? { fix: { code: NEEDS_UNATTENDED_MODEL } } : {}),
     ...(resume ? { actionable: true, actions: [{ id: RESUME_HALT, label: 'Resume routines', style: 'primary' as const, ownerOnly: true }] } : { actionable: false }),
   })

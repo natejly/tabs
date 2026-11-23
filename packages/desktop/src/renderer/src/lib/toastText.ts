@@ -19,3 +19,6 @@ export function codeToastParts(text: string): { title: string; description?: str
   if (i <= 0) return { title: text }
   return { title: text.slice(0, i), description: text.slice(i + 2) }
 }
+
+/** A click on a toast's body dismisses it, except a toast that carries a button (Undo, Open): a click that misses the small pill must not silently cost the owner the Undo. */
+export const bodyClickDismisses = (hasButton: boolean): boolean => !hasButton

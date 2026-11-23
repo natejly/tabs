@@ -164,11 +164,22 @@ export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
 const Notice: FC<WidgetProps> = ({ data, state, act }) => {
   const navigate = useAppOptional()?.navigate // the widget gallery and tests render it without an app
   const actions: { id: string; label: string; style?: string; ownerOnly?: boolean; url?: string; navigate?: string }[] = Array.isArray(data?.actions) ? data.actions : []
+  const items: { text: string; hint?: string; label?: string; navigate?: string }[] = Array.isArray(data?.items) ? data.items : []
   const run = (a: (typeof actions)[number]) => (a.url ? void window.desktop.openExternal(a.url) : a.navigate ? navigate?.(a.navigate) : void act(a.ownerOnly ? 'act-owner' : 'act', { action: a.id }))
   return (
     <Card>
       <Head d={data} />
-      {data?.summary ? <Row>{data.fix ? <span className="hint">{String(data.summary)}</span> : <span className="wg-meta-line">{String(data.summary)}</span>}</Row> : null}
+      {items.length > 0 && (
+        <ul className="wg-items">
+          {items.map((it, i) => (
+            <li key={i} className="wg-item">
+              <div className="wg-item-txt"><span>{String(it.text)}</span>{it.hint ? <span className="hint">{String(it.hint)}</span> : null}</div>
+              {it.navigate ? <Button type="button" size="sm" onClick={() => navigate?.(it.navigate!)}>{String(it.label ?? 'Open')}</Button> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!items.length && data?.summary ? <Row>{data.fix ? <span className="hint">{String(data.summary)}</span> : <span className="wg-meta-line">{String(data.summary)}</span>}</Row> : null}
       {data?.fix?.code === NEEDS_UNATTENDED_MODEL && <Row><BackgroundModelFix lead="" bare retry={data.fix.routineId ? () => api.runRoutine(String(data.fix.routineId)) : undefined} /></Row>}
       {/* A link out of the app (navigate or url) needs no server call, so it stays after the notice settles; calling actions only while it waits. */}
       {(() => {

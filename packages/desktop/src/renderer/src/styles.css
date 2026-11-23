@@ -2273,7 +2273,7 @@ button.reaction-pill { cursor: pointer; }
 .routine-title { flex: 1; min-width: 0; }
 .routine-item .ui-btn.routine-link { flex: 1; min-width: 0; justify-content: flex-start; padding: 0; height: auto; font: inherit; font-weight: 500; text-align: left; }
 .routine-item .ui-btn.routine-link:hover:not(:disabled) { text-decoration: underline; background: none; }
-.routine-running { color: var(--text-2); }
+.routine-running { color: var(--text); font-size: var(--t-13); font-weight: 500; }
 .routine-more { width: 32px; height: 32px; }
 .routine-runs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
 .routine-runs li { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) 0; border-top: 1px solid var(--border); }
