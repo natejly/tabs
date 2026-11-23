@@ -62,7 +62,7 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   // 2. The divider: drag, then double-click resets to 50/50. Panes keep their minimum.
   const rect = async (sel: string) => (await page.locator(sel).boundingBox())!
   const half = async () => { const b = await rect('.stage-body'), l = await rect('.stage-item.split[data-slot="0"]'); return l.width / b.width }
-  expect(Math.abs((await half()) - 0.5)).toBeLessThan(0.02)
+  await expect.poll(async () => Math.abs((await half()) - 0.5), { message: 'a fresh split opens 50/50 (the panes animate in first)' }).toBeLessThan(0.02)
   const div = page.locator('.stage-half')
   const d = (await div.boundingBox())!, body = await rect('.stage-body')
   await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2); await page.mouse.down()

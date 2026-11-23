@@ -209,10 +209,13 @@ test('the rail fits at the Stage minimum and at 900px, never scrolling', async (
   await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   const bar = page.locator('.top-rail')
   const fits = async () => bar.evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, kids: [...e.querySelectorAll('.tr-layout, .tr-close')].every((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.right <= b.right + 1 && r.left >= b.left - 1 }) }))
+  let share0 = 0
   if (vp.width > 1000) await setMainSize(env.app, page, 1000, 700) // the narrowest two-pane window: the Stage at its 360px floor
-  if (vp.width > 1000) { // drag the divider as far right as it goes: the Stage at its 360px minimum
-    const d = (await page.locator('.stage-divider').boundingBox())!
-    await page.mouse.move(d.x + 4, d.y + 200); await page.mouse.down(); await page.mouse.move(vp.width, d.y + 200, { steps: 8 }); await page.mouse.up()
+  if (vp.width > 1000) { // push the divider as far right as it goes: the Stage at its 360px minimum. Keys, not the mouse: a pointer drag across the open page's guest hung intermittently
+    const div = page.locator('.stage-divider').first()
+    share0 = Number(await div.getAttribute('aria-valuenow'))
+    await div.focus()
+    for (let i = 0; i < 40 && (await page.locator('aside.stage').boundingBox())!.width > 365; i++) await page.keyboard.press('ArrowRight')
     expect((await page.locator('aside.stage').boundingBox())!.width).toBeLessThanOrEqual(365) // the 360px floor
   }
   const f = await fits()
@@ -220,6 +223,10 @@ test('the rail fits at the Stage minimum and at 900px, never scrolling', async (
   expect(f.kids, 'Open and the layout control sit inside the rail').toBe(true)
   await expect(page.locator('.top-rail .tr-layout')).toBeVisible()
   await expect(page.locator('.top-rail [data-shortcut="details"]')).toBeVisible()
+  if (vp.width > 1000) { // the Stage's share persists per Bot: hand it back, or a split in a later spec stacks in the narrow body
+    const div = page.locator('.stage-divider').first(); await div.focus()
+    for (let i = 0; i < 40 && Number(await div.getAttribute('aria-valuenow')) < share0; i++) await page.keyboard.press('ArrowLeft')
+  }
 })
 
 test.afterEach(async ({ page, env, size }) => { await setMainSize(env.app, page, size.width, size.height).catch(() => {}) }) // put the window back for the next spec
