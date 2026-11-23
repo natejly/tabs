@@ -33,7 +33,7 @@ import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@bo
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { resumeAtOptions } from './rewind.js'
-import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
+import { wordCut, resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
@@ -1139,7 +1139,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   if (!repo && !o.scratch) throw new HttpError(404, `No such repo "${o.repoId}"`)
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
-  const title = (o.title?.trim() || o.prompt.trim().split('\n')[0]!.slice(0, 60) || 'Resumed session').slice(0, 200)
+  const title = (o.title?.trim() || wordCut(o.prompt.trim().split('\n')[0]!, 60) || 'Resumed session').slice(0, 200)
   const wt = o.worktree || (o.resume || o.scratch || (o.origin === 'user' && defaultWorkspace(ctx, engine) === 'current') ? 'none' : 'new') // a resume names its own folder
   const id = uid()
   let cwd = repo?.path ?? ''
