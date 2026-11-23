@@ -307,7 +307,9 @@ t('routes: session lifecycle, validation and errors', hold, async (x) => {
   assert.equal((await x.http(`/sessions/${s.id}/steer`, 'POST', { text: 'nope' }, '')).status, 401)
   assert.equal((await x.http(`/sessions/${s.id}/steer`, 'POST', { text: 'hi' })).status, 200)
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
-  assert.equal((await x.http(`/sessions/${s.id}/interrupt`, 'POST')).status, 404) // no interrupt route: Stop all and stop cover it
+  assert.equal((await x.http('/sessions/nope/interrupt', 'POST')).status, 404)
+  assert.equal((await x.http(`/sessions/${s.id}/interrupt`, 'POST', undefined, 'dev-tok')).status, 403) // owner-only
+  assert.equal((await x.http(`/sessions/${s.id}/interrupt`, 'POST')).status, 200)
 
   assert.equal((await x.http(`/sessions/${s.id}`, 'DELETE')).status, 409)
   assert.equal((await x.http(`/sessions/${s.id}/resume`, 'POST', {})).status, 409)
