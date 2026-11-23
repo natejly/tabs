@@ -4,18 +4,28 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { buildCron, FREQUENCIES, pluginEvents, WEEKDAYS, type Frequency } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
-import { Field, Button, Checkbox, Select } from '../ui'
+import { Field, Button, Checkbox, Select, Dialog } from '../ui'
 import { triggerFields } from './triggerFields'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
 
 const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
-/** Owner-made routine. Optional: the common path is asking the Bot. Everything with a known set of values is a select. */
-export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: string }) {
+/** The button that opens the Add routine dialog (Bot editor's Routines tab, Details empty state). */
+export function AddRoutine({ agentId, setting, variant, size = 'sm' }: { agentId?: string; setting?: string; variant?: 'primary'; size?: 'sm' | 'md' }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <div className="row add-routine-btn" data-setting={setting}><Button onClick={() => setOpen(true)} variant={variant} size={size}>Add routine</Button></div>
+      {open && <AddRoutineDialog agentId={agentId} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+/** Owner-made routine, in its own small dialog with its own Save and Cancel (never the Bot editor's). Optional: the common path is asking the Bot. Everything with a known set of values is a select. */
+export function AddRoutineDialog({ agentId, onClose }: { agentId?: string; onClose: () => void }) {
   const { agents, crews } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
-  const [open, setOpen] = useState(false)
   const [bot, setBot] = useState(agentId ?? bots.find((a) => a.isMain)?.id ?? bots[0]?.id ?? '')
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
@@ -32,7 +42,7 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<unknown>(null)
-  useEffect(() => { if (open) api.plugins().then(setPlugins).catch(() => {}) }, [open])
+  useEffect(() => { api.plugins().then(setPlugins).catch(() => {}) }, [])
   const events = useMemo(() => pluginEvents(plugins), [plugins])
   const ev = events.find((e) => e.value === kind)
   const TriggerField = triggerFields[kind]
@@ -51,13 +61,20 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
       await api.createRoutine(reminderMode
         ? { agentId: bot, name: name.trim(), reminder: reminder.trim(), trigger: trigger() }
         : { agentId: bot, name: name.trim(), prompt: prompt.trim(), trigger: trigger(), until })
-      setOpen(false); setName(''); setPrompt(''); setReminder(''); setUntil(false)
+      onClose()
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
-  if (!open) return <div className="row add-routine-btn" data-setting={setting}><Button onClick={() => setOpen(true)} type="submit" size="sm">Add routine</Button></div>
+  const ready = !!name.trim() && !!(reminderMode ? reminder : prompt).trim() && !!bot
   return (
-    <form className="card stack add-routine" aria-label="Add routine" data-setting={setting} onSubmit={(e) => { e.preventDefault(); void submit() }}>
+    <Dialog
+      title="Add routine" size="md" onClose={onClose}
+      footer={<>
+        <Button type="button" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="add-routine-form" disabled={busy || !ready} loading={busy} variant="primary">Save</Button>
+      </>}
+    >
+    <form id="add-routine-form" className="stack add-routine" aria-label="Add routine" onSubmit={(e) => { e.preventDefault(); if (ready) void submit() }}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!agentId && (
         <Field label="Bot or crew">{(id) => (
@@ -104,10 +121,7 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
             <Checkbox checked={until} onChange={(v) => setUntil(v)} label="Keep watching until done" />
             <p className="hint">Runs are silent unless the Bot decides you should know.</p>
           </>}
-      <div className="row gap">
-        <Button type="submit" disabled={busy || !name.trim() || !(reminderMode ? reminder : prompt).trim() || !bot} loading={busy} variant="primary">Add</Button>
-        <Button type="button" onClick={() => setOpen(false)}>Cancel</Button>
-      </div>
     </form>
+    </Dialog>
   )
 }

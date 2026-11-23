@@ -10,6 +10,8 @@ import { Icon } from './icons'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { maskUrl, webhookUrl } from '../lib/routines'
 import { RoutineCard } from '../plugins/routines/RoutineCard'
+import { RoutineDetail } from '../plugins/routines/RoutineDetail'
+import { runRoutineNow } from '../plugins/routines/runNow'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { modelLine, useProviders } from './ModelSelect'
@@ -103,27 +105,23 @@ export function TaskList({ tasks, showAgent, empty = 'No tasks' }: { tasks: Task
 }
 
 export function RoutineList({ routines, tasks = [], showAgent, pane }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean; pane?: boolean }) {
-  const { agentName, devMode, navigate } = useApp()
+  const { agentName, devMode, openHref } = useApp()
   const runs = devMode ? visibleTasks(tasks) : []
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
   const now = useNow(30_000)
   const { visible: shown, completed } = splitRoutines(routines.filter((r) => !removed.has(r.id)))
   const [showDone, setShowDone] = useState(false)
   const run = (p: Promise<unknown>) => p.catch(setErr)
   if (shown.length === 0 && completed.length === 0 && runs.length === 0) return pane ? null : <EmptyState title="No routines yet" /> // the pane shows nothing, heading included
-  const goRoutine = (id: string) => {
-    navigate('settings:bots')
-    let n = 0
-    const tick = () => { const el = document.getElementById(`routine-${id}`); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); return } if (++n < 12) setTimeout(tick, 50) }
-    setTimeout(tick, 40)
-  }
+  const go = (r: Routine) => void runRoutineNow(r, { open: openHref, onError: setErr })
   const target = [...shown, ...completed].find((r) => r.id === menu?.id)
   const items = (r: Routine): MenuItem[] => [
     ...(r.state !== 'done' ? [{ label: 'Edit', icon: 'edit' as const, onSelect: () => setEditId(r.id) }] : []),
-    { label: 'Run now', icon: 'play' as const, onSelect: () => void run(api.runRoutine(r.id)) },
+    { label: 'Run now', icon: 'play' as const, onSelect: () => go(r) },
     { label: 'Delete', icon: 'trash' as const, onSelect: () => del(r) },
     'sep' as const,
     ...(r.trigger.kind === 'webhook'
@@ -139,8 +137,8 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
         {[...shown, ...(showDone ? completed : [])].map((r) => (
           <RoutineCard
             key={r.id} routine={r} now={now} editing={editId === r.id} onEdit={() => setEditId(r.id)} onEditDone={() => setEditId(null)} agentName={showAgent ? agentName(r.agentId) : undefined} onError={setErr}
-            onOpen={pane ? () => goRoutine(r.id) : undefined}
-            onRun={() => run(api.runRoutine(r.id))} onDelete={() => del(r)} onToggle={() => run(api.setRoutinePaused(r.id, r.state === 'active'))}
+            onOpen={() => setDetailId(r.id)}
+            onRun={() => go(r)} onDelete={() => del(r)} onToggle={() => run(api.setRoutinePaused(r.id, r.state === 'active'))}
             onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}
             onMore={pane ? (at) => setMenu({ id: r.id, ...at }) : undefined}
           >
@@ -151,13 +149,14 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
       </ul>
       {runs.length > 0 && <ul className="list compact task-list">{runs.map((t) => <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />)}</ul>}
       {completed.length > 0 && <Button aria-expanded={showDone} onClick={() => setShowDone(!showDone)} variant="ghost" size="sm">{showDone ? 'Hide' : 'Show'} completed ({completed.length})</Button>}
+      {(() => { const d = [...shown, ...completed].find((r) => r.id === detailId); return d && <RoutineDetail routine={d} onClose={() => setDetailId(null)} onRun={() => go(d)} onToggle={() => run(api.setRoutinePaused(d.id, d.state === 'active'))} onEdit={() => setEditId(d.id)} onDelete={() => del(d)} /> })()}
       {menu && target && <ContextMenu x={menu.x} y={menu.y} items={items(target)} onClose={() => setMenu(null)} />}
     </Wrap>
   )
 }
 
 /** The pane's section: the heading lives here so it disappears with the last routine. */
-const PaneRoutines = ({ children }: { children: ReactNode }) => <section className="pane-section"><h3 className="pane-title">Routines</h3>{children}</section>
+const PaneRoutines = ({ children }: { children: ReactNode }) => <section className="pane-section"><h3 className="pane-title">Routines</h3><p className="hint">Your Bot does these on its own and tells you the result.</p>{children}</section>
 
 async function fullWebhookUrl(id: string): Promise<string> {
   const [{ path }, conn] = await Promise.all([api.routineWebhook(id), getConnection()])

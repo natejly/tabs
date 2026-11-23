@@ -3,7 +3,8 @@ import type { Routine } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
 import { buildCron, FREQUENCIES, lastText, nextText, parseCron, routineSubtitle, WEEKDAYS, type Frequency } from '../../lib/routines'
-import { Field, Switch, Tip, Button, Select } from '../../ui'
+import { Field, Switch, Tip, Button, Select, Spinner } from '../../ui'
+import { useRunningRoutines } from './runNow'
 import { Icon } from '../../components/icons'
 import { useApp } from '../../context'
 
@@ -28,6 +29,7 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
   children?: ReactNode
 }) {
   const { devMode } = useApp()
+  const runningNow = useRunningRoutines().has(r.id)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(r.name)
   const [text, setText] = useState(r.reminder ?? r.prompt)
@@ -52,13 +54,14 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
   return (
     <li
       id={`routine-${r.id}`}
-      className={`routine-item${r.state !== 'active' ? ' dim' : ''}${onOpen ? ' clickable' : ''}`}
+      className={`routine-item${r.state !== 'active' ? ' dim' : ''}`}
       onContextMenu={onContextMenu}
-      {...(onOpen ? { role: 'button', tabIndex: 0, onClick: onOpen, onKeyDown: (e: React.KeyboardEvent) => e.target === e.currentTarget && e.key === 'Enter' && onOpen() } : {})}
     >
       <div className="routine-top">
-        <span className="routine-title item-title truncate" title={r.name}>{r.name}</span>
-        {r.state !== 'done' && <span onClick={stop}><Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={onToggle} /></span>}
+        {onOpen
+          ? <Button variant="ghost" size="sm" className="routine-title routine-link" title={r.name} onClick={onOpen}><span className="truncate">{r.name}</span></Button>
+          : <span className="routine-title item-title truncate" title={r.name}>{r.name}</span>}
+        {r.state !== 'done' && <span><Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={onToggle} /></span>}
       </div>
       {devMode ? (
         <>
@@ -67,7 +70,7 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
         </>
       ) : (
         <>
-          <div className="hint truncate">{r.reminder ? `Reminder: ${r.reminder}` : 'Your Bot does this on its own and tells you the result.'}</div>
+          {r.reminder && <div className="hint truncate">Reminder: {r.reminder}</div>}
           <div className="hint truncate">{routineSubtitle(r)}{agentName ? ` · ${agentName}` : ''}{r.state === 'active' && r.nextRunAt ? ` · next ${next}` : ''}</div>
         </>
       )}
@@ -90,18 +93,20 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
           </div>
         </form>
       ) : (
-        body && !devMode && !open ? <Button type="button" variant="ghost" size="sm" aria-expanded={false} onClick={(e) => { stop(e); setOpen(true) }}>Show prompt</Button>
-        : body && <button type="button" className={`routine-prompt${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => { stop(e); setOpen(!open) }}>{plainRoutineText(body)}</button>
+        body && (devMode || open) && <button type="button" className={`routine-prompt${open ? ' open' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>{plainRoutineText(body)}</button>
       )}
       {children}
-      <div className="routine-foot row" onClick={stop}>
-        {r.state !== 'done' && !editing && !onMore && <Button aria-label={`Edit ${r.name}`} onClick={onEdit} type="submit" variant="ghost" size="sm">Edit</Button>}
+      <div className="routine-foot row">
+        {body && !devMode && !editing && <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide prompt' : 'Show prompt'}</Button>}
+        <span className="grow" />
+        {runningNow && <span className="routine-running hint row gap" role="status"><Spinner label="Running" /> Running</span>}
+        {r.state !== 'done' && !editing && !onMore && <Button aria-label={`Edit ${r.name}`} onClick={onEdit} variant="ghost" size="sm">Edit</Button>}
         {onMore ? (
-          <Tip label="More"><Button aria-label={`More for ${r.name}`} aria-haspopup="menu" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onMore({ x: b.left, y: b.bottom + 4 }) }} type="submit" variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>
+          <Tip label="More"><Button aria-label={`More for ${r.name}`} aria-haspopup="menu" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onMore({ x: b.left, y: b.bottom + 4 }) }} variant="ghost" className="icon routine-more"><Icon name="moreH" size={18} /></Button></Tip>
         ) : (
           <>
-            <Button tip="Run now" aria-label={`Run ${r.name} now`} onClick={onRun} type="submit" variant="ghost" size="sm" className="icon"><Icon name="play" /></Button>
-            <Button tip="Delete" aria-label={`Delete ${r.name}`} onClick={onDelete} type="submit" variant="ghost" size="sm" className="icon"><Icon name="trash" /></Button>
+            <Button tip="Run now" aria-label={`Run ${r.name} now`} disabled={runningNow} onClick={onRun} variant="ghost" size="sm" className="icon"><Icon name="play" /></Button>
+            <Button tip="Delete" aria-label={`Delete ${r.name}`} onClick={onDelete} variant="ghost" size="sm" className="icon"><Icon name="trash" /></Button>
           </>
         )}
       </div>
