@@ -7,6 +7,7 @@ import { searchHow, SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'
 import { offline } from '../../offline.js'
 import { errMsg, HttpError } from '../../util.js'
+import { Tombstones } from '../../tombstone.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
@@ -174,10 +175,22 @@ const memory: PluginManifest = {
     })
     // The index is what auto-recall injects, so it follows an owner delete or edit at once instead of at the hourly sweep.
     const unindex = (id: string) => { try { ctx.slots.get('retrieval').remove(`memory:${id}`) } catch (e) { if (!(e instanceof SlotError)) throw e } }
+    // The deleted line stays here (source and all) for Undo: the client gets a one-time token, never a payload to re-send.
+    const undone = new Tombstones<{ agentId: string; scope: MemoryScope; text: string; createdAt: number; source?: string }>()
     app.delete('/api/memories/:id', async (c) => {
-      if (!(await provider().remove(c.req.param('id')))) throw new HttpError(404, 'No such memory')
-      unindex(c.req.param('id'))
-      return c.json({ ok: true })
+      const id = c.req.param('id')
+      const was = (await provider().list()).find((x) => x.id === id)
+      if (!(await provider().remove(id))) throw new HttpError(404, 'No such memory')
+      unindex(id)
+      return c.json({ ok: true, ...(was ? { undo: undone.put({ agentId: was.agentId, scope: was.scope, text: was.text, createdAt: was.createdAt, ...(was.source ? { source: was.source } : {}) }) } : {}) })
+    })
+    app.post('/api/memories/restore', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // the line comes back with its original source, so only the owner may trigger it
+      const { token } = z.object({ token: z.string() }).parse(await c.req.json())
+      const l = undone.take(token)
+      if (!l) throw new HttpError(404, 'Nothing to restore')
+      try { await provider(l.scope === 'bot' ? l.agentId : undefined).note(l.agentId, l.text, { scope: l.scope, ...(l.source ? { source: l.source } : {}), at: l.createdAt }) } catch (e) { throw new HttpError(400, errMsg(e)) }
+      return c.json({ ok: true }, 201)
     })
     app.patch('/api/memories/:id', async (c) => {
       const no = denyNonOwner(c); if (no) return no // an edit would keep the owner's source on a device's words

@@ -1,7 +1,7 @@
 import type { Routine } from '@boathouse/protocol'
 import { api, errText } from '../api'
 import { showError, showToast } from './toast'
-import { deleteWithUndo, routinePayload } from './undoDelete'
+import { deleteWithUndo, undoToken } from './undoDelete'
 
 type Owner = { agentId?: string; ownerKind?: 'crew' | 'section' }
 const kind = (o: Owner) => (o.ownerKind ? ('crew' as const) : undefined)
@@ -31,19 +31,19 @@ export async function trashFolder(o: Required<Pick<Owner, 'agentId'>> & Owner, p
   return r.removed
 }
 
-/** Delete a routine now with a 10 s Undo that re-creates it (run history is not restored). */
+/** Delete a routine now with a 10 s Undo. The server keeps the deleted routine and hands back a one-time token, so it returns exactly as it was (creator and trust flags included; run history is not kept). */
 export function deleteRoutineUndoable(r: Routine, onChange?: () => void): Promise<void> {
   return deleteWithUndo({
     remove: () => api.deleteRoutine(r.id),
-    restore: async () => { const n = await api.createRoutine(routinePayload(r)); if (r.state === 'paused') await api.setRoutinePaused(n.id, true) },
+    restore: (d) => api.restoreRoutine(undoToken(d)),
     title: `Deleted ${r.name}`, description: 'Undo to bring the routine back. Its run history is not kept.', toast: showToast, onChange, onError: (e) => showError(errText(e)),
   })
 }
 
-/** Delete a memory now with a 10 s Undo that writes the same text back. */
-export function deleteMemoryUndoable(m: { id: string; text: string }, botId: string, shared: boolean, onChange?: () => void): Promise<void> {
+/** Delete a memory now with a 10 s Undo; the server restores the line with its original source. */
+export function deleteMemoryUndoable(m: { id: string }, onChange?: () => void): Promise<void> {
   return deleteWithUndo({
-    remove: () => api.deleteMemory(m.id), restore: () => api.remember(botId, m.text, shared),
+    remove: () => api.deleteMemory(m.id), restore: (d) => api.restoreMemory(undoToken(d)),
     title: 'Memory deleted', description: 'Undo to put it back.', toast: showToast, onChange, onError: (e) => showError(errText(e)),
   })
 }

@@ -4,6 +4,8 @@ import { actorOf } from '../../scheduler.js'
 import { routineIntent } from '../../gateapi.js'
 import { routineTools } from '../../tools/routines.js'
 import { errMsg, HttpError } from '../../util.js'
+import { redactSecrets } from '../../redact.js'
+import { Tombstones } from '../../tombstone.js'
 import type { PluginManifest } from '../types.js'
 import { actOn, liveItems } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
@@ -70,8 +72,25 @@ const routines: PluginManifest = {
       if (b.prompt !== undefined && r.reminder) throw new HttpError(400, 'A reminder has a message, not a prompt')
       return c.json(pub(ctx, ctx.scheduler.update(r.id, { ...rest, ...(trigger ? { trigger } : {}), ...(b.reminder ? { reminderUntrusted: false } : {}) }, actorOf(c)) as Stored))
     })
-    app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
-    app.get('/api/routines/:id/runs', (c) => c.json(listRuns(ctx, mine(c.req.param('id')).id)))
+    // The deleted routine (creator, reminderUntrusted, secret, state) stays here for Undo; the client holds only a one-time token.
+    const undone = new Tombstones<Stored>()
+    app.delete('/api/routines/:id', (c) => {
+      const r = ctx.scheduler.get(c.req.param('id')) as Stored | undefined
+      ctx.scheduler.remove(c.req.param('id'))
+      return c.json({ ok: true, ...(r && !r.internal ? { undo: undone.put(r) } : {}) })
+    })
+    app.post('/api/routines/restore', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // it re-arms a routine that runs unattended
+      const { token } = z.object({ token: z.string() }).parse(await c.req.json())
+      const r = undone.take(token)
+      if (!r || ctx.scheduler.get(r.id)) throw new HttpError(404, 'Nothing to restore')
+      if (!ctx.agents.get(r.agentId) && !ctx.plugins.threadDriver(r.agentId)) throw new HttpError(404, 'No such Bot or crew')
+      ctx.scheduler.put(r)
+      ctx.audit.log('routine_restored', r.agentId, { routineId: r.id, ...actorOf(c) })
+      return c.json(pub(ctx, ctx.scheduler.get(r.id) as Stored), 201)
+    })
+    // Run summaries can carry the Bot's report text: redacted like other Bot report text.
+    app.get('/api/routines/:id/runs', (c) => c.json(listRuns(ctx, mine(c.req.param('id')).id).map((r) => (r.summary ? { ...r, summary: redactSecrets(r.summary) } : r))))
     app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
     // Owner-created routine (no approval card: the owner is the one asking).
     app.post('/api/routines', async (c) => {
