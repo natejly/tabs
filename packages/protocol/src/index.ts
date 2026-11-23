@@ -698,6 +698,8 @@ export interface Task {
   homeAgentId?: string
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
+  /** The owner of this task says how it ended in its own card: no "finished" or "failed" line of the generic task card (the start line stays). */
+  quietEnd?: boolean
   logBytes?: number
   /** When the log last grew. */
   logAt?: number

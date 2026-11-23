@@ -24,8 +24,8 @@ import { BackgroundWorkers } from './Workers'
 import { BOX_RESET_FAIL, BOX_START_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
 import { resetCopy } from '../plugins/computer/boxes'
 import { ChromeImport } from '../plugins/chromeimport/ChromeImport'
-import { CodingSessions, useShellTasks } from './CodingSessions'
-import { useCodingSessions } from '../lib/codingSessions'
+import { CodingSessions, openSession, useShellTasks } from './CodingSessions'
+import { activeSessions, useCodingSessions } from '../lib/codingSessions'
 import { useBoxState } from './useBoxState'
 import { boxExists } from '../lib/stagePanes'
 import { ThreadSection } from './ThreadSection'
@@ -122,6 +122,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
   const meetings = rec.meeting && rec.meeting.agentId === agent.id && rec.phase !== 'idle' ? 1 : 0
   const hasSubagents = visibleTasks(work).some((t) => t.kind === 'subagent' && !(thread?.sessionId && t.sessionId && t.sessionId !== thread.sessionId))
   const now = useNow(1000, work.some((t) => t.kind === 'subagent' && t.status === 'running'))
+  const coding = activeSessions(useCodingSessions(agent.id)) // every engine's live sessions, not only Claude Code's
   return (
     <>
       {thread && <ThreadSection agent={agent} {...thread} />}
@@ -133,6 +134,12 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
       )}
       <SubagentCards tasks={work} now={now} sessionId={thread?.sessionId} onOpen={(t) => openItem({ kind: 'subagent', ref: t.id, botId: agent.id, title: t.title }, modClick ? { beside: true } : {})} onStop={(t) => { api.cancelTask(t.id).catch(notifyError) }} />
       <BackgroundWorkers agentId={agent.id} variant="pane" onOpen={() => onTab?.('Computer')} />
+      {coding.length > 0 && (
+        <section className="pane-section" aria-label="Coding sessions">
+          <h3 className="pane-title">Coding · {coding.length} running</h3>
+          {coding.map((r) => <Button key={r.id} variant="ghost" className="pane-row" onClick={() => openSession(r, agent.id)}><span className="grow truncate">{r.title}{r.engine ? ` · ${r.engine}` : ''}</span><Icon name="chevron" size={14} /></Button>)}
+        </section>
+      )}
       {showTasks && (
         <section className="pane-section">
           <h3 className="pane-title">Tasks</h3>
@@ -145,7 +152,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
           {meetings > 0 && <Button variant="ghost" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">Meetings · {meetings}</span><Icon name="chevron" size={14} /></Button>}
         </section>
       )}
-      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && <EmptyState {...emptyCopy(agent.status === 'waiting')} action={<AddRoutine agentId={agent.id} variant="primary" size="md" />} />}
+      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && coding.length === 0 && <EmptyState {...emptyCopy(agent.status === 'waiting')} action={<AddRoutine agentId={agent.id} variant="primary" size="md" />} />}
     </>
   )
 }

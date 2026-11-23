@@ -452,9 +452,12 @@ export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   const flat = (x: string, n = 500): string => x.replace(/\s+/g, ' ').trim().slice(0, n) // one line: a title or reason cannot add lines of its own to the notice
   const why = failed ? flat(what.replace(/^failed( to start)?: /, '')) : undefined
   const who = `${engineLabel(s)}${s.parent?.agentId.startsWith('outside:') ? ` (started by ${flat(s.parent.name ?? 'an outside agent', 80)})` : ''}`
-  const head = failed ? `${who} ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${flat(s.title, 200)}" (${where})` : cut ? `${who} was interrupted by a server restart on "${flat(s.title, 200)}" (${where})` : `${who} finished "${flat(s.title, 200)}" (${where})`
-  const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.'] : []), measuredLine(r), ...[prLine(r)].filter((x): x is string => !!x)]
+  // A clean finish with a measured result already has its "Ready for review" card (state and facts): this note then carries only the PR line and what the worker said, so one finish is announced once.
+  const carded = !failed && !cut && s.phase === 'ready' && !!r
+  const head = failed ? `${who} ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${flat(s.title, 200)}" (${where})` : cut ? `${who} was interrupted by a server restart on "${flat(s.title, 200)}" (${where})` : carded ? `Last message from ${who} on "${flat(s.title, 200)}"` : `${who} finished "${flat(s.title, 200)}" (${where})`
   const msg = r?.message ?? s.lastText
+  const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.'] : []), ...(carded ? [] : [measuredLine(r)]), ...[prLine(r)].filter((x): x is string => !!x)]
+  if (carded && !msg && !parts.length) return ''
   return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${quote(msg)}` : ''}`)
 }
 
@@ -468,7 +471,7 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
     pushEnded(ctx, s, what)
     if (originOf(s) === 'user' && kind === 'ended') return // the owner started it and watches its tab: a plain finish is not reported into the Bot's chat (a failure or restart still is)
     const text = noticeText(ctx, s, what)
-    for (const b of new Set([s.agentId, ...(s.bots ?? [])])) postInstead(ctx, b, text, note) // the home chat and every Bot the owner handed it to
+    for (const b of new Set([s.agentId, ...(s.bots ?? [])])) { if (text) postInstead(ctx, b, text, note); else ctx.suggestions.addNotice(b, note) } // (no text: the result card said it all) // the home chat and every Bot the owner handed it to
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
 }
 
@@ -860,7 +863,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try {
     ctx.tasks.start(s.agentId, 'cli', s.title, undefined, {
       handle: `claude-code:${s.id}`, sessionId: ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
-      logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false,
+      logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false, quietEnd: true, // the session's own card and notice say how it ended
     })
   } catch (e) { log.error('claude-code', '[claude-code] job register failed:', { extra: errMsg(e) }) }
   if (!live.pty) void pump(ctx, live)
@@ -1087,6 +1090,8 @@ function drainStart(ctx: Ctx, id: string): void {
 }
 
 /** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
+/** The same plan for the owner's tab, in plain words (shipNote is what the model is told). */
+export const shipLine = (ship: CodeShip): string => (ship.mode === 'pr' ? `Will go up as a pull request into ${ship.base}.` : `Not pushed: ${ship.why}.`) + (ship.baseStale ? ' The base could not be refreshed from the remote (offline), so the local copy of it was used.' : '')
 export const shipNote = (ship: CodeShip): string => `${ship.mode === 'pr' ? `Ships as a pull request into ${ship.base}${ship.authorised ? ' (authorised when the owner approved the start)' : ''}` : `Ships as a branch only (nothing is pushed): ${ship.why}`}.${ship.baseStale ? ' The base could not be refreshed from the remote (offline), so the local copy of it was used.' : ''}`
 
 /** A short branch name: the first four words of the title, letters and digits only ("Run the build watcher. SCEN:hang" gives run-the-build-watcher). */
@@ -1152,7 +1157,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   if (why) throw new HttpError(409, `Not started: ${why}.`)
   const release = reserve(cwd)
   try { await startSession(ctx, rec, undefined, undefined, o.extra) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); throw e } finally { release() } // a refused start leaves no empty scratch folder
-  if (originOf(rec) !== 'user') note(ctx, rec, shipNote(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
+  if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   return sessions(ctx).get(rec.id) ?? rec
 }

@@ -10,6 +10,7 @@ import { usePoll } from '../../coding/hooks'
 import { gitPr, gitPush, gitState } from './gitCommands'
 import { CommitSheet, final } from './CommitSheet'
 import { ConfirmRun } from './ConfirmRun'
+import { wantShell } from './sessionLog'
 import { openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
 import './details.css'
@@ -93,7 +94,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
     const sc = scriptList.find((x) => x.name === confirm)
     if (!sc) return
     setBusy('script')
-    try { await viewApi.startShell(id, { script: sc.name, command: sc.command }); setConfirm(null); onView('terminal') } catch (e) { setNote({ ok: false, text: errText(e) }); setConfirm(null) } finally { setBusy(null) }
+    try { const sh = await viewApi.startShell(id, { script: sc.name, command: sc.command }); wantShell(id, sh.id); setConfirm(null); onView('terminal') } catch (e) { setNote({ ok: false, text: errText(e) }); setConfirm(null) } finally { setBusy(null) }
   }
 
   const ch = d?.changes
