@@ -38,3 +38,6 @@
 .tv-confirm p { margin: 0; }
 .tv-cmd { font: var(--t-13)/var(--lh-2) var(--mono); overflow-wrap: anywhere; color: var(--text); }
 .tv-body { margin: 0; padding: var(--s-2) var(--s-3); max-height: 160px; overflow: auto; font: var(--t-12)/var(--lh-1) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+/* The session's event log as text: soft wraps at word boundaries, a token longer than the line breaks anywhere. */
+.tv-log { flex: 1; min-height: 0; margin: 0; padding: var(--s-2) var(--s-3); overflow: auto; font: var(--t-13)/var(--lh-2) var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.tv-dim { color: var(--text-2); }

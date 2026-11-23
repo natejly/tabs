@@ -447,6 +447,8 @@ export class Loop {
   constructor(private ctx: Ctx) {}
 
   hasActiveRun = (agentId: string): boolean => this.runsOf(agentId).length > 0
+  /** A main or side turn of this Bot is running. Approvals use it: a card answered with no turn behind it (a coding session's) must not leave the Bot "working". */
+  isBusy = (agentId: string): boolean => this.hasActiveRun(agentId) || this.sides.has(agentId)
   /** Why the chat's context cannot be cut right now (Start fresh): a run, a side turn or an invited reply is going, or an approval waits (live or revived after a restart). */
   cutBlocker(agentId: string): string | undefined {
     const a = this.ctx.agents.get(agentId)

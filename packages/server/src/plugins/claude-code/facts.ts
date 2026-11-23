@@ -117,6 +117,19 @@ export function measuredLine(r: CodeResult | undefined): string {
   return p.length ? `Measured: ${p.join(', ')}` : 'Measured: git could not be read.'
 }
 
+/** The measured facts for the owner's eyes, in plain words ("Nothing committed yet, 1 file changed (+1 −0), changes not committed"). measuredLine keeps its "Measured:" label for the model; push state is the caller's to say. */
+export function plainFacts(r: CodeResult | undefined): string {
+  if (!r) return 'Nothing could be read from the task.'
+  if (r.worktreeGone) return 'The working folder is gone, so nothing could be read.'
+  const p: string[] = []
+  if (r.commitsAhead !== undefined) p.push(r.commitsAhead ? plural(r.commitsAhead, 'commit') : 'nothing committed yet')
+  if (r.filesChanged !== undefined) p.push(`${plural(r.filesChanged, 'file')} changed (+${r.insertions ?? 0} −${r.deletions ?? 0})`)
+  if (r.dirty !== undefined) p.push(r.dirty ? 'changes not saved' : 'everything committed')
+  if (r.baseStale) p.push(`couldn't check ${r.base ?? 'the base branch'} for updates`)
+  const t = p.join(', ')
+  return t ? `${t[0]!.toUpperCase()}${t.slice(1)}.` : 'Git could not be read.'
+}
+
 /** "PR: <url> · open · checks passed", or the note that says why there is none. */
 export function prLine(r: CodeResult | undefined): string | undefined {
   if (r?.pr) return `PR: ${r.pr.url} · ${r.pr.state}${r.pr.draft ? ' (draft)' : ''} · ${r.pr.checks === 'none' ? 'no checks' : r.pr.checks === 'unknown' ? 'checks not read' : `checks ${r.pr.checks}`}`

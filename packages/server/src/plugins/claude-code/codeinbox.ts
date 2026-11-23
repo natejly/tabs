@@ -2,7 +2,7 @@ import type { InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { clean } from '../../inbox.js'
 import { redactSecrets } from '../../redact.js'
-import { measuredLine } from './facts.js'
+import { plainFacts } from './facts.js'
 import { repoLabel, sessions, type Rec } from './store.js'
 
 /** The one Inbox item (`code:<sessionId>`) a task has while it waits on the owner; undefined when it does not. Titles lead with the card's state word (the desktop's PHASE_VOCAB), so a phone reads the same vocabulary. */
@@ -18,7 +18,7 @@ export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   if (phase === 'needs_you') return { ...base, kind: 'question', title: `Needs you: ${s.title}`, summary: `${where}. ${s.waiting?.kind === 'resume' ? 'It was cut off by a restart: Resume continues it.' : s.waiting?.title ?? s.step ?? 'It is waiting for your answer.'}` }
   if (phase === 'failed') return { ...base, kind: 'result', title: `Failed: ${s.title}`, summary: `${where}. ${s.error ?? 'It failed.'}` }
   const review = r?.pr ? `PR ${r.pr.url} (${r.pr.state}${r.pr.draft ? ', draft' : ''})` : r?.reviewOn === 'branch' ? 'Pushed, no pull request' : 'Not pushed: the work is local only'
-  return { ...base, kind: 'result', title: `Ready for review: ${s.title}`, summary: `${where}. ${review}. ${measuredLine(r)}`, ...(r?.pr ? { actions: [{ id: 'pr', label: 'Open pull request', style: 'primary' as const, url: r.pr.url }] } : {}) }
+  return { ...base, kind: 'result', title: `Ready for review: ${s.title}`, summary: `${where}. ${review}. ${plainFacts(r)}`, ...(r?.pr ? { actions: [{ id: 'pr', label: 'Open pull request', style: 'primary' as const, url: r.pr.url }] } : {}) }
 }
 
 /** What a closed card says, by where the session went next ("Resolved" under a card whose session is still waiting or running read as a lie). */

@@ -316,7 +316,7 @@ h('Inbox: needs_you, ready, failed each publish one idempotent item with the cha
   assert.equal(it.actionable, true)
   assert.match(it.title, /Task i-1/)
   assert.match(it.summary, /Repo · i-1/)
-  assert.match(it.summary, /1 commit ahead of origin\/main/)
+  assert.match(it.summary, /1 commit/)
   assert.ok(it.summary.includes(URL7))
   assert.equal(it.actions?.[0]?.url, URL7)
   save(x.ctx, x.get(r.id), true); save(x.ctx, x.get(r.id), true)
