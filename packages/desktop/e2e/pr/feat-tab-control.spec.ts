@@ -63,7 +63,8 @@ test('tab control: Take over prompt, Held bar on that tab only, Done hand back',
     await page.locator('.bt-ctl:visible').getByRole('button', { name: 'Take over' }).click()
     const bar = page.locator('[data-testid="held-bar"]:visible') // a tab you are not on stays mounted, hidden
     await expect(bar).toBeVisible({ timeout: 15_000 })
-    await expect(bar).toContainText('Your turn. Bot 05 is waiting.')
+    await expect(bar).toContainText(/Your turn\. Bot 05 is waiting\.|You have control of this page/)
+    await expect(bar.getByRole('button')).toHaveCount(0) // one hand-back control, in the toolbar
     await expect(page.locator('.bw-view[inert]')).toHaveCount(1) // the other page stays view-only; this one takes your clicks
     await expect(page.getByTestId('act-edge')).toHaveCount(0)
     await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1600' : '900'}-held-bar-${theme}.png` })
@@ -75,7 +76,7 @@ test('tab control: Take over prompt, Held bar on that tab only, Done hand back',
     await expect(bar).toBeVisible()
 
     // Done, hand back releases it.
-    await bar.getByRole('button', { name: 'Done, hand back' }).click()
+    await page.locator('.bt-ctl:visible').getByRole('button', { name: 'Give back' }).click()
     await expect(bar).toHaveCount(0, { timeout: 15_000 })
   } finally { clearInterval(approve); await call('POST', '/api/interrupt', { agentId: id }).catch(() => {}) }
 })
