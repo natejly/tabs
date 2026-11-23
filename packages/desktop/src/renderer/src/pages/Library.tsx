@@ -20,7 +20,7 @@ import { showError } from '../lib/toast'
 import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
 import type { PanelItem } from '../lib/panel'
 import { Viewer } from '../components/Viewer'
-import { badgeOf, baseName, emptyFolders, folderNameError, panelItemOf, sourceLine, untitledNote } from '../lib/library'
+import { badgeOf, baseName, emptyFolders, folderCaseCollision, folderNameError, panelItemOf, sourceLine, untitledNote } from '../lib/library'
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
 import { Avatar, EmptyState, SkeletonList, Button, Tip, Modal, MenuTrigger } from '../ui'
 import { ErrorBanner } from './common'
@@ -214,7 +214,12 @@ export function Library() {
     const bad = folderNameError(name)
     if (bad) { setFolderErr(bad); return }
     setFolderBusy(true); setFolderErr('')
-    try { await api.makeFolder(id, name); loadDirs(); closeFolder() } catch (e) { setFolderErr(errText(e)) } finally { setFolderBusy(false) }
+    try {
+      const t = await api.fileTree(id)
+      const clash = folderCaseCollision(name, t.folders, t.files.map((f) => f.path ?? f.name))
+      if (clash) { setFolderErr(`A folder called "${clash}" is already here, and names ignore capital letters, so this would merge into it. Pick another name, or use "${clash}" to add to it.`); return }
+      await api.makeFolder(id, name); loadDirs(); closeFolder()
+    } catch (e) { setFolderErr(errText(e)) } finally { setFolderBusy(false) }
   }
   const nameErr = folderNameError(folderName) ?? folderErr
   const dropZone = useFileDrop((files) => addFor(files), target.kind !== 'none')

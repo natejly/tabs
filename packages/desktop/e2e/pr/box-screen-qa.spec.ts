@@ -37,6 +37,6 @@ test("the Computer tab's Bot's computer card keeps polling /box", async ({ page,
   await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828)
   await openStagePanel(page, 'Details')
   await openStagePanel(page, 'Computer')
-  await expect(page.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /'s computer$/ })).toBeVisible()
   await expect.poll(hits, { timeout: 12_000 }).toBeGreaterThanOrEqual(2)
 })

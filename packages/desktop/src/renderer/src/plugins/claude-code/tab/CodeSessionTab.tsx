@@ -138,6 +138,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [stopping, setStopping] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
+  useEffect(() => on('stop-run', () => { // ⌘. stops the front coding tab's turn too (the Bot chat beside it takes the same event)
+    if (stageGet().current === tab.id && !modalOpen()) keyAct.current('stop')
+  }), [tab.id])
   useEffect(() => { // the tab's keys: only while this tab is on screen and the key came from inside it (or from nowhere, while it is the front tab); never from another tab, the chat or a dialog
     const onKey = (e: KeyboardEvent) => {
       const el = root.current
@@ -223,7 +226,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const todos = todosOf(events)
   const phase = phaseOf(s)
   const stat = statusOf(s)
-  const chip = stat
+  const chip = stopping ? { ...stat, label: 'Stopping', tone: undefined } : stat // between the stop and the server's idle the stored step is already gone, which would read "Starting"
   const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>) => {

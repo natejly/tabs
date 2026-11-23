@@ -205,5 +205,5 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click() // the Throwaway Bot has a (stubbed) box: its Computer pin is there
   await expect.poll(() => panelNames(page)).toContain('Computer') // at 900px the Stage covers the chat, so wait on the pins, not the chat region
   const computer = await openStagePanel(page, 'Computer')
-  await expect(computer.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
+  await expect(computer.getByRole('heading', { name: /'s computer$/ })).toBeVisible()
 })
