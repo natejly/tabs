@@ -58,20 +58,6 @@ test('Library: New note opens an editable markdown file; New folder shows an emp
   await api(env, 'DELETE', `/api/files/folder?agentId=${id}&path=ideas`)
 })
 
-test('markdown viewer is not a white sheet in dark mode', async ({ page, env, theme }, info) => {
-  const id = await botId(env)
-  const f = await api(env, 'POST', '/api/files', { agentId: id, path: 'paper-check.md', text: '# Notes\n\nSome **bold** text.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- [ ] todo\n' })
-  await openLibrary(page)
-  await page.getByRole('main', { name: 'Library' }).locator('.lib-card', { hasText: 'paper-check' }).first().dblclick()
-  const doc = page.locator('.viewer-doc').first()
-  await expect(doc).toBeVisible()
-  const bg = await doc.evaluate((e) => getComputedStyle(e).backgroundColor)
-  const lum = (c: string) => { const m = c.match(/\d+/g)!.map(Number); return (m[0]! + m[1]! + m[2]!) / 3 }
-  if (theme === 'dark') expect(lum(bg), bg).toBeLessThan(80)
-  await page.screenshot({ path: `${SHOTS}/after-${info.project.name}-md-viewer.png` })
-  await api(env, 'DELETE', `/api/files/${f.id}`)
-})
-
 test('memory: long text clamps with Show more, dates are local, and a memory can be added', async ({ page, env }, info) => {
   const id = await botId(env)
   const long = 'x'.repeat(240)
