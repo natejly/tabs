@@ -14,7 +14,7 @@ async function restoreAll(o: Owner, ids: string[], folder?: string): Promise<voi
 }
 
 const moved = (o: Owner, ids: string[], folder?: string) =>
-  showToast('Moved to Trash', { ms: 6000, undo: o.agentId ? { label: 'Undo', run: () => void restoreAll(o, ids, folder) } : undefined })
+  showToast('Moved to Trash', { ms: 6000, parts: { title: 'Moved to Trash', description: 'Undo to put it back. It stays in Trash for 30 days.' }, undo: o.agentId ? { label: 'Undo', run: () => void restoreAll(o, ids, folder) } : undefined })
 
 /** Move one file to Trash with an Undo toast. Rejects with the server's message. */
 export async function trashFile(f: Owner & { id: string }): Promise<void> {

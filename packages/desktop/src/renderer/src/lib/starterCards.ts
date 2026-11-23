@@ -8,5 +8,14 @@ export const STARTER_CARDS: readonly StarterCard[] = [
   { id: 'mail', tag: 'Mail', text: 'Draft replies to my unread email' },
   { id: 'brief', tag: 'Uses the browser', text: 'Research a topic and write me a one-page brief' },
 ]
+/** A crew's empty chat: prompts that use the whole crew (several Bots, shared files), not one Bot and the browser. */
+export const CREW_STARTER_CARDS: readonly StarterCard[] = [
+  { id: 'crew-intro', tag: 'Whole crew', text: 'Have each Bot say what it is best at' },
+  { id: 'crew-split', tag: 'Whole crew', text: 'Split this goal into parts and give each Bot one' },
+  { id: 'crew-takes', tag: 'Whole crew', text: 'Ask every Bot for its take on a decision, then sum it up' },
+  { id: 'crew-review', tag: 'Hand-off', text: 'Have one Bot draft it and another review it' },
+  { id: 'crew-brief', tag: 'Shared files', text: 'Write a shared brief for the crew in its files' },
+  { id: 'crew-standup', tag: 'Whole crew', text: 'Stand-up: what is each Bot on, and what is stuck?' },
+]
 export const STARTER_HEADING = 'What can I do for you?'
 export const STARTER_SUB = 'Pick a starter or type your own. Nothing runs until you send.'
