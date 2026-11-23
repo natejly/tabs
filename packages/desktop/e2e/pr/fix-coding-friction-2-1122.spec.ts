@@ -156,5 +156,5 @@ test('⌘⇧J says why nothing opened while Dev mode is off', async ({ page, env
   await page.getByTestId('code-session').locator('textarea').blur()
   await page.getByTestId('code-session').locator('.ct-head').click()
   await page.keyboard.press('ControlOrMeta+Shift+J')
-  await expect(page.getByText(/terminal is part of Dev mode/i)).toBeVisible()
+  await expect(page.getByText(/terminal is part of Dev mode/i).first()).toBeVisible() // a toast shows the line as title and as description (#1184)
 })

@@ -51,9 +51,12 @@ async function checkMenu(page: Page, menu: Locator, what: string) {
   const n = await items.count()
   for (let i = 0; i < n; i++) {
     const it = items.nth(i)
-    await it.scrollIntoViewIfNeeded()
-    await expectInside(it, page, `${what}: item ${i} "${(await it.innerText()).trim()}" inside the window`)
-    await expectInside(it, menu, `${what}: item ${i} inside its menu`)
+    // a menu whose rows load late (a Bot's box state) re-renders under us: retry the item instead of failing on a detached node
+    await expect(async () => {
+      await it.scrollIntoViewIfNeeded({ timeout: 2000 })
+      await expectInside(it, page, `${what}: item ${i} "${(await it.innerText()).trim()}" inside the window`)
+      await expectInside(it, menu, `${what}: item ${i} inside its menu`)
+    }).toPass({ timeout: 10_000 })
   }
   return n
 }

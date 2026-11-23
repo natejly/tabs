@@ -53,9 +53,9 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await call('PUT', '/api/settings', { ...st, plugins: { ...(st.plugins ?? {}), 'boathouse-browser': { window: 'hidden' } } })
   await page.reload(); await page.locator('.rail').waitFor()
   await openTab(page)
-  await expect(page.getByText('browser is not open')).toBeVisible()
+  await expect(page.getByText(/browser is not open|has not opened a page yet/)).toBeVisible() // the host mounts in App (#1188): the empty state flips from "not open" to "has not opened a page yet" once it registers
   await page.screenshot({ path: `${SHOTS}/${size}-closed-${theme}.png` })
-  await page.getByRole('button', { name: 'Start browser' }).click()
+  await page.getByRole('button', { name: 'Start browser' }).click({ timeout: 1500 }).catch(() => {}) // gone once the desktop host is up; the open call below starts it either way
   await call('POST', `/api/boathouse-browser/${id}/open`, { url: `http://127.0.0.1:${port}/` })
   // In the desktop app the Bot's pages are real tabs in this window (feat-bot-browser-tabs covers Take over and typing); the Browser tab is the shell: address, chips, steps. The screencast frame is the non-desktop fallback.
   await expect(page.locator('.bw-view')).toBeVisible({ timeout: 30_000 })
