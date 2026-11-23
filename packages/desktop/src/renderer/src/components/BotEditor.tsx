@@ -381,7 +381,7 @@ export function BotEditor() {
   }
   return (
     <Modal
-      title={<>{title}<span className="ed-sub" aria-hidden="true">Changes show live. Nothing is saved until you press {existing ? 'Save' : 'Create'}.</span></>}
+      title={<>{title}<span className="ed-sub" aria-hidden="true">{tab === 'routines' && existing ? 'Routine changes save as you make them. Bot settings save when you press Save.' : <>Changes show live. Nothing is saved until you press {existing ? 'Save' : 'Create'}.</>}</span></>}
       onClose={close}
       footer={
         <>
@@ -556,7 +556,7 @@ export function BotEditor() {
           <>
             <RecoveryPanel setting="routines.recovery" />
             <Sec title="Routines" setting="routines.list">
-              <p className="hint">Things this Bot does on a schedule.</p>
+              <p className="hint">Things this Bot does on a schedule. It does them on its own and tells you the result.</p>
               <AddRoutine agentId={existing.id} setting="routines.add" />
               <RoutineList routines={routines.filter((r) => r.agentId === existing.id)} tasks={tasks.filter((t) => t.agentId === existing.id)} />
             </Sec>

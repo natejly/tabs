@@ -11,6 +11,7 @@ import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { clearFailures, flag, onlyReads } from './failures.js'
+import { putRun } from './runs.js'
 import { ntfyNotifier, type PushResult } from '../notify/push.js'
 
 // Limits (constants, see the triggers spec).
@@ -252,11 +253,13 @@ export class Triggers {
     if (!r.reminder && (ctx.usage.isPaused(agent.id) || ctx.usage.check(agent.id, { source: 'routine' }))) { // a reminder never needs the model
       ctx.scheduler.put({ ...r, lastResult: { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } })
       flag(ctx, this.notifier, r, 'budget', 'the spending cap was reached', 'This routine was skipped because its Bot hit a spending limit.', { href: 'usage' })
+      this.logSkip(r, 'Skipped: spending cap reached')
       return drop('usage_paused')
     }
     if (r.trigger.kind === 'plugin' && needsOf(ctx, r)) {
       const m = ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)
       flag(ctx, this.notifier, r, 'needs', `${m?.name ?? 'an app it needs'} is not connected`, `${m?.name ?? 'The app'} is not connected or its sign-in expired.`, m ? { connect: m.id } : {})
+      this.logSkip(r, `Skipped: ${m?.name ?? 'an app it needs'} is not connected`)
       return drop('needs_plugin')
     }
     if (this.running.has(r.id)) {
@@ -277,17 +280,27 @@ export class Triggers {
     this.running.add(r.id)
     const now = this.now()
     const done = r.trigger.kind === 'once'
+    const runId = uid()
+    putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, status: 'running' })
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: now, state: done ? 'done' : r.state, lastResult: { at: now, outcome: 'quiet' } }, done ? 'done' : undefined)
       const event = payload ? `\n\nEvent from ${payload.label}:\n${payload.text}` : ''
       await ctx.loop.sendPrompt({ agentId: r.agentId, messageId: uid(), text: `${r.reminder ?? r.prompt}${event}`, wrapAs: r.name, initiator: 'routine', why: `Routine "${r.name}" ran` })
+      putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, endedAt: this.now(), status: 'ok', summary: 'Sent to the chat' })
     } catch (e) {
       ctx.audit.log('routine_error', r.agentId, { routineId: r.id, error: scrub(errMsg(e)) })
+      putRun(ctx, r.id, r.agentId, { id: runId, startedAt: now, endedAt: this.now(), status: 'failed', summary: scrub(errMsg(e)) })
       const cur = ctx.scheduler.get(r.id) as Stored | undefined
       if (cur) ctx.scheduler.put({ ...cur, lastResult: { at: this.now(), outcome: 'error', text: scrub(errMsg(e)) } })
     } finally {
       this.release(r.id)
     }
+  }
+
+  /** A run that never started (budget, missing app, rate limit): one line in the run history. */
+  private logSkip(r: Stored, summary: string): void {
+    const t = this.now()
+    putRun(this.ctx, r.id, r.agentId, { id: uid(), startedAt: t, endedAt: t, status: 'skipped', summary })
   }
 
   /** The run is over: start the next queued event, if any. */
@@ -308,11 +321,13 @@ export class Triggers {
     if (recent.length >= MAX_RUNS_PER_HOUR) {
       ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason: 'rate_limited' })
       ctx.scheduler.put({ ...(ctx.scheduler.get(r.id) as Stored), lastResult: { at: t, outcome: 'rejected', text: 'Rate limited' } })
+      this.logSkip(r, 'Skipped: rate limited')
       return
     }
     this.running.add(r.id)
     recent.push(t)
     const runId = uid()
+    putRun(ctx, r.id, r.agentId, { id: runId, startedAt: t, status: 'running' })
     let result: RoutineResult
     let failed = false
     let halted = false // denials_stop
@@ -354,10 +369,12 @@ export class Triggers {
       this.release(r.id)
     }
     if (retry) {
+      putRun(ctx, r.id, r.agentId, { id: runId, startedAt: t, endedAt: this.now(), status: 'failed', summary: errText })
       await new Promise((res) => setTimeout(res, this.retryMs))
       const again = ctx.scheduler.get(r.id) as Stored | undefined
       if (again && again.state === 'active' && !this.running.has(r.id) && !ctx.settings.get().halted) return this.execute(again, agent, payload, true)
     }
+    let entryId = report?.entryId
     // Cards nobody answered in time are not an error; say what was skipped.
     if (skipped.length) {
       const line = `${halted ? 'This run stopped early. ' : ''}Skipped, nobody answered in time: ${skipped.join('; ')}.`
@@ -367,6 +384,7 @@ export class Triggers {
       } else {
         const extras = proactiveExtras(ctx, agent, 'routine', `Routine "${r.name}" reported`)
         const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: line, ...extras })
+        entryId = entry.entryId
         ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: line.slice(0, 200), actionable: false, href: `chat/${agent.id}?entry=${entry.entryId}` })
         if (!timedOut && (result.outcome === 'quiet' || halted)) result = { at: result.at, outcome: 'reported', text: scrub(line) }
       }
@@ -390,6 +408,7 @@ export class Triggers {
       notice = `Routine "${cur.name}" paused after repeated errors. Last error: ${result.text}`
       result = { at: result.at, outcome: 'error', text: 'Paused after repeated errors' }
     }
+    putRun(ctx, r.id, r.agentId, { id: runId, startedAt: t, endedAt: this.now(), status: over ? 'skipped' : failed || (timedOut && !report) ? 'failed' : 'ok', summary: result.outcome === 'quiet' ? 'Ran, nothing to report' : result.text, ...(entryId ? { entryId } : {}) })
     ctx.scheduler.put({ ...cur, state, errStreak, lastResult: result }, state === 'done' && cur.state !== 'done' ? 'done' : undefined)
     // The owner hears about a run that did not happen; a good run clears it.
     const paused = state === 'paused' && cur.state === 'active' ? ' Paused after repeated errors.' : ''
@@ -417,7 +436,8 @@ export class Triggers {
     this.running.add(r.id)
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: now, errStreak: 0, state: done ? 'done' : r.state, lastResult: { at: now, outcome: 'reported', text: r.reminderUntrusted ? 'Reminder sent' : r.reminder! } }, done ? 'done' : undefined)
-      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: r.reminder!, streaming: false, tag: late ? '⏰ Reminder (late)' : '⏰ Reminder', ...(r.reminderUntrusted ? { plain: true } : {}), proactive: { source: 'routine', why: `Reminder "${r.name}"` } })
+      const sent = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: r.reminder!, streaming: false, tag: late ? '⏰ Reminder (late)' : '⏰ Reminder', ...(r.reminderUntrusted ? { plain: true } : {}), proactive: { source: 'routine', why: `Reminder "${r.name}"` } })
+      putRun(ctx, r.id, r.agentId, { id: uid(), startedAt: now, endedAt: now, status: 'ok', summary: 'Reminder sent', entryId: sent.entryId })
       await this.notifier.push(ctx, agent.id, { title: agent.name, message: r.reminder! + (late ? ' (late)' : '') })
     } catch (e) {
       ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: scrub(errMsg(e)) })
