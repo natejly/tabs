@@ -132,7 +132,7 @@ test('waiting for approval: the command is a warning row in the transcript', asy
   test.setTimeout(90_000)
   const tab = await boot(page, env, { events: [...turn1.slice(0, 6), { kind: 'tool_use', id: 'z1', name: 'Bash', input: { command: 'rm -rf node_modules && pnpm install --frozen-lockfile && pnpm build' } }], state: 'waiting' })
   const row = tab.getByTestId('tl-approval')
-  await expect(row).toContainText('rm -rf node_modules && pnpm install --frozen-lockfile && pnpm build', { timeout: 15_000 })
+  await expect(row).toContainText('pnpm install --frozen-lockfile && pnpm build', { timeout: 15_000 }) // the row keeps the command's tail, cut with an ellipsis (#1178); the card shows it whole
   await expect(row).toContainText('Waiting for approval')
   await expect(tab.locator('.tl-approval-wait')).toHaveCSS('color', /rgb/)
   await expect(tab.locator('.approval.pending')).toBeVisible() // the existing card keeps Approve and Deny

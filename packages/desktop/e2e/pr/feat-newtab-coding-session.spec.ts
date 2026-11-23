@@ -166,7 +166,7 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   await page.keyboard.press(`${MOD}+t`)
   await expect(page.getByTestId('newtab')).toBeVisible()
   const s = await made()
-  const done = page.locator('[data-sileo-toast]').filter({ hasText: 'Finished: Finish me quickly' })
+  const done = page.locator('[data-sileo-toast]').filter({ hasText: /Finished\s*Finish me quickly/ }) // the state word is the title, the session under it (codeToastParts)
   // the finish is the server's to announce 1.5 s after a turn ends: nudge the session to finish again if the first one went by unannounced
   for (let i = 0; i < 3 && !(await done.isVisible().catch(() => false)); i++) {
     await call(env, 'POST', `/api/claude-code/sessions/${s.id}/steer`, { text: 'just finish', priority: 'now' }).catch(() => call(env, 'POST', `/api/claude-code/sessions/${s.id}/resume`, { prompt: 'just finish' }).catch(() => undefined))

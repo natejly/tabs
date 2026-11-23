@@ -93,7 +93,7 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'Codex approve')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
   const card = page.locator('.approval.pending').filter({ hasText: 'echo codex-approved' })
   await expect(card).toBeVisible()
-  await expect(card).toContainText('Codex: Bash') // the card names the engine
+  await expect(card.locator('.approval-context')).toContainText('Codex') // the context line names the engine (#1181)
   expect((await sessions()).find((x) => x.title === 'Codex approve')?.waiting?.detail).toContain('echo codex-approved') // the exact command is what the owner is asked about
   expect(existsSync(join(repo, 'approved.txt'))).toBe(false) // nothing ran before the answer
   await shot(page, 'session-waiting', theme)

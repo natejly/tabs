@@ -21,7 +21,7 @@ test('Settings: opening focuses the current page, Esc leaves, Esc in a field doe
 })
 
 // The notice said "no key for t..." and offered nothing.
-test('Auto check unavailable notice fits and opens Models settings', async ({ page, env }) => {
+test('Auto check unavailable note sits in the approval card and fits', async ({ page, env }) => {
   const before = readFileSync(env.fakeScript, 'utf8')
   writeFileSync(env.fakeScript, JSON.stringify({ qus: { match: 'qus write', tool: 'box_write_file', input: { path: 'qus.txt', content: 'hello' } }, ...JSON.parse(before) }))
   const s = await call(env, 'GET', '/api/settings')
@@ -32,11 +32,11 @@ test('Auto check unavailable notice fits and opens Models settings', async ({ pa
     await page.getByText('Auto (review, then act)').click()
     const ta = page.getByRole('textbox', { name: 'Message' })
     await ta.fill('qus write'); await ta.press('Enter')
-    const card = page.locator('.wg', { hasText: 'Auto check unavailable' })
-    await expect(card).toBeVisible({ timeout: 20_000 })
-    await expect(card).not.toContainText('...')
-    await card.getByRole('button', { name: 'Open Models settings' }).click()
-    await expect(page.locator('.settings')).toBeVisible()
+    // The note lives inside the approval card (#1177, d068906ff); the separate notice card and its Models-settings button are gone.
+    const note = page.locator('.approval.pending .approval-hint', { hasText: "Auto check couldn't run" })
+    await expect(note).toBeVisible({ timeout: 20_000 })
+    await expect(note).not.toContainText('...')
+    expect(await note.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true) // fits, no clipping
   } finally {
     writeFileSync(env.fakeScript, before)
     await call(env, 'POST', '/api/approvals/deny-all').catch(() => {})
