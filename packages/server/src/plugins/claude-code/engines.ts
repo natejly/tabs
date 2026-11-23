@@ -18,6 +18,8 @@ export interface CodeEngine {
   attendedOnly?: boolean | ((ctx: Ctx) => boolean | Promise<boolean>)
   /** false = the worker's sandbox cannot commit or push (Codex: .git read-only, no network), so a finish is done by Tabs itself (shipself.ts). Absent = true. */
   shipsItself?: boolean
+  /** The agent can make its own git worktree and Boathouse follows it (Claude Code's EnterWorktree). Absent = it cannot: a new session gets a worktree from Boathouse (runner.defaultWorkspace). */
+  makesOwnWorktree?: boolean
   /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
   enforcesAsk: boolean
   /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */

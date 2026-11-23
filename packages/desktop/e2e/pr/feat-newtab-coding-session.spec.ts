@@ -23,10 +23,10 @@ const call = async (env: { url: string; token: string }, method: string, path: s
   return r.json() as Promise<any>
 }
 const ENGINES: any[] = [
-  { id: 'claude-code', label: 'Claude Code', ready: true, decides: false, models: [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }] },
-  { id: 'codex', label: 'Codex', ready: true, decides: false, models: [{ id: 'gpt-5-codex', label: 'GPT-5 Codex', isDefault: true }, { id: 'gpt-5-mini', label: 'GPT-5 Mini' }] },
-  { id: 'cursor', label: 'Cursor', ready: false, hint: 'Sign in to Cursor in Settings.', preview: true, decides: true, models: [] },
-  { id: 'opencode', label: 'OpenCode', ready: false, hint: 'OpenCode is not installed.', decides: false, models: [] },
+  { id: 'claude-code', label: 'Claude Code', ready: true, decides: false, defaultWorkspace: 'current', models: [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }] },
+  { id: 'codex', label: 'Codex', ready: true, decides: false, defaultWorkspace: 'new', models: [{ id: 'gpt-5-codex', label: 'GPT-5 Codex', isDefault: true }, { id: 'gpt-5-mini', label: 'GPT-5 Mini' }] },
+  { id: 'cursor', label: 'Cursor', ready: false, hint: 'Sign in to Cursor in Settings.', preview: true, decides: true, defaultWorkspace: 'new', models: [] },
+  { id: 'opencode', label: 'OpenCode', ready: false, hint: 'OpenCode is not installed.', decides: false, defaultWorkspace: 'new', models: [] },
 ]
 const stubEngines = (page: Page, engines: unknown[]) => page.addInitScript((list) => {
   const orig = window.fetch.bind(window)
@@ -191,11 +191,12 @@ test('an engine that decides shows why, warns on the current checkout, and the c
   await card.getByRole('option', { name: 'Composer' }).click()
   await expect(ncs.getByTestId('ncs-decides')).toBeVisible()
   await expect(ncs.getByRole('button', { name: /^Mode:/ })).toHaveCount(0) // no mode to promise
-  await expect(ncs.getByTestId('ncs-warn')).toContainText('decides what it asks') // current checkout is the default
-  await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
-  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'New worktree' }).click()
+  await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible() // an engine that cannot EnterWorktree defaults to its own worktree
   await expect(ncs.getByTestId('ncs-warn')).toHaveCount(0) // a new worktree: no warning
+  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click() // an explicit pick wins
+  await expect(ncs.getByTestId('ncs-warn')).toContainText('decides what it asks')
+  await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
   await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
   await ncs.getByRole('button', { name: /^Engine and model/ }).click()
   await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: 'Claude Code', exact: true }).click()
@@ -282,4 +283,27 @@ test('With: another Bot starts the session with that Bot and is not remembered; 
   await expect(page.getByTestId('ncs').getByTestId('ncs-with')).toHaveCount(0)
   expect((await stored()).mode).toBeUndefined()
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
+})
+
+test('the Workspace default follows the engine (Claude Code: current checkout, Codex: new worktree) until the owner picks one', async ({ page }) => {
+  await stubEngines(page, ENGINES)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').nth(1).click()
+  await openComposer(page)
+  const ncs = page.getByTestId('ncs')
+  const pick = async (engine: string) => {
+    await ncs.getByRole('button', { name: /^Engine and model/ }).click()
+    await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: engine, exact: true }).click()
+    await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('option').first().click()
+  }
+  await pick('Claude Code')
+  await expect(ncs.getByRole('button', { name: 'Workspace: Current checkout' })).toBeVisible()
+  await pick('Codex')
+  await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible()
+  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click()
+  await pick('Claude Code')
+  await expect(ncs.getByRole('button', { name: 'Workspace: Current checkout' })).toBeVisible()
+  await pick('Codex')
+  await expect(ncs.getByRole('button', { name: 'Workspace: Current checkout' })).toBeVisible() // an explicit pick sticks
 })
