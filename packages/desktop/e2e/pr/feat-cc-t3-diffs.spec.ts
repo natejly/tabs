@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 import type { Locator, Page } from '@playwright/test'
+import { setLayout } from '../stage'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -100,13 +101,19 @@ test('the diff shows a file tree, stacked and split layouts, colours and per-fil
   await expect(panel.locator('.cd-split')).toHaveCount(0)
   await snap(panel, 'stacked', theme, size)
 
-  // Split: old on the left, new on the right; the choice is remembered.
-  await panel.getByRole('radio', { name: 'Split', exact: true }).click()
-  const row = file('src/list/page.ts').locator('.cd-srow').filter({ hasText: 'size = 20' })
-  await expect(row.locator('.cd-cell').first()).toHaveClass(/del/)
-  await expect(row.locator('.cd-cell').nth(1)).toHaveClass(/add/)
-  await snap(panel, 'split', theme, size)
-  expect(await page.evaluate(() => localStorage.getItem('boathouse.diff.layout'))).toBe('split')
+  // Split: old on the left, new on the right; the choice is remembered. A narrow pane cannot hold two columns, so Split is disabled there (#1174, #1178).
+  const splitRadio = panel.getByRole('radio', { name: 'Split', exact: true })
+  if (size.width < 1000) await expect(splitRadio).toHaveAttribute('aria-disabled', 'true')
+  else {
+    await setLayout(page, 'full') // beside the chat the diff pane is under SPLIT_MIN (640px): Full gives it the room
+    await splitRadio.click()
+    const row = file('src/list/page.ts').locator('.cd-srow').filter({ hasText: 'size = 20' })
+    await expect(row.locator('.cd-cell').first()).toHaveClass(/del/)
+    await expect(row.locator('.cd-cell').nth(1)).toHaveClass(/add/)
+    await snap(panel, 'split', theme, size)
+    expect(await page.evaluate(() => localStorage.getItem('boathouse.diff.layout'))).toBe('split')
+    await panel.getByRole('radio', { name: 'Stacked', exact: true }).click() // Split hides the file tree, and the tree steps below need it
+  }
 
   // Per-file collapse, Collapse all / Expand all, and the tree opens a collapsed file.
   const head = file('src/list/page.ts').locator('.cd-head')

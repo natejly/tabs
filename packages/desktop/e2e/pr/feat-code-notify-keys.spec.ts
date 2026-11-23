@@ -83,7 +83,7 @@ test('notifications: a toast in the app, a banner when away, one banner per appr
   // In the app, looking at bravo: alpha finishing in the background raises a toast; Open brings alpha's tab forward.
   await present(page, env, true)
   await steer(env, a.id, 'just finish')
-  const done = toasts(page).filter({ hasText: `Finished: ${tag}alpha` })
+  const done = toasts(page).filter({ hasText: new RegExp(`Finished\\s*${tag}alpha`) }) // the state word is the title, the session under it (codeToastParts)
   await expect(done).toBeVisible({ timeout: 30_000 })
   expect(await banners(env)).toEqual([]) // in the app: a toast, never a banner
   await shot('toast')
@@ -182,9 +182,9 @@ test('keys: focus the composer, next and previous session, diff, terminal, tool 
   await expect(ask).toHaveCount(0, { timeout: 15_000 })
   await expect(tab.locator('.ct-scroll')).toContainText('Fake tool allowed', { timeout: 15_000 })
 
-  // Stop the session.
+  // Stop the turn (#1172): the key stops the current turn, the session stays (/end ends it).
   await chord('ControlOrMeta+Shift+Period')
-  await expect.poll(async () => (await byTitle(env, `${tag}bravo`)).live, { timeout: 15_000 }).toBe(false)
+  await expect.poll(async () => (await byTitle(env, `${tag}bravo`)).state, { timeout: 15_000 }).not.toMatch(/^(running|waiting)$/)
   // Diff and Terminal open as views beside the transcript.
   await chord('ControlOrMeta+Shift+KeyJ') // Terminal is Dev mode only: the key does nothing outside it
   await page.waitForTimeout(500)
