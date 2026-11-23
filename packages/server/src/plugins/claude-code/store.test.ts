@@ -112,6 +112,16 @@ test('a stored event never carries a token shape', () => {
   } finally { cleanup() }
 })
 
+test('#12: thinking text is scrubbed like every other event, in the stored row and the one streamed', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    const sk = 'sk-ant-api03-' + 'a'.repeat(40)
+    const out = addEvent(ctx, 's1', { kind: 'thinking', text: `I will use ${sk} to log in` })
+    assert.ok(!JSON.stringify(out).includes(sk))
+    assert.ok(!JSON.stringify(events(ctx, 's1')).includes(sk))
+  } finally { cleanup() }
+})
+
 test('addEvent keeps the row valid JSON when text holds a citation-like or secret-like token', () => {
   const { ctx, cleanup } = mk()
   try {
