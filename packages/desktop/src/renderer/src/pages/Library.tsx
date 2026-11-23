@@ -18,7 +18,9 @@ import { uploadTarget } from '../lib/drop'
 import { trashFile } from '../lib/trashActions'
 import { showError } from '../lib/toast'
 import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
-import { badgeOf, baseName, emptyFolders, panelItemOf, sourceLine, untitledNote } from '../lib/library'
+import type { PanelItem } from '../lib/panel'
+import { Viewer } from '../components/Viewer'
+import { badgeOf, baseName, emptyFolders, folderNameError, panelItemOf, sourceLine, untitledNote } from '../lib/library'
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
 import { Avatar, EmptyState, SkeletonList, Button, Tip, Modal, MenuTrigger } from '../ui'
 import { ErrorBanner } from './common'
@@ -198,15 +200,23 @@ export function Library() {
       const taken = (await api.fileTree(id)).files.map((f) => f.path ?? f.name)
       const f = await api.createFile(id, untitledNote(taken), '')
       load()
-      openTab({ type: 'file', id: f.id, title: f.name, version: f.version, kind: 'md' }, id, { beside: true })
+      setNote({ type: 'file', id: f.id, title: f.name, version: f.version, kind: 'md', edit: true }) // beside the grid, which stays: the editor takes focus
     } catch (e) { setErr(e) }
   }
+  const [note, setNote] = useState<PanelItem | null>(null)
+  const [folderErr, setFolderErr] = useState('')
+  const [folderBusy, setFolderBusy] = useState(false)
+  const closeFolder = () => { setFolderFor(null); setFolderName(''); setFolderErr('') }
+  /** The dialog stays open until the server says yes; a refusal shows inside it with the typed name kept. */
   const makeFolder = async () => {
     const id = folderFor, name = folderName.trim()
-    setFolderFor(null); setFolderName('')
-    if (!id || !name) return
-    try { await api.makeFolder(id, name); loadDirs() } catch (e) { setErr(e) }
+    if (!id || !name || folderBusy) return
+    const bad = folderNameError(name)
+    if (bad) { setFolderErr(bad); return }
+    setFolderBusy(true); setFolderErr('')
+    try { await api.makeFolder(id, name); loadDirs(); closeFolder() } catch (e) { setFolderErr(errText(e)) } finally { setFolderBusy(false) }
   }
+  const nameErr = folderNameError(folderName) ?? folderErr
   const dropZone = useFileDrop((files) => addFor(files), target.kind !== 'none')
   const dropBot = target.kind === 'bot' ? bots.find((x) => x.id === target.id) : undefined
   const fresh = useSyncExternalStore(subscribeUploads, freshIds)
@@ -266,7 +276,7 @@ export function Library() {
               <ul className="lib-grid lib-folders" aria-label="Empty folders">
                 {emptyDirs.map((d) => (
                   <li key={`${d.agentId}:${d.path}`} className="lib-card lib-folder">
-                    <span className="lib-card-main"><span className="lib-card-head"><Icon name="folder" size={16} /><span className="lib-card-name">{d.path}</span></span><span className="lib-card-src">Empty folder{bot === 'all' ? ` · ${label(d.agentId) ?? ''}` : ''}</span></span>
+                    <span className="lib-card-main"><span className="lib-card-head"><Icon name="folder" size={16} /><span className="lib-card-name truncate" title={d.path}>{d.path}</span></span><span className="lib-card-src">Empty folder{bot === 'all' ? ` · ${label(d.agentId) ?? ''}` : ''}</span></span>
                     <Button type="button" variant="ghost" size="sm" aria-label={`Remove folder ${d.path}`} tip="Remove folder" className="icon lib-folder-rm" onClick={() => void api.deleteFolder(d.agentId, d.path).then(loadDirs).catch((e) => setErr(e))}><Icon name="trash" size={14} /></Button>
                   </li>
                 ))}
@@ -276,13 +286,15 @@ export function Library() {
           </div>
           </>}
         </main>
+        {note && <aside className="lib-note" aria-label="New note"><Viewer key={note.id} item={note} agentId={undefined} onClose={() => { setNote(null); load() }} /></aside>}
         {folderFor && (
-          <Modal size="sm" title="New folder" onClose={() => setFolderFor(null)} footer={<>
-            <Button type="button" onClick={() => setFolderFor(null)}>Cancel</Button>
-            <Button type="button" variant="primary" disabled={!folderName.trim()} onClick={() => void makeFolder()}>Create</Button>
+          <Modal size="sm" title="New folder" onClose={closeFolder} footer={<>
+            <Button type="button" onClick={closeFolder}>Cancel</Button>
+            <Button type="button" variant="primary" loading={folderBusy} disabled={!folderName.trim() || !!folderNameError(folderName)} onClick={() => void makeFolder()}>Create</Button>
           </>}>
             <form onSubmit={(e) => { e.preventDefault(); void makeFolder() }}>
-              <input className="input" autoFocus aria-label="New folder name" placeholder="Folder name (a/b makes nested folders)" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
+              <input className="input" autoFocus aria-label="New folder name" aria-invalid={!!nameErr || undefined} aria-describedby={nameErr ? 'folder-err' : undefined} placeholder="Folder name" value={folderName} onChange={(e) => { setFolderName(e.target.value); setFolderErr('') }} />
+              {nameErr && <p id="folder-err" className="error-text lib-folder-err" role="alert">{nameErr}</p>}
             </form>
           </Modal>
         )}

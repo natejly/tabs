@@ -34,6 +34,13 @@ export function previewOf(p: Approval['presentation'], command?: string): { labe
 /** "Bot wants to use your location on X" over "Use your location on X" says one thing twice: drop the line that the title already contains. */
 export const repeatsTitle = (line: string, title: string): boolean => { const n = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return !!n(line) && n(title).includes(n(line)) }
 
+/** "$ rm -rf build ..." above a code block holding that same command says it twice: true when the one-liner is the start of (or all of) the preview text. */
+export function repeatsPreview(line: string, preview: string): boolean {
+  const n = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const l = n(line.replace(/^\s*(\$|Ran|Run)\s+/i, '').replace(/(\.{3}|\u2026)\s*$/, ''))
+  return l.length > 0 && (n(preview).startsWith(l) || n(preview).includes(l))
+}
+
 /** The summary line with its target: the recipients or the path, unless the line already says them. */
 export function summaryLine(p: Approval['presentation'], summary: string): string {
   const target = p?.fields?.find((x) => /^(to|path|recipients?)$/i.test(x.label))?.value?.trim() || (p?.items ?? []).slice(0, 3).map((i) => i.primary).filter(Boolean).join(', ')
@@ -97,7 +104,7 @@ export function plainTarget(t: string): string {
 /** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Approved: Fetch a.b": the line is written at approval time, so it states the decision, not an outcome. Verb from the summary, target from the first item or the rest of the summary; `label` is the card title for the Bot. */
 export function resolvedLine(a: Approval, status: Approval['status'], bot: string): string {
   const pres = a.presentation
-  const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface, intent: a.intent }, bot).replace(/\?+$/, '')
+  const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface, intent: a.intent, detail: a.command ?? a.detail }, bot).replace(/\?+$/, '')
   // Rows saved before the server named elements still carry "[e12]": the ref means nothing to the owner.
   const [verb = '', ...rest] = (a.summary || label).replace(/\s+(?:into\s+)?\[e?\d+\]/g, '').split(/\s+/)
   const v = verb.toLowerCase()
@@ -204,7 +211,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
-  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface, intent: approval.intent }, botName)
+  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface, intent: approval.intent, detail: approval.command ?? approval.detail }, botName)
   const engineWho = splitEngineTitle(pres?.title || approval.title)?.who
   const context = [engineWho, approval.context].filter(Boolean).join(' · ')
   const [busy, setBusy] = useState(false)
@@ -377,7 +384,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       </div>
       {compact ? (
         <>
-          {oneLine && !repeatsTitle(oneLine, title) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
+          {oneLine && !repeatsTitle(oneLine, title) && !(preview && repeatsPreview(oneLine, preview.text)) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
           {(approval.context || approval.open) && (
             <div className="approval-context">
               {(approval.context || engineWho) && <span className="approval-context-text truncate" title={context}>{context}</span>}
