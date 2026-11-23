@@ -11,7 +11,7 @@ import { claudeCli } from './clistate.js'
 import { addBot } from './control.js'
 import { registeredEngine, type EngineStatus } from './engines.js'
 import { SCRATCH_REPO } from '@boathouse/protocol'
-import { create, liveRec, save } from './runner.js'
+import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
 import { config, repoOf, sessions } from './store.js'
@@ -37,7 +37,7 @@ const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<Engi
 export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView> {
   {
     const e = registeredEngine(id)
-    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'cursor' ? { preview: true } : {}), ...(id === 'claude-code' ? { efforts: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true }
+    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'cursor' ? { preview: true } : {}), ...(id === 'claude-code' ? { efforts: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: defaultWorkspace(ctx, id) }
     try {
       if (id !== 'claude-code') {
         if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
@@ -55,7 +55,7 @@ export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE
 const Start = z.object({
   repoId: z.string().min(1).max(64), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(CODE_MODES).optional(), effort: z.enum(['low', 'medium', 'high']).optional(),
-  workspace: z.enum(['new', 'current']).default('current'), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional(),
+  workspace: z.enum(['new', 'current']).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
 })
 
@@ -86,7 +86,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked
     const staged = b.stage && b.attachments?.length ? await resolve(ctx, b.stage, b.attachments) : []
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
-    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : { worktree: b.workspace === 'current' ? 'none' : 'new' }), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}) })
+    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (staged.length) adopt(ctx, b.stage!, rec.id, staged) // the first message already names these ids: the files follow the session

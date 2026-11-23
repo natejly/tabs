@@ -157,7 +157,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const [engines, setEngines] = useState<CodeEngineView[] | null>(null)
   const [prefs, setPrefs] = useState<Prefs>(load)
   const [picked, setPicked] = useState<CodeMode | undefined>() // this box's own pick; a repo change drops it so a trusted project can default to Act
-  const [workspace, setWorkspace] = useState<'new' | 'current'>('current')
+  const [pickedWs, setWorkspace] = useState<'new' | 'current' | undefined>(undefined) // undefined = the engine's own default
   const [withBot, setWithBot] = useState('none') // "With: <Bot>": nobody unless the owner picks one; not remembered
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
@@ -199,6 +199,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const scratch = prefs.repoId === SCRATCH
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
   const engine = ready.find((e) => e.id === prefs.engine) ?? ready[0]
+  const workspace = pickedWs ?? engine?.defaultWorkspace ?? 'current'
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
@@ -313,7 +314,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   ]
   const whereItems: MenuEntry[] = scratch
     ? [{ label: 'Scratch folder', desc: 'A fresh folder of its own, no worktree', checked: true, onSelect: () => undefined }]
-    : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude makes its own worktree to edit', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))
+    : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))
   const plusItems: MenuEntry[] = [
     { label: 'Attach files…', desc: 'Pictures, PDFs and text files', icon: 'attach', onSelect: () => pickFile.current?.click() },
     { label: 'Mention a file or project', shortcut: '@', onSelect: () => insertAt('@') },
