@@ -22,7 +22,9 @@ test('measuredLine and prLine: labelled facts, unknowns said as unknown', () => 
   assert.equal(measuredLine({ at: 1, base: 'origin/main', commitsAhead: 1, filesChanged: 1, insertions: 2, deletions: 0, pushed: false, dirty: true }), 'Measured: 1 commit ahead of origin/main, 1 file changed (+2 −0), not pushed, uncommitted changes remain')
   assert.equal(measuredLine({ at: 1 }), 'Measured: git could not be read.')
   assert.match(measuredLine({ at: 1, worktreeGone: true }), /working folder is gone/)
-  assert.match(measuredLine({ at: 1, commitsAhead: 0, baseStale: true }), /base not refreshed \(offline\)/)
+  assert.match(measuredLine({ at: 1, commitsAhead: 0, baseStale: true }), /couldn't check the base branch for updates/)
+  assert.match(measuredLine({ at: 1, base: 'main', commitsAhead: 0, baseStale: true }), /couldn't check main for updates$/)
+  assert.doesNotMatch(measuredLine({ at: 1, commitsAhead: 0, baseStale: true }), /offline|refreshed/)
   assert.equal(prLine({ at: 1, pr: { url: 'u', number: 1, state: 'open', draft: true, checks: 'pending', verifiedAt: 1 } }), 'PR: u · open (draft) · checks pending')
   assert.equal(prLine({ at: 1, prNote: 'No remote: the work is on branch x only.' }), 'No remote: the work is on branch x only.')
   assert.equal(prLine({ at: 1 }), undefined)
@@ -87,6 +89,20 @@ test('gather: result.files carries A, M, D and R from git, not M for everything'
     if (del) assert.equal(by[del], 'D')
     if (mv) assert.equal(by[`${mv}.moved`], 'R')
     assert.equal(r.filesChanged, (r.files ?? []).length)
+  } finally { fs.rmSync(fix.dir, { recursive: true, force: true }) }
+})
+
+test('gather: measured again with prev (as a rewind does) drops the files the rewind removed', async () => {
+  const fix = fixture()
+  try {
+    const wt = path.join(fix.repo, '.claude', 'worktrees', 'rw')
+    fix.g(fix.repo, 'worktree', 'add', '-q', '-b', 'rw', wt, 'origin/main')
+    fs.writeFileSync(path.join(wt, 'one.ts'), 'a\n'); fs.writeFileSync(path.join(wt, 'two.ts'), 'b\nc\n')
+    const first = await gather({ cwd: wt, branch: 'rw', ship: { mode: 'pr', base: 'origin/main' }, now: 1, noPr: true })
+    assert.equal(first.filesChanged, 2)
+    fs.rmSync(path.join(wt, 'two.ts')) // the rewind removed it
+    const again = await gather({ cwd: wt, branch: 'rw', ship: { mode: 'pr', base: 'origin/main' }, prev: first, now: 2, noPr: true })
+    assert.deepEqual([again.filesChanged, again.insertions, again.files?.map((f) => f.path)], [1, 1, ['one.ts']])
   } finally { fs.rmSync(fix.dir, { recursive: true, force: true }) }
 })
 

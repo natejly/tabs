@@ -1,5 +1,6 @@
 // Row anatomy (icon cell, one muted line, hover-only time, expandable body), the shimmer on the live row and the subagent card follow
 // The work log (notices: THIRD_PARTY_NOTICES.md), drawn with Boathouse's tokens and icons.
+import { pendingSummary } from './labels'
 import { useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button, useNow } from '../../../ui'
@@ -178,13 +179,13 @@ export function AgentGroup({ g, children, live, engine }: { g: Extract<Item, { k
   )
 }
 
-/** A call waiting on the owner: the full command, in the warning colour. The Approve and Deny buttons are the card pinned under the transcript. */
+/** A call waiting on the owner: a short summary in the warning colour (the full payload is on the card below). The Approve and Deny buttons are that card, pinned under the transcript. */
 export function ApprovalRow({ a }: { a: Approval }) {
   return (
     <div className="tl-approval" role="status" data-testid="tl-approval">
       <span className="tl-ico warn"><Icon name={a.command ? 'terminal' : 'tool'} size={14} /></span>
       <div className="tl-approval-main">
-        {a.command ? <code className="tl-approval-cmd">{visible(a.command)}</code> : <span className="tl-approval-title">{visible(toolTitle(a.title))}</span>}
+        {a.command ? <code className="tl-approval-cmd" title={visible(a.command).slice(0, 300)}>{visible(pendingSummary(a.command))}</code> : <span className="tl-approval-title">{visible(toolTitle(a.title))}</span>}
         <span className="tl-approval-wait">Waiting for approval</span>
       </div>
     </div>

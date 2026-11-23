@@ -4,12 +4,12 @@ import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { Button, Menu, type MenuEntry } from '../../../ui'
 import { tabApi } from './api'
+import { modelLabel } from './labels'
+
+export { friendlyModel, modelLabel } from './labels'
 
 const EFFORTS = [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }]
 const CAN_SWITCH = new Set(['claude-code', 'codex'])
-
-/** What the chip says for a model id: its listed label, else the raw id in plain text (an id the list does not know is not an error). */
-export const modelLabel = (id: string | undefined, models: CodeEngineOption['models']): string => (id ? models.find((m) => m.id === id)?.label ?? id : '')
 
 /** The session's model chip: one compact button, the same size running or idle, that opens a menu of models and efforts. Claude Code and Codex can switch mid-session (Claude at once, Codex on the next turn); another engine shows the model as the same chip without a menu. */
 export function ModelChip({ s }: { s: CodeSession }) {

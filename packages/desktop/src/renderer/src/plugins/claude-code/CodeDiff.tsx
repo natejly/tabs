@@ -109,9 +109,9 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
   const [active, setActive] = useState<string | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const filesEl = useRef<HTMLDivElement>(null)
-  const [narrow, setNarrow] = useState(false) // two side-by-side columns need room: below SPLIT_MIN the file column is shown stacked, whatever was picked
+  const [narrow, setNarrow] = useState(false) // two side-by-side columns need room: below SPLIT_MIN the diff is shown stacked, whatever was picked. Measured on the whole pane (tree + files): Split hides the tree, so the files get all of it
   useEffect(() => {
-    const el = filesEl.current
+    const el = body.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(([e]) => setNarrow(e!.contentRect.width < SPLIT_MIN))
     ro.observe(el)
@@ -133,10 +133,10 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
         <Button size="sm" variant="ghost" icon="panel" aria-pressed={treeOn === 'on'} aria-label={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} tip={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOn(treeOn === 'on' ? 'off' : 'on')} />
         <span className="hint cd-hint"><span className="truncate">{n} {n === 1 ? 'file' : 'files'} against {data.base}</span><span className="cd-count"><span className="cd-a">+{total.add}</span><span className="cd-d">−{total.del}</span></span></span>
         <Button size="sm" variant="ghost" onClick={() => setCollapsed(allShut ? new Set() : new Set(data.files.map((f) => f.path)))}>{allShut ? 'Expand all' : 'Collapse all'}</Button>
-        <SegmentedControl label="Layout" value={shown} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split', ...(narrow ? { disabled: true, tip: 'Needs a wider pane' } : {}) }]} onChange={(v) => setLayout(v as Layout)} />
+        <SegmentedControl label="Layout" value={shown} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split', ...(narrow ? { disabled: true, tip: `Split needs a pane at least ${SPLIT_MIN}px wide` } : {}) }]} onChange={(v) => setLayout(v as Layout)} />
       </div>
       <div className="cd-main" ref={body}>
-        {treeOn === 'on' && <nav className="cd-tree" aria-label="Changed files"><TreeRows nodes={tree} depth={0} stats={stats} shut={shut} toggleDir={(p) => setShut((s) => flip(s, p))} pick={pick} active={active} /></nav>}
+        {treeOn === 'on' && shown !== 'split' && <nav className="cd-tree" aria-label="Changed files"><TreeRows nodes={tree} depth={0} stats={stats} shut={shut} toggleDir={(p) => setShut((s) => flip(s, p))} pick={pick} active={active} /></nav>}
         <div className="cd-files" ref={filesEl}>{data.files.map((f, i) => <FileDiff key={f.path} f={f} p={parsed[i]!} open={!collapsed.has(f.path)} onToggle={() => setCollapsed((c) => flip(c, f.path))} layout={shown} hl={hl} />)}</div>
       </div>
     </>
