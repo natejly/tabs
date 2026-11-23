@@ -81,7 +81,8 @@ test('fails closed: timeout, HTTP error and no key all ask', async () => {
       const p = s.gate()
       const e = await denyPending(s)
       assert.equal((await p).ok, false)
-      assert.equal(e.body.kind === 'approval' && e.body.autoReason, UNAVAILABLE)
+      assert.equal(e.body.kind === 'approval' && e.body.note, "Auto check couldn't run, so it asked you.")
+      assert.equal(e.body.kind === 'approval' && e.body.autoReason, undefined)
       assert.equal(s.audits()[0].verdict, 'ask')
     } finally { s.done() }
   }

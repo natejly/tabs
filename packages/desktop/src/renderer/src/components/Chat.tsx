@@ -53,7 +53,7 @@ import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/t
 import { BotPillMenu } from './BotPillMenu'
 import { ChatMenu } from './ChatMenu'
 
-const PAGE = 100
+const FETCH = 101 // a page plus one row: a full page that ends exactly on message 0 must not offer "Load earlier messages"
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
 
 /**
@@ -117,14 +117,14 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     const c = force ? undefined : getChat(chatKey(agentId, sessionId))
     setEntries(c?.entries ?? [])
     if (c) { setHasMore(c.hasMore); setLoaded(true) }
-    api.transcript(agentId, undefined, PAGE, sessionId)
+    api.transcript(agentId, undefined, FETCH, sessionId)
       .then((r) => {
         if (cancelled) return
-        const { gap } = dropGap(c?.entries, [], r.entries, PAGE)
+        const { gap } = dropGap(c?.entries, [], r.entries, FETCH)
         if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)) } // stale cache, hole before the page: start over from the page
         add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
         const older = !gap && !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
-        setHasMore(older ? c!.hasMore : r.entries.length >= PAGE)
+        setHasMore(older ? c!.hasMore : r.entries.length >= FETCH)
         setLoadGen((n) => n + 1)
         setLoaded(true)
         fetched.current = true
@@ -174,10 +174,10 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     const first = entries[0]
     if (!first) return
     try {
-      const r = await api.transcript(agentId, first.seq, PAGE, first.sessionId)
+      const r = await api.transcript(agentId, first.seq, FETCH, first.sessionId)
       keepScroll()
       add(r.entries)
-      setHasMore(r.entries.length >= PAGE)
+      setHasMore(r.entries.length >= FETCH)
     } catch (e) {
       setError(errText(e))
     }

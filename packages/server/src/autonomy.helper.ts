@@ -54,7 +54,7 @@ export async function runCall(name: string, input: Record<string, unknown>, o: {
     const go = !!call && call.kind === 'tool_call' && (call.status === 'done' || call.status === 'error' || call.status === 'running')
     ctx.loop.interrupt(main.id) // a host_* call waits on a Mac that never answers: stop the run before cleanup closes the db under it
     await Promise.race([idle, new Promise((r) => setTimeout(r, 1500))])
-    return { ran, go, pending: pending.length, classified, notices: ctx.inbox.list().filter((i) => i.id.startsWith('classifier_unavailable:')).length }
+    return { ran, go, pending: pending.length, classified, notices: cards().filter((c) => /Auto check couldn't run/.test((c.body as { note?: string }).note ?? '')).length, inbox: ctx.inbox.list().filter((i) => i.id.startsWith('classifier_unavailable:')).length }
   } finally { await new Promise((r) => setTimeout(r, 200)); globalThis.fetch = prevFetch; if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey; cleanup() }
 }
 export const plug = (tools: Record<string, unknown>[], untrusted: string[] = [], outbound: string[] = []) => ({ id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: tools.map((t) => t.name), outbound, untrusted, defaultEnabled: true, tools: tools.map((t) => ({ description: 'd', required: [], properties: {}, summary: () => 's', ...t })) }) as never

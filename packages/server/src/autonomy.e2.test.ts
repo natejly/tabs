@@ -30,7 +30,7 @@ test('E2: with a key each risky decide-kind call is classified once; plain file 
   assert.equal(inside.ran, true)
 })
 
-test('E2: with no classifier key those calls card and one classifier_unavailable notice is posted', async () => {
+test('E2: with no classifier key those calls card with a quiet note on the card, not a separate inbox notice', async () => {
   const mcp = { ...(plug([{ name: 'mcp_x_post', write: true, run: async () => 'ok' }]) as object), id: 'mcp:x' } as never
   const outside = plug([{ name: 'acme_save', write: true, surface: 'writes', run: async () => 'ok' }])
   for (const [name, input, o] of [
@@ -38,7 +38,7 @@ test('E2: with no classifier key those calls card and one classifier_unavailable
     ['mcp_x_post', {}, { plugins: [mcp] }], ['acme_save', { path: '/etc/hosts' }, { plugins: [outside] }],
   ] as [string, Record<string, unknown>, { mac?: boolean; plugins?: never[] }][]) {
     const r = await runCall(name, input, o)
-    assert.deepEqual([r.pending, r.ran, r.notices], [1, false, 1], name)
+    assert.deepEqual([r.pending, r.ran, r.notices, r.inbox], [1, false, 1, 0], name)
   }
 })
 

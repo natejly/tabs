@@ -133,7 +133,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
         <Field label="Backups to keep">
           {(id) => <select id={id} className="select" value={cfg.keep} onChange={(e) => set({ keep: Number(e.target.value) })}>{[...new Set([...KEEPS, cfg.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}</select>}
         </Field>
-        <Field label="This Mac"><div className="mono hint pre-wrap">{cfg.targets.local.path}</div></Field>
+        <Field label="This Mac"><div className="mono hint pre-wrap">{cfg.targets.local.path.replace('Boathouse Backups', 'Tabs Backups')}</div></Field>
         <Field label="External drive">
           {(id) => <select id={id} className="select" value={ext} onChange={(e) => setTargets({ external: e.target.value ? { volume: e.target.value } : undefined })}>
             <option value="">None</option>{st.volumes.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}

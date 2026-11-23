@@ -42,6 +42,7 @@ import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
+import { stopNotices } from './stopNotice.js'
 import { forgetMemo, dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
@@ -541,7 +542,7 @@ export class Loop {
     }
     if (initiator !== 'heartbeat' && !req.hidden)
       ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
-    if (stoppedEarly) return { dispatched: true, mode: 'queued' } // Stop arrived before this send: the message stays, no turn starts
+    if (stoppedEarly) { this.unsent(q); return { dispatched: true, mode: 'queued' } } // Stop arrived before this send: the message stays, no turn starts
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
     if (this.runs.get(here)?.abort.signal.aborted) await this.unwind(here) // (no await otherwise: a send stays synchronous up to the run's start)
     return routed ? this.route(agent, q) : this.place(agent, q, carry)
@@ -553,7 +554,7 @@ export class Loop {
     const key = q.sid ?? agent.currentSessionId // the thread this message belongs to
     const active = this.runs.get(key)
     // L6: never queue behind a run that is being stopped (Stop means stop; the message stays in the transcript, no turn starts).
-    if (active?.abort.signal.aborted) { for (const c of [q, ...carry]) this.unsteer(c); return { dispatched: true, mode: 'queued' } }
+    if (active?.abort.signal.aborted) { for (const c of [q, ...carry]) { this.unsteer(c); this.unsent(c) } return { dispatched: true, mode: 'queued' } }
     if (q.steer && !active) this.unsteer(q) // the turn ended meanwhile: an ordinary message now
     const run = active ?? new Run(agent.id, key)
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
@@ -624,7 +625,7 @@ export class Loop {
     const mine = (this.triageTail.get(key) ?? Promise.resolve()).then(async (): Promise<SendPromptResponse> => {
       while (Date.now() - b.last < this.batchMs && Date.now() - b.first < BATCH_CAP_MS) await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - b.last))))
       if (this.bursts.get(key) === b) this.bursts.delete(key)
-      if (b.stopped) return { dispatched: true, mode: 'queued' } // Stop landed inside the window: the messages stay in the transcript, no turn starts
+      if (b.stopped) { b.qs.forEach((x) => this.unsent(x)); for (const n of stopNotices(b.qs.map(() => ({ sid: key })))) this.ctx.tx.add(agent.id, n.sid, { kind: 'notice', text: n.text }); return { dispatched: true, mode: 'queued' } } // Stop landed inside the window: the messages stay in the transcript, no turn starts
       return this.triageBurst({ ...agent, currentSessionId: key }, b.qs) // the thread the burst was sent in, even if the owner has moved on
     })
     b.done = mine
@@ -815,6 +816,13 @@ export class Loop {
     return m
   }
 
+  /** A Stop kept this message in the chat but it will never reach the Bot: the bubble says "Not sent". */
+  private unsent(q: Queued): void {
+    if (q.initiator !== 'user') return
+    this.unsteer(q)
+    this.ctx.tx.update(q.messageId, { unsent: true })
+  }
+
   /** A steer that did not make it into its turn is an ordinary message now: drop the chip. */
   private unsteer(q: Queued): void {
     if (!q.steer) return
@@ -879,10 +887,12 @@ export class Loop {
       this.ctx.approvals.clearSteers(agentId, chat ? run.sid : undefined)
       // A worker result dropped here is not replayed (L6), but the owner is told it arrived and where it is.
       const agent = this.ctx.agents.get(agentId)
+      const unsent: { sid: string }[] = []
       if (agent) for (const q of run.queue) {
         if (q.initiator === 'task') this.ctx.tx.add(agentId, run.sid, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. ${droppedResultPlace(q.why)}` })
-        else if (q.initiator === 'user') this.ctx.tx.add(agentId, q.sid ?? run.sid, { kind: 'notice', text: 'You stopped the Bot before it got to this message, so it was not sent to the Bot. Send it again if you still want it.' }) // the chat the message was sent in
+        else if (q.initiator === 'user') { this.unsent(q); unsent.push({ sid: q.sid ?? run.sid }) } // the chat the message was sent in
       }
+      for (const n of stopNotices(unsent)) this.ctx.tx.add(agentId, n.sid, { kind: 'notice', text: n.text })
       run.queue.length = 0
       run.abort.abort()
     }
@@ -1020,6 +1030,7 @@ export class Loop {
         if (left && !held && sid === agent.currentSessionId) run.resume = { source: resumeSource(left.source, replay) }
         this.runs.set(sid, run)
       }
+      if (left) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: held ? 'The app restarted while the Bot was working. That turn was interrupted and is waiting for you.' : 'The app restarted while the Bot was working. That turn was interrupted; the Bot is picking it up again.' })
       ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
       for (const run of this.runsOf(agent.id)) run.done = this.drain(agent.id, run)
     }
