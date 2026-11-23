@@ -2,14 +2,12 @@ import type { PluginInfo, RoutineTrigger } from '@boathouse/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { buildCron, FREQUENCIES, pluginEvents, WEEKDAYS, type Frequency } from '../lib/routines'
+import { buildCron, FREQUENCIES, localInput, pluginEvents, routineBlocker, WEEKDAYS, type Frequency } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
 import { Field, Button, Checkbox, Select, Dialog } from '../ui'
 import { triggerFields } from './triggerFields'
 
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
-
-const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
 /** The button that opens the Add routine dialog (Bot editor's Routines tab, Details empty state). */
 export function AddRoutine({ agentId, setting, variant, size = 'sm' }: { agentId?: string; setting?: string; variant?: 'primary'; size?: 'sm' | 'md' }) {
@@ -65,13 +63,16 @@ export function AddRoutineDialog({ agentId, onClose }: { agentId?: string; onClo
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
-  const ready = !!name.trim() && !!(reminderMode ? reminder : prompt).trim() && !!bot
+  const blocker = routineBlocker({ name, text: reminderMode ? reminder : prompt, reminderMode, hasBot: !!bot, onceAt: kind === 'once' ? new Date(at).getTime() : undefined })
+  const ready = !blocker
+  const promptOver = !reminderMode && !!prompt.trim() && !!blocker && blocker.includes('over the')
   return (
     <Dialog
       title="Add routine" size="md" onClose={onClose}
       footer={<>
+        {blocker && <span className="hint grow" id="add-routine-why" role="status">{blocker}</span>}
         <Button type="button" onClick={onClose}>Cancel</Button>
-        <Button type="submit" form="add-routine-form" disabled={busy || !ready} loading={busy} variant="primary">Save</Button>
+        <Button type="submit" form="add-routine-form" disabled={busy || !ready} aria-describedby={blocker ? 'add-routine-why' : undefined} loading={busy} variant="primary">Save</Button>
       </>}
     >
     <form id="add-routine-form" className="stack add-routine" aria-label="Add routine" onSubmit={(e) => { e.preventDefault(); if (ready) void submit() }}>
@@ -93,7 +94,7 @@ export function AddRoutineDialog({ agentId, onClose }: { agentId?: string; onClo
       </Field>
       {reminderMode
         ? <Field label="Reminder message">{(id) => <input id={id} className="input" value={reminder} maxLength={500} required onChange={(e) => setReminder(e.target.value)} />}</Field>
-        : <Field label="What should the Bot do?">{(id) => <textarea id={id} className="textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />}</Field>}
+        : <Field label="What should the Bot do?">{(id) => <><textarea id={id} className="textarea" rows={3} value={prompt} aria-invalid={promptOver || undefined} onChange={(e) => setPrompt(e.target.value)} />{promptOver && <p className="error-text" role="alert">{blocker}</p>}</>}</Field>}
       <Field label="When">
         {(id) => (
           <Select id={id} label="When" value={kind} onChange={(v) => { setKind(v); setKey(''); setAcct('') }} options={[

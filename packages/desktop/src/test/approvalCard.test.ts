@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { EntryBody, Presentation } from '@boathouse/protocol'
 import { createElement, type FC } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { previewOf, summaryLine, ApprovalCardView, approvalErr, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
+import { previewOf, repeatsPreview, summaryLine, ApprovalCardView, approvalErr, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
 import { ApiError, errText } from '../renderer/src/api'
 import { asPresentation, presentationLine } from '../renderer/src/lib/presentation'
 
@@ -218,4 +218,17 @@ test('denied line reads plainly: decoded, no duplicated host', async () => {
   assert.equal(plainTarget('100%'), '100%') // a bad escape never throws
   assert.equal(plainTarget('a%zz%20b'), 'a%zz b')
   assert.equal(plainTarget('x.com on y.com'), 'x.com on y.com')
+})
+
+test('the one-liner is dropped when it is only the start of the command shown below it', () => {
+  const cmd = 'rm -rf build\nnpm install\nnpm run build'
+  assert.equal(repeatsPreview('$ rm -rf build ...', cmd), true)
+  assert.equal(repeatsPreview('Ran `rm -rf build`', cmd), true)
+  assert.equal(repeatsPreview('Deletes the build folder and rebuilds it.', cmd), false)
+})
+
+test('a Bot card with the same command in summary and code block prints it once', () => {
+  const a = mk({ title: 'Run a command on Bot 01\'s computer?', summary: '$ rm -rf build ...', fields: [{ label: 'Command', value: 'rm -rf build\nnpm install' }] }, { surface: 'box_shell', toolName: 'box_shell' })
+  const out = html(a)
+  assert.equal((out.match(/rm -rf build/g) ?? []).length, 1)
 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { emptyFolders, libraryRows, untitledNote } from '../renderer/src/lib/library'
+import { emptyFolders, folderNameError, FOLDER_NAME_MAX, libraryRows, untitledNote } from '../renderer/src/lib/library'
 
 const doc = (id: string, title: string, createdAt: number) => ({ id, title, format: 'markdown', updatedAt: createdAt }) as never
 const cv = (id: string, title: string, updatedAt: number, agentId = 'a1') => ({ id, title, updatedAt, agentId, version: 1, createdAt: 0 }) as never
@@ -73,4 +73,14 @@ test('only folders with no file and no sub-folder count as empty', () => {
   assert.deepEqual(emptyFolders(['a', 'a/b', 'c', 'ab', 'd'], ['a/b/x.md', 'ab/y.md']), ['c', 'd'])
   assert.deepEqual(emptyFolders(['A'], ['a/x.md']), [])
   assert.deepEqual(emptyFolders([], ['x.md']), [])
+})
+
+test('folder names: one level, no dots-dots, at most 100 characters, blank is not an error', () => {
+  assert.equal(folderNameError('Projects'), null)
+  assert.equal(folderNameError('   '), null)
+  assert.match(folderNameError('a/b')!, /slash/)
+  assert.match(folderNameError('a\\b')!, /slash/)
+  assert.match(folderNameError('..')!, /two dots/)
+  assert.equal(folderNameError('x'.repeat(FOLDER_NAME_MAX)), null)
+  assert.match(folderNameError('x'.repeat(FOLDER_NAME_MAX + 1))!, /100 characters/)
 })

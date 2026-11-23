@@ -134,6 +134,8 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const effView: DocView = docView === 'live' && file && isBigFile(file.text) ? 'source' : docView
   const kind: ViewerKind = isCanvas ? 'canvas' : isFile ? (file ? fileViewerKind(file, viewerFor(file.kind), mdFile, htmlFile) : markdownNotes(item.kind, item.title) ? 'md' : isHtmlName(item.title) ? 'html' : 'code') : 'doc'
   const editable = mode === 'view' && canEditFile
+  const autoEdited = useRef('')
+  useEffect(() => { if (item.edit && editable && file && autoEdited.current !== item.id) { autoEdited.current = item.id; setEditing(true) } }, [item.edit, item.id, editable, file])
   const routine = canvas?.refresh ? app.routines.find((r) => r.id === canvas.refresh!.routineId) : undefined
   const keep = useKeepUpdated(canvas, routine)
   // Side by side is a way of editing markdown, so it sits in the share menu next to the page's other options instead of in a mode menu of its own.
@@ -188,7 +190,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
             )
             : editing && editable && file ? (
               mdFile
-                ? <FileEditor key={file.id} file={file} title={title} view={effView} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
+                ? <FileEditor key={file.id} autoStart={item.edit} file={file} title={title} view={effView} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
                 : <CodeEditor key={file.id} file={file} agentId={askAgent ?? owner} onSaved={setFile} />
             )
             : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (

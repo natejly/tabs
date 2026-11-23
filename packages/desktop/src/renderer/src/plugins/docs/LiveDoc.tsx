@@ -79,7 +79,9 @@ const HighlightCtor = (globalThis as { Highlight?: new (...r: Range[]) => unknow
  * Live preview: the document renders fully; clicking a top-level block swaps just that block for an editor on its markdown.
  * The text lives in the parent (`text`), and every edit is spliced into it and reported through `onText`.
  */
-export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds }: {
+export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds, autoStart }: {
+  /** An empty note opens straight into its first block, caret in it (a just-created note). */
+  autoStart?: boolean
   text: string; onText(t: string): void; embeds?: Embeds
   find?: LiveFind; api?: MutableRefObject<LiveApi | null>; onCount?(n: number): void
   /** Esc in a block: the owner is done for now. */
@@ -110,6 +112,7 @@ export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds }: {
   }, [text, act])
 
   const start = (b: { from: number; to: number }, caret: number) => show({ from: b.from, to: b.to, caret })
+  useEffect(() => { if (autoStart && !text.trim()) start({ from: 0, to: 0 }, 0) }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on open
   const exit = () => {
     const a = actRef.current
     if (!a) return

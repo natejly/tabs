@@ -59,12 +59,16 @@ const routines: PluginManifest = {
     app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).filter((r) => !r.internal).map((r) => pub(ctx, r))))
     app.patch('/api/routines/:id', async (c) => {
       // Unknown keys (feed, agentId, trigger...) are dropped by zod: a client cannot set or clear `feed`.
-      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional() }).parse(await c.req.json())
+      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional(), at: z.number().int().optional() }).parse(await c.req.json())
       if (Object.entries(b).some(([k, v]) => k !== 'paused' && v !== undefined)) { const no = denyNonOwner(c); if (no) return no } // a phone pauses and resumes; the prompt, schedule and name are the owner's
       const r = mine(c.req.param('id'))
-      if (b.cron !== undefined && r.trigger.kind !== 'cron') throw new HttpError(400, 'Only a scheduled routine has a cron')
+      if (b.cron !== undefined && r.trigger.kind !== 'cron' && r.trigger.kind !== 'webhook') throw new HttpError(400, 'Only a scheduled or webhook routine can take a schedule')
+      if (b.at !== undefined && r.trigger.kind !== 'once') throw new HttpError(400, 'Only a one-time routine has a time')
+      const { at, ...rest } = b
+      // A one-off moves its time; a webhook routine switched to a schedule becomes a cron one (the secret is dropped by the scheduler).
+      const trigger = at !== undefined ? { kind: 'once' as const, at } : b.cron !== undefined && r.trigger.kind === 'webhook' ? { kind: 'cron' as const, cron: b.cron } : undefined
       if (b.prompt !== undefined && r.reminder) throw new HttpError(400, 'A reminder has a message, not a prompt')
-      return c.json(pub(ctx, ctx.scheduler.update(r.id, { ...b, ...(b.reminder ? { reminderUntrusted: false } : {}) }, actorOf(c)) as Stored))
+      return c.json(pub(ctx, ctx.scheduler.update(r.id, { ...rest, ...(trigger ? { trigger } : {}), ...(b.reminder ? { reminderUntrusted: false } : {}) }, actorOf(c)) as Stored))
     })
     app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
     app.get('/api/routines/:id/runs', (c) => c.json(listRuns(ctx, mine(c.req.param('id')).id)))

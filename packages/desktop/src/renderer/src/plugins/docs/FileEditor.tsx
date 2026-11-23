@@ -25,7 +25,9 @@ export type DocView = 'live' | 'split' | 'source'
  * Hand-editing a Bot file in one of three views over the same text: live preview (click a block to edit it), side by side (source + scroll-synced preview)
  * or source only. Typing is saved as drafts and one editing session becomes one version (see editSession); a guard keeps the Bot's newer write from being clobbered.
  */
-export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, onSeen }: {
+export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, onSeen, autoStart }: {
+  /** A just-created empty note: the caret starts in it. */
+  autoStart?: boolean
   /** The Bot "Ask about this" goes to. */
   agentId?: string
   /** The viewer header's slot: status and Done share its row. Without it they render in a bar above the editor. */
@@ -290,7 +292,7 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
       <SelectionBar root={rootEl} agentId={agentId} format={format} />
       {live ? (
         <div className="lp-scroll">
-          <LiveDoc embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
+          <LiveDoc autoStart={autoStart} embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
         </div>
       ) : (
         <div className={`editor-panes${view === 'split' ? ' split' : ''}`}>

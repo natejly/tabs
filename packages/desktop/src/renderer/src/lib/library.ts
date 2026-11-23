@@ -62,3 +62,16 @@ export function emptyFolders(folders: readonly string[], filePaths: readonly str
   const used = [...filePaths, ...folders].map((p) => p.toLowerCase())
   return folders.filter((f) => !used.some((p) => p.startsWith(`${f.toLowerCase()}/`)))
 }
+
+/** Longest folder name the New folder dialog takes (the card truncates, but the name still has to be readable in a path). */
+export const FOLDER_NAME_MAX = 100
+
+/** Why a New folder name will not do, in plain words, or null when it is fine. One folder at a time: no slashes. */
+export function folderNameError(raw: string): string | null {
+  const name = raw.trim()
+  if (!name) return null
+  if (/[\\/]/.test(name)) return 'A folder name cannot contain a slash. Create one folder at a time.'
+  if (name.includes('..')) return 'A folder name cannot contain two dots in a row.'
+  if (name.length > FOLDER_NAME_MAX) return `Use ${FOLDER_NAME_MAX} characters or fewer (now ${name.length}).`
+  return null
+}
