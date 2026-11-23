@@ -41,7 +41,7 @@ export function PickOverlay({ guestId, onPick, onCancel }: { guestId: number; on
         const p = rel(e)
         void window.desktop.web?.pick(guestId, p.x, p.y, true).then((r) => { if (!dead.current && r.ok && r.element) onPick(r.element) })
       }}>
-      {hit && <div className={`pick-hit${hit.y < 18 ? ' low' : ''}`} style={{ left: hit.x, top: hit.y, width: hit.w, height: hit.h }}><span className="pick-tag">{hit.tag}</span></div>}
+      {hit && <div className={`pick-hit${hit.y < 18 || /^(body|html)$/i.test(hit.tag) ? ' low' : ''}`} style={{ left: hit.x, top: hit.y, width: hit.w, height: hit.h }}><span className="pick-tag">{/^(body|html)$/i.test(hit.tag) ? 'whole page' : hit.tag}</span></div>}
     </div>
   )
 }

@@ -1,6 +1,8 @@
 import type { Presentation } from '@boathouse/protocol'
 import { canTrust, type Sensitive } from './policy.js'
 
+/** An address keeps its host and the end of its path: the card cuts it to fit and puts the whole thing in a tooltip (the owner must see which page they approve). */
+const shortUrl = (t: unknown) => { const s = String(t ?? ''); return s.length > 200 ? `${s.slice(0, 120)}…${s.slice(-70)}` : s }
 const short = (t: unknown) => { const s = String(t ?? ''); return s.length > 24 ? `${s.slice(0, 24)}…` : s }
 /** The element's own name (set by prepare, never by the model), one line and capped. A bare ref id means nothing to the owner. */
 export const nameOf = (i: Record<string, unknown>): string => { const s = String(i._target ?? '').replace(/\s+/g, ' ').trim(); return s.length > 40 ? `${s.slice(0, 40)}…` : s }
@@ -8,8 +10,8 @@ export const label = (i: Record<string, unknown>): string => {
   const n = nameOf(i)
   const at = n ? ` "${n}"` : Array.isArray(i.coordinate) ? ` (${i.coordinate.join(', ')})` : ''
   switch (i.action) {
-    case 'navigate': return `Open ${short(i.url)}`
-    case 'tab_new': return i.url ? `New tab ${short(i.url)}` : 'New tab'
+    case 'navigate': return `Open ${shortUrl(i.url)}`
+    case 'tab_new': return i.url ? `New tab ${shortUrl(i.url)}` : 'New tab'
     case 'click': return `Click${at || ' an element'}`
     case 'type': return `${i.append ? 'Add' : 'Type'} "${short(i.text)}"${at ? ` into${at}` : ''}`
     case 'key': return `Press ${short(i.keys)}`
