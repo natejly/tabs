@@ -1406,6 +1406,8 @@ export interface CredentialResponse { credential: string }
 export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
 /** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
 export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; /** Home device only: a paired device's click is refused. */ ownerOnly?: boolean; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string; /** An in-app link (`connect:<app>[:<encoded account id>]`) the client follows instead of calling the action. Anything else is dropped on publish. */ navigate?: string }
+/** One line of a notice's checklist: a plain sentence, an optional second line, and an optional in-app button (`navigate` as on InboxAction). */
+export interface InboxRow { text: string; hint?: string; label?: string; navigate?: string }
 export interface InboxItem {
   /** Stable per source thing, e.g. `approval:<approvalId>`, `widget:<entryId>`: publishing it again updates it. */
   id: string
@@ -1426,6 +1428,8 @@ export interface InboxItem {
   actionHash?: string
   /** Publishing a different revision marks the row unread and moves it up; absent = upsert keeps read/position. */
   revision?: string
+  /** A short checklist the desktop draws instead of `summary` (the morning health card). `summary` stays as the plain-text fallback. */
+  items?: InboxRow[]
   /** A fix the client draws inline under the text (the background-model picker). `routineId` is the run its Try again repeats. */
   fix?: InboxFix
 }

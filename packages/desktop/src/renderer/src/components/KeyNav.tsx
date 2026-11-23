@@ -7,6 +7,7 @@ import { cycleIndex, keyAction, listIndex, pushMru, msgStep, regionKey, sectionI
 import { itemIndex, orderRegions, stepRegion } from '../lib/regions'
 import { CHEAT_SHEET, cheatText } from '../lib/shortcuts'
 import { VIEWS } from '../lib/nav'
+import { untitledNote } from '../lib/library'
 import { Modal } from '../ui'
 
 const MODAL = '[aria-modal="true"]:not(.fullview), [role="menu"]'
@@ -149,8 +150,9 @@ export function KeyNav() {
         const bots = agents.filter((x) => x.kind === 'bot' && !x.archived)
         const to = bots.find((x) => x.id === selectedId) ?? bots.find((x) => x.isMain) ?? bots[0]
         if (!to) return false
-        api.saveToLibrary({ agentId: to.id, text: '# Untitled note\n\n', format: 'md', name: 'Untitled note' })
-          .then((f) => st.current.openInLibrary({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, to.id)).catch(notifyError)
+        // Same as Library's New note: an empty file with a free name, opened in Edit mode so the caret lands in the body (not in the chat box).
+        api.fileTree(to.id).then((t) => api.createFile(to.id, untitledNote(t.files.map((f) => f.path ?? f.name)), ''))
+          .then((f) => st.current.openInLibrary({ type: 'file', id: f.id, title: f.name, version: f.version, kind: 'md', edit: true }, to.id)).catch(notifyError)
       }
       else if (a === 'agent-prev' || a === 'agent-next') {
         const ids = [...new Set([...document.querySelectorAll<HTMLElement>('.rail [data-id]')].map((x) => x.dataset.id ?? ''))].filter(known)

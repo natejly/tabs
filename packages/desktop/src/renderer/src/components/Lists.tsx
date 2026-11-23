@@ -8,6 +8,7 @@ import { subagentCards, subagentState, subagentStep } from '../lib/subagents'
 import { visibleTasks } from '../lib/tasks'
 import { splitRoutines } from '../plugins/routines/routineSplit'
 import { Icon } from './icons'
+import { AddRoutine } from './AddRoutine'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { maskUrl, webhookUrl } from '../lib/routines'
 import { RoutineCard } from '../plugins/routines/RoutineCard'
@@ -105,7 +106,7 @@ export function TaskList({ tasks, showAgent, empty = 'No tasks' }: { tasks: Task
   )
 }
 
-export function RoutineList({ routines, tasks = [], showAgent, pane }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean; pane?: boolean }) {
+export function RoutineList({ routines, tasks = [], showAgent, pane, addFor }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean; pane?: boolean; /** Pane only: the Bot or crew the "Add routine" button at the top of the list adds to. */ addFor?: string }) {
   const { agentName, devMode, openHref } = useApp()
   const runs = devMode ? visibleTasks(tasks) : []
   const [err, setErr] = useState<unknown>(null)
@@ -139,7 +140,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
   }
   const Wrap = pane ? PaneRoutines : Fragment
   return (
-    <Wrap>
+    <Wrap {...(pane ? { addFor } : {})}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <ul className="routine-cards" tabIndex={-1}>
         {[...shown, ...(showDone ? completed : [])].map((r) => (
@@ -164,7 +165,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
 }
 
 /** The pane's section: the heading lives here so it disappears with the last routine. */
-const PaneRoutines = ({ children }: { children: ReactNode }) => <section className="pane-section"><h3 className="pane-title">Routines</h3><p className="hint">Your Bot does these on its own and tells you the result.</p>{children}</section>
+const PaneRoutines = ({ children, addFor }: { children: ReactNode; addFor?: string }) => <section className="pane-section"><div className="row"><h3 className="pane-title grow">Routines</h3>{addFor && <AddRoutine agentId={addFor} />}</div><p className="hint">Your Bot does these on its own and tells you the result.</p>{children}</section>
 
 async function fullWebhookUrl(id: string): Promise<string> {
   const [{ path }, conn] = await Promise.all([api.routineWebhook(id), getConnection()])

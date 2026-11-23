@@ -7,7 +7,7 @@ import { clearErrors, recordError } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
-import { collectHealth, publishHealth, watchDisk, watchResume, watchUnattended } from './check.js'
+import { collectHealth, hintOf, publishHealth, watchDisk, watchResume, watchUnattended } from './check.js'
 
 const bins = { claude: true }
 disk.free = () => Infinity // a nearly-full dev machine must not add a disk finding to the empty-inbox tests
@@ -51,7 +51,7 @@ test('health stays out of the inbox until something is broken, then leaves when 
     ctx.bridge.hello(m.machineId, { label: m.label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
     const row = ctx.bridge.machines.get(m.machineId)!
     ctx.bridge.machines.put({ ...row, lastSeen: 1 })
-    assert.ok(collectHealth(ctx, bins).some((f) => /about to drop/.test(f.title)))
+    assert.ok(collectHealth(ctx, bins).some((f) => /paired but offline/.test(f.title)))
   } finally {
     if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
     else process.env.ANTHROPIC_API_KEY = saved
@@ -412,4 +412,31 @@ test('watchDisk runs the check only when the band changes, and stops', async () 
     disk.free = () => Infinity
     await wait(50); assert.equal(n, 2)
   } finally { disk.free = () => Infinity; s.cleanup() }
+})
+
+test('the morning card is a checklist: plain sentences, a Connect Google button, no "Mac daemon"', () => {
+  const saved = process.env.ANTHROPIC_API_KEY
+  process.env.ANTHROPIC_API_KEY = 'sk-test-health-1234'
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const m0 = ctx.agents.ensureMain()
+    ctx.agents.update(m0.id, { plugins: [...(m0.plugins ?? []), 'google'] })
+    publishHealth(ctx, collectHealth(ctx, bins)) // no Mac paired and Google not connected
+    const card = ctx.inbox.list()[0]!
+    const items = (card as unknown as { items: { text: string; hint?: string; label?: string; navigate?: string }[] }).items
+    assert.ok(items.length >= 3)
+    assert.ok(items.some((i) => i.text === 'Gmail is not connected' && i.label === 'Connect Google' && i.navigate === 'connect:google'))
+    assert.ok(items.every((i) => !/daemon/i.test(i.text + (i.hint ?? ''))))
+    assert.ok(!/daemon/i.test(card.summary))
+    assert.ok(items.every((i) => !/^Fix:/.test(i.hint ?? '')))
+  } finally {
+    if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
+    else process.env.ANTHROPIC_API_KEY = saved
+    cleanup()
+  }
+})
+
+test('hintOf reads "Fix: open X." as "Open X."', () => {
+  assert.equal(hintOf('Fix: open Settings.'), 'Open Settings.')
+  assert.equal(hintOf('Some scopes are not granted yet. Fix: grant access.'), 'Some scopes are not granted yet. Grant access.')
 })

@@ -2,7 +2,7 @@ import type { PluginInfo, RoutineTrigger } from '@boathouse/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { buildCron, FREQUENCIES, localInput, pluginEvents, routineBlocker, WEEKDAYS, type Frequency } from '../lib/routines'
+import { buildCron, FREQUENCIES, localInput, pluginEvents, routineBlocker, WEEKDAYS, type Frequency, type RoutinePrefill } from '../lib/routines'
 import { ErrorBanner } from '../pages/common'
 import { Field, Button, Checkbox, Select, Dialog } from '../ui'
 import { triggerFields } from './triggerFields'
@@ -10,29 +10,29 @@ import { triggerFields } from './triggerFields'
 type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<event>"
 
 /** The button that opens the Add routine dialog (Bot editor's Routines tab, Details empty state). */
-export function AddRoutine({ agentId, setting, variant, size = 'sm' }: { agentId?: string; setting?: string; variant?: 'primary'; size?: 'sm' | 'md' }) {
+export function AddRoutine({ agentId, setting, variant, size = 'sm', className }: { agentId?: string; setting?: string; variant?: 'primary'; size?: 'sm' | 'md'; className?: string }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <div className="row add-routine-btn" data-setting={setting}><Button onClick={() => setOpen(true)} variant={variant} size={size}>Add routine</Button></div>
+      <div className={`row add-routine-btn${className ? ` ${className}` : ''}`} data-setting={setting}><Button onClick={() => setOpen(true)} variant={variant} size={size}>Add routine</Button></div>
       {open && <AddRoutineDialog agentId={agentId} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 /** Owner-made routine, in its own small dialog with its own Save and Cancel (never the Bot editor's). Optional: the common path is asking the Bot. Everything with a known set of values is a select. */
-export function AddRoutineDialog({ agentId, onClose }: { agentId?: string; onClose: () => void }) {
+export function AddRoutineDialog({ agentId, onClose, initial, onSaved }: { agentId?: string; onClose: () => void; /** Fields to start with (a Bot's suggestion); the owner can still change them. */ initial?: RoutinePrefill; onSaved?: () => void }) {
   const { agents, crews } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const [bot, setBot] = useState(agentId ?? bots.find((a) => a.isMain)?.id ?? bots[0]?.id ?? '')
-  const [name, setName] = useState('')
-  const [prompt, setPrompt] = useState('')
+  const [name, setName] = useState(initial?.name ?? '')
+  const [prompt, setPrompt] = useState(initial?.prompt ?? '')
   const [reminderMode, setReminderMode] = useState(false)
   const [reminder, setReminder] = useState('')
   const [kind, setKind] = useState<Kind>('schedule')
-  const [freq, setFreq] = useState<Frequency>('weekdays')
-  const [time, setTime] = useState('09:00')
-  const [dow, setDow] = useState('1')
+  const [freq, setFreq] = useState<Frequency>(initial?.schedule?.freq ?? 'weekdays')
+  const [time, setTime] = useState(initial?.schedule?.time ?? '09:00')
+  const [dow, setDow] = useState(initial?.schedule?.dow ?? '1')
   const [at, setAt] = useState(() => localInput(Date.now() + 3_600_000))
   const [key, setKey] = useState('')
   const [acct, setAcct] = useState('')
@@ -59,6 +59,7 @@ export function AddRoutineDialog({ agentId, onClose }: { agentId?: string; onClo
       await api.createRoutine(reminderMode
         ? { agentId: bot, name: name.trim(), reminder: reminder.trim(), trigger: trigger() }
         : { agentId: bot, name: name.trim(), prompt: prompt.trim(), trigger: trigger(), until })
+      onSaved?.()
       onClose()
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
