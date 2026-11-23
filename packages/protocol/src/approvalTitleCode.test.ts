@@ -11,3 +11,14 @@ test('approvalTitle: a coding agent card reads as the act, who asks is split off
   assert.deepEqual(splitEngineTitle('Codex: Bash'), { who: 'Codex', rest: 'Bash' })
   assert.equal(splitEngineTitle('Start a helper'), null)
 })
+
+test('approvalTitle: worktree tools read as an act, with the name from the command text', () => {
+  assert.equal(approvalTitle({ title: 'Claude Code: EnterWorktree', intent: 'Enter worktree', detail: 'Create worktree greeting and work there' }, 'Wren'), 'Create worktree greeting')
+  assert.equal(approvalTitle({ title: 'Claude Code: EnterWorktree', detail: 'Work in the existing worktree /r/.wt/feat-x' }, 'Wren'), 'Use worktree feat-x')
+  assert.equal(approvalTitle({ title: 'Claude Code: EnterWorktree' }, 'Wren'), 'Create a worktree')
+  assert.equal(approvalTitle({ title: 'Claude Code: ExitWorktree', detail: 'Leave the worktree and remove it' }, 'Wren'), 'Leave and remove the worktree')
+})
+
+test('approvalTitle: Bot cards keep the question form (pinned by the e2e and server present tests)', () => {
+  assert.equal(approvalTitle({ title: "Run a command on Boathouse's computer?", toolName: 'box_shell' }, 'Bot 01'), "Run a command on Bot 01's computer?")
+})

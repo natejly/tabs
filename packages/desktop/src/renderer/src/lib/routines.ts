@@ -110,3 +110,17 @@ export function parseCron(cron: string): { freq: Frequency; time: string; dow: s
 export function pluginEvents(plugins: PluginInfo[]): { value: string; label: string; keys: { value: string; label: string }[] }[] {
   return plugins.flatMap((p) => (p.triggers ?? []).map((t) => ({ value: `${p.id}|${t.event}`, label: `${t.label} (${p.name})`, keys: t.keyOptions ?? [] })))
 }
+
+/** A datetime-local value ("2026-11-22T09:00") for an epoch-ms time, in the owner's zone. */
+export const localInput = (ms: number): string => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+
+export const PROMPT_MAX = 20_000
+/** Why Save is disabled on the Add routine dialog, in plain words, or null when it can go. */
+export function routineBlocker(o: { name: string; text: string; reminderMode: boolean; hasBot: boolean; onceAt?: number; now?: number }): string | null {
+  if (!o.hasBot) return 'Pick a Bot to save.'
+  if (!o.name.trim()) return 'Add a name to save.'
+  if (!o.text.trim()) return o.reminderMode ? 'Add the reminder message to save.' : 'Say what the Bot should do to save.'
+  if (!o.reminderMode && o.text.trim().length > PROMPT_MAX) return `The instructions are ${(o.text.trim().length - PROMPT_MAX).toLocaleString('en-US')} characters over the ${PROMPT_MAX.toLocaleString('en-US')} limit. Shorten them to save.`
+  if (o.onceAt !== undefined && !(o.onceAt > (o.now ?? Date.now()))) return 'Pick a time in the future to save.'
+  return null
+}

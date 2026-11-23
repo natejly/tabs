@@ -28,7 +28,7 @@ function useHl() {
 }
 
 /** Narrowest file column (px) that still reads side by side: measured on the column the patches sit in (the tree beside it is already out), the same width `.cd-split-in` needs. */
-export const SPLIT_MIN = 720
+export const SPLIT_MIN = 640
 const LINE_MAX = 600 // a minified line would stall the tokenizer
 const mark = (k: DiffLine['kind']) => (k === 'add' ? '+' : k === 'del' ? '−' : ' ')
 
@@ -133,7 +133,7 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
         <Button size="sm" variant="ghost" icon="panel" aria-pressed={treeOn === 'on'} aria-label={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} tip={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOn(treeOn === 'on' ? 'off' : 'on')} />
         <span className="hint cd-hint"><span className="truncate">{n} {n === 1 ? 'file' : 'files'} against {data.base}</span><span className="cd-count"><span className="cd-a">+{total.add}</span><span className="cd-d">−{total.del}</span></span></span>
         <Button size="sm" variant="ghost" onClick={() => setCollapsed(allShut ? new Set() : new Set(data.files.map((f) => f.path)))}>{allShut ? 'Expand all' : 'Collapse all'}</Button>
-        <SegmentedControl label="Layout" value={shown} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split', ...(narrow ? { disabled: true, tip: `Split needs a pane at least ${SPLIT_MIN}px wide` } : {}) }]} onChange={(v) => setLayout(v as Layout)} />
+        <SegmentedControl label="Layout" value={shown} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split', ...(narrow ? { disabled: true, tip: "Not enough room for side-by-side. Widen this pane or go full screen." } : {}) }]} onChange={(v) => setLayout(v as Layout)} />
       </div>
       <div className="cd-main" ref={body}>
         {treeOn === 'on' && shown !== 'split' && <nav className="cd-tree" aria-label="Changed files"><TreeRows nodes={tree} depth={0} stats={stats} shut={shut} toggleDir={(p) => setShut((s) => flip(s, p))} pick={pick} active={active} /></nav>}
