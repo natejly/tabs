@@ -1488,7 +1488,7 @@ test('the measuring is off the event path: a slow git leaves the event loop resp
     runnerEnv.report(r.ctx, r.s, 'finished its turn')
     await new Promise((x) => setTimeout(x, 100)) // let the loop run again: a blocked loop shows up as one long gap
     await waitFor(() => r.notices().length === 1, 15_000)
-    assert.match(r.notices()[0]!, /Measured: .*working tree clean/)
+    assert.match(r.notices()[0]!, /^Last message from /)
     assert.ok(worst < 400, `the event loop stalled for ${worst} ms`)
   } finally { clearInterval(tick); process.env.PATH = PATH; fs.rmSync(bin, { recursive: true, force: true }); r.cleanup() }
 })
@@ -1857,7 +1857,7 @@ t('owner session: preset system prompt with no append, owner setup sources, no h
   assert.equal('tools' in o, false)
   assert.equal(typeof o.canUseTool, 'function')
   assert.equal(x.fakes[0]!.pushed[0]!.message.content, 'do it')
-  assert.ok(!events(x.ctx, id, 0, 100).some((e) => e.kind === 'note' && /Ships as/.test(e.text)))
+  assert.ok(!events(x.ctx, id, 0, 100).some((e) => e.kind === 'note' && /Ships as|Not pushed: |Will go up/.test(e.text)))
 })
 t('bot session: the hint and the ship contract are still appended', [[init(), { wait: new Gate().promise }]], async (x) => {
   await x.start({ origin: 'agent', branch: 'b-1234', ship: shipped })

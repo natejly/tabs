@@ -171,7 +171,7 @@ const DECISION = [
   { re: /^Denied: (\S+)/, say: () => 'Denied' },
   { re: /^Auto-approved(?: by ([^:]+))?: (\S+)[^\n]*?(?: [\u2014-] ([^\n]+))?$/, say: (m: RegExpExecArray) => `Auto-approved${m[1] ? ` by ${m[1]}` : ''}${m[3] ? `: ${m[3]}` : ''}` },
 ]
-const SHIPS = /^Ships as a branch only/
+const SHIPS = /^(?:Ships as a branch only|Not pushed: |Will go up as a pull request)/ // the old wording stays for sessions recorded before the plain one
 /** Auto-approval audit notes: the server words them "Skip permissions: <what> (<detail>)" or "Skip permissions: approved <Tool>"; the tool name is not always in them, so they fold into the nearest call not yet claimed. */
 const SKIP = /^(?:Skip permissions|Approved at start): (?:approved (\S+)$)?/
 const NEAR = 3 // a note folds into a call at most this many rows away; further than that the call it was about is not drawn yet, and the note stays a plain row for now

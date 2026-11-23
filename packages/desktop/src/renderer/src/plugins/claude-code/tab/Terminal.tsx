@@ -4,6 +4,7 @@ import { Banner, Button, EmptyState, MenuTrigger, Tabs, Tip } from '../../../ui'
 import { usePoll } from '../../coding/hooks'
 import { TermView } from '../../coding/TermView'
 import { SessionTerm } from '../CodeLog'
+import { SessionLog, peekShell, pickTerminal, takeShell } from './sessionLog'
 import { codeApi } from '../api'
 import type { TabCtx } from './index'
 import { ConfirmRun } from './ConfirmRun'
@@ -37,7 +38,9 @@ function Shell({ sessionId, sh, onClose, onAgain }: { sessionId: string; sh: She
  */
 export default function TerminalView({ session }: TabCtx) {
   const id = session.id
-  const [active, setActive] = useState(SESSION)
+  const [active, setActive] = useState(() => peekShell(id) ?? SESSION) // opened by "Run project script": show that run, not the session
+  const [kind, setKind] = useState<'log' | 'pty' | undefined>()
+  useEffect(() => { setKind(undefined); void codeApi.term(id, 0).then((p) => setKind(p.source), () => setKind('pty')) }, [id])
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const shells = usePoll(() => viewApi.shells(id), 2000, id)
@@ -48,9 +51,14 @@ export default function TerminalView({ session }: TabCtx) {
   const seen = useRef(new Set<string>())
   useEffect(() => {
     if (!shells.data) return
-    for (const x of shells.data) seen.current.add(x.id)
-    if (active !== SESSION && seen.current.has(active) && !shells.data.some((x) => x.id === active)) setActive(SESSION)
-  }, [active, shells.data])
+    const ids = shells.data.map((x) => x.id)
+    for (const x of ids) seen.current.add(x)
+    const want = peekShell(id)
+    if (want && ids.includes(want)) takeShell(id)
+    const next = pickTerminal(SESSION, ids, want, active)
+    // The shown one is gone only if a list has shown it before: a just-started terminal can be missing from a poll that was already in flight.
+    if (next !== active && (want || seen.current.has(active))) setActive(next)
+  }, [active, shells.data, id])
   const [confirm, setConfirm] = useState<string | null>(null)
   const ask = async (name: string) => { await scripts.reload(); setConfirm(name) } // read fresh: what the sheet shows is what package.json says now
   const start = async (script?: ScriptInfo) => {
@@ -81,7 +89,7 @@ export default function TerminalView({ session }: TabCtx) {
       {denied && active !== SESSION ? <EmptyState title="Terminals are for the home device" desc="A paired phone can watch the session terminal only." />
         : active === SESSION || !cur ? (
           <div className="tv-pane" data-testid="code-term-view">
-            <SessionTerm id={id} agentId={session.agentId} live={session.live} typing surface load={(after) => codeApi.term(id, after)} />
+            {kind === 'log' ? <SessionLog load={(after) => codeApi.term(id, after)} /> : kind === 'pty' ? <SessionTerm id={id} agentId={session.agentId} live={session.live} typing surface load={(after) => codeApi.term(id, after)} /> : null}
           </div>
         ) : <Shell sessionId={id} sh={cur} onClose={() => void close(cur.id)} onAgain={cur.script ? () => void ask(cur.script!) : undefined} />}
     </div>

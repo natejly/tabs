@@ -697,3 +697,18 @@ test('coalesce: repeat cards in one run fold into one entry; each call keeps its
   ctx.approvals.resolve(pendingId(), 'deny'); ctx.approvals.denyAll?.('t')
   await Promise.all([other, nr])
 })
+
+test('an answered card with no turn behind it (a delegated coding session\'s) leaves the Bot idle, not working', async () => {
+  const s = setup(() => { throw new Error('reviewer down') })
+  try {
+    const p = s.gate()
+    await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    assert.equal(s.ctx.agents.get(s.agent.id)!.status, 'waiting')
+    const pending = s.approvalEntries()[0].body
+    s.ctx.approvals.resolve(pending.kind === 'approval' ? pending.approvalId : '', 'allow-once')
+    await p
+    assert.equal(s.ctx.agents.get(s.agent.id)!.status, 'idle')
+  } finally {
+    s.cleanup()
+  }
+})
