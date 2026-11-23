@@ -512,9 +512,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </button></Tip>
           )}
           {stopShows ? (
-            <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><button type="button" className="btn primary icon send stop" aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()}>
-              <Icon name="stop" />
-            </button></Tip>
+            <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className="send stop" aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : voiceOn && !isCrew && trailingButton(hasContent) === 'voice' ? (
             <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send voice" aria-label="Start live voice" disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}

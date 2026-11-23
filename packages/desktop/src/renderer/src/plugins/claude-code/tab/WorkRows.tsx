@@ -2,7 +2,7 @@
 // The work log (notices: THIRD_PARTY_NOTICES.md), drawn with Boathouse's tokens and icons.
 import { useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../../../components/icons'
-import { useNow } from '../../../ui'
+import { Button, useNow } from '../../../ui'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
 import { buildGroups, duration, toolTitle, type Approval, type Item, type Tone, type Work } from './timeline'
@@ -81,7 +81,7 @@ export function WorkRow({ w, shine }: { w: Work; shine?: boolean }) {
   return (
     <div className={`tl-entry ${w.status}`}>
       {can
-        ? <button type="button" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} /><Chev open={open} /></button>
+        ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} /><Chev open={open} /></Button>
         : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} /></div>}
       {w.notes?.map((n, i) => <div key={i} className="tl-note truncate" title={n}>{visible(n)}</div>)}
       {open && can && <Body w={w} />}
@@ -94,9 +94,9 @@ export function GroupRow({ label, works, failed, tone }: { label: string; works:
   const [open, setOpen] = useState(false)
   return (
     <div className="tl-group">
-      <button type="button" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)} aria-label={failed ? `${label}, tool call failed` : label}>
+      <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)} aria-label={failed ? `${label}, tool call failed` : label}>
         <Line icon={tone === 'tool' ? 'tool' : ICON[tone]} failed={failed} label={label} at={works.at(-1)?.at} />
-      </button>
+      </Button>
       {open && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
     </div>
   )
@@ -109,10 +109,10 @@ export function LiveRow({ latest, works, thought }: { latest: Work; works: Work[
   return (
     <div className="tl-group tl-live" data-testid="tl-live">
       {thought && <div className="tl-thought-preview truncate">{thought.replace(/[*_`#>~]+/g, '').replace(/\s+/g, ' ').trim()}</div>}
-      <button type="button" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <Line icon={ICON[latest.tone]} shine label={visible(label)} />
         <Chev open={open} />
-      </button>
+      </Button>
       {open && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
     </div>
   )
@@ -123,7 +123,7 @@ export function FoldRow({ label, children }: { label: string; children: ReactNod
   const [open, setOpen] = useState(false)
   return (
     <div className="tl-fold">
-      <button type="button" className="tl-foldbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}><span>{label}</span><span className={`tl-chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span></button>
+      <Button variant="ghost" className="tl-foldbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}><span>{label}</span><span className={`tl-chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span></Button>
       {open && <div className="tl-foldbody">{children}</div>}
     </div>
   )
@@ -141,13 +141,13 @@ export function AgentCard({ w, children, live, inGroup, engine }: { w: Work; chi
   const sub = w.status === 'running' ? (kids.findLast((k) => k.tone !== 'thought')?.label ?? STATUS.running) : (w.output?.split('\n').find((l) => l.trim())?.trim().slice(0, 120) ?? STATUS[w.status])
   return (
     <div className="tl-agent" data-testid="tl-agent">
-      <button type="button" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!kids.length && !w.detail}>
+      <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!kids.length && !w.detail}>
         <span className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} /><span className={`tl-dot ${w.status}`} title={STATUS[w.status]} /></span>
         <span className="tl-agent-main"><span className="tl-agent-title truncate">{visible(w.label)}</span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{kids.length ? ` · ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>
         {inGroup && w.status !== 'ok' ? <span className={`tl-agent-status ${w.status}`}>{STATUS[w.status]}</span> : null}
         {end !== undefined && w.at ? <span className="tl-agent-time tnum">{duration(end - w.at)}</span> : null}
         <Chev open={open} />
-      </button>
+      </Button>
       {open && <div className="tl-agent-body">{children?.(buildGroups(kids))}</div>}
     </div>
   )
@@ -163,7 +163,7 @@ export function AgentGroup({ g, children, live, engine }: { g: Extract<Item, { k
   const calm = !g.active && !open // a settled, folded card steps back until hovered
   return (
     <div className={`tl-agentgroup${calm ? ' calm' : ''}`} data-testid="tl-agentgroup">
-      <button type="button" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="tl-avatars">
           {shown.map((a) => <span key={a.id} className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} /></span>)}
           {g.agents.length > 3 && <span className="tl-avatar more tnum">+{g.agents.length - 3}</span>}
@@ -171,7 +171,7 @@ export function AgentGroup({ g, children, live, engine }: { g: Extract<Item, { k
         <span className="tl-agent-main"><span className="tl-agent-title truncate">{g.label}</span><span className={`tl-agent-sub truncate${g.active ? ' info' : g.failed ? ' bad' : ''}`}>{g.status}</span></span>
         {end !== undefined ? <span className="tl-agent-time tnum">{duration(end - g.at)}</span> : null}
         <span className={`tl-chev down${open ? ' open' : ''}`}><Icon name="chevronDown" size={14} /></span>
-      </button>
+      </Button>
       {open && <div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} children={children} />)}</div>}
     </div>
   )

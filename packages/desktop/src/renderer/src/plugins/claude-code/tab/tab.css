@@ -13,7 +13,7 @@
 .ct-meta > * + *::before { content: '·'; margin-right: var(--s-2); color: var(--text-3); }
 /* Model and effort: one compact chip, the same box running or idle (a disabled one only dims the chevron) */
 .ct-modelbox { display: inline-flex; align-items: center; min-width: 0; }
-.ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 20px; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); cursor: pointer; }
+.ct-model.ui-btn, .ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 20px; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); cursor: pointer; }
 .ct-model > svg { flex: none; color: var(--text-3); }
 .ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model:disabled { cursor: default; color: var(--text-3); }
@@ -66,12 +66,12 @@
 .ct-group-rows { display: flex; flex-direction: column; padding-left: var(--s-3); }
 .ct-divider { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) 0; font-size: var(--t-12); color: var(--text-3); }
 .ct-divider::before, .ct-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-.ct-rewind { border: 0; background: none; padding: 0 var(--s-1); font: inherit; color: var(--text-3); cursor: pointer; opacity: 0.6; text-decoration: underline dotted; text-underline-offset: 2px; } /* muted at rest, never hidden: it must be findable and reachable by keyboard */
+.ct-rewind.ui-btn, .ct-rewind { border: 0; background: none; padding: 0 var(--s-1); font: inherit; color: var(--text-3); cursor: pointer; opacity: 0.6; text-decoration: underline dotted; text-underline-offset: 2px; } /* muted at rest, never hidden: it must be findable and reachable by keyboard */
 .ct-divider:hover .ct-rewind, .ct-rewind:focus-visible { opacity: 1; color: var(--text-2); }
 .ct-divider.failed { color: var(--bad); }
 .ct-divider.failed::before, .ct-divider.failed::after { background: var(--bad); opacity: 0.4; }
 .ct-rewound { display: flex; flex-direction: column; gap: var(--s-2); opacity: 0.45; }
-.ct-rewound-label { margin: 0; font-size: var(--t-12); color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; padding: 0 var(--s-1); }
+.ct-rewound-label { margin: 0; font-size: var(--t-12); color: var(--text-3); padding: 0 var(--s-1); }
 
 /* Approval ask */
 .ct-ask { flex: none; padding: var(--s-2) var(--s-4); min-width: 0; max-height: 60%; overflow: auto; width: 100%; max-width: 768px; margin: 0 auto; box-sizing: border-box; }
@@ -158,3 +158,10 @@
 .gx-pick { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .gx-path { min-width: 0; flex: 1; font-family: var(--mono, ui-monospace, monospace); font-size: var(--t-12); color: var(--text-2); }
 .gx-hint { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; }
+/* Button primitive under the rewind link skin. */
+.ct-rewind.ui-btn { height: auto; font-weight: inherit; font-size: inherit; line-height: inherit; }
+/* Button primitive under the model chip skin (see timeline.css). */
+.ct-model.ui-btn { font-weight: inherit; white-space: nowrap; }
+.ct-model > .ui-btn-label { display: contents; }
+.ct-model.ui-btn:hover:not(:disabled), .ct-model.ui-btn[aria-expanded='true'] { background: var(--surface-hover); }
+.ct-model.ui-btn:disabled { background: none; }

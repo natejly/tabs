@@ -14,8 +14,8 @@
 .dp-head { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 0 10px; margin-bottom: var(--s-1); }
 .dp-head h3 { margin: 0; font-size: var(--t-11); font-weight: 500; color: var(--text-3); user-select: none; }
 
-.dp-row, .dp-srv, .dp-chev, .dp-icon-btn { font: inherit; border: 0; background: transparent; color: var(--text-2); cursor: pointer; text-align: left; }
-.dp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); font-size: var(--t-13); font-weight: 500; }
+.dp-row.ui-btn, .dp-srv.ui-btn, .dp-chev.ui-btn, .dp-icon-btn.ui-btn, .dp-row, .dp-srv, .dp-chev, .dp-icon-btn { font: inherit; border: 0; background: transparent; color: var(--text-2); cursor: pointer; text-align: left; }
+.dp-row.ui-btn, .dp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); font-size: var(--t-13); font-weight: 500; }
 .dp-row > svg, .dp-srv > svg, .dp-chev > svg, .dp-icon-btn > svg, .dp-trail > svg { flex: none; color: var(--text-3); }
 .dp-row:hover:not(:disabled):not(.static), .dp-srv:hover, .dp-chev:hover, .dp-icon-btn:hover { background: var(--surface-hover); }
 .dp-row:active:not(:disabled):not(.static) { transform: scale(0.97); }
@@ -31,14 +31,14 @@
 .dp-add { color: var(--ok); }
 .dp-del { color: var(--bad); }
 .dp-add.zero, .dp-del.zero { color: var(--text-3); }
-.dp-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: -6px; border-radius: var(--radius-sm); }
+.dp-icon-btn.ui-btn, .dp-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: -6px; border-radius: var(--radius-sm); }
 
 /* Split control: the primary half and a 32px chevron half; the hairline between them shows only while the pair is hovered or open. */
 .dp-split { display: flex; align-items: stretch; border-radius: var(--radius-sm); position: relative; }
 .dp-split:hover, .dp-split:has([aria-expanded='true']) { background: var(--surface-hover); }
-.dp-split > .dp-row { flex: 1; width: auto; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.dp-split > .dp-row.ui-btn, .dp-split > .dp-row { flex: 1; width: auto; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .dp-split .dp-row:hover:not(:disabled) { background: transparent; }
-.dp-chev { flex: none; width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; position: relative; }
+.dp-chev.ui-btn, .dp-chev { flex: none; width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; position: relative; }
 .dp-chev::before { content: ''; position: absolute; left: -1px; top: 50%; width: 1px; height: 16px; transform: translateY(-50%); background: transparent; }
 .dp-split:hover .dp-chev::before, .dp-chev[aria-expanded='true']::before { background: var(--border-strong); }
 .dp-split > .dp-row[aria-haspopup] { width: 100%; }
@@ -48,7 +48,13 @@
 .dp-note.bad { color: var(--bad); }
 
 .dp-servers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.dp-srv { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px 10px; border-radius: var(--radius-sm); }
+.dp-srv.ui-btn, .dp-srv { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px 10px; border-radius: var(--radius-sm); }
 .dp-srv-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .dp-srv-title { font-size: calc(var(--t-13) + 1px); font-weight: 500; line-height: 16px; color: var(--text); }
 .dp-srv-sub { font-size: var(--t-11); line-height: 16px; color: var(--text-3); }
+
+/* Button primitive under the row skins (see timeline.css). */
+.dp-row.ui-btn, .dp-srv.ui-btn { justify-content: flex-start; white-space: normal; font-weight: 500; }
+.dp-srv.ui-btn { height: auto; font-weight: inherit; }
+.dp-chev.ui-btn, .dp-icon-btn.ui-btn { padding: 0; }
+.dp-row > .ui-btn-label, .dp-srv > .ui-btn-label { display: contents; }
