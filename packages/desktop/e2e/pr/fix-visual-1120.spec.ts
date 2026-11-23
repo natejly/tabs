@@ -95,7 +95,7 @@ test('downloaded file viewers get chips; a very long Bot name truncates', async 
   expect(pill.w, 'the Bot pill is capped').toBeLessThanOrEqual(vp.width > 1000 ? 262 : 150)
   const tabs = await box(page, '.top-rail .bs-scroll')
   if (vp.width < 1000) expect(tabs.w, 'a narrow window still has room for a tab').toBeGreaterThan(80)
-  if (vp.width > 1000) expect(tabs.w, 'the tab strip keeps its room').toBeGreaterThan(300)
+  if (vp.width > 1000) expect(tabs.w, 'the tab strip keeps its room for the open tab at full width').toBeGreaterThanOrEqual(160) // the strip holds the chips only since #1183 (+ moved beside it): one page tab is 160px
   const chip = await box(page, '.wtb .wtb-agent'), dl = await box(page, '.wtb .wtb-dl'), tb = await box(page, '.wtb')
   expect(chip.x, 'the Bot chip starts after the Downloads button').toBeGreaterThanOrEqual(dl.r - 1)
   expect(chip.r, 'the Bot chip stays inside the toolbar').toBeLessThanOrEqual(tb.r + 1)
