@@ -33,6 +33,8 @@ import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Transcript } from './Transcript'
 import './tab.css'
 
+/** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
+const DETAILS_MIN = 712
 const PAGE = 500
 const status = (e: unknown): number | undefined => (e as { status?: number } | null)?.status
 
@@ -59,8 +61,11 @@ function Working({ since, step }: { since: number; step?: string }) {
 }
 
 /** Opens a secondary view (Diff, Terminal, Files) beside the transcript through the Stage split. */
-export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view: string, label: string): void =>
-  openItem({ kind: 'codeview', ref: `${view}:${s.id}`, botId: s.agentId, title: `${label} · ${s.title}` }, { beside: true })
+export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view: string, label: string): void => {
+  // An owner-started session is hosted by the main Bot (its approvals land there) but its tab can sit on another Bot's stage; the view opens beside the tab, on that same stage.
+  const tab = stageGet().items.find((i) => i.kind === 'code' && i.ref === s.id)
+  openItem({ kind: 'codeview', ref: `${view}:${s.id}`, botId: tab?.botId ?? s.agentId, title: `${label} · ${s.title}` }, { beside: true })
+}
 
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
 export function CodeSessionTab({ tab }: TabViewProps) {
@@ -86,15 +91,34 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     ro.observe(c)
     return () => { ro.disconnect(); document.documentElement.style.removeProperty('--stage-toast-lift') }
   }, [front, !!s])
-  useEffect(() => { // the Details overlay (a narrow frame) starts under the header, so the toggle that closes it stays in reach
+  // One layout rule: Details sits beside the transcript only while the frame leaves the transcript its room (DETAILS_MIN). A narrower frame (a Diff or Files view open beside the session) closes it; the toggle still opens it as an overlay between the header and the composer, with a scrim over the transcript only.
+  const [narrow, setNarrow] = useState(false)
+  const wasNarrow = useRef(false)
+  useEffect(() => { // the Details overlay starts under the header and ends over the composer, so the toggle and the composer stay in reach
     const head = root.current?.querySelector<HTMLElement>('.ct-head'), frame = root.current?.parentElement
     if (!head || !frame || typeof ResizeObserver === 'undefined') return
-    const set = () => frame.style.setProperty('--ct-head-h', `${head.offsetHeight}px`)
+    const set = () => {
+      const comp = root.current?.querySelector<HTMLElement>('.ct-composer')
+      frame.style.setProperty('--ct-head-h', `${head.offsetHeight}px`)
+      frame.style.setProperty('--ct-foot-h', `${comp ? comp.offsetHeight + 24 : 0}px`)
+      const n = frame.clientWidth < DETAILS_MIN
+      setNarrow(n)
+      if (n && !wasNarrow.current) setDetails(false) // crossing into narrow closes it once (the saved preference is untouched, so it comes back wide)
+      wasNarrow.current = n
+    }
     set()
     const ro = new ResizeObserver(set)
-    ro.observe(head)
+    ro.observe(head); ro.observe(frame)
+    const comp = root.current?.querySelector<HTMLElement>('.ct-composer')
+    if (comp) ro.observe(comp)
     return () => ro.disconnect()
   }, [!!s])
+  useEffect(() => { // the overlay is dismissible: Escape closes it
+    if (!narrow || !details) return
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !modalOpen()) setDetails(false) }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [narrow, details])
   const agentOf = s?.agentId
   useEffect(() => { // a stream event for this session (or, without one, this Bot) re-reads it; bursts count once
     let t: ReturnType<typeof setTimeout> | undefined
@@ -260,7 +284,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       <Transcript events={events} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
-      {s.error && <Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : retry} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner>}
+      {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : retry} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner></div>}
       {needsYou(s) && w && (
         <div className="ct-ask">
           {planAsk ? <LivePlan s={s} askId={planAsk} text={planTextFor(events, w.toolUseId)} onDone={afterAnswer} />
@@ -275,6 +299,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} queued={queued} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
+    {details && narrow && <div className="dp-scrim" aria-hidden="true" onClick={() => setDetails(false)} />}
     {details && <DetailsPanel s={s} devMode={devMode} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
   )

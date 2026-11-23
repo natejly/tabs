@@ -73,6 +73,9 @@
 .ct-rewound { display: flex; flex-direction: column; gap: var(--s-2); opacity: 0.45; }
 .ct-rewound-label { margin: 0; font-size: var(--t-12); color: var(--text-3); padding: 0 var(--s-1); }
 
+/* The failed banner lines up with the composer under it */
+.ct-errbar { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: 0 auto var(--s-1); box-sizing: border-box; min-width: 0; }
+
 /* Approval ask */
 .ct-ask { flex: none; padding: var(--s-2) var(--s-4); min-width: 0; max-height: 60%; overflow: auto; width: 100%; max-width: 768px; margin: 0 auto; box-sizing: border-box; }
 .ct-ask .approval-preview-text { max-height: 168px; overflow: auto; } /* a long command scrolls inside the card, so Approve and Not now stay on screen */
