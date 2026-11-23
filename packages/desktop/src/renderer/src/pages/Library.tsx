@@ -276,7 +276,7 @@ export function Library() {
               <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
                 {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={beside} onTrash={trashTile} onChanged={load} />)}
               </ul>
-            ) : !err && !(emptyDirs.length && !term && cat === 'all') && <EmptyState title={term ? 'No matches' : 'No files yet'} />}
+            ) : !err && !(emptyDirs.length && !term && cat === 'all') && <EmptyState title={term ? 'No matches' : 'No files yet'} desc={term ? undefined : 'Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.'} />}
             {!term && cat === 'all' && emptyDirs.length > 0 && (
               <ul className="lib-grid lib-folders" aria-label="Empty folders">
                 {emptyDirs.map((d) => (

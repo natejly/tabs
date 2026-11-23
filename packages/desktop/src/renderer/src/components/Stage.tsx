@@ -9,6 +9,7 @@ import { emit, on } from '../lib/bus'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
+import { toastedAsks } from '../lib/askToast'
 import { clampHalf, clampRatio, cycleLayout, frontCount, getLastFull, itemOf, openPanel, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { loadLayouts, putLayout, sameLayout, saveLayouts, type BotLayout } from '../lib/botLayout'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
@@ -428,6 +429,14 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
   const inline = useInlineAsks() // asks a tab in front already shows itself; any other ask still gets the toast
   const hit = pending.find((p) => !gone.has(p.approvalId) && !inline.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
   const bot = hit && agents.find((a) => a.id === hit.botId)
+  const hitId = hit?.approvalId
+  // A heads-up, not a fixture: after a few seconds it hands over to the bell instead of sitting on the Stage for as long as the ask is open.
+  useEffect(() => {
+    if (!hitId) return
+    toastedAsks.add(hitId) // the Waiting toast skips an ask this one already shows: one toast per ask
+    const t = setTimeout(() => setGone((g) => new Set([...g, hitId])), 6000)
+    return () => clearTimeout(t)
+  }, [hitId])
   if (!hit || !bot) return null
   const line = (hit.intent || hit.title || hit.summary || 'an approval').split('\n')[0]!.slice(0, 90)
   const open = () => {
