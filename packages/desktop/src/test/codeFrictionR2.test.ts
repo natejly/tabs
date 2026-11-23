@@ -20,11 +20,9 @@ test('a coding session settled approval is not a chat line; pending, denied and 
 })
 
 test('a session note splits into a head and the title, so the toast button sits with its text', () => {
-  assert.deepEqual(codeToastParts('Finished: Unicode SCEN:uni'), { title: 'Finished: Unicode SCEN:uni', description: 'Unicode SCEN:uni' })
-  assert.deepEqual(codeToastParts('Failed: Try: the thing'), { title: 'Failed: Try: the thing', description: 'Try: the thing' })
-  const long = codeToastParts('Failed: Migrations SCEN:crash4 and a very long session title')
-  assert.ok(long.title.length <= 40 && long.title.startsWith('Failed: Migrations') && long.title.endsWith('…'))
-  assert.equal(long.description, 'Migrations SCEN:crash4 and a very long session title')
+  assert.deepEqual(codeToastParts('Finished: Unicode SCEN:uni'), { title: 'Finished', description: 'Unicode SCEN:uni' })
+  assert.deepEqual(codeToastParts('Failed: Try: the thing'), { title: 'Failed', description: 'Try: the thing' })
+  assert.deepEqual(codeToastParts('Needs you: Migrations SCEN:crash4 and a very long session title'), { title: 'Needs you', description: 'Migrations SCEN:crash4 and a very long session title' })
   assert.deepEqual(codeToastParts('Needs you'), { title: 'Needs you' })
 })
 

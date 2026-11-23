@@ -1,4 +1,4 @@
-import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, splitEngineTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
@@ -97,7 +97,7 @@ export function plainTarget(t: string): string {
 /** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Approved: Fetch a.b": the line is written at approval time, so it states the decision, not an outcome. Verb from the summary, target from the first item or the rest of the summary; `label` is the card title for the Bot. */
 export function resolvedLine(a: Approval, status: Approval['status'], bot: string): string {
   const pres = a.presentation
-  const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface }, bot).replace(/\?+$/, '')
+  const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface, intent: a.intent }, bot).replace(/\?+$/, '')
   // Rows saved before the server named elements still carry "[e12]": the ref means nothing to the owner.
   const [verb = '', ...rest] = (a.summary || label).replace(/\s+(?:into\s+)?\[e?\d+\]/g, '').split(/\s+/)
   const v = verb.toLowerCase()
@@ -204,7 +204,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
-  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface }, botName)
+  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface, intent: approval.intent }, botName)
+  const engineWho = splitEngineTitle(pres?.title || approval.title)?.who
+  const context = [engineWho, approval.context].filter(Boolean).join(' · ')
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [undone, setUndone] = useState(false)
@@ -305,12 +307,12 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   }, [pending, title])
   // Tab from an empty composer lands on the newest waiting card (it sits earlier in the DOM, so Tab would skip past it).
   useEffect(() => {
-    if (!pending || request || ref.current?.closest('.ct-ask')) return
+    if (!pending || request) return
     const onTab = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
       const t = e.target as HTMLElement
-      if (!(t.tagName === 'TEXTAREA' && t.closest('.composer') && (t as HTMLTextAreaElement).value === '')) return
-      const waiting = document.querySelectorAll('.approval.pending')
+      if (!(t.tagName === 'TEXTAREA' && t.closest('.composer, .ct-composer') && (t as HTMLTextAreaElement).value === '')) return
+      const waiting = (t.closest('.ct-frame') ?? document).querySelectorAll('.approval.pending') // a coding tab's composer jumps to its own card, not another tab's
       if (waiting[waiting.length - 1] !== ref.current) return
       e.preventDefault()
       ref.current?.focus()
@@ -378,7 +380,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           {oneLine && !repeatsTitle(oneLine, title) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
           {(approval.context || approval.open) && (
             <div className="approval-context">
-              {approval.context && <span className="approval-context-text truncate" title={approval.context}>{approval.context}</span>}
+              {(approval.context || engineWho) && <span className="approval-context-text truncate" title={context}>{context}</span>}
               {approval.open && <Button variant="ghost" size="sm" className="approval-open" onClick={() => openItem({ kind: approval.open!.kind, ref: approval.open!.ref, botId: agentId ?? '', title: approval.open!.title ?? approval.open!.label } as OpenItem, {})}>{approval.open.label}</Button>}
             </div>
           )}

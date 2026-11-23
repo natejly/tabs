@@ -115,7 +115,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }, [!!s])
   useEffect(() => { // the overlay is dismissible: Escape closes it
     if (!narrow || !details) return
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !modalOpen()) setDetails(false) }
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !modalOpen()) { e.preventDefault(); e.stopPropagation(); setDetails(false) } }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [narrow, details])
@@ -299,7 +299,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} queued={queued} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
-    {details && narrow && <div className="dp-scrim" aria-hidden="true" onClick={() => setDetails(false)} />}
+    {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
     {details && <DetailsPanel s={s} devMode={devMode} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
     </div>
   )
