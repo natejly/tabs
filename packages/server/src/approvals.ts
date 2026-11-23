@@ -253,8 +253,21 @@ export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** The owner c
  * Inbox rows get Approve/Deny buttons only for these low-risk surfaces. Never host_* (the owner's Mac) or outbound (data leaving),
  * and never strict, forced (taint/policy) or Touch ID cards: those open the full card.
  */
-const INLINE_SURFACES = new Set<Surface>(['box_shell', 'writes', 'subagent', 'automation_write'])
-const inlineOk = (w: { surface: Surface; forced?: boolean; strength?: ApprovalStrength }): boolean => !w.forced && w.strength !== 'touchid' && INLINE_SURFACES.has(w.surface)
+const INLINE_SURFACES = new Set<Surface>(['box_shell', 'writes']) // subagent and automation_write hide their prompt/schedule behind a one-line intent: the card opens
+/** A shell line the one-line intent describes completely: one plain command, no chaining, redirects, substitution, globs, `@file`, `~` or destructive verbs. */
+const PLAIN_CMD = /^[^&;|<>`$@*?\n\r~]+$/
+const RISKY_CMD = /(^|\s)(sudo|rm|rmdir|mv|dd|chmod|chown|kill|killall|eval|source|sh|bash|zsh)(\s|$)|\bgit\s+(-\S+\s+)*(checkout|reset|clean|restore|stash|rebase|push|switch|branch\s+-D)\b/
+export const plainShell = (cmd: unknown): boolean => typeof cmd === 'string' && !!cmd.trim() && PLAIN_CMD.test(cmd) && !RISKY_CMD.test(cmd)
+/** A write the "Write x.ts" intent describes: a relative path inside the Bot's own files (the intent drops the directory, so anywhere else needs the card). */
+export const plainWritePath = (p: unknown): boolean => typeof p === 'string' && !!p && !p.startsWith('/') && !p.startsWith('~') && !p.includes('\\') && !p.split('/').includes('..')
+/** The one place that decides whether an Inbox row gets Approve/Deny. Anything unsure (unknown input, other surface) opens the card instead. */
+export const inlineOk = (w: { surface: Surface; forced?: boolean; strength?: ApprovalStrength; input?: Record<string, unknown> }): boolean => {
+  if (w.forced || w.strength === 'touchid' || !INLINE_SURFACES.has(w.surface)) return false
+  const i = w.input ?? {}
+  if (w.surface === 'box_shell') return 'command' in i ? plainShell(i.command) : plainWritePath(i.path ?? i.file_path) // box_write_file / box_edit_file share the surface: a file path, no command
+  if (w.surface === 'writes') return plainWritePath(i.path ?? i.file_path)
+  return true
+}
 
 export const EXPIRED_REASON = 'The approval request expired; the action did not run.'
 
@@ -490,7 +503,7 @@ export class Approvals {
     const publish = () => ctx.inbox.publish({
       id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: cardTitle, summary: (p.presentation?.summary || p.summary || intent).slice(0, 300), actionable: true, actionHash: hash, // the same human wording as the card
       href: `chat/${home.id}?entry=${this.coll.get(approvalId)!.entryId}`,
-      ...(inlineOk({ surface: p.surface, forced: p.force || strict, strength: p.strength })
+      ...(inlineOk({ surface: p.surface, forced: p.force || strict, strength: p.strength, input: p.input })
         ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }, ...(scope ? [{ id: 'always-chat', label: APPROVAL_CHAT_LABEL }] : [])] }
         : {}),
     })
@@ -662,6 +675,9 @@ export class Approvals {
     this.ctx.audit.log('approval_rule', rec.agentId, { approvalId, rule: rec.rule })
     return { rule: rec.rule }
   }
+
+  /** A system or runner end (crash restart, session end, Stop all): denied, recorded as `system`, never as the owner's own "Denied by you". */
+  cancel(approvalId: string, why: string): boolean { return this.finish(approvalId, 'denied', why, 'system') }
 
   /** H7: deny everything waiting on the owner. */
   denyAll(reason: string, by: DecidedBy = 'user'): number {
