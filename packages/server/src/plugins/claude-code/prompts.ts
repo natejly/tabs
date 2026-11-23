@@ -153,6 +153,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  * vault). Deletes, host actions, MCP tools and a tainted session's calls are waived (Skip waives taint). WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
+  if (toolName === 'ExitPlanMode') return false // a plan is only ever accepted by the owner: ask() and approveSkipped share this one eligibility
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
   if (rec.source !== 'user' || !skipOn(ctx, rec) || dangerous(toolName, input) || outsideSandbox(input)) return false
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
@@ -172,7 +173,7 @@ export function approveSkipped(ctx: Ctx, agentId: string, sessionId?: string): v
 /** F1: Stop all denies every card waiting on the owner (ask reports HALTED once the gate returns). */
 export function denyPendingHalted(ctx: Ctx): number {
   const ids = [...pending.keys()]
-  for (const id of ids) ctx.gate.settle(id, 'deny')
+  for (const id of ids) ctx.gate.cancel(id, 'Tabs is stopped')
   return ids.length
 }
 
@@ -199,7 +200,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const pi = policyInput(ctx, rec, toolName, input), rule = classify(pi)
   const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
   let judgeIntent: string | undefined
-  const given = (): string | undefined => (typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : judgeIntent)
+  const given = (): string | undefined => (typeof input.description === 'string' && input.description.trim() ? `Bot says: ${redactSecrets(scrub(input.description.trim()))}`.slice(0, 160) : judgeIntent) // the worker's own words, marked as such (approvalTitle never headlines them)
   const intentOf = (): string => given() ?? (typeof input.command === 'string' ? (parseSteps(input.command).complex ? 'Run a complex command' : deterministicIntent(toolName, { ...input, command: steps(input.command).join(' && ') })) : deterministicIntent(toolName, input))
   const said = (): string => `${intentOf()} (${brief(rec.cwd, toolName, input)})`
   const allow = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (audit(ctx, rec, toolName, 'allow', by, reason, extra), { behavior: 'allow', updatedInput: input })
@@ -215,7 +216,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     save(ctx, rec)
     return allow('owner', 'approved on the resume card')
   }
-  if (!plan && skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
+  if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
   const level = levelOf(ctx, rec)
