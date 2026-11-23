@@ -170,3 +170,10 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .cc-more > summary:hover, .cc-more[open] > summary { background: var(--surface-hover); }
 .cc-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; gap: var(--s-1); width: 240px; max-width: 70vw; padding: var(--s-2); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
 .cc-menu-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+
+/* A notice's checklist (the morning health card): a sentence, what to do, one button per line. */
+.wg-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wg-item { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--border); }
+.wg-item:first-child { border-top: 0; }
+.wg-item-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.wg-item .ui-btn { flex: none; }

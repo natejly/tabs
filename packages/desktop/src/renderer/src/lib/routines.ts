@@ -124,3 +124,12 @@ export function routineBlocker(o: { name: string; text: string; reminderMode: bo
   if (o.onceAt !== undefined && !(o.onceAt > (o.now ?? Date.now()))) return 'Pick a time in the future to save.'
   return null
 }
+
+/** What the Add routine dialog starts with: a field set, and a schedule only when the suggestion's cron is one the picker can show. */
+export interface RoutinePrefill { name: string; prompt: string; schedule?: { freq: Frequency; time: string; dow: string } }
+
+/** A routine suggestion's name, prompt and cron as dialog fields. A cron the picker cannot express (every 5 minutes) leaves the schedule at its default for the owner to pick. */
+export function suggestionPrefill(p: { name: string; prompt: string; cron: string }): RoutinePrefill {
+  const schedule = parseCron(p.cron)
+  return { name: p.name, prompt: p.prompt, ...(schedule ? { schedule } : {}) }
+}
