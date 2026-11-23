@@ -356,7 +356,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
           {(approval.context || approval.open) && (
             <div className="approval-context">
               {approval.context && <span className="approval-context-text truncate" title={approval.context}>{approval.context}</span>}
-              {approval.open && <button type="button" className="approval-open" onClick={() => openItem({ kind: approval.open!.kind, ref: approval.open!.ref, botId: agentId ?? '', title: approval.open!.title ?? approval.open!.label } as OpenItem, {})}>{approval.open.label}</button>}
+              {approval.open && <Button variant="ghost" size="sm" className="approval-open" onClick={() => openItem({ kind: approval.open!.kind, ref: approval.open!.ref, botId: agentId ?? '', title: approval.open!.title ?? approval.open!.label } as OpenItem, {})}>{approval.open.label}</Button>}
             </div>
           )}
           {preview && <Preview view={preview} open={fullPreview} cut={approval.detailCut === true} />}

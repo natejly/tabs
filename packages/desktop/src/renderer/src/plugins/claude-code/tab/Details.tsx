@@ -4,7 +4,7 @@ import { errText } from '../../../api'
 import { Icon, type IconName } from '../../../components/icons'
 import { emit } from '../../../lib/bus'
 import { itemFor, openItem } from '../../../lib/stage'
-import { MenuTrigger, type MenuEntry } from '../../../ui'
+import { Button, MenuTrigger, type MenuEntry } from '../../../ui'
 import { previewLabel } from '../../../../../shared/previewUrl'
 import { usePoll } from '../../coding/hooks'
 import { gitCommit, gitPr, gitPush, gitState } from './gitCommands'
@@ -109,13 +109,13 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
         {hasWorkspace && (
           <Section label="workspace">
             <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
-              {typeof desk?.revealPath === 'function' && <button type="button" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></button>}
+              {typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
             </div>
             {typeof desk?.openInEditor === 'function' && pick && (
               <div className="dp-split" data-testid="dp-open-in">
-                <button type="button" className="dp-row" onClick={() => openIn(pick.id)}><Icon name={EDITOR_ICON[pick.id] ?? 'code'} /><span className="dp-label truncate">Open in {pick.label}</span></button>
+                <Button variant="ghost" className="dp-row" onClick={() => openIn(pick.id)}><Icon name={EDITOR_ICON[pick.id] ?? 'code'} /><span className="dp-label truncate">Open in {pick.label}</span></Button>
                 <MenuTrigger label="Open in" align="end" items={editors.map((e) => ({ label: e.label, icon: EDITOR_ICON[e.id] ?? 'code', checked: e.id === pick.id, onSelect: () => openIn(e.id) }))}>
-                  {(p) => <button {...p} type="button" className="dp-chev" aria-label="Choose an editor"><Icon name="chevronDown" /></button>}
+                  {(p) => <Button {...p} variant="ghost" className="dp-chev" aria-label="Choose an editor"><Icon name="chevronDown" /></Button>}
                 </MenuTrigger>
               </div>
             )}
@@ -123,11 +123,11 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
               ? (
                 <div className="dp-split" data-testid="dp-scripts">
                   <MenuTrigger label="Project scripts" items={scriptMenu}>
-                    {(p) => <button {...p} type="button" className="dp-row"><Icon name="play" /><span className="dp-label truncate">Run project script</span><span className="dp-trail"><Icon name="chevronDown" /></span></button>}
+                    {(p) => <Button {...p} variant="ghost" className="dp-row"><Icon name="play" /><span className="dp-label truncate">Run project script</span><span className="dp-trail"><Icon name="chevronDown" /></span></Button>}
                   </MenuTrigger>
                 </div>
               )
-              : scripts.data && <button type="button" className="dp-row" data-testid="dp-add-script" title="Scripts come from package.json: open it in Files" onClick={() => onView('files')}><Icon name="plus" /><span className="dp-label">Add project script</span></button>)}
+              : scripts.data && <Button variant="ghost" className="dp-row" data-testid="dp-add-script" title="Scripts come from package.json: open it in Files" onClick={() => onView('files')}><Icon name="plus" /><span className="dp-label">Add project script</span></Button>)}
           </Section>
         )}
 
@@ -135,25 +135,25 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
           <Section label="version-control">
             <MenuTrigger label="Switch branch" items={branchItems} align="start">
               {(p) => (
-                <button {...p} type="button" className="dp-row" data-testid="dp-branch" disabled={d.live} title={d.live ? 'The session is working. Switch branches when it finishes.' : undefined}
+                <Button {...p} variant="ghost" className="dp-row" data-testid="dp-branch" disabled={d.live} title={d.live ? 'The session is working. Switch branches when it finishes.' : undefined}
                   onClick={() => { if (!p['aria-expanded']) loadBranches(); p.onClick() }}>
                   <Icon name="branch" /><span className="dp-label truncate">{d.branch}</span><span className="dp-trail"><Icon name="chevronDown" /></span>
-                </button>
+                </Button>
               )}
             </MenuTrigger>
             <div className="dp-split" data-testid="dp-commit">
-              <button type="button" className="dp-row" disabled={busy === 'git'} aria-busy={busy === 'git' || undefined} onClick={commitPushPr}>
+              <Button variant="ghost" className="dp-row" disabled={busy === 'git'} aria-busy={busy === 'git' || undefined} onClick={commitPushPr}>
                 {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">Commit, push &amp; PR</span>
-              </button>
+              </Button>
               <MenuTrigger label="Git actions" align="end" items={gitItems}>
-                {(p) => <button {...p} type="button" className="dp-chev" aria-label="More git actions"><Icon name="chevronDown" /></button>}
+                {(p) => <Button {...p} variant="ghost" className="dp-chev" aria-label="More git actions"><Icon name="chevronDown" /></Button>}
               </MenuTrigger>
             </div>
             {ch && (
-              <button type="button" className="dp-row" data-testid="dp-changes" onClick={() => onView('diff')}>
+              <Button variant="ghost" className="dp-row" data-testid="dp-changes" onClick={() => onView('diff')}>
                 <Icon name="filediff" /><span className="dp-label truncate">Changes <span className="dp-base">{ch.base ? `vs ${ch.base}` : 'Uncommitted'}</span></span>
                 <span className="dp-totals"><span className={`dp-add${ch.add ? '' : ' zero'}`}>+{ch.add}</span><span className={`dp-del${ch.del ? '' : ' zero'}`}>−{ch.del}</span></span>
-              </button>
+              </Button>
             )}
             {note && <p className={`dp-note${note.ok ? '' : ' bad'}`} role="status" data-testid="dp-note">{note.text}</p>}
           </Section>
@@ -164,17 +164,17 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
             <ul className="dp-servers" data-testid="dp-servers">
               {shown.map((v) => (
                 <li key={`${v.pid}:${v.port}`}>
-                  <button type="button" className="dp-srv" title="Open in the preview" onClick={() => { const url = `http://localhost:${v.port}`; openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId)) }}>
+                  <Button variant="ghost" className="dp-srv" title="Open in the preview" onClick={() => { const url = `http://localhost:${v.port}`; openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId)) }}>
                     <Icon name="globe" />
                     <span className="dp-srv-text"><span className="dp-srv-title truncate">localhost:{v.port}</span><span className="dp-srv-sub truncate">Agent · {v.process}</span></span>
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
             {list.length > SERVER_PAGE && (
-              <button type="button" className="dp-row muted" onClick={() => setMore(hidden > 0)}>
+              <Button variant="ghost" className="dp-row muted" onClick={() => setMore(hidden > 0)}>
                 <Icon name={hidden > 0 ? 'chevronDown' : 'chevronUp'} /><span className="dp-label">{hidden > 0 ? `Show ${Math.min(hidden, SERVER_PAGE)} more` : 'Show less'}</span>
-              </button>
+              </Button>
             )}
           </Section>
         )}
@@ -182,7 +182,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
         {items.length > 0 && (
           <Section label="lineage" title="Lineage">
             <MenuTrigger label="Previous agents" align="start" items={lineageMenu}>
-              {(p) => <button {...p} type="button" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Previous agents</span><span className="dp-count tnum">{items.length}</span><span className="dp-trail"><Icon name="chevron" /></span></button>}
+              {(p) => <Button {...p} variant="ghost" className="dp-row" data-testid="dp-lineage"><Icon name="bot" /><span className="dp-label truncate">Previous agents</span><span className="dp-count tnum">{items.length}</span><span className="dp-trail"><Icon name="chevron" /></span></Button>}
             </MenuTrigger>
           </Section>
         )}

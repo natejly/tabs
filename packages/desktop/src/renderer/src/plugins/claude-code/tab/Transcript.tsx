@@ -37,7 +37,7 @@ function Rows(p: RowsProps) {
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
-          : b.kind === 'turn' ? <div key={b.seq} className={`ct-divider${b.failed ? ' failed' : ''}`} role="separator"><span>{visible(b.text)}</span>{(() => { const pt = p.rw && pointFor(b.seq, p.rw.points); return pt ? <button type="button" className="ct-rewind" data-testid="rewind-to-here" onClick={() => p.rw!.onRewind(pt.turn)}>Rewind to here</button> : null })()}</div>
+          : b.kind === 'turn' ? <div key={b.seq} className={`ct-divider${b.failed ? ' failed' : ''}`} role="separator"><span>{visible(b.text)}</span>{(() => { const pt = p.rw && pointFor(b.seq, p.rw.points); return pt ? <Button variant="ghost" size="sm" className="ct-rewind" data-testid="rewind-to-here" onClick={() => p.rw!.onRewind(pt.turn)}>Rewind to here</Button> : null })()}</div>
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>
           : null
       }

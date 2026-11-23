@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { ACCENTS, THEMES } from '@boathouse/protocol'
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
+import { call } from '../chatfix'
 import { openSettingsPage } from '../settingsNav'
 
 const SHOTS = process.env.SHOTS
@@ -19,7 +20,7 @@ const openBot = async (page: Page, name: string) => {
   await expect(page.locator('.composer textarea')).toBeVisible()
 }
 
-test('accent picker applies, persists across reload, and the swatches tell the truth', async ({ page, boot, theme }) => {
+test('accent picker applies, persists across reload, and the swatches tell the truth', async ({ page, boot, theme, env }) => {
   test.setTimeout(120_000)
   await settingsAppearance(page)
   const accents = page.getByRole('radiogroup', { name: 'Accent' })
@@ -35,6 +36,7 @@ test('accent picker applies, persists across reload, and the swatches tell the t
     const dflt = await accents.getByRole('radio', { name: 'default' }).evaluate((e) => getComputedStyle(e).backgroundColor)
     expect(dflt).toBe(defaultBg) // does not mirror the picked accent
     expect(dflt).not.toBe(rgb(want))
+    await expect.poll(async () => (await call(env, 'GET', '/api/settings')).accent).toBe('pink') // the swatch applies at once, the save lands a beat later: reload only once it has
     await boot()
     await expect.poll(() => accentVar(page)).toBe(want)
     await settingsAppearance(page)
