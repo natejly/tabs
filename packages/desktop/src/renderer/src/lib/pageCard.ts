@@ -21,6 +21,16 @@ export function pageState(i: { held: boolean; needs: boolean; working: boolean; 
 /** The page the Bot last acted on: its relay tab id (`t<guest id>`) is the feed's `tabId`. True while either side does not know yet (a lone page counts). */
 export const pageActed = (e: Pick<BotWebEntry, 'wc'>, feedTabId: string | undefined): boolean => e.wc === undefined || !feedTabId || `t${e.wc}` === feedTabId
 
+/**
+ * Where the page cards go in a chat: just above the answer that closes a turn that did work (the pages were opened before the answer, so the cards come first).
+ * Returns the index of the first item of the closing run of assistant text, or -1 (a plain reply with no work before it, or a turn still running: the cards stay at the foot).
+ */
+export function pageCardSlot(items: readonly { type: string; entry?: { body: { kind: string } } }[]): number {
+  let i = items.length
+  while (i > 0 && items[i - 1]!.entry?.body.kind === 'assistant_text') i--
+  return i < items.length && i > 0 && items[i - 1]!.entry?.body.kind !== 'user_message' ? i : -1
+}
+
 /** Pages the Bot has open. */
 export const countPages = (entries: readonly Pick<BotWebEntry, 'agentId'>[], botId: string): number => entries.filter((e) => e.agentId === botId).length
 /** HOOK for the top rail (PR 3): the "N pages" badge by Open. Not wired to any UI in the live-page-card PR. */

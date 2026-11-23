@@ -614,6 +614,8 @@ export class Approvals {
     const note = this.steerNote(agentId, session)
     return ids.filter((id) => this.finish(id, 'skipped', note, 'user')).length
   }
+  /** Close one card as skipped (the owner changed course): declined, never approved, and the asker is told it was a steer. */
+  skip(approvalId: string, why: string): boolean { return this.finish(approvalId, 'skipped', why, 'user') }
   /** The messages are delivered to the model (or dropped): later cards wait for the owner again. With `session`, only that turn's. */
   clearSteers(agentId: string, session?: string): void {
     if (!session) return void this.steers.delete(agentId)

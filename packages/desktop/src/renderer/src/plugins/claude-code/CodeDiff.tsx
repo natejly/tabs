@@ -6,10 +6,13 @@ import { loadHighlight } from '../../components/Markdown'
 import { langOf } from '../../lib/fileReview'
 import { Banner, Button, Dialog, Segmented, Select, Skeleton } from '../../ui'
 import { Combobox, SegmentedControl } from '../../ui/index'
+import { useApp } from '../../context'
+import { emit } from '../../lib/bus'
 import { usePoll } from '../coding/hooks'
+import { CommitSheet } from './tab/CommitSheet'
 import { codeApi, type UndoPlan } from './api'
 import './diff.css'
-import { buildTree, parsePatch, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
+import { buildTree, diffSummary, parsePatch, statusWord, toSplit, type DiffLine, type TreeNode } from './diffModel'
 
 type Parsed = ReturnType<typeof parsePatch>
 type Layout = 'stacked' | 'split'
@@ -131,7 +134,7 @@ function Files({ data, empty }: { data: Loaded; empty?: string }) {
     <>
       <div className="cd-bar cd-sum">
         <Button size="sm" variant="ghost" icon="panel" aria-pressed={treeOn === 'on'} aria-label={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} tip={treeOn === 'on' ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOn(treeOn === 'on' ? 'off' : 'on')} />
-        <span className="hint cd-hint"><span className="truncate">{n} {n === 1 ? 'file' : 'files'} against {data.base}</span><span className="cd-count"><span className="cd-a">+{total.add}</span><span className="cd-d">−{total.del}</span></span></span>
+        <span className="hint cd-hint" data-testid="cd-summary" title={`${diffSummary(n, total.add, total.del)} against ${data.base}`}><span className="truncate">{n} {n === 1 ? 'file' : 'files'} ·</span><span className="cd-count"><span className="cd-a">+{total.add}</span><span className="cd-d">−{total.del}</span></span></span>
         <Button size="sm" variant="ghost" onClick={() => setCollapsed(allShut ? new Set() : new Set(data.files.map((f) => f.path)))}>{allShut ? 'Expand all' : 'Collapse all'}</Button>
         <SegmentedControl label="Layout" value={shown} options={[{ value: 'stacked', label: 'Stacked' }, { value: 'split', label: 'Split', ...(narrow ? { disabled: true, tip: "Not enough room for side-by-side. Widen this pane or go full screen." } : {}) }]} onChange={(v) => setLayout(v as Layout)} />
       </div>
@@ -240,16 +243,21 @@ function CommitsPane({ id, commit, setCommit }: { id: string; commit: string | n
 }
 
 /** A task's diff, read-only, in the side viewer: the whole branch against its base (default), one turn (checkpoint to checkpoint, with Undo turn), or one commit. */
-export function CodeDiff({ id }: { id: string }) {
+export function CodeDiff({ id, title }: { id: string; title?: string }) {
+  const { toast } = useApp()
   const [mode, setMode] = useState<Mode>('branch')
+  const [sheet, setSheet] = useState(false)
+  const [rev, setRev] = useState(0) // bumped after a commit so the branch diff is read again
   const [turn, setTurn] = useState<number | null>(null)
   const [commit, setCommit] = useState<string | null>(null)
   return (
     <div className="code-page cd" aria-label="Diff">
       <div className="cd-bar">
         <Segmented label="Show" value={mode} options={[{ value: 'branch', label: 'Branch' }, { value: 'turn', label: 'Turn' }, { value: 'commits', label: 'Commits' }]} onChange={(m) => setMode(m as Mode)} />
+        {title !== undefined && <><span className="grow" /><Button size="sm" variant="secondary" icon="branch" data-testid="cd-commit" onClick={() => setSheet(true)}>Commit…</Button></>}
       </div>
-      {mode === 'branch' && <View k={`b:${id}`} load={() => codeApi.diff(id)} />}
+      {sheet && title !== undefined && <CommitSheet id={id} title={title} onClose={() => setSheet(false)} onDone={(text) => { toast(text); setRev((r) => r + 1); emit('code:update', { sessionId: id }) }} />}
+      {mode === 'branch' && <View k={`b:${id}:${rev}`} load={() => codeApi.diff(id)} />}
       {mode === 'turn' && <TurnPane id={id} turn={turn} setTurn={setTurn} />}
       {mode === 'commits' && <CommitsPane id={id} commit={commit} setCommit={setCommit} />}
     </div>

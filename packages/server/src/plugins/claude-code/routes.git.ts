@@ -6,7 +6,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, errMsg } from '../../util.js'
-import { gather, measuredLine, prLine } from './facts.js'
+import { gather, measuredLine, plainFacts, prLine } from './facts.js'
 import { refreshPr } from './finish.js'
 import { env as gitEnv } from './git.js'
 import { env as cliEnv, firstLine } from './forge/cli.js'
@@ -255,6 +255,11 @@ export async function suggestMessage(ctx: Ctx, s: Rec, view: CodeGitView, paths?
   return { message: plainMessage(files), generated: false }
 }
 
+/** The owner reads plain words ("You committed ...", "1 commit, 1 file changed (+1 -0), everything committed. Not pushed yet."); a Bot or Tabs' own shipping keeps the measured line the model is told. */
+const you = (who: string): boolean => who === 'Owner'
+const plainLine = (r: Parameters<typeof plainFacts>[0]): string => `${plainFacts(r)} ${r?.pushed ? 'Pushed.' : 'Not pushed yet.'}`
+const said = (who: string, r: Parameters<typeof plainFacts>[0]): string => (you(who) ? plainLine(r) : measuredLine(r))
+
 /** Stage and commit exactly `picked` (the owner's ticks, or a Bot's finish after the secrets check), hooks off unless the repo opted in. */
 export async function doCommit(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, picked: GitFile[], message: string, who: string): Promise<string> {
       const spec = [...new Set(picked.flatMap((f) => [f.path, ...(f.from ? [f.from] : [])]))]
@@ -264,7 +269,7 @@ export async function doCommit(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip,
       } catch (e) { throw new HttpError(409, `The commit did not go through: ${why(e)}`) }
       const [sha, subject] = [(await og(s.cwd, ['rev-parse', '--short', 'HEAD']).catch(() => '')).trim(), (await og(s.cwd, ['log', '-n', '1', '--format=%s']).catch(() => '')).trim()]
       const r = await remeasure(ctx, s.id, ship, { noPr: false }) // the note about uncommitted changes is now stale: recompute it (the forge is asked only if the branch is already pushed)
-      return `${who} committed${sha ? ` ${sha}` : ''}${subject ? ` "${subject.slice(0, 100)}"` : ''} on ${v.branch} (${picked.length} file${picked.length === 1 ? '' : 's'}). ${measuredLine(r)}`
+      return `${you(who) ? 'You' : who} committed${sha ? ` ${sha}` : ''}${subject ? ` "${subject.slice(0, 100)}"` : ''} on ${v.branch} (${picked.length} file${picked.length === 1 ? '' : 's'}). ${said(who, r)}`
 }
 
 /** The one pinned push (#1072's shape), then a measured check that origin has the commit. */
@@ -272,8 +277,8 @@ export async function doPush(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, w
       const spec = `refs/heads/${v.branch}:refs/heads/${v.branch}`
       try { await og(s.cwd, ['push', ...(v.hooks ? [] : ['--no-verify']), '-u', '--no-follow-tags', 'origin', spec], { timeout: 120_000, hooks: v.hooks }) } catch (e) { throw new HttpError(409, `The push did not go through: ${why(e)}`) }
       const r = await remeasure(ctx, s.id, ship, { noPr: false })
-      if (!r.pushed) throw new HttpError(409, `git finished, but origin/${v.branch} does not contain the latest commit. ${measuredLine(r)}`)
-      return `${who} pushed ${v.branch} to origin. ${measuredLine(r)}`
+      if (!r.pushed) throw new HttpError(409, `git finished, but origin/${v.branch} does not contain the latest commit. ${said(who, r)}`)
+      return `${you(who) ? 'You' : who} pushed ${v.branch} to origin. ${said(who, r)}`
 }
 
 /** Open the pull request through the task forge's allowlisted create shape, then check it with the forge. */
@@ -292,7 +297,7 @@ export async function doPr(ctx: Ctx, s: Rec, v: CodeGitView, ship: CodeShip, b: 
         out = String((await cliEnv.execFile(bin!, args, { cwd: s.cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, NO_COLOR: '1', GH_PROMPT_DISABLED: '1', NO_PROMPT: '1', GLAB_SEND_TELEMETRY: 'false', AZURE_CORE_NO_COLOR: 'true', AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no' } })).stdout)
       } catch (e) { throw new HttpError(409, `The ${f.noun} was not opened: ${firstLine(redactSecrets(String((e as { stderr?: unknown }).stderr || errMsg(e))), 'the CLI failed')}`) }
       const r = await remeasure(ctx, s.id, ship, { noPr: false, message: out })
-      if (r.pr) return `${who} opened ${f.noun} #${r.pr.number}. ${prLine(r)}`
+      if (r.pr) return `${you(who) ? 'You' : who} opened ${f.noun} #${r.pr.number}. ${prLine(r)}`
       return `${who} ran the ${f.noun} command, but Tabs could not confirm it: ${r.prNote ?? 'the forge was not reachable'}${r.claimedPrUrl ? ` (it printed ${r.claimedPrUrl})` : ''}`
 }
 

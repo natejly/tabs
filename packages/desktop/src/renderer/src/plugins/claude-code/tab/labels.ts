@@ -11,3 +11,6 @@ export const modelLabel = (id: string | undefined, models: CodeEngineOption['mod
 
 /** The pending approval row's one line: the first line of the payload (a path, a command), cut from the left when long. The card pinned under the transcript shows the rest. */
 export const pendingSummary = (command: string): string => { const l = (command.split('\n')[0] ?? '').trim(); return l.length > 64 ? `…${l.slice(-63)}` : l }
+
+/** The header already names the engine: the chip adds the model only when it says something else ("Codex" beside "Codex" is noise). */
+export const modelShown = (model: string, engine: string): string => (model.trim().toLowerCase() === engine.trim().toLowerCase() ? '' : model)
