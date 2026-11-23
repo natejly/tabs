@@ -9,7 +9,7 @@ import { MAX_RESTARTS, RESTART_WINDOW_MS, allowRestart, errorExcerpt } from './r
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
 import { interrupt, resumeNow, startSession, steer, stop, timing } from './runner.js'
 import { env as runnerEnv } from './runner.js'
-import { env as clock, events, sessions, type Rec } from './store.js'
+import { config, env as clock, events, saveConfig, sessions, type Rec } from './store.js'
 
 const NOW = 1_790_000_000_000
 interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; notes(id: string): string[]; audit(kind: string): number }
@@ -229,4 +229,35 @@ t('a failure shows the scrubbed excerpt, not the raw stderr dump', [[init(), { s
   assert.match(e, /fatal: request failed/)
   assert.ok(!/ZZZZZZZZ/.test(e), 'secret scrubbed')
   assert.ok(!/noise/.test(e) && e.split('\n').length === 2, 'one excerpt line, no dump')
+})
+
+// ---- #9: a crash restart goes through the same checks as a resume, and the budget is the chain's ----
+t('#9: a crash restart carries the spent cost: the next process gets the cap minus what the chain spent, and none once it is spent', [[init(), done({ cost: 4 }), say('more'), { end: true }], [init(), done({ cost: 7 }), say('more'), { end: true }], [init(), say('never')]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.fakes.length >= 3 || x.get(id).state === 'failed')
+  assert.equal((x.fakes[0]!.options as { maxBudgetUsd?: number }).maxBudgetUsd, 10)
+  assert.equal((x.fakes[1]!.options as { maxBudgetUsd?: number }).maxBudgetUsd, 6)
+  await waitFor(() => x.get(id).state === 'failed')
+  assert.equal(x.fakes.length, 2) // 4 + 7 >= 10: no third process
+  assert.match(x.get(id).error!, /Budget of \$10 reached/)
+})
+
+t('#9: a crash restart does not bypass the session cap (admit)', [[init(), { wait: new Gate().promise }], [init(), say('x'), { end: true }], [init(), say('never')]], async (x) => {
+  const a = await x.start() // fills a slot
+  assert.ok(a)
+  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 2 })
+  const b = await x.start()
+  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 1 }) // the cap drops while b runs: its restart must not take a second slot
+  await waitFor(() => x.get(b).state === 'failed')
+  assert.equal(x.fakes.length, 2)
+})
+
+t('#9: the limit-wait timer does nothing once Tabs is stopped', [[init(), failedResult(limitMsg), { wait: new Gate().promise }]], async (x) => {
+  timing.retryScale = 0.00005
+  const id = await x.start()
+  await waitFor(() => x.get(id).state === 'waiting')
+  x.ctx.settings.setHalted(true) // flipped without haltSessions reaching the timer
+  await new Promise((r) => setTimeout(r, 400))
+  assert.equal(sentText(x.fakes[0]!).length, 1) // no Continue was sent
+  x.ctx.settings.setHalted(false)
 })
