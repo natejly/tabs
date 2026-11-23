@@ -9,10 +9,9 @@ export function toastParts(msg: string, kind: ToastKind): { title: string; descr
   return { title: kind === 'error' ? 'Failed' : kind === 'done' ? 'Done' : 'Note', description: text }
 }
 
-/** A session note ("Finished: Fix the login") as a title that still says which session when it is the only line shown (cut to fit sileo's one-line title) and the whole session title under it, so the Open button sits inside the toast with text above it, never alone in an empty box. */
+/** A session note ("Finished: Fix the login"): the state word is the title and the session title sits under it, once. The title never repeats, and the Open button sits in the toast body under that text, never in a box of its own. */
 export function codeToastParts(text: string): { title: string; description?: string } {
   const i = text.indexOf(': ')
   if (i <= 0) return { title: text }
-  const title = text.length <= TITLE_MAX ? text : `${text.slice(0, TITLE_MAX - 1).trimEnd()}\u2026`
-  return { title, description: text.slice(i + 2) }
+  return { title: text.slice(0, i), description: text.slice(i + 2) }
 }
