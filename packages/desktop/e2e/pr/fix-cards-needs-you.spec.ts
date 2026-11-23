@@ -111,7 +111,7 @@ test('send and long-content approvals: recipients on the line, 4 lines of body i
   const mail = page.locator('.approval:not(.resolved)').first()
   await expect(mail).toBeVisible({ timeout: 20_000 })
   await expect(mail.locator('.approval-one')).toContainText('dana@meridian.example') // recipients on the summary line
-  const pv = mail.locator('.approval-preview-text')
+  const pv = mail.locator('.approval-preview-text:not(.approval-tail)')
   await expect(pv).toContainText('Meridian Freight wire')
   expect(await pv.evaluate((el) => [el.classList.contains('clamp'), Math.round(el.getBoundingClientRect().height), getComputedStyle(el).maskImage !== 'none'])).toEqual([true, 96, true]) // 4 lines + padding, faded
   await shoot(page, e, 'send', theme)
