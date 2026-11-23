@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { dismissAddress, openStagePanel, showChat } from '../stage'
+import { dismissAddress, openStagePanel, showChat, toggleFull, setLayout, layoutButton } from '../stage'
 import { devOn } from '../devMode'
 
 // The top rail: one 40px row across the window top (pill, Stage tabs, all tabs, Open, layout), no segmented row, panels as tabs, and the layout cycle.
@@ -258,10 +258,10 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   await expectLayout(page, 'hidden')
   await press(page, `${MOD}+Shift+b`)
   await expectLayout(page, 'split')
-  // the layout button does the same as the key
-  await rail.getByRole('button', { name: /^Layout/ }).click()
+  // the one layout menu does the same as the key: Split, Full, Hide panel, a check on the current one
+  await setLayout(page, 'full')
   await expectLayout(page, 'full')
-  await expect(rail.getByRole('button', { name: /^Layout/ })).toHaveCount(0) // Full has ⤢ and ×, no layout toggle
+  await expect(rail.getByRole('button', { name: /^Layout: Full/ })).toHaveCount(1) // one layout control in Full too, no separate ⤢
   await rail.locator('.tr-close').click()
   await expectLayout(page, 'hidden')
 })
@@ -354,22 +354,22 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await page.locator('.rail .rail-bot').nth(1).click()
   await newPage(page)
   await stageOn(page)
-  const rail = page.locator('.top-rail'), btn = rail.getByTestId('fullscreen')
+  const rail = page.locator('.top-rail'), btn = layoutButton(page)
   const stageWidth = async () => Math.round((await page.locator('aside.stage').boundingBox())!.width)
   const w0 = await stageWidth()
   // a page tab
-  await expect(btn).toHaveAttribute('aria-label', 'Full screen')
+  await expect(btn).toHaveAttribute('data-layout-btn', 'split')
   expect((await btn.boundingBox())!.width).toBe(32)
-  await btn.click()
+  await toggleFull(page)
   await expectLayout(page, 'full')
-  await expect(btn).toHaveAttribute('aria-label', 'Exit full screen')
+  await expect(btn).toHaveAttribute('data-layout-btn', 'full')
   await shot('fullscreen-page')
-  await btn.click()
+  await toggleFull(page)
   await expectLayout(page, 'split')
   await expect.poll(async () => Math.abs((await stageWidth()) - w0)).toBeLessThanOrEqual(2) // back at the splitter width it had (once --rail-live-w has finished its transition)
   // Details: any tab kind
   await rail.locator('[data-pin="details"]').click()
-  await btn.click()
+  await toggleFull(page)
   await expectLayout(page, 'full')
   await shot('fullscreen-details')
   // ⌘J slides the chat in as a drawer; Esc closes the drawer first, the next Esc leaves full
@@ -488,12 +488,12 @@ test('two-up: a page and a file side by side (⌘-click a tab, ⇧↵ in the Ope
   }
   // Full screen keeps both (a narrow window is always full: no button)
   if (!narrow) {
-    await page.getByTestId('fullscreen').click()
+    await toggleFull(page)
     await expect(page.locator('.top-rail')).toHaveAttribute('data-layout', 'full')
     await expect(halves).toHaveCount(2)
     await expect(half).toBeVisible()
     await shot('two-up-full')
-    await page.getByTestId('fullscreen').click()
+    await toggleFull(page)
   }
   // closing one returns to a single item
   // a split is a group with no Close of its own (#1051): close the file from its tab

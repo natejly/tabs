@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { gotoUrl, showChat } from '../stage'
+import { gotoUrl, showChat, setLayout } from '../stage'
 
 // "Point at": the owner picks an element on a Browser tab and it rides on the page chip. The pick is caught by an overlay in the app window (the page never sees the click),
 // read in main in an isolated world and bounded. 127.0.0.1 fixture pages only, a scripted model, no real site, no provider key.
@@ -83,7 +83,7 @@ async function stageBack(page: Page) {
     await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
   }
   if (await toolbarPick(page).isVisible().catch(() => false)) return
-  await page.locator('.top-rail [data-layout-btn]').click()
+  await setLayout(page, 'split')
   await page.locator('.top-rail .bs-tab', { hasText: 'Pick page' }).locator('[role="tab"]').first().click()
   await expect(toolbarPick(page)).toBeVisible()
 }

@@ -1,3 +1,4 @@
+import { toggleFull } from '../stage'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -32,7 +33,7 @@ test('md viewer sheet fills the pane; view and edit match; narrow has no overflo
   await shot(page, 'viewer-wide', theme)
 
   // full screen: capped (140ch), still centred
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   await page.waitForTimeout(300)
   const full = await sheet(pane)
   expect(full.w, `ultra-wide sheet ${full.w} is capped`).toBeLessThanOrEqual(1400)
@@ -45,7 +46,7 @@ test('md viewer sheet fills the pane; view and edit match; narrow has no overflo
   const edit = await sheet(pane)
   expect(Math.abs(edit.w - full.w), `edit ${edit.w} vs view ${full.w}`).toBeLessThanOrEqual(1)
   await pane.getByRole('radio', { name: /View|Read|Preview/ }).first().click().catch(() => {})
-  await page.getByTestId('fullscreen').click().catch(() => {})
+  await toggleFull(page)
 
   // narrow
   await setMainSize(e.app, page, 700, 800)

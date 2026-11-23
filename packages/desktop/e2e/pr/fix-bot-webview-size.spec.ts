@@ -1,3 +1,4 @@
+import { toggleFull } from '../stage'
 import { expect, test } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -110,10 +111,10 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
 
   // 3. Page visible: full screen enter and leave, Focus page inside it, window grown while in Focus page.
   await fs(true); await exact('full screen, page visible')
-  await page.getByTestId('fullscreen').click(); await exact('focus page in full screen')
+  await toggleFull(page); await exact('focus page in full screen')
   await fs(false); await exact('left full screen in focus page')
   await resize(vp.width + 200, vp.height + 100); await exact('grown in focus page')
-  await page.getByTestId('fullscreen').click(); await exact('focus page off'); await resize(vp.width, vp.height); await exact('restored 2')
+  await toggleFull(page); await exact('focus page off'); await resize(vp.width, vp.height); await exact('restored 2')
 
   // 4. Text size Compact sets CSS zoom 0.93 on <html>: the page must still fill its pane, in every state above.
   const setDensity = async (density: string) => { await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), density }); await page.waitForFunction((d) => document.documentElement.style.zoom === d, density === 'compact' ? '0.93' : density === 'comfortable' ? '1.07' : '', { timeout: 10_000 }) }
@@ -123,7 +124,7 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   await resize(vp.width, vp.height); await exact('compact, restored')
   await showPanel(); await tab('Bot Fixture').click(); await exact('compact, back from panel')
   await fs(true); await exact('compact, full screen'); await shot('compact-fullscreen')
-  await page.getByTestId('fullscreen').click(); await exact('compact, focus page'); await page.getByTestId('fullscreen').click(); await fs(false); await exact('compact, left full screen')
+  await toggleFull(page); await exact('compact, focus page'); await toggleFull(page); await fs(false); await exact('compact, left full screen')
   await page.keyboard.press('ControlOrMeta+\\'); await exact('compact, rail hidden'); await page.keyboard.press('ControlOrMeta+\\'); await exact('compact, rail shown')
   await setDensity('comfortable'); await exact('comfortable text size')
   await setDensity('default'); await exact('default text size')
