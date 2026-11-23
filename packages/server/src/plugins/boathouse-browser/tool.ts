@@ -408,7 +408,10 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
             if (!victim) return `You already have ${B.MAX_TABS} tabs open and none can be closed right now. Close one with tab_close.`
             await s.cdp.send('Target.closeTarget', { targetId: victim.targetId })
             release(ctx, victim.targetId); s.sids.delete(victim.targetId); if (s.snap?.targetId === victim.targetId) s.snap = undefined
-            closed = `(Closed tab ${victim.targetId}, the one you used least, to stay within ${B.MAX_TABS} tabs.)\n`
+            const what = [victim.title?.trim() ? `"${victim.title.trim().slice(0, 60)}"` : '', victim.url ? siteOf(victim.url) ?? '' : ''].filter(Boolean).join(' on ')
+            closed = `(Closed tab ${victim.targetId}${what ? `, ${what},` : ','} the one you used least, to stay within ${B.MAX_TABS} tabs. Open it again with navigate if you still need it.)\n`
+            // The owner sees it too: a page that vanishes from the strip with no word reads as a bug.
+            try { c.ctx.tx.add(c.t.tAgentId ?? c.t.agent.id, c.t.tSessionId ?? c.t.agent.currentSessionId, { kind: 'notice', text: `${c.t.agent.name ?? 'The Bot'} had ${B.MAX_TABS} pages open and closed the oldest${what ? ` (${what})` : ''} to open another.` }, c.t.author) } catch { /* info only */ }
           }
           const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
           if (!B.keeping()) s.current = r.targetId; s.snap = undefined

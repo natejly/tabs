@@ -20,6 +20,7 @@ import { clearHelp, useHelpLine } from './lib/helpme'
 import { initRail, setStageFull, toggleRail, useRailHidden } from './lib/railHidden'
 import { useForwardedKeys } from './lib/forwardedKeys'
 import { Icon } from './components/icons'
+import { BotWebHost } from './components/BotWebHost'
 import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, PageFallback, Button } from './ui'
 
 function HelpNote() {
@@ -95,6 +96,7 @@ function Shell() {
           ))}
         {view === 'library' && <Suspense fallback={<PageFallback />}><Library /></Suspense>}
         {view === 'settings' && <Suspense fallback={<PageFallback />}><Settings /></Suspense>}
+        <BotWebHost />{/* here, not in the Stage: the Bot's pages are live webviews, and leaving the chat (Settings, Library) must not destroy them or drop main's open requests */}
       </main>
       </div>
       <Dock />
