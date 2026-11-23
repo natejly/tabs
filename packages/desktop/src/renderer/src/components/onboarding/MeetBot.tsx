@@ -35,7 +35,7 @@ export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Pr
         <div className="setup-who-text">
           <div className="setup-name">
             <label htmlFor="setup-name">Your first Bot</label>
-            <input id="setup-name" type="text" aria-label="Bot name" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+            <input id="setup-name" type="text" aria-label="Bot name" aria-invalid={!nameOk(name)} maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="setup-faces" role="group" aria-label="Pick a face">
             {FACES.map((f) => (
@@ -53,7 +53,7 @@ export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Pr
       </div>
       {err && <p className="setup-bad" role="alert">{err}</p>}
       <div className="setup-nav">
-        <span className="setup-note">You can change the name and face any time.</span>
+        <span className={nameOk(name) ? 'setup-note' : 'setup-bad'} role="status">{nameOk(name) ? 'You can change the name and face any time.' : 'Give your Bot a name to continue.'}</span>
         <button type="button" className="setup-quiet" disabled={busy || !nameOk(name)} onClick={() => void go()}>Skip, start with an empty chat</button>
       </div>
     </div>

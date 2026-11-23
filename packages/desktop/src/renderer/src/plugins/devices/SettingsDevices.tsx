@@ -1,9 +1,9 @@
 import type { Device, PairStartResponse, TailscaleStatus } from '@boathouse/protocol'
 import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
-import { api, errText } from '../../api'
+import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { deviceKindLabel, pairGate, pairLink } from './devices'
+import { deviceKindLabel, pairGate, pairLink, portOf } from './devices'
 import { formatRelative } from '../../lib/format'
 import { Banner, EmptyState, Field, Spinner, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
@@ -66,6 +66,8 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
   const [qr, setQr] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [port, setPort] = useState('')
+  useEffect(() => { void getConnection().then((c) => setPort(portOf(c.url))).catch(() => {}) }, [])
   const refresh = useCallback(() => { window.desktop.tailscaleStatus?.().then(setTs).catch((e) => setErr(errText(e))) }, [])
   useEffect(() => {
     window.desktop.getRemoteServer().then((r) => setLocal(r === null)).catch((e) => setErr(errText(e)))
@@ -78,7 +80,7 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
     QRCode.toDataURL(pairLink(pair.url, pair.code), { margin: 1, width: 200 }).then(setQr).catch(() => setQr(''))
   }, [pair])
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
-  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode })
+  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, port })
   const body = () => {
     if (gate.action === 'code' && ts?.serveUrl) {
       const url = ts.serveUrl

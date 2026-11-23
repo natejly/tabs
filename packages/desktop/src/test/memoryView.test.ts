@@ -4,10 +4,10 @@ import type { MemoryLine } from '@boathouse/protocol'
 import { asViewLine, conflicts, filterSummary, lineMatches, memoriesFromBody, memoryDay, memoryMeta, parseSummaryNodes, rangeLabel, summaryTree, treeFromBody, visibleConflicts } from '../renderer/src/lib/memoryView'
 
 const line = (id: string, text: string, o: Partial<MemoryLine> & { supersededBy?: string; contradicts?: string; contradiction?: string } = {}): MemoryLine =>
-  ({ id, agentId: 'a', index: 0, text, createdAt: Date.UTC(2026, 9, 24), scope: 'bot', ...o })
+  ({ id, agentId: 'a', index: 0, text, createdAt: new Date(2026, 9, 24, 12).getTime(), scope: 'bot', ...o })
 
 test('day and meta are the log date plus source', () => {
-  assert.equal(memoryDay(Date.UTC(2026, 9, 24, 15)), '2026-10-24')
+  assert.equal(memoryDay(new Date(2026, 9, 24, 20, 30).getTime()), '2026-10-24')
   assert.equal(memoryDay(Number.NaN), '')
   assert.equal(memoryMeta(line('a:0', 'Oat milk', { source: 'owner' })), '2026-10-24 · owner')
   assert.equal(memoryMeta(line('a:1', 'No source')), '2026-10-24')

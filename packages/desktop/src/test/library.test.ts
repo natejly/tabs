@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { libraryRows } from '../renderer/src/lib/library'
+import { emptyFolders, libraryRows, untitledNote } from '../renderer/src/lib/library'
 
 const doc = (id: string, title: string, createdAt: number) => ({ id, title, format: 'markdown', updatedAt: createdAt }) as never
 const cv = (id: string, title: string, updatedAt: number, agentId = 'a1') => ({ id, title, updatedAt, agentId, version: 1, createdAt: 0 }) as never
@@ -61,4 +61,16 @@ test('sourceLine: Bot and folder, Google account, kind fallbacks', () => {
   assert.equal(sourceLine({ kind: 'doc', title: 'R', author: 'bot' }), 'Doc')
   assert.equal(sourceLine({ kind: 'google', title: 'S', author: 'bot', external: { url: 'https://x', provider: 'google', account: 'me@x.com' } }), 'Google · me@x.com')
   assert.equal(baseName('a/b/c.md'), 'c.md')
+})
+
+test('New note takes the first free "Untitled note" name, case-insensitively', () => {
+  assert.equal(untitledNote([]), 'Untitled note.md')
+  assert.equal(untitledNote(['untitled note.md']), 'Untitled note 2.md')
+  assert.equal(untitledNote(['Untitled note.md', 'Untitled note 2.md']), 'Untitled note 3.md')
+  assert.equal(untitledNote(['docs/Untitled note.md'], 'docs'), 'docs/Untitled note 2.md')
+})
+test('only folders with no file and no sub-folder count as empty', () => {
+  assert.deepEqual(emptyFolders(['a', 'a/b', 'c', 'ab', 'd'], ['a/b/x.md', 'ab/y.md']), ['c', 'd'])
+  assert.deepEqual(emptyFolders(['A'], ['a/x.md']), [])
+  assert.deepEqual(emptyFolders([], ['x.md']), [])
 })

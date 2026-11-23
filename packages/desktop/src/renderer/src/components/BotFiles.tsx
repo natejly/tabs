@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import { getTree, putTree, treeKey } from '../lib/treeCache'
-import { LIBRARY_ACCEPT, LIBRARY_UPLOAD_HINT, libraryUploadError } from '@boathouse/protocol'
+import { LIBRARY_ACCEPT, libraryUploadError } from '@boathouse/protocol'
 import { displayName } from '../lib/uploads'
 import { showError } from '../lib/toast'
 import { trashFile, trashFolder } from '../lib/trashActions'
@@ -194,7 +194,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
-            viewOnly ? <p className="hint">No files yet. Drop one here or press Upload.</p> : <EmptyState title={`No files. Upload or drop ${LIBRARY_UPLOAD_HINT}.`} />
+            viewOnly ? <p className="hint">No files yet. Drop one here or press Upload.</p> : <EmptyState title="No files yet" desc="Upload or drop a file here." />
           ) : (
             <ul className="ftree" role="tree">
               {rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth) : fileRow(node, depth)))}
