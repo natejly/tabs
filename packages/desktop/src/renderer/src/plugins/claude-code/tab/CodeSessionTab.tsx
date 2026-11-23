@@ -14,7 +14,7 @@ import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
 import { codeError } from '../errors'
-import { limitUntil, statusOf } from '../status'
+import { limitUntil, reviewable, statusOf } from '../status'
 import { usd } from '../text'
 import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
@@ -65,6 +65,12 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
   // An owner-started session is hosted by the main Bot (its approvals land there) but its tab can sit on another Bot's stage; the view opens beside the tab, on that same stage.
   const tab = stageGet().items.find((i) => i.kind === 'code' && i.ref === s.id)
   openItem({ kind: 'codeview', ref: `${view}:${s.id}`, botId: tab?.botId ?? s.agentId, title: `${label} · ${s.title}` }, { beside: true })
+}
+
+/** "Review" on a finished session: the Diff in a full-height pane beside the transcript. When the Stage is too narrow for two panes (they would stack under the chat), it goes full layout first. */
+export const openReview = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>): void => {
+  openView(s, 'diff', 'Diff')
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (document.querySelector('.stage-body[data-stacked]')) stageDispatch({ t: 'full', on: true }) }))
 }
 
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
@@ -177,7 +183,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (r.take.length) {
       after.current = r.after
       setEvents((e) => [...e, ...r.take])
-      setQueued((q) => queueAfter(q, { turnsEnded: r.take.filter((x) => x.kind === 'result').length, live: liveNow.current }))
+      setQueued((q) => queueAfter(q, { turnsEnded: r.take.filter((x) => x.kind === 'result' && !x.steered).length, live: liveNow.current }))
     }
     if (r.gap) { force.current = true; setTick((n) => n + 1) }
   }, [])
@@ -267,7 +273,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <Chip tone={chip.tone}>{chip.label}</Chip>
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
-          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
+          <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         <div className="ct-row ct-meta">
           <span className="ct-engine">{engineLabel(s)}</span>

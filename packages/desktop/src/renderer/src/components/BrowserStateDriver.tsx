@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useApp } from '../context'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
-import { browserStatesNow, busy, clearDone, clearUnread, ended, forgetTab, markChanged, markFinished, staleTabs } from '../lib/browserStates'
+import { browserStatesNow, busy, clearDone, clearUnread, ended, forgetTab, markChanged, markDone, markFinished, staleTabs } from '../lib/browserStates'
 import { itemId, useStage } from '../lib/stage'
 
 /** Watches the Bots' runs and pages and feeds the tab states (Done, Unread). `front`: the tab the owner is looking at, or null. Renders nothing. */
@@ -24,6 +24,7 @@ export function BrowserStateDriver({ front }: { front: string | null }) {
         const k = botWebKeyOfTab(a.id, feedStateOf(a.id)?.tabId)
         const id = k ? itemId('botweb', k) : pageIds.length === 1 ? pageIds[0] : undefined // the Bot's only page, when the feed has not said which
         if (id && pageIds.includes(id)) markFinished(id, F.current)
+        for (const p of pageIds) if (p !== id) markDone(p) // every page of the run reads the same as the run: Done, never Idle on one card and Done on the next
       }
     }
   }, [agents]) // eslint-disable-line react-hooks/exhaustive-deps

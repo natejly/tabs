@@ -15,6 +15,8 @@ const drop = (m: Readonly<Record<string, true>>, id: string) => { if (!m[id]) re
 
 /** The Bot's run ended on tab `id`: Done, and Unread unless that tab is the one in front. */
 export const markFinished = (id: string, front: string | null): void => put({ done: add(state.done, id), unread: id === front ? state.unread : add(state.unread, id) })
+/** The Bot's run ended and this page was part of it: Done, with no Unread mark (only the tab it last acted on gets that). */
+export const markDone = (id: string): void => { if (!state.done[id]) put({ ...state, done: add(state.done, id) }) }
 /** The page of tab `id` changed: Unread unless it is in front. */
 export const markChanged = (id: string, front: string | null): void => { if (id !== front) put({ ...state, unread: add(state.unread, id) }) }
 /** Keep tab, or the Bot drives again. */
