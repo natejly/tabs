@@ -46,6 +46,7 @@ import { childStatus } from '../lib/childStatus'
 import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
 import { ScreenThumb } from '../plugins/computer/ScreenCard'
 import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
+import { pageCardSlot } from '../lib/pageCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import { appKey, inEditor } from '../lib/inEditor'
@@ -296,6 +297,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   useEffect(() => { if (empty) moment({ kind: 'greet', agentId }) }, [empty, agentId]) // the character says hello (lib/moments.ts)
   const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
+  const cardsAt = useMemo(() => pageCardSlot(items), [items])
+  const pageCards = readOnly ? null : <BotPageCards botIds={crew ? crew.memberIds : [agentId]} ownerId={(crew ?? agent)?.id ?? agentId} />
   const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
 
   const shared = useMemo(() => ({ entries }), [entries])
@@ -417,11 +420,12 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             const eid = 'entry' in it ? it.entry.entryId : undefined
             const st = n && eid ? failed?.get(eid) : undefined
             // One keyed node, so foldCards' flags stay index-aligned; a footer under a doc card splits that fold row (flag off below).
-            return st ? <Fragment key={`f-${eid}`}>{n}<FailedSteps steps={st} /></Fragment> : n
+            const out = st ? <Fragment key={`f-${eid}`}>{n}<FailedSteps steps={st} /></Fragment> : n
+            return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{pageCards}{out}</Fragment> : out // the pages the work opened come before the answer that closes it
           }), items.map((it) => 'entry' in it && isDocCard(it.entry) && !failed?.has(it.entry.entryId)), (key, kids) => <div key={key} className="doc-cards bot-item">{kids}</div>)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
-          {!readOnly && <BotPageCards botIds={crew ? crew.memberIds : [agentId]} ownerId={(crew ?? agent)!.id} />}
+          {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
           {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, true)} />} />)}

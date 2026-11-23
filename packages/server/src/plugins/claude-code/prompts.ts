@@ -312,7 +312,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     audit(ctx, rec, toolName, 'deny', expired ? 'timeout' : 'owner', why ?? g.reason, m ? model(m) : {})
     return { behavior: 'deny', message: expired ? 'The owner did not answer the plan in time. Stay in plan mode and do not start; say what you are waiting for.' : `The owner rejected the plan${why ? `: ${why}` : ''}. Stay in plan mode: revise the plan or ask what to change, and do not start implementing.` }
   }
-  note(ctx, rec, `Denied: ${toolName}${g.steered ? ' (owner replied in chat)' : ''}`)
+  note(ctx, rec, g.steered ? `Skipped: ${toolName} (you steered)` : `Denied: ${toolName}`)
   audit(ctx, rec, toolName, 'deny', g.reason === EXPIRED_REASON ? 'timeout' : 'owner', g.reason, m ? model(m) : {})
   return { behavior: 'deny', message: g.steered ? 'The owner replied in chat instead; ask again if it still matters' : `The owner declined: ${g.reason}` }
 }
