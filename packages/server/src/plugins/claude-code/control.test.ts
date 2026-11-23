@@ -10,7 +10,7 @@ import { storeKey } from '../../providers/keys.js'
 import { gateDecision } from '../../toolpipeline.js'
 import { FakeClaude, makeCtx, waitFor, mintTestDevice } from '../../testutil.js'
 import { Gate, init, installFake, newRec } from './fakesdk.js'
-import { OWNER_ACTIVE_MS, ownerActive, visibleTo } from './control.js'
+import { wordCut, OWNER_ACTIVE_MS, ownerActive, visibleTo } from './control.js'
 import { mem } from './memory.js'
 import { deliver, liveRec, stop } from './runner.js'
 import { cardData, DEFAULT_CONFIG, env, events, MAX_SESSIONS, saveConfig, sessions, type Rec } from './store.js'
@@ -511,4 +511,12 @@ t('L-probes: the terminal follows a re-home; a tainted title is withheld from th
   await x.http(`/sessions/${s2.id}/bots`, 'POST', { botId: third })
   assert.doesNotMatch(notices(x, third).join('\n') + JSON.stringify(x.ctx.suggestions.pendingNotices(third)), /EVIL TITLE/)
   assert.match(notices(x, third).join('\n'), /title withheld/)
+})
+
+test('wordCut: whole words and an ellipsis, never a mid-word cut', () => {
+  assert.equal(wordCut('Fix the login', 60), 'Fix the login')
+  const t = wordCut('SCEN:none Refactor the entire authentication module to use tokens', 50)
+  assert.equal(t, 'SCEN:none Refactor the entire authentication…')
+  assert.ok(!/\buse t…$/.test(t))
+  assert.equal(wordCut('Supercalifragilisticexpialidocious-and-more', 20), 'Supercalifragilistic…') // one long word: hard cut
 })
