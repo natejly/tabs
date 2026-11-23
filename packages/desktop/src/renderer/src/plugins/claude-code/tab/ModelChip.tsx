@@ -2,7 +2,7 @@ import type { CodeEngineOption, CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
-import { Menu, type MenuEntry } from '../../../ui'
+import { Button, Menu, type MenuEntry } from '../../../ui'
 import { tabApi } from './api'
 
 const EFFORTS = [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }]
@@ -37,9 +37,9 @@ export function ModelChip({ s }: { s: CodeSession }) {
   ]
   return (
     <span className="ct-modelbox">
-      <button ref={btn} type="button" className="ct-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || 'Model and effort'} onClick={() => setOpen((o) => !o)}>
+      <Button ref={btn} variant="ghost" size="sm" className="ct-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || 'Model and effort'} onClick={() => setOpen((o) => !o)}>
         <span className="truncate">{note || text || 'Model'}</span><Icon name="chevronDown" size={12} />
-      </button>
+      </Button>
       {open && <Menu anchor={btn} items={items} label="Model and effort" onClose={() => setOpen(false)} />}
       <span className="sr-only" role="status">{note}</span>
     </span>
