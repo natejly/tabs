@@ -58,7 +58,7 @@ test('a coding session opens a page in its own browser tab: the owner approves o
   await expect(ask).toContainText('127.0.0.1')
   await expect(tab.locator('.approval.pending')).toHaveCount(1) // the chat shows the same ask beside it (the session card is gone, #1149): one in the tab, one approval on the server
   expect((await call(env, 'GET', '/api/approvals')).length).toBe(1)
-  await expect(tab.getByTestId('ct-needs')).toBeVisible()
+  await expect(tab.getByTestId('ct-needs')).toHaveCount(0) // the card is the ask; the banner only points at one answered in chat (#1174)
   await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   await shot('approval-card')
   await ask.getByRole('button', { name: /^Approve/ }).click()

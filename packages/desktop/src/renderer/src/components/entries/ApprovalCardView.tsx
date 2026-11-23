@@ -212,7 +212,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const pres = approval.presentation
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
   const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface, intent: approval.intent, detail: approval.command ?? approval.detail }, botName)
-  const engineWho = splitEngineTitle(pres?.title || approval.title)?.who
+  const engineTitle = pres?.title || approval.title
+  const via = /^[^(:]+ \(([^)]*)\)/.exec(engineTitle)?.[1] // a subagent's ask must still say it is the subagent asking
+  const engineWho = splitEngineTitle(engineTitle)?.who.concat(via ? ` (${via})` : '')
   const context = [engineWho, approval.context].filter(Boolean).join(' · ')
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
@@ -385,7 +387,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       {compact ? (
         <>
           {oneLine && !repeatsTitle(oneLine, title) && !(preview && repeatsPreview(oneLine, preview.text)) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
-          {(approval.context || approval.open) && (
+          {(approval.context || approval.open || engineWho) && (
             <div className="approval-context">
               {(approval.context || engineWho) && <span className="approval-context-text truncate" title={context}>{context}</span>}
               {approval.open && <Button variant="ghost" size="sm" className="approval-open" onClick={() => openItem({ kind: approval.open!.kind, ref: approval.open!.ref, botId: agentId ?? '', title: approval.open!.title ?? approval.open!.label } as OpenItem, {})}>{approval.open.label}</Button>}
