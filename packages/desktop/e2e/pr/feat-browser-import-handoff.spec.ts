@@ -8,7 +8,7 @@ import { openSettingsPage } from '../settingsNav'
 // Local fixture page only. QA_SHOTS=<dir> also saves screenshots (kept outside git).
 const shot = async (page: import('@playwright/test').Page, name: string) => { if (process.env.QA_SHOTS) await page.screenshot({ path: `${process.env.QA_SHOTS}/${name}.png` }) }
 
-test('Settings, Browser shows without Dev mode: import card, passwords, history, Shared with Bots, default browser (Later)', async ({ page, size, theme }) => {
+test('Settings, Browser shows without Dev mode: import card, passwords, history, Shared with Bots', async ({ page, size, theme }) => {
   await page.locator('.rail').waitFor()
   if (await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))) await page.keyboard.press('ControlOrMeta+Shift+t') // Dev mode off
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-dev'))
@@ -21,8 +21,7 @@ test('Settings, Browser shows without Dev mode: import card, passwords, history,
   await expect(sec.getByRole('heading', { name: 'Browsing history' })).toBeVisible()
   await expect(sec.getByRole('heading', { name: 'Shared with Bots' })).toBeVisible()
   await expect(sec).toContainText('Nothing right now. Bots browse in their own browser and never touch yours.')
-  await expect(sec).toContainText('Make Tabs your default browser')
-  await expect(sec.getByText('Later', { exact: true })).toBeVisible()
+  await expect(sec).not.toContainText('default browser') // the default-browser row was removed in 270f53d05
   await shot(page, `settings-browser-${size.width}-${theme}`)
   await sec.getByRole('button', { name: 'Import from Chrome…' }).click()
   const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })
