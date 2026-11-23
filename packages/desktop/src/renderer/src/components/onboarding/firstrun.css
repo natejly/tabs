@@ -75,3 +75,6 @@
 .setup-shell .cis-inline { width: 520px; padding: 0; border: 0; background: none; box-shadow: none; }
 
 .setup-bad .link-btn { color: var(--bad); text-decoration: underline; font-weight: 600; } /* a link in an error reads as one */
+
+/* A rail tile's tooltip (left up by the focus Setup replaced) must not hang over the shell. */
+body:has(.setup-shell) .ui-tip { display: none; }

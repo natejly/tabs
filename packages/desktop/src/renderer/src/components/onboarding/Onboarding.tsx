@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { notifyError, useApp } from '../../context'
 import { emit, on } from '../../lib/bus'
+import { hasOpenLayer } from '../../ui/hooks'
 import { BringBrowser } from './BringBrowser'
 import { Connect } from './Connect'
 import { MeetBot } from './MeetBot'
@@ -50,6 +51,17 @@ export function Onboarding() {
   const next = (skip = false) => go(nextStep(step), skip)
   // A step's first control takes focus when the step changes.
   useEffect(() => { if (shown) body.current?.querySelector<HTMLElement>('input,select,textarea,button:not(:disabled)')?.focus() }, [shown, step])
+
+  // Esc closes Setup like any dialog: the same as "Skip setup" (a menu or dialog above it takes the key first).
+  useEffect(() => {
+    if (!shown) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || hasOpenLayer()) return
+      e.preventDefault(); void finish().catch(notifyError)
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [shown, finish])
 
   if (!shown || !main) return null
   return (

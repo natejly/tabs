@@ -18,15 +18,22 @@ function WaitingToasts() {
   const batch = useRef<{ botId: string; botName: string; what: string }[]>([])
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const flush = useRef(() => {})
+  const group = useRef<{ id: string; at: number; asks: { botId: string; botName: string; what: string }[] }>({ id: 'waiting-0', at: 0, asks: [] })
   flush.current = () => {
-    const asks = batch.current.splice(0)
-    if (!asks.length) return
+    const fresh = batch.current.splice(0)
+    if (!fresh.length) return
+    // A group toast still on screen is updated in place with the new total (same id), not followed by another one.
+    const g = group.current, now = Date.now(), live = now - g.at < 8000
+    if (!live) { g.id = `waiting-${now}`; g.asks = [] }
+    g.at = now
+    g.asks = [...g.asks.filter((a) => !fresh.some((f) => f.botId === a.botId && f.what === a.what)), ...fresh]
+    const asks = g.asks
     const parts = waitingToast(asks)
     const ids = new Set(asks.map((a) => a.botId))
     const action = ids.size === 1
       ? { label: 'Open', run: () => select(asks[0]!.botId) }
       : { label: 'Open list', run: () => document.querySelector<HTMLElement>('[data-id="waiting"]')?.click() }
-    showToast(`${parts.title}: ${parts.description}`, { ms: 8000, parts, action })
+    showToast(`${parts.title}: ${parts.description}`, { id: g.id, ms: 8000, parts, action })
   }
   useEffect(() => () => clearTimeout(timer.current), [])
   useEffect(() => {
