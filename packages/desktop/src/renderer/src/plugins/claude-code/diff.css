@@ -5,7 +5,7 @@
 .cd-hint > .cd-count { flex: none; }
 .cd-main { display: flex; align-items: flex-start; gap: var(--s-2); min-width: 0; }
 .cd-tree { position: sticky; top: 0; flex: none; width: 200px; max-height: calc(100vh - 160px); overflow: auto; padding: var(--s-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
-.cd-tn { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 26px; padding-right: var(--s-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); text-align: left; cursor: pointer; }
+.cd-tn.ui-btn, .cd-tn { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 26px; padding-right: var(--s-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); text-align: left; cursor: pointer; }
 .cd-tn:hover { background: var(--hover, var(--surface-2, transparent)); color: var(--text); }
 .cd-tn.on { background: var(--accent-soft); color: var(--text); }
 .cd-tn:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
@@ -17,7 +17,7 @@
 .cd-dot.A, .cd-dot\? { background: var(--ok); } .cd-dot.D { background: var(--bad); } .cd-dot.M { background: var(--info); }
 .cd-files { flex: 1; display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .cd-file { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); min-width: 0; scroll-margin-top: var(--s-2); }
-.cd-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 32px; padding: 0 var(--s-2); border: 0; cursor: pointer; font: inherit; font-size: var(--t-13); color: var(--text); text-align: left; background: var(--surface); border-radius: var(--radius-md); }
+.cd-head.ui-btn, .cd-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 32px; padding: 0 var(--s-2); border: 0; cursor: pointer; font: inherit; font-size: var(--t-13); color: var(--text); text-align: left; background: var(--surface); border-radius: var(--radius-md); }
 .cd-head > svg { flex: none; color: var(--text-3); transition: transform var(--dur-1) var(--ease); }
 .cd-file[data-open='true'] > .cd-head > svg { transform: rotate(90deg); }
 .cd-file[data-open='true'] > .cd-head { border-radius: var(--radius-md) var(--radius-md) 0 0; }
@@ -45,6 +45,9 @@
 .cd :is(.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute) { color: var(--hl-num); }
 .cd :is(.hljs-title, .hljs-section) { color: var(--hl-title); }
 .cd :is(.hljs-built_in, .hljs-variable, .hljs-params) { color: var(--hl-builtin); }
+/* Button primitive under the tree and file-head skins (see timeline.css). */
+.cd-tn.ui-btn, .cd-head.ui-btn { height: auto; justify-content: flex-start; font-weight: inherit; white-space: normal; }
+.cd-tn > .ui-btn-label, .cd-head > .ui-btn-label { display: contents; }
 /* A narrow pane: the tree sits above the files (a side column would leave the code 100px), and long lines scroll inside their card. */
 @container (max-width: 560px) {
   .cd-main { flex-direction: column; align-items: stretch; }
