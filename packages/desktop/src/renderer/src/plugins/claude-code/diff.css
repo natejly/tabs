@@ -1,7 +1,8 @@
 /* Diff view (CodeDiff.tsx): file tree, stacked and split patches, token colours. Base .cd / .cd-bar rules stay in styles.css. */
 .cd { container-type: inline-size; }
 .cd-sum { flex-wrap: nowrap; }
-.cd-hint { flex: 1; margin: 0; display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-hint { flex: 1; margin: 0; display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; white-space: nowrap; }
+.cd-hint > .cd-count { flex: none; }
 .cd-main { display: flex; align-items: flex-start; gap: var(--s-2); min-width: 0; }
 .cd-tree { position: sticky; top: 0; flex: none; width: 200px; max-height: calc(100vh - 160px); overflow: auto; padding: var(--s-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .cd-tn.ui-btn, .cd-tn { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 26px; padding-right: var(--s-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: var(--t-12); text-align: left; cursor: pointer; }
@@ -44,7 +45,12 @@
 .cd :is(.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute) { color: var(--hl-num); }
 .cd :is(.hljs-title, .hljs-section) { color: var(--hl-title); }
 .cd :is(.hljs-built_in, .hljs-variable, .hljs-params) { color: var(--hl-builtin); }
-@container (max-width: 520px) { .cd-tree { width: 140px; } }
 /* Button primitive under the tree and file-head skins (see timeline.css). */
 .cd-tn.ui-btn, .cd-head.ui-btn { height: auto; justify-content: flex-start; font-weight: inherit; white-space: normal; }
 .cd-tn > .ui-btn-label, .cd-head > .ui-btn-label { display: contents; }
+/* A narrow pane: the tree sits above the files (a side column would leave the code 100px), and long lines scroll inside their card. */
+@container (max-width: 560px) {
+  .cd-main { flex-direction: column; align-items: stretch; }
+  .cd-tree { position: static; width: auto; max-height: 144px; }
+  .cd-sum { flex-wrap: wrap; }
+}

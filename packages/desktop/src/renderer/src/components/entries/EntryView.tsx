@@ -371,7 +371,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
         : <div className="sysline">{b.text}</div>
     case 'notice': {
       const nb = noticeBlock(b.text)
-      if (nb) return <div className="notice-block"><div>{nb.head}</div><details className="quiet-more" open><summary>Full report</summary><div className="notice-body"><Markdown text={nb.body} /></div></details></div>
+      if (nb) return <details className="notice-block quiet-more"><summary title="Full report">{nb.head}</summary><div className="notice-body"><Markdown text={nb.body} /></div></details> /* one folded line: the result card above already says the same facts */
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
     }
     case 'error': {

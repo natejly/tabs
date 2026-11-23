@@ -3,13 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { CODEX_HOME_LOG, expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 // Engine accounts against the scripted fakes: fakecodex logs the CODEX_HOME it was given (FAKE_CODEX_HOME_LOG), the fake Claude SDK says the CLAUDE_CONFIG_DIR it was given. No real CLI, login or account is touched.
 const OUT = process.env.ACCOUNTS_SHOTS ?? join(import.meta.dirname, '..', '..', 'test-results', 'screenshots', 'engine-accounts')
-const CODEX_LOG = join(mkdtempSync(join(tmpdir(), 'accounts-e2e-log-')), 'codex.jsonl')
-process.env.FAKE_CODEX_HOME_LOG = CODEX_LOG // read when the throwaway server starts (the worker fixture runs after this module loads)
+const CODEX_LOG = CODEX_HOME_LOG // set in fixtures.ts: the worker's server may already be running from an earlier spec
 let repo = ''
 test.beforeAll(() => {
   mkdirSync(OUT, { recursive: true })
