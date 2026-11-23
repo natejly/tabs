@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { shotPath } from '../shot'
-import { dismissAddress } from '../stage'
+import { dismissAddress, setLayout } from '../stage'
 import { openLibraryFile } from '../library'
 
 const TSX = `import { Section } from 'boathouse/canvas'\nexport default function Canvas() {\n  return (<Section id="s1" title="Sunset tasks" />)\n}\n`
@@ -65,12 +65,10 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   const narrow = (await page.locator('.chat-stage[data-narrow]').count()) > 0
   const rail = page.locator('.top-rail')
   if (!narrow) {
-    await rail.getByRole('button', { name: 'Full screen', exact: true }).click()
+    await setLayout(page, 'full')
     await expect(page.locator('.chat-stage[data-full]')).toHaveCount(1)
-    const toggles = rail.locator('.tr-right').getByRole('button', { name: /full screen/i })
-    await expect(toggles).toHaveCount(1)
-    await expect(toggles).toHaveAttribute('aria-label', 'Exit full screen')
-    await expect(rail.locator('.tr-layout')).toHaveCount(0) // a popped-out Full has no layout toggle (#1038)
+    await expect(rail.locator('.tr-right').getByRole('button', { name: /^Layout/ })).toHaveCount(1) // one layout control, no separate full-screen toggle
+    await expect(rail.locator('.tr-full')).toHaveCount(0)
     console.log(`top-bar right buttons in full screen after: ${await rail.locator('.tr-right').getByRole('button').count()}`)
   }
   await expect(head.getByRole('button', { name: /^(Expand|Restore|Close)$/ })).toHaveCount(0)
@@ -108,7 +106,7 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
   if (!narrow) {
-    await rail.getByRole('button', { name: 'Exit full screen', exact: true }).click()
+    await setLayout(page, 'split')
     await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
     await expect(rail.locator('.tr-chat-tab')).toHaveCount(0) // split view has the chat beside the Stage anyway
   }
@@ -174,10 +172,9 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
   for (let i = 0; i < 4 && seen.size < 3; i++) {
     const l = (await layout())!
     if (!seen.has(l)) { seen.add(l); await check(l) }
-    if (l === 'hidden') await expect(rail.locator('.tr-layout svg path')).toHaveAttribute('d', PANEL_PATH)
-    // cycles split, full, chat only. A popped-out Full has no layout button (#1038): ⌘⇧B does the same, from the app's own focus (a focused page would swallow it)
-    if (await rail.locator('.tr-layout').count()) await rail.locator('.tr-layout').click()
-    else { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+Shift+B') }
+    await expect(rail.locator('.tr-layout')).toHaveAttribute('data-layout-btn', l) // the icon follows the layout
+    // ⌘⇧B cycles split, full, chat only, from the app's own focus (a focused page would swallow it)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+Shift+B')
     await page.waitForTimeout(300)
   }
   for (const l of size.width > 1000 ? ['full', 'hidden', 'split'] : ['full', 'hidden']) expect([...seen], l).toContain(l) // 900px may have no split: the Stage has the window

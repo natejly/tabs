@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { expect, test } from '../fixtures'
-import { gotoUrl } from '../stage'
+import { gotoUrl, toggleFull } from '../stage'
 
 // Option K: one toolbar row (pins, back/forward, the active tab as the address field, chips, +, Hand to the Bot, more, full screen, layout) and a calm New tab. Local fixture pages only.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/toolbar-v2'
@@ -39,7 +39,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   const row = body.locator('.ntp-row').first()
   if (await row.count()) expect((await row.boundingBox())!.height).toBe(30)
   await shot('newtab')
-  if (vp.width > 1000) { await page.getByTestId('fullscreen').click(); await page.waitForTimeout(400); await shot('newtab-full'); await page.getByTestId('fullscreen').click() }
+  if (vp.width > 1000) { await toggleFull(page); await page.waitForTimeout(400); await shot('newtab-full'); await toggleFull(page) }
 
   // A page: pins, back/forward, the address in the active tab, + , Hand, more, full screen, layout. No "+ Open", no "N ▾".
   const f = body.getByRole('combobox'); await f.fill(`${base}/one`); await f.press('Enter')
@@ -67,7 +67,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await page.mouse.move(400, 500)
   await page.waitForTimeout(400) // the × fades out
   await shot('page')
-  if (vp.width > 1000) { await page.getByTestId('fullscreen').click(); await page.waitForTimeout(400); await shot('page-full'); await page.getByTestId('fullscreen').click() }
+  if (vp.width > 1000) { await toggleFull(page); await page.waitForTimeout(400); await shot('page-full'); await toggleFull(page) }
 
   // Many tabs: the others shrink to chips; past that, a chevron lists them all
   for (let i = 2; i <= 16; i++) {
@@ -77,7 +77,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   }
   await expect(rail.getByRole('button', { name: 'All tabs' })).toBeVisible()
   // The right group never gives way to the tabs, at any width: Hand to, ⋯, full screen and the layout control are visible, inside the window and not covered (the chips shrink and overflow instead).
-  for (const c of [rail.getByRole('button', { name: 'More' }), rail.getByTestId('fullscreen'), rail.getByRole('button', { name: /^Layout/ })]) {
+  for (const c of [rail.getByRole('button', { name: 'More' }), rail.getByRole('button', { name: /^Layout/ })]) {
     await expect(c).toBeVisible()
     const b = (await c.boundingBox())!
     expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(vp.width); expect(b.width).toBeGreaterThan(0)
@@ -156,7 +156,7 @@ test('populated New tab: favorites with icons, Library with Show all, the Bot\'s
     for (const r of await body.locator('.ntp-row').all()) { const b = (await r.boundingBox())!; expect(b.height).toBe(30); expect(await r.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px') }
     await page.mouse.move(1, 1)
     await shot('newtab-populated')
-    if (vp.width > 1000) { await page.getByTestId('fullscreen').click(); await page.waitForTimeout(400); await shot('newtab-populated-full'); await page.getByTestId('fullscreen').click() }
+    if (vp.width > 1000) { await toggleFull(page); await page.waitForTimeout(400); await shot('newtab-populated-full'); await toggleFull(page) }
     await page.evaluate(() => (window as any).desktop.chromeOwner.removeAll())
   } finally { rmSync(FX, { recursive: true, force: true }) }
   function shot(n: string) { return page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` }) }

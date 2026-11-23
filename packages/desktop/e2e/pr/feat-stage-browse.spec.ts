@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
-import { gotoUrl, openStagePanel, showChat } from '../stage'
+import { gotoUrl, openStagePanel, showChat, toggleFull } from '../stage'
 
 // PR A2: the page toolbar (the address is the Open box), Focus page, the needs-you toast, a page's icon dragged onto a Bot, and the hand-off flow
 // into "Bots are using". Local fixture pages only: never the internet.
@@ -75,7 +75,7 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await openPage(page)
   const shot = async (n: string) => { await page.waitForTimeout(600); return page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` }) }
   const stage = page.locator('.chat-stage')
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   if (vp.width < 1000) { // 900px: the Stage already has the window, there is no strip to make
     await expect(stage).not.toHaveAttribute('data-full', /.*/)
     return
@@ -105,11 +105,11 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await page.keyboard.press(`${MOD}+\\`)
   await expect(page.locator('html')).not.toHaveAttribute('data-rail-peek', /.*/)
   // leave: the button
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   await expect(stage).not.toHaveAttribute('data-full', /.*/)
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
   await expect(stage).toHaveAttribute('data-full', 'true')
-  await page.getByTestId('fullscreen').click()
+  await toggleFull(page)
 })
 
 test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with that Bot preselected; Hand off hands that same tab to the Bot in place, with Take back', async ({ page, env, theme, size: vp }) => {
@@ -218,7 +218,7 @@ test('⌘. stops the run in Focus page, exactly as everywhere: it never opens th
     writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'sbrowse-hold': { match: 'sbrowse hold', tool: 'calendar_list', input: {}, holdMs: 25_000 } }, null, 2))
     await openPage(page)
     const id = (await page.locator('.rail .rail-bot').first().getAttribute('data-id'))!
-    await page.getByTestId('fullscreen').click()
+    await toggleFull(page)
     await call(env, 'POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'sbrowse hold' })
     const status = async () => ((await call(env, 'GET', '/api/agents')) as { id: string; status: string }[]).find((a) => a.id === id)!.status
     await expect.poll(status, { timeout: 20_000 }).not.toBe('idle') // the run is going

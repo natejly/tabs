@@ -1,3 +1,4 @@
+import { toggleFull } from '../stage'
 import { expect, test } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -135,6 +136,6 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   await exact('split'); await shot('split')
 
   // Focus page (Stage fills the window).
-  await page.getByTestId('fullscreen').click(); await exact('focus page'); await shot('focus-page')
-  await page.getByTestId('fullscreen').click(); await exact('focus page off')
+  await toggleFull(page); await exact('focus page'); await shot('focus-page')
+  await toggleFull(page); await exact('focus page off')
 })

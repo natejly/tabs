@@ -4,7 +4,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { bubblesOn } from '../bubbles'
 import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
 import { openLibraryFile } from '../library'
-import { openStagePanel } from '../stage'
+import { openStagePanel, toggleFull } from '../stage'
 
 type Env = { url: string; token: string; app: ElectronApplication; fakeScript: string }
 
@@ -328,7 +328,7 @@ test('shared .md: file viewer (beside chat and expanded), crew chat, full-width 
     const pane = await openLibraryFile(page, 'Bot 01', name)
     await expect(pane.locator('.viewer-doc .md-table')).toBeVisible()
     await docOk(pane, 'side panel')
-    await page.getByTestId('fullscreen').click() // top-bar full screen: a tab's viewer has no Expand
+    await toggleFull(page) // top-bar full screen: a tab's viewer has no Expand
     const full = pane
     await expect(full.locator('.viewer-doc .md-table')).toBeVisible()
     await docOk(full, 'expanded')
