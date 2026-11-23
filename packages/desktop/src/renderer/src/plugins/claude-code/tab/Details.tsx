@@ -23,7 +23,8 @@ const EDITOR_KEY = 'boathouse.cc.editor'
 const PANEL_KEY = 'boathouse.cc.details'
 const EDITOR_ICON: Record<string, IconName> = { cursor: 'cube', vscode: 'code', zed: 'code', xcode: 'tool', finder: 'folder', terminal: 'terminal' }
 
-export const detailsOpen = (): boolean => { try { return localStorage.getItem(PANEL_KEY) === '1' } catch { return false } }
+/** A saved open panel still starts closed in a window under 1000px (it would crush the transcript); the toggle opens it as an overlay there. */
+export const detailsOpen = (): boolean => { try { return localStorage.getItem(PANEL_KEY) === '1' && window.innerWidth >= 1000 } catch { return false } }
 export const setDetailsOpen = (on: boolean): void => { try { localStorage.setItem(PANEL_KEY, on ? '1' : '0') } catch { /* no storage: it just starts closed next time */ } }
 const lastEditor = (): string | null => { try { return localStorage.getItem(EDITOR_KEY) } catch { return null } }
 

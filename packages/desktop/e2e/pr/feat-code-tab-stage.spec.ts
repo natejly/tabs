@@ -61,9 +61,9 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   // An approval the session raises: shown in the tab, answered there, and the chat card clears.
   await msg.fill('this needs approval')
   await tab.getByRole('button', { name: /^(Send|Queue)$/ }).click() // the turn ended: the session is idle, so this is a Send
-  await expect(tab.getByTestId('ct-needs')).toBeVisible({ timeout: 20_000 })
   const ask = tab.locator('.approval.pending')
-  await expect(ask).toBeVisible()
+  await expect(ask).toBeVisible({ timeout: 20_000 })
+  await expect(tab.getByTestId('ct-needs')).toHaveCount(0) // the pinned card is the ask; the 'Needs you' banner only points at one answered in chat (#1174)
   await ask.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))) // the card rises in: shoot and judge it settled
   expect(await ask.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
   await expect(ask.getByRole('button', { name: /^Approve/ })).toBeEnabled()
@@ -73,7 +73,7 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   await expect(page.getByTestId('needs-toast')).toHaveCount(0) // the tab shows the ask itself; the toast would cover its composer
   await shot('needs-you')
   await ask.getByRole('button', { name: /^Approve/ }).click()
-  await expect(tab.getByTestId('ct-needs')).toHaveCount(0, { timeout: 15_000 })
+  await expect(ask).toHaveCount(0, { timeout: 15_000 })
   await expect(tab.locator('.ct-scroll')).toContainText('Fake tool allowed', { timeout: 15_000 })
 
   // Diff opens as a Stage split beside the transcript (a worktree-less session has no base: the view says so).
