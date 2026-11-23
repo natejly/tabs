@@ -164,7 +164,7 @@ export function Sidebar() {
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>()
   const warm = (a: Agent) => (on: boolean) => {
     clearTimeout(hoverTimer.current)
-    if (on) hoverTimer.current = setTimeout(() => { void prefetchChat(a.id, a.currentSessionId, () => api.transcript(a.id, undefined, 100, a.currentSessionId)) }, 100)
+    if (on) hoverTimer.current = setTimeout(() => { void prefetchChat(a.id, a.currentSessionId, () => api.transcript(a.id, undefined, 101, a.currentSessionId), 101) }, 100) // one extra row, as Chat's FETCH
   }
   const ctx = (a?: Agent) => a ? (e: React.MouseEvent) => { e.preventDefault(); setMenu({ kind: 'agent', agent: a, x: e.clientX, y: e.clientY, confirm: false }) } : undefined
   const crewCtx = (c: Crew) => (e: React.MouseEvent) => {
@@ -303,7 +303,7 @@ export function Sidebar() {
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
         <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
           <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={RAIL_FOLDER_AV} /></span>
-          {bubble(unread.has(c.id) && !active ? 'dot' : null, 'var(--sec)')}
+          {bubble(unread.has(c.id) && !active ? 'dot' : null, 'var(--accent)')} {/* --sec can be near the dark rail ground; the accent reads in both themes */}
         </Tile>
         <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
       </div>

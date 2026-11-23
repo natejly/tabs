@@ -136,6 +136,12 @@ export function KeyNav() {
         else if (view !== 'chat') { setView('chat'); setTimeout(() => emit('focus-composer'), 60) }
         else emit('focus-composer')
       }
+      else if (a === 'focus-approval') {
+        const w = document.querySelectorAll<HTMLElement>('.approval.pending')
+        const card = w[w.length - 1]
+        if (!card) return false
+        card.focus(); card.scrollIntoView({ block: 'nearest' })
+      }
       else if (a === 'toggle-sidebar') emit('toggle-sidebar')
       else if (a === 'hide-rail') toggleRail()
       else if (a === 'files') setView('library')

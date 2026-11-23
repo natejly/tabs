@@ -27,13 +27,14 @@ const one = (s: string, n = 90): string => { const t = redactSecrets(s).replace(
 export function buildHandoff(i: HandoffInput): HandoffData {
   const expired = i.asks.filter((a) => a.status === 'expired')
   const denied = i.asks.filter((a) => a.status === 'denied')
+  const blockedByMode = denied.filter((a) => a.by === 'mode') // the owner's own denial ends the story; only a settings block is news
   const needs = [
     ...expired.map((a) => `${one(a.title)} (the approval expired)`),
-    ...denied.map((a) => `${one(a.title)} (${a.by === 'mode' ? 'blocked by your approval settings' : 'you denied it'})`),
+    ...blockedByMode.map((a) => `${one(a.title)} (blocked by your approval settings)`),
     ...(i.reasons.includes('question') ? ['your answer to the question above'] : []),
     ...(i.reasons.includes('denials_stop') && !expired.length && !denied.length ? ['an approval it could not get'] : []),
   ]
-  return { status: i.outcome === 'blocked' ? 'needs' : 'done', files: i.files, needs, ...(expired[0] ? { resume: one(expired[0].title, 120) } : {}) }
+  return { status: i.outcome === 'blocked' && needs.length ? 'needs' : 'done', files: i.files, needs, ...(expired[0] ? { resume: one(expired[0].title, 120) } : {}) }
 }
 
 /** "a; b; c +2". */
