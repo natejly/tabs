@@ -32,7 +32,7 @@
 .cd-line.add { background: var(--ok-soft); }
 .cd-line.del { background: var(--bad-soft); }
 .cd-line.hunk, .cd-line.meta { color: var(--text-3); }
-.cd-split-in { min-width: 720px; }
+.cd-split-in { min-width: 640px; }
 .cd-srow { display: grid; grid-template-columns: 1fr 1fr; }
 .cd-cell { display: flex; min-width: 0; padding: 0 var(--s-2); white-space: pre; overflow: hidden; }
 .cd-code { min-width: 0; overflow: hidden; }

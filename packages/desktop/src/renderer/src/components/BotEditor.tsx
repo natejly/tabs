@@ -381,7 +381,7 @@ export function BotEditor() {
   }
   return (
     <Modal
-      title={<>{title}<span className="ed-sub" aria-hidden="true">{tab === 'routines' && existing ? 'Routine changes save as you make them. Bot settings save when you press Save.' : <>Changes show live. Nothing is saved until you press {existing ? 'Save' : 'Create'}.</>}</span></>}
+      title={<>{title}<span className="ed-sub" aria-hidden="true">{existing && (tab === 'routines' || tab === 'memory') ? (tab === 'memory' ? 'Memory changes save as you make them. Bot settings save when you press Save.' : 'Routine changes save as you make them. Bot settings save when you press Save.') : <>Changes show live. Nothing is saved until you press {existing ? 'Save' : 'Create'}.</>}</span></>}
       onClose={close}
       footer={
         <>

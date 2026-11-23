@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
-import { asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, rangeLabel, summaryTree, treeFromBody, visibleConflicts, type MemoryViewLine, type SummaryBranch, type SummaryNode } from '../../lib/memoryView'
+import { afterMemoryAdd, memoryBytes, memoryOver, MEMORY_MAX, asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, rangeLabel, summaryTree, treeFromBody, visibleConflicts, type MemoryViewLine, type SummaryBranch, type SummaryNode } from '../../lib/memoryView'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
@@ -30,7 +30,7 @@ export function MemoryPage({ botId }: { botId: string }) {
   }, [botId])
   useEffect(() => { setOwn(null); setOwnTree(undefined); setSharedTree(undefined); setEdit(null); load() }, [load])
   const save = async () => {
-    if (!edit?.text.trim()) return
+    if (!edit?.text.trim() || memoryOver(edit.text)) return
     try { await api.updateMemory(edit.id, edit.text.trim()); setEdit(null); load() } catch (e) { setErr(e) }
   }
   const del = async (rowId: string) => {
@@ -92,12 +92,12 @@ function AddMemory({ botId, onAdded, onError }: { botId: string; onAdded(): void
     const t = text.trim()
     if (!t || busy) return
     setBusy(true)
-    try { await api.remember(botId, t, shared); setText(''); onAdded() } catch (e) { onError(e) } finally { setBusy(false) }
+    try { await api.remember(botId, t, shared); const f = afterMemoryAdd(); setText(f.text); setShared(f.shared); onAdded() } catch (e) { onError(e) } finally { setBusy(false) }
   }
   return (
     <form className="stack gap" data-setting="memory.add" onSubmit={(e) => { e.preventDefault(); void add() }}>
       <div className="row gap">
-        <input className="input grow" aria-label="Add a memory" placeholder="Add a memory" maxLength={280} value={text} onChange={(e) => setText(e.target.value)} />
+        <input className="input grow" aria-label="Add a memory" placeholder="Add a memory" maxLength={MEMORY_MAX} value={text} onChange={(e) => setText(e.target.value)} />
         <Button type="submit" size="sm" disabled={!text.trim()} loading={busy}>Add</Button>
       </div>
       <Checkbox checked={shared} onChange={setShared} label="Share with every Bot" />
@@ -140,8 +140,13 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
             <li key={row.id} id={`memory-${row.id}`} className="row gap memory-row">
               {edit?.id === row.id ? (
                 <>
-                  <input className="input grow" aria-label="Memory" value={edit.text} onChange={(e) => setEdit({ id: row.id, text: e.target.value })} />
-                  <Button type="button" onClick={() => void save()} size="sm">Save</Button>
+                  <div className="stack grow memory-edit">
+                    <input className="input" aria-label={`Edit memory: ${row.text.slice(0, 40)}`} maxLength={MEMORY_MAX} aria-invalid={memoryOver(edit.text) > 0 || undefined} aria-describedby={`memory-count-${row.id}`} value={edit.text} onChange={(e) => setEdit({ id: row.id, text: e.target.value })} />
+                    <span id={`memory-count-${row.id}`} className={memoryOver(edit.text) ? 'error-text' : 'hint tnum'} role={memoryOver(edit.text) ? 'alert' : undefined}>
+                      {memoryOver(edit.text) ? `${memoryOver(edit.text)} too many. A memory holds ${MEMORY_MAX} characters or fewer, so shorten it to save.` : `${memoryBytes(edit.text.trim())} / ${MEMORY_MAX}`}
+                    </span>
+                  </div>
+                  <Button type="button" onClick={() => void save()} disabled={!edit.text.trim() || memoryOver(edit.text) > 0} size="sm">Save</Button>
                   <Button type="button" onClick={() => setEdit(null)} variant="ghost" size="sm">Cancel</Button>
                 </>
               ) : (

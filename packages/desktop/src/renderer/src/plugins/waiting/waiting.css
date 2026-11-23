@@ -9,7 +9,8 @@
 .waiting-panel { width: 320px; padding: var(--s-3); }
 .waiting-head { margin: 0 0 var(--s-2); font-size: var(--t-13); font-weight: 600; }
 .waiting-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.waiting-row { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--border); }
+.waiting-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--border); }
 .waiting-row:first-child { border-top: 0; }
 .waiting-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .waiting-what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.waiting-actions { display: flex; gap: var(--s-1); flex: none; flex-wrap: wrap; justify-content: flex-end; }
