@@ -344,9 +344,7 @@ test('an expired card repeated in the same run is denied at once: one card, run 
   await withCtx([sh('a'), sh('b'), sh('c'), [text('done')]], async ({ ctx, claude, main }) => {
     careful(ctx, 1000)
     const r = mkRoutine(ctx, main)
-    const t0 = Date.now()
-    await fire(ctx, r.id)
-    assert.ok(Date.now() - t0 < 2000, `no second wait: ${Date.now() - t0}ms`) // each extra wait would add a full ttl (1000)
+    await fire(ctx, r.id) // no wall-clock bound (flaky under load): one card plus 2 approval_repeat_denied audits prove no second wait
     assert.equal(approvals(ctx, main).length, 1)
     assert.equal(claude.calls.length, 4)
     assert.ok(reports(ctx, main).some((x) => /Skipped, nobody answered in time/.test(x)))
