@@ -520,7 +520,7 @@ export class Approvals {
       else if (this.steersFor(t.tAgentId, t.mSessionId).length) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId, t.mSessionId), 'user') // the owner already replied to THIS turn
       else p.signal.addEventListener('abort', onAbort, { once: true })
     })
-    for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'working')
+    for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, ctx.loop.isBusy(id) ? 'working' : 'idle') // no turn behind the card (a delegated session's): nothing else will clear it
     if (verdict.r === 'approved') {
       // Right before it runs: what was approved must still be exactly what will run (edits were re-hashed by resolve).
       if (!verdict.edited && hashOf(p.input) !== hash) {

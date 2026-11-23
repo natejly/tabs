@@ -17,7 +17,7 @@ import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
 const WINDOW = 300
 
-type RowsProps = { items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** Rewind points and the click, only while the session is settled. */ rw?: { points: Point[]; onRewind(turn: number): void } }
+type RowsProps = { items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; none?: string; lastSeq?: number } }
 /** Items to markup: messages as before, work as T3-style lines, groups, the live row, folds and subagent cards. */
 function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone } = p
@@ -37,7 +37,7 @@ function Rows(p: RowsProps) {
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
-          : b.kind === 'turn' ? <div key={b.seq} className={`ct-divider${b.failed ? ' failed' : ''}`} role="separator"><span>{visible(b.text)}</span>{(() => { const pt = p.rw && pointFor(b.seq, p.rw.points); return pt ? <Button variant="ghost" size="sm" className="ct-rewind" data-testid="rewind-to-here" onClick={() => p.rw!.onRewind(pt.turn)}>Rewind to here</Button> : null })()}</div>
+          : b.kind === 'turn' ? <div key={b.seq} className={`ct-divider${b.failed ? ' failed' : ''}`} role="separator"><span>{visible(b.text)}</span>{(() => { const pt = p.rw && pointFor(b.seq, p.rw.points); return pt ? <Button variant="ghost" size="sm" className="ct-rewind" data-testid="rewind-to-here" onClick={() => p.rw!.onRewind(pt.turn)}>Rewind to here</Button> : p.rw?.none && b.seq === p.rw.lastSeq ? <span className="ct-rewind-none" data-testid="rewind-none" title={p.rw.none}>No rewind here</span> : null })()}</div>
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>
           : null
       }
@@ -75,16 +75,17 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const settledNow = session.state !== 'running' && session.state !== 'waiting' && session.state !== 'queued' // a live session between turns can be rewound too (the server closes its process first)
   const turnRows = rows.filter((r) => r.kind === 'turn').length
   const [points, setPoints] = useState<Point[]>([])
+  const [none, setNone] = useState<string | undefined>()
   const [rewindTurn, setRewindTurn] = useState<number | null>(null)
   useEffect(() => { // the point is recorded just after the turn settles: ask again shortly
-    if (!sessionId || !settledNow) { setPoints([]); return }
+    if (!sessionId || !settledNow) { setPoints([]); setNone(undefined); return }
     let on = true
-    const load = () => codeApi.rewindPoints(sessionId).then((r) => { if (on) setPoints(r.points) }, () => { if (on) setPoints([]) })
+    const load = () => codeApi.rewindPoints(sessionId).then((r) => { if (on) { setPoints(r.points); setNone(r.none) } }, () => { if (on) { setPoints([]); setNone(undefined) } })
     void load()
     const t = setTimeout(() => void load(), 1500)
     return () => { on = false; clearTimeout(t) }
   }, [sessionId, settledNow, turnRows, ranges.length])
-  const rw = settledNow && points.length ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn } : undefined
+  const rw = settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, ...(none ? { none } : {}), lastSeq: rows.filter((r) => r.kind === 'turn').pop()?.seq } : undefined
   // A dev server prints its address over and over, and its pages link to each other: one "Open preview" per server (origin), the first address seen, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
   const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   return (

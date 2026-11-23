@@ -76,7 +76,7 @@ export function textScore(q: string, text: string): number {
 /** Up to 10, halving every day. */
 export const recency = (at: number, now: number): number => (at > 0 ? 10 * Math.pow(0.5, Math.max(0, now - at) / 86_400_000) : 0)
 
-export interface Source { bots: OBot[]; threads: OThread[]; items: OItem[]; focusBot?: OBot; now: number; localOk?: boolean; /** The in-app Browser tab kind exists. */ web?: boolean; browser?: boolean; commands?: OCommand[]; hits?: SearchHit[]; /** Imported Chrome bookmarks and visited pages already matched to the typed text. */ sites?: OwnerSite[] }
+export interface Source { bots: OBot[]; threads: OThread[]; items: OItem[]; focusBot?: OBot; now: number; localOk?: boolean; /** The in-app Browser tab kind exists. */ web?: boolean; browser?: boolean; commands?: OCommand[]; hits?: SearchHit[]; /** Empty box: the newest coding sessions, offered as recent things. */ recent?: SearchHit[]; /** Imported Chrome bookmarks and visited pages already matched to the typed text. */ sites?: OwnerSite[] }
 
 const TIE: Group[] = ['thread', 'file', 'canvas', 'bot', 'command']
 const PER_GROUP = 3, PER_FILTER = 8, PER_COMMANDS = 40, CREATE_BOOST = 25
@@ -86,7 +86,8 @@ export function commandScore(q: string, c: OCommand): number {
   const t = q.trim()
   if (!t) return 1
   if (c.strict) return t.length >= 3 && c.label.toLowerCase().startsWith(t.toLowerCase()) ? 80 : 0 // Stop all: a deliberate prefix only
-  const s = Math.max(textScore(t, c.label), fuzzyMatch(t, c.label) >= 0 ? 20 : 0, c.keywords?.includes(t.toLowerCase()) ? 30 : 0)
+  const f = fuzzyMatch(t, c.label) // letters scattered across words ("dev" in "Hands-free voice") are not a match: they must sit together or start words
+  const s = Math.max(textScore(t, c.label), f >= 0 && f >= 6 * (t.length - 1) ? 20 : 0, c.keywords?.includes(t.toLowerCase()) ? 30 : 0)
   return s ? s + (c.create ? CREATE_BOOST : 0) : c.always && /\s/.test(t) ? 1 : 0 // "Start a task" is always offered for a typed phrase
 }
 
@@ -104,7 +105,8 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
     ].filter((x) => filter === 'all' || filter === groupOf(x.r))
     const recent = pool.sort((a, b) => b.at - a.at).slice(0, 6).map((x) => x.r)
     const create = filter === 'all' || filter === 'command' ? (src.commands ?? []).filter((c) => c.create && !c.keywords?.includes('template')).slice(0, 3).map((c): Row => ({ k: 'cmd', c })) : []
-    return [...recent, ...create]
+    const sessions: Row[] = filter === 'all' || filter === 'search' ? (src.recent ?? []).slice(0, 3).map((h) => ({ k: 'hit', h })) : []
+    return [...recent, ...sessions, ...create]
   }
   if (p.mode === 'ask') return p.text ? ask : []
   if (p.mode === 'cmd') {
