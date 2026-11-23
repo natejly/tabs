@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { gotoUrl } from '../stage'
+import { dragChip, gotoUrl } from '../stage'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -33,8 +33,7 @@ test('drag to reorder tabs, keyboard nudge, drag out of a split group', async ({
   await expect.poll(titles).toEqual(['Page one', 'Page two', 'Page three'])
 
   // Tab 3 dragged onto the first half of tab 1: it lands first, and the order survives a reload.
-  const b = (await chips.first().boundingBox())!
-  await chips.nth(2).dragTo(chips.first(), { targetPosition: { x: 8, y: b.height / 2 } })
+  await dragChip(page, chips.nth(2), chips.first())
   await expect.poll(titles).toEqual(['Page three', 'Page one', 'Page two'])
   await page.reload(); await page.locator('.rail').waitFor()
   await expect.poll(titles).toEqual(['Page three', 'Page one', 'Page two'])

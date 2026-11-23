@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), '../../../server')
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -14,9 +14,12 @@ async function openAutonomy(page: import('@playwright/test').Page) {
   await openSettingsPage(page, 'Approvals & privacy')
 }
 
-test('U1: Activity is part of Settings > Privacy & Approvals with Dev mode off (no page of its own, no link to leave for)', async ({ page }) => {
+test('U1: Activity is a Dev-mode section of Settings > Privacy & Approvals (no page of its own, no link to leave for)', async ({ page }) => {
   await openAutonomy(page)
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Activity', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Bot messages' })).toHaveCount(0) // Activity shows in Dev mode only (270f53d05)
+  await enableDevMode(page)
+  await openSettingsPage(page, 'Approvals & privacy')
   await expect(page.getByRole('region', { name: 'Bot messages' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'View activity' })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Language' })).toHaveCount(0)
