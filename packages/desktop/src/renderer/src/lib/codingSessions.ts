@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { engineLabel, type CodeSession } from '@boathouse/protocol'
 import { req } from '../api'
+import { useDesktopPlugins } from './useDesktopPlugins'
 import { terminalsApi, type CodingTerminal } from '../plugins/coding/api'
 
 /** One row of the Computer tab's session list: a Claude Code run or a terminal session. */
@@ -29,10 +30,12 @@ const load = (agentId: string): void => {
 }
 /** The Bot's coding and terminal sessions (empty when the plugins are off). `watch` false: no polling. */
 export function useCodingSessions(agentId: string | null | undefined, watch = true): readonly SessionRow[] {
+  const on = useDesktopPlugins().enabled.includes('coding') // off: the route is gone (404 on every poll), so stop and show nothing
   useEffect(() => {
+    if (!on) { timers.forEach(clearInterval); timers.clear(); return }
     if (!agentId || !watch) return
     if (!timers.has(agentId)) { load(agentId); timers.set(agentId, setInterval(() => load(agentId), 4000)) }
     return undefined
-  }, [agentId, watch])
-  return useSyncExternalStore((f) => { if (!agentId) return () => {}; (subs.get(agentId) ?? subs.set(agentId, new Set()).get(agentId)!).add(f); return () => void subs.get(agentId)?.delete(f) }, () => (agentId ? lists.get(agentId) ?? EMPTY : EMPTY))
+  }, [agentId, watch, on])
+  return useSyncExternalStore((f) => { if (!agentId) return () => {}; (subs.get(agentId) ?? subs.set(agentId, new Set()).get(agentId)!).add(f); return () => void subs.get(agentId)?.delete(f) }, () => (agentId && on ? lists.get(agentId) ?? EMPTY : EMPTY))
 }

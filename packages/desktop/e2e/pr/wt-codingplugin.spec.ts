@@ -18,7 +18,7 @@ const sessionCopy = /Your Bot starts Claude Code sessions from chat\.|\d+ runnin
 
 test('coding plugin UI, settings and More entry follow enable and do not stop sessions', async ({ page }, info) => {
   test.setTimeout(120_000)
-  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) // the rail's 4s session poll still asks the route the disabled plugin no longer serves; the list falls back to empty
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) // this spec turns the plugin off straight at the server, so the plugin's own pollers (SessionAutoOpen 2s, SessionsPanel 4s) get one 404 in the ~10ms before the window syncs and unmounts them; useCodingSessions itself stops at once
   const errors: string[] = []
   const stops: string[] = []
   page.on('pageerror', (e) => errors.push(String(e)))
