@@ -7,7 +7,8 @@ import { itemFor, openItem } from '../../../lib/stage'
 import { Button, MenuTrigger, type MenuEntry } from '../../../ui'
 import { previewLabel } from '../../../../../shared/previewUrl'
 import { usePoll } from '../../coding/hooks'
-import { gitCommit, gitPr, gitPush, gitState } from './gitCommands'
+import { gitPr, gitPush, gitState } from './gitCommands'
+import { CommitSheet, final } from './CommitSheet'
 import { ConfirmRun } from './ConfirmRun'
 import { openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
@@ -62,19 +63,14 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
     setBusy(what); setNote(null)
     try { setNote({ ok: true, text: await fn() }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(null); refresh(); emit('code:update', { sessionId: id }) }
   }
+  const [sheet, setSheet] = useState(false)
   const gv = git.data
   const can = (k: 'commit' | 'push' | 'pr') => gv?.can[k]
   const gitItems: MenuEntry[] = [
-    { label: 'Commit', icon: 'check', desc: can('commit'), disabled: !!can('commit') || !gv, onSelect: () => void act('git', () => gitCommit(id, '')) },
+    { label: 'Commit', icon: 'check', desc: can('commit'), disabled: !!can('commit') || !gv, onSelect: () => setSheet(true) },
     { label: 'Push', icon: 'share', desc: can('push'), disabled: !!can('push') || !gv, onSelect: () => void act('git', () => gitPush(id)) },
     { label: 'Create PR', icon: 'branch', desc: can('pr') && can('push') ? can('pr') : undefined, disabled: !gv || (!!can('pr') && !!can('push')), onSelect: () => void act('git', () => gitPr(id, '', s.title)) },
   ]
-  const commitPushPr = () => void act('git', async () => {
-    const v = await gitState(id)
-    const first = v.can.commit ? '' : `${await gitCommit(id, '')} `
-    return first + (await gitPr(id, '', s.title))
-  })
-
   const openIn = (e: string) => { setEditor(e); try { localStorage.setItem(EDITOR_KEY, e) } catch { /* not remembered */ } if (d) void desk?.openInEditor(d.cwd, e as 'cursor').catch(() => {}) }
   const editors = d?.editors ?? []
   const pick = editors.find((e) => e.id === editor) ?? editors[0]
@@ -143,8 +139,8 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
               )}
             </MenuTrigger>
             <div className="dp-split" data-testid="dp-commit">
-              <Button variant="ghost" className="dp-row" disabled={busy === 'git'} aria-busy={busy === 'git' || undefined} onClick={commitPushPr}>
-                {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">Commit, push &amp; PR</span>
+              <Button variant="ghost" className="dp-row" disabled={busy === 'git'} aria-busy={busy === 'git' || undefined} onClick={() => setSheet(true)}>
+                {d.forge && d.forge !== 'github' ? <Icon name="branch" /> : <GithubMark />}<span className="dp-label truncate">{gv && final(gv.can.push) ? 'Commit' : 'Commit, push & PR'}</span>
               </Button>
               <MenuTrigger label="Git actions" align="end" items={gitItems}>
                 {(p) => <Button {...p} variant="ghost" className="dp-chev" aria-label="More git actions"><Icon name="chevronDown" /></Button>}
@@ -188,6 +184,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
           </Section>
         )}
       </div>
+      {sheet && <CommitSheet id={id} title={s.title} onClose={() => setSheet(false)} onDone={(text, ok) => { setNote({ ok, text }); refresh(); emit('code:update', { sessionId: id }) }} />}
       {confirm && scripts.data && scriptList.find((x) => x.name === confirm) && <ConfirmRun info={scripts.data} script={scriptList.find((x) => x.name === confirm)!} busy={busy === 'script'} onClose={() => setConfirm(null)} onRun={() => void runScript()} />}
     </aside>
   )

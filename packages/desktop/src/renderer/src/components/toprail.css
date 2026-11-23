@@ -50,7 +50,7 @@
 
 /* One row (option K): pins, back and forward, the active tab as the address field, the other tabs as chips that shrink to their icon, +, then Hand to the Bot, more, full screen and the layout. */
 .tr-tabs > .tr-pin { margin: 0; }
-.top-rail .bs-tab { flex: 0 1 160px; width: 160px; min-width: 32px; max-width: 160px; /* one width for every chip, active or not: they shrink together as tabs are added */ /* the full name while there is room; as the strip runs out it truncates, then is the favicon alone */ height: 28px; margin: 0; border-radius: var(--radius-md); overflow: hidden; }
+.top-rail .bs-tab { flex: 0 1 160px; width: 160px; min-width: 96px; /* a title stays readable (cut at the end) and the strip scrolls rather than shrinking chips to a bare icon */ max-width: 160px; /* one width for every chip, active or not: they shrink together as tabs are added */ /* the full name while there is room; as the strip runs out it truncates, then is the favicon alone */ height: 28px; margin: 0; border-radius: var(--radius-md); overflow: hidden; }
 .top-rail:not([data-layout='hidden']) .tr-right { min-width: 164px; justify-content: flex-end; } /* room for Hand to, More, full screen, layout and close even when the page is not a web page: the strip never gets wider or narrower when the front tab changes */
 .top-rail .bs-body { padding: 0 var(--s-2); gap: var(--s-2); font-size: 13px; }
 .bs-path { color: var(--text-3); }
