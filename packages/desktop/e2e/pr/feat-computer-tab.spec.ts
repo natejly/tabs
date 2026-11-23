@@ -23,7 +23,7 @@ test('the Computer pin’s top row and the New tab’s screen row open the Bot�
   const pane = await openStagePanel(page, 'Computer')
   const row = pane.getByTestId('computer-screen-row')
   await expect(row).toContainText("Throwaway's screen")
-  await expect(row).toContainText('Live')
+  await expect(row).toContainText('Running')
   await row.click()
   const tab = page.locator('.stage-item[data-kind="computer"]:not(.kept)')
   await expect(tab.getByTestId('computer-tab')).toBeVisible()

@@ -1,7 +1,7 @@
 import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, ApiError, errText } from '../../api'
+import { api, ApiError, errText, fileErrText } from '../../api'
 import { stageDispatch, stageGet } from '../../lib/stage'
 import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
@@ -75,12 +75,12 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const load = useCallback(() => {
     setErr(null)
     setGone(false)
-    return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : (item.id === 'guide' ? api.guide() : api.document(item.id)).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
+    return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : (item.id === 'guide' ? api.guide() : api.document(item.id)).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr((isFile ? fileErrText : errText)(e))))
   }, [isCanvas, isFile, item.id])
   useEffect(() => { void load() }, [load, item.version])
   useEffect(() => { setMode('view'); setOpenRev(null); setCanvas(null); setDoc(null); setFile(null); setEditing(false) }, [item.id])
   useEffect(() => {
-    if (mode === 'history' && (isCanvas || isFile)) (isFile ? api.fileVersions : api.canvasVersions)(item.id).then(setVersions).catch((e) => setErr(errText(e)))
+    if (mode === 'history' && (isCanvas || isFile)) (isFile ? api.fileVersions : api.canvasVersions)(item.id).then(setVersions).catch((e) => setErr((isFile ? fileErrText : errText)(e)))
   }, [mode, isCanvas, isFile, item.id, canvas?.version, file?.version])
 
   const html = isCanvas ? canvas?.html : doc?.format === 'html' ? doc.content : undefined
@@ -116,7 +116,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
 
   const revert = async (v: number) => {
     if (!await askConfirm({ title: `Revert the change in v${v}?`, body: 'Only that change is undone; later edits stay.', confirmLabel: 'Revert', danger: true })) return
-    try { setErr(null); await api.revertDoc(isFile ? 'file' : 'canvas', item.id, v); await load() } catch (e) { setErr(errText(e)) }
+    try { setErr(null); await api.revertDoc(isFile ? 'file' : 'canvas', item.id, v); await load() } catch (e) { setErr((isFile ? fileErrText : errText)(e)) }
   }
   // What a Bot changed since the owner last looked: the Changes view opens first, Keep / Revert settle it.
   const review = useFileReview(isFile ? file : null, () => void load())
@@ -226,7 +226,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
                         {dv && <Button type="button" onClick={() => void revert(v.version)} variant="ghost" size="sm">Revert this change</Button>}
                         {v.version === curVersion
                           ? <span className="hint">Current</span>
-                          : <Button onClick={() => void restore(v.version).catch((e) => setErr(errText(e)))} variant="ghost" size="sm">Restore</Button>}
+                          : <Button onClick={() => void restore(v.version).catch((e) => setErr((isFile ? fileErrText : errText)(e)))} variant="ghost" size="sm">Restore</Button>}
                       </div>
                       {open && <LazyDiff kind={isFile ? 'file' : 'canvas'} id={item.id} version={v.version} />}
                     </li>

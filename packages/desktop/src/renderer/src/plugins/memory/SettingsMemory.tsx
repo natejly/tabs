@@ -5,7 +5,7 @@ import { asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, r
 import { ErrorBanner, Sec } from '../../pages/common'
 import { rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
-import { askConfirm, Field, Button } from '../../ui'
+import { askConfirm, Field, Button, Checkbox } from '../../ui'
 
 /** Corrections are memories the Bot wrote when you corrected it. */
 const CORRECTION = 'Correction: '
@@ -53,6 +53,7 @@ export function MemoryPage({ botId }: { botId: string }) {
               {show === 'corrections' && <span className="hint">What this Bot picked up from you in chat. It applies them next time.</span>}
             </>
           )}</Field>
+          <AddMemory botId={botId} onAdded={load} onError={setErr} />
           <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
           <MemoryList setting="memory.this-bot" title={corr ? 'Corrections' : 'This Bot'} rows={corr && own ? own.filter((r) => r.text.startsWith(CORRECTION)) : own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
           {!corr && <MemoryList setting="memory.shared" title="Shared with every Bot" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
@@ -82,6 +83,40 @@ export function MemoryTuning() {
   )
 }
 
+/** An owner-written note for this Bot (or every Bot): same route as the Bot's own memory_note, one line. */
+function AddMemory({ botId, onAdded, onError }: { botId: string; onAdded(): void; onError(e: unknown): void }) {
+  const [text, setText] = useState('')
+  const [shared, setShared] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const add = async () => {
+    const t = text.trim()
+    if (!t || busy) return
+    setBusy(true)
+    try { await api.remember(botId, t, shared); setText(''); onAdded() } catch (e) { onError(e) } finally { setBusy(false) }
+  }
+  return (
+    <form className="stack gap" data-setting="memory.add" onSubmit={(e) => { e.preventDefault(); void add() }}>
+      <div className="row gap">
+        <input className="input grow" aria-label="Add a memory" placeholder="Add a memory" maxLength={280} value={text} onChange={(e) => setText(e.target.value)} />
+        <Button type="submit" size="sm" disabled={!text.trim()} loading={busy}>Add</Button>
+      </div>
+      <Checkbox checked={shared} onChange={setShared} label="Share with every Bot" />
+    </form>
+  )
+}
+
+/** Long notes show three lines with a Show more toggle so they never run under the date and buttons. */
+function MemoryText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 120
+  return (
+    <span className="grow memory-text">
+      <span className={long && !open ? 'memory-clamp' : undefined}>{text}</span>
+      {long && <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</Button>}
+    </span>
+  )
+}
+
 function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
   setting: string
   title: string
@@ -102,7 +137,7 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
         {shown.map((row) => {
           const meta = memoryMeta(row)
           return (
-            <li key={row.id} id={`memory-${row.id}`} className="row gap">
+            <li key={row.id} id={`memory-${row.id}`} className="row gap memory-row">
               {edit?.id === row.id ? (
                 <>
                   <input className="input grow" aria-label="Memory" value={edit.text} onChange={(e) => setEdit({ id: row.id, text: e.target.value })} />
@@ -111,7 +146,7 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
                 </>
               ) : (
                 <>
-                  <span className="grow">{row.text}</span>
+                  <MemoryText text={row.text} />
                   {meta && <span className="hint">{meta}</span>}
                   <Button type="button" aria-label={`Edit ${row.text}`} onClick={() => setEdit({ id: row.id, text: row.text })} size="sm">Edit</Button>
                   <Button type="button" aria-label={`Delete ${row.text}`} onClick={() => void del(row.id)} variant="ghost" size="sm">Delete</Button>

@@ -14,7 +14,7 @@ import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople,
 import { emit } from './lib/bus'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
+import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
@@ -477,6 +477,8 @@ export const api = {
   moveFile: (agentId: string, id: string, to: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/move', { agentId, id, to, ownerKind }),
   /** Move a file onto another Bot or crew. `to` is the destination folder ('' = top). */
   transferFile: (id: string, agentId: string, ownerKind: 'crew' | undefined, to: string) => req<Omit<BotFile, 'text'>>('POST', '/api/files/transfer', { id, agentId, ...(ownerKind ? { ownerKind } : {}), to }),
+  /** A new text file (a note) in the Bot's or crew's files. `path` may include folders. */
+  createFile: (agentId: string, path: string, text: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files', { agentId, path, text, ownerKind }),
   makeFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ path: string }>('POST', '/api/files/folder', { agentId, path, ownerKind }),
   deleteFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ removed: number; ids: string[] }>('DELETE', `/api/files/folder${q({ agentId, path, ownerKind })}`),
   trash: async (agentId: string, ownerKind?: 'crew') => list<TrashItem>(await req('GET', `/api/files/trash${q({ agentId, ownerKind })}`), 'items'),
@@ -642,6 +644,11 @@ export const api = {
   recoveryResumeAll: () => req<{ results: import('./lib/recovery').ResumeResult[] }>('POST', '/api/recovery/resume-all'),
   recoverySettings: (b: { autoResume: 'ask' | 'auto' }) => req<unknown>('PUT', '/api/recovery/settings', b),
   meetingAsk: (b: { q: string; meetingIds?: string[]; agentId?: string }) => req<{ answer: string; meetings: { id: string; title: string }[] }>('POST', '/api/meetings/ask', b),
+}
+
+/** errText for a failed file save or edit: a dropped connection gets file wording, not the chat's "message is kept". */
+export function fileErrText(e: unknown): string {
+  return !devModeOn() && isNetworkError(e) ? FILE_OFFLINE_ERROR : errText(e)
 }
 
 /** An error for the UI: raw in Dev mode, a plain sentence otherwise (the full error goes to the console). */
