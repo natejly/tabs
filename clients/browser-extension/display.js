@@ -238,10 +238,24 @@ export function splitEngineTitle(title) {
     const m = /^(Claude Code|Codex|Cursor|OpenCode)(?: \([^)]*\))?: (.+)$/.exec(title);
     return m ? { who: m[1], rest: m[2] } : null;
 }
+/** EnterWorktree / ExitWorktree are tool names, not acts: "Create worktree greeting", "Leave worktree". The name sits in the card's command text ("Create worktree greeting and work there"). */
+function worktreeAct(rest, detail) {
+    if (/^EnterWorktree\b/.test(rest)) {
+        const create = /Create worktree (\S+) and work there/.exec(detail ?? '')?.[1];
+        const path = /Work in the existing worktree (\S+)/.exec(detail ?? '')?.[1];
+        return create ? `Create worktree ${create}` : path ? `Use worktree ${path.split('/').filter(Boolean).pop() ?? path}` : 'Create a worktree';
+    }
+    if (/^ExitWorktree\b/.test(rest))
+        return /remove/i.test(detail ?? '') ? 'Leave and remove the worktree' : 'Leave the worktree';
+    return undefined;
+}
 export function approvalTitle(a, bot) {
     const who = bot || 'the Bot';
     const eng = splitEngineTitle(a.title);
-    if (eng) { // a coding agent's card reads as the act ("Write greeting.ts"); who asks is the card's context line
+    if (eng) {
+        const wt = worktreeAct(eng.rest, a.detail);
+        if (wt)
+            return wt; // a coding agent's card reads as the act ("Write greeting.ts"); who asks is the card's context line
         const intent = a.intent?.trim();
         const flag = /( \([^)]*\))$/.exec(eng.rest)?.[1] ?? ''; // "(merge: the owner decides)" must survive
         return intent && !/^Bot says:/.test(intent) && intent.length <= 80 ? intent + flag : eng.rest;

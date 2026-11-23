@@ -32,8 +32,8 @@ export function RoutineDetail({ routine: r, onClose, onRun, onToggle, onEdit, on
         <Button onClick={() => { onClose(); onDelete() }} variant="danger">Delete</Button>
         <span className="grow" />
         {r.state !== 'done' && <Button onClick={() => { onClose(); onEdit() }}>Edit</Button>}
-        {r.state !== 'done' && <Button onClick={onToggle}>{r.state === 'active' ? 'Pause' : 'Resume'}</Button>}
-        <Button variant="primary" loading={running} disabled={running} onClick={onRun}>Run now</Button>
+        {r.state !== 'done' && <Button data-autofocus={running || undefined} onClick={onToggle}>{r.state === 'active' ? 'Pause' : 'Resume'}</Button>}
+        <Button variant="primary" data-autofocus={!running || undefined} loading={running} disabled={running} onClick={onRun}>Run now</Button>
       </>}
     >
       <div className="stack gap-4">

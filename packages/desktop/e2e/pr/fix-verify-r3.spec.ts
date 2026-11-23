@@ -74,5 +74,5 @@ test('Esc closes only the Details overlay; a disabled Split says why', async ({ 
   await expect(page.locator('.dp-scrim')).toHaveCount(0)
   await expect(page.locator('.cd-main')).toBeVisible() // the Diff pane stays
   const split = page.getByRole('radio', { name: 'Split' })
-  if (await split.isDisabled()) { await split.hover(); await expect(page.getByRole('tooltip')).toContainText('Split needs a pane') }
+  if (await split.isDisabled()) { await split.hover(); await expect(page.getByRole('tooltip')).toContainText('Not enough room for side-by-side') }
 })

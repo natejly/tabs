@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { MemoryLine } from '@boathouse/protocol'
-import { asViewLine, conflicts, filterSummary, lineMatches, memoriesFromBody, memoryDay, memoryMeta, parseSummaryNodes, rangeLabel, summaryTree, treeFromBody, visibleConflicts } from '../renderer/src/lib/memoryView'
+import { afterMemoryAdd, memoryOver, MEMORY_MAX, asViewLine, conflicts, filterSummary, lineMatches, memoriesFromBody, memoryDay, memoryMeta, parseSummaryNodes, rangeLabel, summaryTree, treeFromBody, visibleConflicts } from '../renderer/src/lib/memoryView'
 
 const line = (id: string, text: string, o: Partial<MemoryLine> & { supersededBy?: string; contradicts?: string; contradiction?: string } = {}): MemoryLine =>
   ({ id, agentId: 'a', index: 0, text, createdAt: new Date(2026, 9, 24, 12).getTime(), scope: 'bot', ...o })
@@ -92,4 +92,15 @@ test('parseSummaryNodes reads a flat list, a wrapped tree, and inclusive ranges'
     { lo: 16, hi: 24, text: 'half' },
   ])
   assert.deepEqual(parseSummaryNodes([{ lo: 1.5, hi: 2, text: 'bad' }, { lo: 0, hi: 2, text: 'ok' }]), [{ lo: 0, hi: 2, text: 'ok' }])
+})
+
+test('after an add the form is empty and Share with every Bot is unticked again', () => {
+  assert.deepEqual(afterMemoryAdd(), { text: '', shared: false })
+})
+
+test('the edit limit counts bytes like the server, ignoring outer spaces', () => {
+  assert.equal(memoryOver('x'.repeat(MEMORY_MAX)), 0)
+  assert.equal(memoryOver('  ' + 'x'.repeat(MEMORY_MAX) + ' '), 0)
+  assert.equal(memoryOver('x'.repeat(MEMORY_MAX + 5)), 5)
+  assert.equal(memoryOver('\u00e9'.repeat(MEMORY_MAX)), MEMORY_MAX) // two bytes each
 })

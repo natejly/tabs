@@ -1,8 +1,8 @@
 import { plainRoutineText } from '../../lib/routineText'
 import type { Routine } from '@boathouse/protocol'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../../api'
-import { buildCron, FREQUENCIES, lastText, nextText, parseCron, routineSubtitle, WEEKDAYS, type Frequency } from '../../lib/routines'
+import { buildCron, FREQUENCIES, lastText, localInput, nextText, parseCron, routineSubtitle, WEEKDAYS, type Frequency } from '../../lib/routines'
 import { Field, Switch, Tip, Button, Select, Spinner } from '../../ui'
 import { useRunningRoutines } from './runNow'
 import { Icon } from '../../components/icons'
@@ -33,21 +33,30 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(r.name)
   const [text, setText] = useState(r.reminder ?? r.prompt)
-  const sched = r.trigger.kind === 'cron' ? parseCron(r.trigger.cron) : null // null: not a shape the picker makes, so the schedule is left alone
+  const once = r.trigger.kind === 'once' ? r.trigger.at : null
+  const isHook = r.trigger.kind === 'webhook'
+  const cronShape = r.trigger.kind === 'cron' ? parseCron(r.trigger.cron) : null // null: not a shape the picker makes, so the schedule is left alone
+  const [hookSched, setHookSched] = useState(false) // a webhook routine can be switched to a schedule
+  const sched = cronShape ?? (isHook && hookSched ? { freq: 'daily' as Frequency, time: '09:00', dow: '1' } : null)
+  const [at, setAt] = useState(once ? localInput(once) : '')
+  const nameRef = useRef<HTMLInputElement>(null)
   const [freq, setFreq] = useState<Frequency>(sched?.freq ?? 'daily')
   const [time, setTime] = useState(sched?.time ?? '09:00')
   const [dow, setDow] = useState(sched?.dow ?? '1')
-  useEffect(() => { if (editing) { setName(r.name); setText(r.reminder ?? r.prompt); setFreq(sched?.freq ?? 'daily'); setTime(sched?.time ?? '09:00'); setDow(sched?.dow ?? '1') } }, [editing]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (editing) { setName(r.name); setText(r.reminder ?? r.prompt); setFreq(cronShape?.freq ?? 'daily'); setTime(cronShape?.time ?? '09:00'); setDow(cronShape?.dow ?? '1'); setAt(once ? localInput(once) : ''); setHookSched(false); nameRef.current?.focus() } }, [editing]) // eslint-disable-line react-hooks/exhaustive-deps -- the form takes focus when it opens (from the detail dialog too)
+  const atMs = at ? new Date(at).getTime() : NaN
+  const pastTime = once !== null && !(atMs > Date.now()) && atMs !== once // an unchanged time that already passed is left alone
   const body = r.reminder ?? r.prompt
   const next = r.state === 'active' && !r.needs && r.nextRunAt ? nextText(r, now) : r.state === 'active' ? 'On event' : nextText(r, now)
   const save = () => {
     const base = r.reminder ?? r.prompt
     const cron = sched ? buildCron(freq, time, dow) : undefined
-    const cronChanged = cron !== undefined && r.trigger.kind === 'cron' && cron !== r.trigger.cron
+    const cronChanged = cron !== undefined && (isHook || (r.trigger.kind === 'cron' && cron !== r.trigger.cron))
     return api.updateRoutine(r.id, {
       ...(name.trim() !== r.name ? { name: name.trim() } : {}),
       ...(text.trim() !== base ? (r.reminder ? { reminder: text.trim() } : { prompt: text.trim() }) : {}),
       ...(cronChanged ? { cron } : {}),
+      ...(once !== null && Number.isFinite(atMs) && atMs !== once ? { at: atMs } : {}),
     }).then(onEditDone).catch(onError)
   }
   const stop = (e: React.SyntheticEvent) => e.stopPropagation()
@@ -76,10 +85,15 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
       )}
       {editing ? (
         <form className="stack" onClick={stop} onSubmit={(e) => { e.preventDefault(); void save() }}>
-          <input className="input" aria-label="Routine name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          <input ref={nameRef} className="input" aria-label="Routine name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
           {r.reminder
             ? <input className="input" aria-label="Reminder message" value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />
             : <textarea className="textarea" aria-label="Instructions" rows={6} value={text} maxLength={20000} required onChange={(e) => setText(e.target.value)} />}
+          {isHook && (
+            <Field label="Runs">{(id) => <Select id={id} label="Runs" value={hookSched ? 'schedule' : 'webhook'} onChange={(v) => setHookSched(v === 'schedule')} options={[{ value: 'webhook', label: 'When its web link is called' }, { value: 'schedule', label: 'On a schedule instead' }]} />}</Field>
+          )}
+          {once !== null && <Field label="Date and time">{(id) => <input id={id} className="input" type="datetime-local" value={at} min={localInput(Date.now())} onChange={(e) => setAt(e.target.value)} />}</Field>}
+          {pastTime && <p className="hint error-text" role="alert">Pick a time in the future.</p>}
           {sched && (
             <div className="row gap wrap">
               <Field label="Repeat">{(id) => <Select id={id} label="Repeat" value={freq} onChange={(v) => setFreq(v as Frequency)} options={FREQUENCIES} />}</Field>
@@ -88,7 +102,8 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
             </div>
           )}
           <div className="row gap">
-            <Button type="submit" disabled={!name.trim() || !text.trim()} variant="primary" size="sm">Save</Button>
+            <Button type="submit" disabled={!name.trim() || !text.trim() || pastTime} variant="primary" size="sm">Save</Button>
+            {(!name.trim() || !text.trim()) && <span className="hint">{!name.trim() ? 'Add a name to save.' : `Add ${r.reminder ? 'a message' : 'instructions'} to save.`}</span>}
             <Button type="button" onClick={onEditDone} size="sm">Cancel</Button>
           </div>
         </form>

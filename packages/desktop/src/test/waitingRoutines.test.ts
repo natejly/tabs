@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PendingApproval } from '@boathouse/protocol'
-import { emptyCopy, freshAsks, waitingItems } from '../renderer/src/plugins/waiting/waiting'
+import { emptyCopy, freshAsks, waitingItems, waitingToast } from '../renderer/src/plugins/waiting/waiting'
 import { finishedToast, runLine, runSince, type RoutineRun } from '../renderer/src/plugins/routines/runs'
 
 const ask = (id: string, botId: string, createdAt: number, o: Partial<PendingApproval> = {}) => ({ approvalId: id, agentId: botId, botId, title: `Send ${id}`, createdAt, ...o }) as PendingApproval
@@ -39,4 +39,18 @@ test('run lines and Run now follow-up', () => {
   assert.equal(finishedToast('Brief', run({})).text, 'Brief ran')
   assert.equal(finishedToast('Brief', run({ status: 'failed', summary: 'boom' })).text, 'Brief failed: boom')
   assert.equal(finishedToast('Brief', run({ status: 'skipped', summary: 'spending cap reached' })).text, 'Brief was skipped: spending cap reached')
+})
+
+test('toast for asks that arrive together: one ask names its Bot, several group into "N Bots need you"', () => {
+  assert.deepEqual(waitingToast([{ botName: 'Bot 01', what: 'Write fa.txt' }]), { title: 'Bot 01 needs you', description: 'Write fa.txt' })
+  const five = ['01', '02', '03', '04', '05'].map((n) => ({ botName: `Bot ${n}`, what: 'Edit app.ts' }))
+  assert.deepEqual(waitingToast(five.slice(0, 3)), { title: '3 Bots need you', description: 'Bot 01, Bot 02, Bot 03' })
+  assert.deepEqual(waitingToast(five), { title: '5 Bots need you', description: 'Bot 01, Bot 02, Bot 03 and 2 more' })
+  assert.deepEqual(waitingToast([five[0]!, five[0]!]), { title: 'Bot 01 needs you', description: '2 things to approve' })
+})
+
+test('waiting items carry inline and the action hash for in-place answers', () => {
+  const [i] = waitingItems([ask('a', 'bot1', 1, { inline: true, actionHash: 'h1' })], [{ id: 'bot1', name: 'Bot 01' }], NOW)
+  assert.equal(i!.inline, true)
+  assert.equal(i!.actionHash, 'h1')
 })
