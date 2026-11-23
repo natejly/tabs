@@ -9,7 +9,7 @@ const api = async (env: { url: string; token: string }, method: string, path: st
 }
 const bot = async (env: { url: string; token: string }, name: string) => ((await api(env, 'GET', '/api/agents')) as any[]).find((a) => a.name === name).id as string
 
-test('empty routines: one empty state, no routines text, no orphan heading, no Add routine', async ({ page, env }) => {
+test('empty routines: one empty state, no routines text, no orphan heading, one Add routine button', async ({ page, env }) => {
   await page.locator('.rail-tile[aria-label="Bot 03"]').or(page.locator('.rail-tile[aria-label="Bot 01"]')).first().click()
   await expect(page.getByRole('region', { name: /^Chat with Bot 0[13]$/ })).toBeVisible() // see below: wait for the swap before ⌘I
   await openStagePanel(page, 'Details')
@@ -17,9 +17,9 @@ test('empty routines: one empty state, no routines text, no orphan heading, no A
   await expect(pane).toBeVisible()
   await expect(pane.getByText('No routines')).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
-  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(1) // the empty state's one action (f87fc1721, #1180)
   await expect(pane.getByText('Nothing here yet')).toHaveCount(0)
-  await expect(pane).toHaveText(/Nothing running\s*Plans, background work and routines for this Bot show up here\.$/) // only the one empty state (34e49dcf), no routine chrome; the "This thread" section above it (98febe61) is not part of the Routines area
+  await expect(pane).toHaveText(/Nothing running\s*Plans, background work and routines for this Bot show up here\.\s*Add routine$/) // only the one empty state (34e49dcf), no routine chrome beyond its one Add routine action; the "This thread" section above it (98febe61) is not part of the Routines area
 })
 
 test('a seeded routine is listed; Run and Delete live in one More menu, keyboard reachable, delete confirms', async ({ page, env }) => {
