@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clearSend, markSend, pendingSendMode } from '../renderer/src/lib/sendState'
+import { clearSend, markSend, pendingSendMode, sendChipText } from '../renderer/src/lib/sendState'
 import { suggestionText } from '../renderer/src/lib/apps'
 import { humanCron } from '../renderer/src/lib/routines'
 
@@ -12,6 +12,15 @@ test('a steered or queued chip shows until the Bot answers', () => {
   markSend('m1', 'queued')
   clearSend('m1')
   clearSend('m1') // idempotent
+})
+
+test('the chip follows what the server did: Not sent beats Steering beats the reply mode; none before a reply', () => {
+  assert.equal(sendChipText({ answered: false }), undefined) // no server answer yet: no guess
+  assert.equal(sendChipText({ mode: 'queued', answered: false }), 'Queued')
+  assert.equal(sendChipText({ mode: 'steered', answered: false }), 'Steered')
+  assert.equal(sendChipText({ mode: 'steered', answered: true }), undefined)
+  assert.equal(sendChipText({ steering: true, mode: 'queued', answered: false }), 'Steering…')
+  assert.equal(sendChipText({ unsent: true, steering: true, mode: 'queued', answered: true }), 'Not sent')
 })
 
 test('a routine proposal says its schedule in words, not cron', () => {

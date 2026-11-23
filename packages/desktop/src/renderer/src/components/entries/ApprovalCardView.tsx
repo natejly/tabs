@@ -235,7 +235,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
   const showRemember = pending && !!remember && !edited
   const showAlways = pending && canAlways && !edited
   const showRule = canRule && !rule
-  const hasDetails = !!(approval.history?.length || (pending && approval.autoReason) || approval.note || approval.model || approval.edited?.length)
+  const hasDetails = !!(approval.history?.length || (pending && approval.autoReason) || approval.model || approval.edited?.length)
   const hasMore = showRemember || showAlways || showRule
   // A pending card is a title and one summary line; everything else sits behind one Details disclosure. Editable previews and secret forms keep their fields.
   const compact = pending && !(approval.review && Object.hasOwn(reviews, approval.review.type)) && !request
@@ -294,6 +294,29 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  }, [pending, request])
+
+  // Tell a screen reader a card is waiting; the region lives in App so it exists before the text changes.
+  useEffect(() => {
+    if (!pending) return
+    const live = document.getElementById('a11y-live')
+    if (live) live.textContent = `Approval needed: ${title}. Press Command Shift A to jump to it.`
+    return () => { if (live?.textContent?.startsWith('Approval needed')) live.textContent = '' }
+  }, [pending, title])
+  // Tab from an empty composer lands on the newest waiting card (it sits earlier in the DOM, so Tab would skip past it).
+  useEffect(() => {
+    if (!pending || request || ref.current?.closest('.ct-ask')) return
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
+      const t = e.target as HTMLElement
+      if (!(t.tagName === 'TEXTAREA' && t.closest('.composer') && (t as HTMLTextAreaElement).value === '')) return
+      const waiting = document.querySelectorAll('.approval.pending')
+      if (waiting[waiting.length - 1] !== ref.current) return
+      e.preventDefault()
+      ref.current?.focus()
+    }
+    window.addEventListener('keydown', onTab)
+    return () => window.removeEventListener('keydown', onTab)
   }, [pending, request])
 
   const makeRule = async () => {
@@ -367,7 +390,6 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
               {pres && dev && approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
               {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
               {approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
-              {approval.note && <div className="approval-hint">{approval.note}</div>}
               {approval.model && <div className="approval-sub">{bot?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
               {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
             </ApprovalDetails>
@@ -390,11 +412,13 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
         <ApprovalDetails startOpen={detailsOpen}>
           {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
           {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
-          {approval.note && <div className="approval-hint">{approval.note}</div>}
           {approval.model && <div className="approval-sub">{bot?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
           {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
         </ApprovalDetails>
       )}
+      {/* One quiet line, not tucked in the disclosure: why this card asked (outside content, Auto check down, ...). */}
+      {approval.note && <div className="approval-hint">{approval.note}</div>}
+      {pending && !request && <div className="approval-hint">From the message box: Tab or <Kbd>⇧⌘A</Kbd> jumps here.</div>}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>

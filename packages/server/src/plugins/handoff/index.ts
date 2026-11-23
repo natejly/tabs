@@ -99,6 +99,7 @@ const handoff: PluginManifest = {
     if (!files.length && !prev && outcome !== 'blocked') return // only files to open or something that needs the owner earns a card
     const asks = entries.flatMap((e) => (e.body.kind === 'approval' && (e.body.status === 'expired' || e.body.status === 'denied') ? [{ status: e.body.status as string, title: approvalTitle({ title: e.body.presentation?.title || e.body.title, toolName: e.body.toolName, surface: e.body.surface }, t.agent.name), by: e.body.decidedBy }] : []))
     const data = buildHandoff({ outcome, reasons: outcomeReasons ?? [], files, asks })
+    if (!files.length && !prev && !data.needs.length) return // a denial the owner made needs no card
     let entryId: string
     if (prev) {
       const old = prev.body.data as HandoffData
