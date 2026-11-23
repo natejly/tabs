@@ -7,6 +7,7 @@ import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
 import { agentBoxLabel } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
+import { botDeleteCopy } from '../lib/undoDelete'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
 import './editor-fidelity.css'
@@ -273,7 +274,7 @@ export function BotEditor() {
   }
 
   const del = async () => {
-    if (!existing || !await askConfirm({ title: `Delete ${existing.name}?`, body: 'Its transcript will be removed.', confirmLabel: 'Delete', danger: true })) return
+    if (!existing || !await askConfirm({ ...botDeleteCopy(existing.name), danger: true })) return
     try {
       await api.deleteAgent(existing.id)
       removeAgent(existing.id)

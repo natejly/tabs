@@ -18,7 +18,8 @@ import { CALLS } from '../lib/bean'
 import './rail-bots.css'
 import './rail-fidelity.css'
 import { BotCrewmate } from './crewmate/BotCrewmate'
-import { Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { askConfirm, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -349,9 +350,7 @@ export function Sidebar() {
     const details: MenuItem = { label: 'Details', icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
     if (isHome) return [details, edit, unread, newChat, ...copyId]
     const pinned = layout.pins.includes(a.id)
-    const remove: MenuItem = m.del
-      ? { label: `Delete ${a.name}? Click to confirm`, icon: 'check', danger: true, onSelect: () => { api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) } }
-      : { label: 'Delete', icon: 'trash', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, del: true }) }
+    const remove: MenuItem = { label: 'Delete…', icon: 'trash', danger: true, onSelect: () => { void askConfirm({ ...botDeleteCopy(a.name), danger: true }).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
       details,
       edit,
@@ -383,16 +382,15 @@ export function Sidebar() {
     const ungroup: MenuItem = {
       label: n ? `Ungroup (${n} file${n === 1 ? '' : 's'} move to ${home?.name ?? 'the main Bot'})` : 'Ungroup', icon: 'x',
       onSelect: () => {
-        api.deleteCrew(c.id).then((r) => {
-          if (r.movedFiles) say(`Ungrouped ${c.name}. ${r.movedFiles} file${r.movedFiles === 1 ? '' : 's'} moved to ${r.movedTo?.name ?? 'the main Bot'}.`)
-          if (selectedId === c.id) navigate('chat')
-          resync()
-        }).catch(resync)
+        void askConfirm({ ...crewDeleteCopy(c.name, n, false), danger: true }).then((ok) => { if (!ok) return
+          api.deleteCrew(c.id).then((r) => {
+            if (r.movedFiles) say(`Ungrouped ${c.name}. ${r.movedFiles} file${r.movedFiles === 1 ? '' : 's'} moved to ${r.movedTo?.name ?? 'the main Bot'}.`)
+            if (selectedId === c.id) navigate('chat')
+            resync()
+          }).catch(resync) })
       },
     }
-    const remove: MenuItem = m.confirm === 'delete'
-      ? { danger: true, label: `Delete crew${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) } }
-      : { label: 'Delete crew', icon: 'trash', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
+    const remove: MenuItem = { danger: true, label: 'Delete crew…', icon: 'trash', onSelect: () => { void askConfirm({ ...crewDeleteCopy(c.name, n, true), danger: true }).then((ok) => { if (ok) api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
       { label: 'Details', icon: 'info', onSelect: () => { select(c.id); showDetails(c.id) } },
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(c.id) },
