@@ -248,7 +248,8 @@ test('PATCH /api/routines/:id edits cron and prompt for any routine; invalid inp
       assert.equal((await patch(plain.id, bad)).status, 400, JSON.stringify(bad).slice(0, 40))
     }
     assert.equal(ctx.scheduler.get(plain.id)!.cron, '15 6 * * *') // refused edits changed nothing
-    assert.equal((await patch(hook.id, { cron: '0 9 * * *' })).status, 400)
+    assert.equal((await patch(hook.id, { cron: '0 9 * * *' })).status, 200) // a webhook routine can be switched to a schedule
+    assert.equal(ctx.scheduler.get(hook.id)!.trigger.kind, 'cron')
     assert.equal((await patch(rem.id, { prompt: 'p' })).status, 400)
     // feed cannot be set on another routine or cleared on the brief
     await patch(plain.id, { feed: FEED, name: 'Plain2' })

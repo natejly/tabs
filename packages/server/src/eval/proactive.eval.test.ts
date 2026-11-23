@@ -39,9 +39,10 @@ test('eval: a promise becomes one follow-up, and filler is not a check-in', () =
 })
 
 test('eval: one grounded next step, and a morning with nothing posts nothing', () => {
-  const offer = followUp('run the changelog again next time', 'All set, merged.')
+  const offer = followUp('run the changelog weekly', 'All set, merged.')
   assert.equal(offer?.cron, '0 9 * * 1')
   assert.match(offer?.reason ?? '', /changelog/)
+  assert.equal(followUp('run the changelog again next time', 'All set, merged.'), null) // a redo, not a schedule
   assert.equal(followUp('fix the login bug', 'All set, merged.'), null)
   assert.equal(followUp('every morning check the inbox', 'Done, shipped.'), null)
   assert.equal(followUp('run it again', 'Not done, waiting on the tests.'), null)

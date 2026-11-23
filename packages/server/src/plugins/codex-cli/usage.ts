@@ -20,7 +20,8 @@ export class TokenMeter {
     const cur = norm(total)
     const prev = this.last.get(thread)
     this.last.set(thread, cur)
-    if (!prev && thread === this.main() && this.baselineMain) { this.baselineMain = false; return ZERO() }
+    // main() is '' while thread/resume's reply is still being processed: Codex's replay can ride in the same chunk, and no sub-agent thread exists yet
+    if (!prev && (thread === this.main() || !this.main()) && this.baselineMain) { this.baselineMain = false; return ZERO() }
     const p = prev ?? ZERO()
     const d: Tok = { input: Math.max(0, cur.input - p.input), output: Math.max(0, cur.output - p.output), cacheRead: Math.max(0, cur.cacheRead - p.cacheRead), cacheWrite: Math.max(0, cur.cacheWrite - p.cacheWrite) }
     for (const k of Object.keys(d) as (keyof Tok)[]) this.turn[k] += d[k]
