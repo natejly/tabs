@@ -58,7 +58,7 @@ export const codeApi = {
   /** Put back what `turn` changed (only that turn's files). Refuses whole when anything changed since. */
   undoTurn: (id: string, turn: number) => req<UndoPlan>('POST', `${B}/sessions/${id}/undo-turn`, { turn }),
   /** Rewind to the end of a turn: the turns that can be rewound to, and where each ended in the event log. */
-  rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean }[] }>('GET', `${B}/sessions/${id}/rewind-points`),
+  rewindPoints: (id: string) => req<{ points: { turn: number; seq: number; conversation: boolean }[]; /** Why there can be none (no worktree of its own). */ none?: string }>('GET', `${B}/sessions/${id}/rewind-points`),
   rewindPlan: (id: string, turn: number) => req<RewindPlan>('GET', `${B}/sessions/${id}/rewind-plan?turn=${turn}`),
   rewind: (id: string, turn: number) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),

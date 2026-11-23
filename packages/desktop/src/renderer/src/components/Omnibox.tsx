@@ -96,7 +96,8 @@ export function Omnibox() {
     return () => { dead = true }
   }, [open, q, textQ])
   const { commands, run: runCommand } = useCommands(open, textQ)
-  const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), commands, hits: hits.q === textQ ? hits.hits : [], sites: sites.q === textQ ? sites.rows : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, hits, sites, textQ, q, devMode])
+  const recent = useMemo<SearchHit[]>(() => tasks.filter((t) => t.kind === 'cli').sort((a, b) => b.startedAt - a.startedAt).slice(0, 3).map((t) => ({ kind: 'task', id: t.id, title: t.title, agentId: t.agentId, detail: ['Coding session', { running: 'running', done: 'finished', failed: 'failed', cancelled: 'stopped' }[t.status] ?? t.status, agents.find((a) => a.id === t.agentId)?.name].filter(Boolean).join(' · ') })), [tasks, agents])
+  const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), commands, recent, hits: hits.q === textQ ? hits.hits : [], sites: sites.q === textQ ? sites.rows : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, recent, hits, sites, textQ, q, devMode])
   useEffect(() => setIdx(0), [query, filter])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
   if (!open) return null
@@ -148,8 +149,8 @@ export function Omnibox() {
   const onKey = (e: React.KeyboardEvent) => {
     const n = rows.length
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => (n ? (i + 1) % n : 0)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (n ? (i - 1 + n) % n : 0)) }
+    else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) { e.preventDefault(); setIdx((i) => (n ? (i + 1) % n : 0)) }
+    else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) { e.preventDefault(); setIdx((i) => (n ? (i - 1 + n) % n : 0)) }
     else if (e.key === 'Tab') { e.preventDefault(); const i = FILTERS.findIndex((f) => f.id === filter); setFilter(FILTERS[(i + (e.shiftKey ? -1 : 1) + FILTERS.length) % FILTERS.length]!.id) }
     else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); choose(rows[idx], e.shiftKey ? 'split' : e.altKey ? 'background' : 'open') }
   }
@@ -158,16 +159,17 @@ export function Omnibox() {
     const who = r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : undefined
     if (who) return <span className="omni-mate"><BotCrewmate agent={botOf(who) ?? { id: who }} size={24} still /></span>
     if (r.k === 'cmd') return <span className="palette-icon omni-ico"><Icon name={r.c.create ? 'plus' : 'sparkle'} /></span>
-    if (r.k === 'hit') return <span className="palette-icon omni-ico"><Icon name={r.h.kind === 'memory' ? 'brain' : r.h.kind === 'chat' ? 'sparkle' : 'folder'} /></span>
+    if (r.k === 'hit') return <span className="palette-icon omni-ico"><Icon name={r.h.kind === 'memory' ? 'brain' : r.h.kind === 'chat' ? 'sparkle' : r.h.kind === 'task' ? 'terminal' : 'folder'} /></span>
     if (r.k === 'site' || r.k === 'web' || r.k === 'browser') return <span className="palette-icon omni-ico"><Favicon url={r.k === 'site' ? r.s.url : r.url} size={16} /></span>
     const name = r.k === 'item' ? (r.i.kind === 'canvas' ? 'panel' : 'file') : r.k === 'ask' ? 'sparkle' : 'globe'
     return <span className="palette-icon omni-ico"><Icon name={name} /></span>
   }
   const sub = (r: Row): string => {
-    if (r.k === 'bot') return [r.bot.role, statusWord(r.bot.status)].filter(Boolean).join(' · ')
+    if (r.k === 'bot') return [r.bot.role && r.bot.role.trim().toLowerCase() !== r.bot.name.trim().toLowerCase() ? r.bot.role : undefined, statusWord(r.bot.status)].filter(Boolean).join(' · ') // the name is the row's title already
     if (r.k === 'item') return botOf(r.i.botId)?.name ?? ''
     if (r.k === 'cmd') return r.c.detail ?? ''
     if (r.k === 'hit') return r.h.detail ?? HIT_LABEL[r.h.kind] ?? ''
+    if (r.k === 'ask' && rows.length === 1) return 'Nothing else matched. Enter sends this to the Bot.' // the fallback, said so
     return ''
   }
   const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'web' ? 'Open' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.items.some((t) => t.id === (tabOf(r)!.id ?? itemId(tabOf(r)!.kind, tabOf(r)!.ref, tabOf(r)!.botId))) ? 'Switch' : 'Open') : 'Open')

@@ -23,6 +23,8 @@ export interface JobBind {
   homeAgentId?: string
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
+  /** See Task.quietEnd. */
+  quietEnd?: boolean
   /** Subagent: the model the run uses. */
   model?: string
 }
@@ -307,7 +309,7 @@ export class Tasks {
   private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'): string | undefined {
     const a = this.ctx.agents.get(task.agentId)
     if (!a) return undefined
-    this.ctx.tx.add(a.id, a.currentSessionId, {
+    if (!(task.quietEnd && event !== 'started')) this.ctx.tx.add(a.id, a.currentSessionId, {
       kind: 'task_event', taskId: task.id, taskKind: task.kind, title: task.title, event,
       ...(task.result !== undefined && event !== 'started' ? { result: task.result.slice(0, 4000) } : {}),
     })

@@ -73,8 +73,8 @@ t('a worker that pushes and opens a PR: the owner notice has the whole message a
   b.gate.open()
   await waitFor(() => x.notices().length === 1, 15_000)
   const [n] = x.notices()
-  assert.match(n!, new RegExp(`^Claude Code finished "Add hello" \\(Repo \\u00b7 ${s.branch}\\)\\n`))
-  assert.match(n!, /Measured: 1 commit ahead of origin\/main, 1 file changed \(\+1 \u22120\), pushed, working tree clean/)
+  assert.match(n!, /^Last message from Claude Code on "Add hello"\n/) // the Ready-for-review card carries the facts and the PR; this note only the worker's words
+  assert.doesNotMatch(n!, /Measured/)
   assert.match(n!, new RegExp(`PR: ${URL7} \\u00b7 open \\u00b7 checks passed`))
   assert.match(n!, /--- the worker's final message \(its claim, not checked\) ---/)
   assert.ok(n!.includes('detail '.repeat(400)), 'the whole message, not an excerpt')
@@ -156,7 +156,7 @@ for (const c of SHIP_CASES) t(`ship mode branch (${c.name}): the Bot is told at 
   const s = sessions(x.ctx).list()[0]!
   assert.equal(s.ship?.mode, 'branch')
   assert.match(s.ship?.why ?? '', c.why)
-  assert.ok(events(x.ctx, s.id).some((e) => e.kind === 'note' && /Ships as a branch only/.test(e.text)), 'a note event records it')
+  assert.ok(events(x.ctx, s.id).some((e) => e.kind === 'note' && /Not pushed: /.test(e.text)), 'a note event records it')
   const first = (x.fakes[0]!.pushed[0]!.message as { content: string }).content
   assert.match(first, /Do not push\. Commit, then end by naming the branch/)
   assert.doesNotMatch(first, /gh pr create/)
@@ -166,7 +166,7 @@ for (const c of SHIP_CASES) t(`ship mode branch (${c.name}): the Bot is told at 
   const [n] = x.notices()
   assert.match(n!, c.why)
   assert.match(n!, new RegExp(`the work is on branch ${s.branch} only\\.`))
-  assert.match(n!, /Measured: 1 commit ahead of .*not pushed/)
+  assert.doesNotMatch(n!, /Measured/) // the facts are on the Ready-for-review card
   const r = x.get(s.id)
   assert.deepEqual([r.state, r.phase, r.result?.reviewOn, r.error], ['idle', 'ready', 'local', undefined]) // no failure loop
   assert.equal(x.fakes.length, 1, 'nothing restarted the session')

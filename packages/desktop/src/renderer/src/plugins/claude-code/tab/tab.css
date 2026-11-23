@@ -168,3 +168,5 @@
 .ct-model > .ui-btn-label { display: contents; }
 .ct-model.ui-btn:hover:not(:disabled), .ct-model.ui-btn[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model.ui-btn:disabled { background: none; }
+
+.ct-rewind-none { padding: 0 var(--s-1); color: var(--text-3); font-size: inherit; cursor: help; }
