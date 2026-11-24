@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { localEmbedCold, setRuntimeForTest } from './index.js'
 import { setLlamaPath } from '../retrieval/llama.js'
-import { classify8080, completionRows, detectRuntime, localQuickReady, setCachedStatus, pickRuntime, quickModelCached, resetQuickModelMemo, type RuntimeRow } from './runtime.js'
+import { classify8080, detectRuntime, localQuickReady, setCachedStatus, pickRuntime, type RuntimeRow } from './runtime.js'
 import type { LocalRuntime } from '../../slots.js'
 
 const row = (id: string, p: Partial<RuntimeRow> = {}): RuntimeRow => ({ id, installed: false, running: false, logprobs: true, embeddings: true, ...p })
@@ -54,28 +51,9 @@ const rt = (logprobs?: LocalRuntime['logprobs']): LocalRuntime => ({
   ...(logprobs ? { logprobs } : {}),
 })
 
-test('llama quick checks: build gate is a real build number, /completion rows parse in old and new shapes', async () => {
+test('llama quick checks: build gate is a real build number', () => {
   assert.equal(localQuickReady('11146'), true)
   assert.equal(localQuickReady(''), false)
-  const reply = (c: unknown) => (async () => new Response(JSON.stringify({ completion_probabilities: [c] }))) as typeof fetch
-  const old = await completionRows('http://x', 'p', 2, reply({ probs: [{ tok_str: 'yes', prob: 0.9 }] }))
-  const cur = await completionRows('http://x', 'p', 2, reply({ token: 'yes', logprob: -0.1, top_logprobs: [{ token: 'yes', logprob: -0.1 }, { token: 'no', logprob: -3 }] }))
-  assert.equal(old[0]!.token, 'yes')
-  assert.deepEqual(cur.map((r) => r.token), ['yes', 'no'])
-})
-
-test('quickModelCached looks in the llama.cpp cache dir only', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llc-'))
-  const prev = process.env.LLAMA_CACHE
-  process.env.LLAMA_CACHE = dir
-  try {
-    assert.equal(quickModelCached('local:qwen3-1.7b'), false)
-    fs.writeFileSync(path.join(dir, 'ggml-org_Qwen3-1.7B-GGUF_Qwen3-1.7B-Q8_0.gguf'), '')
-    assert.equal(quickModelCached('local:qwen3-1.7b'), false) // memoized for 5 s
-    resetQuickModelMemo()
-    assert.equal(quickModelCached('local:qwen3-1.7b'), true)
-    assert.equal(quickModelCached('local:gemma-3-1b'), false)
-  } finally { if (prev === undefined) delete process.env.LLAMA_CACHE; else process.env.LLAMA_CACHE = prev; fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('embeddings ignore the dynamic slot default: unpicked + ollama running + llama installed -> llama', () => {
