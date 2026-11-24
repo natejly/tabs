@@ -17,7 +17,7 @@ import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
 import { redactSecrets } from '../../redact.js'
 import { fetchNeedsAsk, pii, trustedUrl, urlParts } from '../web/gate.js'
-import { triage } from '../../decisions.js'
+import { raceAbort, triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string }
@@ -739,9 +739,10 @@ const conf = (v: unknown): number => (typeof v === 'number' && v >= 0 && v <= 1 
 /** One structured call to the Bot's MAIN model, bounded by `judgeMs`; any failure throws (callers treat it as "ask the owner"). */
 async function review(ctx: Ctx, rec: Rec, system: string, user: string, schema: Record<string, unknown>): Promise<Record<string, unknown>> {
   const agent = ctx.agents.get(rec.agentId)
-  let t: NodeJS.Timeout | undefined
+  const ac = new AbortController()
+  const t = setTimeout(() => ac.abort(), policyEnv.judgeMs) // abort, not just stop waiting: a lost call would keep billing
   try {
-    const r = await Promise.race([ctx.claude.review({ model: ctx.settings.modelFor(agent!), system, user, schema, source: 'cc-approval', agentId: rec.agentId }), new Promise<never>((_, no) => { t = setTimeout(() => no(new Error('timeout')), policyEnv.judgeMs) })])
+    const r = await raceAbort(ctx.claude.review({ model: ctx.settings.modelFor(agent!), system, user, schema, source: 'cc-approval', agentId: rec.agentId, signal: ac.signal }), ac.signal)
     return (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
   } finally { clearTimeout(t) }
 }

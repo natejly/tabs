@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { classify, decide, localCheck, webLeak, type PolicyInput } from './policy.js'
+import { classify, decide, judgePlan, localCheck, policyEnv, webLeak, type PolicyInput } from './policy.js'
 
 const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pol-')))
 const repo = path.dirname(wt)
@@ -272,4 +272,15 @@ test('a path-run shell is not loosened: nesting, a non-literal script, a script 
   for (const c of ['/bin/zsh -c "$X"', '/bin/zsh -c $X', '/bin/zsh -lc "$(cat x)"']) assert.equal(classify(bash(c)).r, 'ask', c)
   for (const c of ['/bin/zsh script.sh', '/bin/zsh ./script.sh', '/bin/bash -l script.sh', '/bin/sh script.sh']) assert.equal(classify(bash(c)).r, 'gray', `${c} is a script, judged as one`) // a file, not -c
   assert.equal(localCheck(bash('/bin/zsh -lc pwd')), undefined) // the no-model fast path never trusts a path-run program
+})
+
+test('judge: a timed-out review is aborted, not left running', async () => {
+  let sig: AbortSignal | undefined
+  const ctx = { agents: { get: () => ({}) }, settings: { modelFor: () => 'm' }, claude: { review: (r: { signal?: AbortSignal }) => { sig = r.signal; return new Promise(() => {}) } } } as never
+  const orig = policyEnv.judgeMs
+  policyEnv.judgeMs = 20
+  try {
+    await assert.rejects(judgePlan(ctx, { agentId: 'a', title: 't' } as never, 'plan'))
+    assert.equal(sig?.aborted, true)
+  } finally { policyEnv.judgeMs = orig }
 })
