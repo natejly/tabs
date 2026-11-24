@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { SURFACES, SURFACE_TITLES } from '@boathouse/protocol'
 import type { Entry, Initiator } from '@boathouse/protocol'
 import { Coll } from './db.js'
+import { rememberSecret } from './redact.js'
 import { autoReview, decide } from './approvals.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import { HttpError, uid } from './util.js'
@@ -711,4 +712,13 @@ test('an answered card with no turn behind it (a delegated coding session\'s) le
   } finally {
     s.cleanup()
   }
+})
+
+test('auto-review sends the reviewer a redacted input', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'x' }))
+  try {
+    rememberSecret('arsecret_abcdefghijklmnop')
+    await autoReview(s.ctx, { surface: 'box_shell', toolName: 'box_shell', input: { command: 'curl -H arsecret_abcdefghijklmnop x' }, ownerMessages: [], botInstructions: '' })
+    assert.ok(!s.fake.reviews[0]!.user.includes('arsecret_abcdefghijklmnop'))
+  } finally { s.cleanup() }
 })
