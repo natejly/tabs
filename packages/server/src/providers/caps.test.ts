@@ -12,10 +12,12 @@ import { noteModels, setModelConfig } from './registry.js'
 // model, context window, images sent, old vision notice, PDFs, anthropic wire (context editing + cache marks + tool search), reasoning param, [price in, out].
 type Row = [string, number, boolean, boolean, boolean, boolean, boolean, [number, number] | null]
 const OLD: Row[] = [
-  ['anthropic:claude-sonnet-5-5', 200000, true, false, true, true, true, [2, 10]],
-  ['anthropic:claude-opus-5-5', 200000, true, false, true, true, true, [4, 20]],
-  ['anthropic:claude-haiku-5-5', 200000, true, false, true, true, true, [0.1, 0.5]],
-  ['claude-sonnet-4-5', 200000, true, false, true, true, true, [2, 10]],
+  ['anthropic:claude-sonnet-5-5', 1000000, true, false, true, true, true, [2, 10]],
+  ['anthropic:claude-opus-5-5', 1000000, true, false, true, true, true, [4, 20]],
+  ['anthropic:claude-opus-4-5', 200000, true, false, true, true, true, [5, 25]],
+  ['anthropic:claude-haiku-4-5', 200000, true, false, true, true, true, [1, 5]],
+  ['anthropic:claude-haiku-5-5', 1000000, true, false, true, true, true, [0.1, 0.5]],
+  ['claude-sonnet-4-5', 200000, true, false, true, true, true, [3, 15]],
   ['anthropic:claude-sonnet-5-5[1m]', 1000000, true, false, true, true, true, [2, 10]],
   ['openai:gpt-6-astra', 1050000, true, false, false, false, true, [10, 50]],
   ['openai:gpt-6.1-sol', 1050000, true, false, false, false, true, [2, 10]],

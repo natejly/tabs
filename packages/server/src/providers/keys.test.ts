@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createApp } from '../http.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
-import { forgetModels } from './keys.js'
+import { forgetModels, listAnthropic } from './keys.js'
 
 const auth = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 const real = globalThis.fetch
@@ -85,4 +85,9 @@ test('providers without a key list locked models separately, with a reason; `mod
     storeKey(ctx, 'openai', 'sk-test-1234567890')
     await withFetch(async () => { assert.equal((await providerInfo(ctx, 'openai')).unavailable, undefined) })
   } finally { cleanup() }
+})
+
+test('listAnthropic passes max_input_tokens through as the context window', async () => {
+  const f = (async () => new Response(JSON.stringify({ data: [{ id: 'claude-haiku-4-5', max_input_tokens: 200_000 }, { id: 'claude-opus-5-5', max_input_tokens: 1_000_000 }, { id: 'claude-x-1' }] }))) as unknown as typeof fetch
+  assert.deepEqual((await listAnthropic('k', f)).map((m) => [m.id, m.contextWindow]), [['anthropic:claude-haiku-4-5', 200_000], ['anthropic:claude-opus-5-5', 1_000_000], ['anthropic:claude-x-1', undefined]])
 })
