@@ -94,7 +94,7 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await shot('focus-drawer')
   await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await page.locator('.top-rail .chat-id').click() // the Chat tab opens it too; Esc closes it
+  await page.locator('.top-rail [data-testid="chat-tab"]').click() // the Chat tab opens it; Esc closes it
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)

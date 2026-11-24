@@ -308,9 +308,9 @@ export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boole
 /** A picked choice replaces the blank item `id` in place. */
 export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({ t: 'replace', id, item })
 
-/** The panels a Bot has beside its pages. Details, Computer (the live screen, then the coding and terminal sessions) and Library are pinned in the top rail (icon tabs, never closed); Context (from the context ring), Meetings opens as an ordinary tab. All stay with their Bot. */
+/** The panels a Bot has beside its pages. None is pinned: Details (the Bot pill's name), Library, Computer and Sessions (the New tab, ⌘T), Context (the context ring) and Meetings all open as ordinary closable tabs. All stay with their Bot. */
 export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Computer', 'Context', 'Sessions'] as const
-export const PINNED_PANELS = ['Details', 'Computer', 'Library', 'Sessions'] as const
+export const PINNED_PANELS = [] as readonly PanelName[]
 export type PanelName = (typeof PANEL_NAMES)[number]
 
 // ---- layout: split (chat and Stage), full (the Stage fills the window), hidden (chat only) ----

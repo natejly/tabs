@@ -10,12 +10,15 @@ import { useCurrentPage } from '../lib/currentPage'
 import { useCommands } from '../lib/useCommands'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useStage } from '../lib/stage'
+import { useCodingSessions } from '../lib/codingSessions'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { codeApi } from '../plugins/claude-code/api'
 import { terminalsApi } from '../plugins/coding/api'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import { Favicon } from './Favicon'
+import { FileThumb } from './FileThumb'
+import { Button } from '../ui'
 import { Icon, type IconName } from './icons'
 import './stage.css'
 
@@ -91,8 +94,10 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
     ]
     return { screens: boxUp ? [{ botId, name: owner.name, state: 'running' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxUp, botId])
-  const codingOn = useDesktopPlugins().enabled.includes('coding') // the same test as the Sessions pin in the top rail
+  const codingOn = useDesktopPlugins().enabled.includes('coding') // the Start coding session button: coding is on, and the owner is a Bot (not a crew)
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
+  const codingSessions = useCodingSessions(computer ? botId : null, true)
+  const computerPanel = !!computer && (boxUp || codingSessions.length > 0 || computer.sessions.length > 0)
   const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
   const page = useCurrentPage()
   const stars = useMemo((): BoxStars => ({
@@ -100,7 +105,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
     files: files.filter((f) => f.pinned),
     sessions: coding ? pinnedSessions : [],
   }), [crews.layout.pins, agents, files, pinnedSessions, coding])
-  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, coding, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, coding, settings.searchEngine, cmds.commands, page, stars])
+  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, computerPanel, botId, coding, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, computerPanel, botId, coding, settings.searchEngine, cmds.commands, page, stars])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])
@@ -127,17 +132,20 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   }
   const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.ico === 'spinner' ? <span className="spinner sm" role="img" aria-label="Running" /> : r.ico ? <Icon name={r.ico} size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
   const at = (r: BoxRow) => all.indexOf(r)
+  const thumbOf = (r: BoxRow) => { const f = r.file; return f && (f.type === 'canvas' || f.type === 'doc' || f.type === 'file') ? { id: f.id, type: f.type, version: f.version, kind: f.kind } : {} } // only these have a server thumbnail; the rest get the type icon
   const common = (r: BoxRow) => ({ id: `${listId}-${at(r)}`, role: 'option' as const, 'aria-selected': at(r) === idx, 'data-kind': r.kind, onMouseMove: () => setIdx(at(r)), onClick: (e: React.MouseEvent) => pick(r, modeOf(e)) })
   return (
     <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
       <div className="ntp-col">
         <AddressBar value={text + comp} onChange={type} inputRef={input} label="Search or type an address" placeholder={addressPlaceholder(settings.searchEngine)}
           inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
+        {coding && !text.trim() && <Button variant="primary" icon="code" className="ntp-code" data-testid="ntp-start-coding" onClick={() => onPick({ do: 'compose' }, 'open')}>Start coding session</Button>}
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
-              <header className="ntp-head"><h3>{s.title}</h3>{s.more && <button type="button" className="ntp-more" tabIndex={-1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</button>}</header>
+              <header className="ntp-head"><h3>{s.title}</h3>{s.more && <Button variant="ghost" size="sm" className="ntp-more" tabIndex={-1} data-testid={`ntp-more-${s.id}`} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</Button>}</header>
               {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
+              {s.layout === 'previews' && <div className="ntp-prevs">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-prev${at(r) === idx ? ' sel' : ''}`} data-testid="ntp-preview" title={r.label} {...common(r)}><FileThumb large title={r.label} {...thumbOf(r)} /><span className="truncate">{r.label}</span></button>)}</div>}
               {!s.rows.length && s.empty && <p className="ntp-hint">{s.empty}</p>}
               {s.layout === 'list' && s.rows.length > 0 && <div className="ntp-list">{s.rows.map((r) => (
                 <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>

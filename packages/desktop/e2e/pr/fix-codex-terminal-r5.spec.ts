@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
-import { openStagePanel } from '../stage'
+import { openSessions, openStagePanel } from '../stage'
 
 // Codex and Terminal fixes (round 5, real server routes): a Codex session row in the throwaway database, its repo a real git folder made here.
 // Shots: CODEX_R5_SHOTS (large-dark and small-light projects).
@@ -61,7 +61,7 @@ test('Details counts a live Codex session; the Terminal opens on the script just
 
     // Open the session, then Details > Run project script > Run: the Terminal shows that run, not the Session tab.
     await openStagePanel(page, 'Computer')
-    await page.getByTestId('sessions-panel').locator(`[data-session="${sessionId}"]`).click().catch(async () => { await page.locator('.top-rail [data-pin="sessions"]').click(); await page.getByTestId('sessions-panel').locator(`[data-session="${sessionId}"]`).click() })
+    await page.getByTestId('sessions-panel').locator(`[data-session="${sessionId}"]`).click().catch(async () => { await openSessions(page); await page.getByTestId('sessions-panel').locator(`[data-session="${sessionId}"]`).click() })
     const tab = page.getByTestId('code-session')
     await expect(tab).toBeVisible({ timeout: 15_000 })
     await expect(tab.getByTestId('ct-model')).toContainText('Codex') // not the raw lowercase id

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { IMPORT_HOME, expect, openBotChat, test } from '../fixtures'
-import { showChat } from '../stage'
+import { openSessions, showChat } from '../stage'
 
 // Real server and real routes. The only fakes: the engine (BOATHOUSE_FAKE_PROVIDER) and the owner's Claude Code / Codex transcript folders, which are in IMPORT_HOME
 // (fixtures.ts points CLAUDE_CONFIG_DIR and CODEX_HOME there), so the real ~/.claude and ~/.codex are never touched.
@@ -50,7 +50,7 @@ test('sessions list, search and import from a fake Claude Code / Codex home', as
   await openBotChat(page, 'Throwaway')
   await showChat(page)
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   const panel = page.getByTestId('sessions-panel')
   await expect(panel).toBeVisible()
   await shot('empty-list')
@@ -105,7 +105,7 @@ test('sessions list, search and import from a fake Claude Code / Codex home', as
   // Adopt the other two through the API (as the card does), then the list: grouped by project, state, branch, engine.
   await call(env, 'POST', '/api/claude-code/import/adopt', { engine: 'codex', id: ID_X, repo: 'imp-repo-zq', botId: env.throwaway })
   await call(env, 'POST', '/api/claude-code/import/adopt', { engine: 'claude-code', id: ID_B, repo: 'imp-repo-zq', botId: env.throwaway })
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   const group = page.getByTestId('sessions-group').filter({ hasText: 'imp-repo-zq' })
   await expect(group.locator('[data-session]')).toHaveCount(3, { timeout: 15_000 })
   const rowA = group.locator('[data-session]').filter({ hasText: 'Rework the invoice rounding' })
@@ -143,7 +143,7 @@ test('sessions list, search and import from a fake Claude Code / Codex home', as
   await shot('search')
   await hits.locator('[data-session]').click()
   await expect(tab.locator('.ct-title')).toHaveText('Rework the invoice rounding')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-search').fill('zzzznope')
   await expect(page.getByTestId('sessions-hits')).toContainText('No sessions match')
   // Hostile markup typed into the box is just words.

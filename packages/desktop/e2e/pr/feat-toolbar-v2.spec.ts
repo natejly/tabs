@@ -105,7 +105,7 @@ const WIN = 11_644_473_600
 const usec = (msAgo: number) => Math.round((Date.now() / 1000 - msAgo / 1000 + WIN) * 1_000_000)
 const sqlite = (db: string, q: string) => execFileSync('/usr/bin/sqlite3', [db], { input: q })
 
-test('populated New tab: favorites with icons, Library with Show all, the Bot\'s screen (Live), running and done sessions, Recent; 30px rows', async ({ page, env, theme, size: vp }) => {
+test('populated New tab: favorites with icons, Library preview tiles with Show library, the Bot\'s screen (Live), running and done sessions, Recent; 30px rows', async ({ page, env, theme, size: vp }) => {
   test.skip(process.platform !== 'darwin', 'the Chrome reader runs /usr/bin/sqlite3 on macOS')
   test.setTimeout(150_000)
   mkdirSync(SHOTS, { recursive: true })
@@ -139,15 +139,15 @@ test('populated New tab: favorites with icons, Library with Show all, the Bot\'s
     const body = page.getByTestId('newtab')
     await expect(body.locator('.ntp-tile')).toHaveCount(8)
     await expect(body.locator('.ntp-tile img.favicon')).toHaveCount(8, { timeout: 15_000 }) // Chrome's icons from the fixture Favicons DB
-    await expect(body.locator('section[aria-label="Library"] .ntp-more')).toHaveText('Show all')
-    await expect(body.locator('section[aria-label="Library"] .ntp-row')).toHaveCount(5)
-    const lib = body.locator('section[aria-label="Library"] .ntp-row')
+    await expect(body.locator('section[aria-label="Library"] .ntp-more')).toHaveText('Show library')
+    await expect(body.locator('section[aria-label="Library"] .ntp-prev')).toHaveCount(8) // the newest 8 (this server also holds the earlier tests' files)
+    const lib = body.locator('section[aria-label="Library"] .ntp-prev')
     await expect(lib.filter({ hasText: 'Solutions to 5.1 and 5.2' }).locator('.truncate')).toHaveText('Solutions to 5.1 and 5.2')
     await expect(lib.filter({ hasText: 'CPSC 488 notes' }).locator('.truncate')).toHaveText('CPSC 488 notes') // a document loses its extension
     await expect(lib.filter({ hasText: 'fixtures.json' }).locator('.truncate')).toHaveText('fixtures.json') // code and data keep it
     await expect(body.locator('.ntp-row', { hasText: 'Fix checkout' }).locator('.spinner')).toBeVisible() // Running: a spinner
     await expect(body.locator('.ntp-row', { hasText: 'Fix flaky login test' }).locator('svg')).toHaveCount(1) // Done: a check
-    await expect(body.locator('.ntp-row', { hasText: 'Start a coding task' }).locator('svg')).toHaveCount(1) // keeps <>
+    await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the prominent button; no duplicate row
     await expect(body.getByText(/'s screen$/)).toBeVisible()
     await expect(body.locator('.ntp-age.live')).toContainText('Live')
     await expect(body.locator('.ntp-row', { hasText: 'Fix checkout' }).locator('.ntp-age')).toHaveText('Running')
