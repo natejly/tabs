@@ -13,6 +13,7 @@ import { disposePeek, peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
 import { askPermission, PermissionBody } from './permission.js'
 import { tabContext } from './tabcontext.js'
+import { useLogin, OFFER_ACTION } from './loginoffer.js'
 import { pruneUploads, sweepUploads } from './upload.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
@@ -25,7 +26,7 @@ const boathouseBrowser: PluginManifest = {
   tools: [browserTool], hot: [], outbound: [],
   // The only way a Bot browses (the Chrome extension is gone). Page content is untrusted; the site allowlist and the `browser` approval surface are the gate.
   defaultEnabled: true, suggestable: false, listed: true,
-  guide: "boathouse_browser browses in your own tabs inside the app, with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). On a sign-in wall call handoff; do not type credentials.",
+  guide: "boathouse_browser browses in your own tabs inside the app, with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). On a sign-in wall call handoff (reason login; the owner may share their own login with one click); do not type credentials.",
   untrusted: [NAME],
   status: ready,
   provides: [{ slot: 'browser', id: 'host', label: "Tabs browser (this Mac's Chrome, own profile)", impl: B.hostBrowser, status: ready }],
@@ -73,6 +74,7 @@ const boathouseBrowser: PluginManifest = {
     async act(ctx, item, action) {
       const id = item.agentId
       if (action.id === 'done') handBack(ctx, id)
+      else if (action.id === OFFER_ACTION) await useLogin(ctx, id)
       else if (action.id === 'cancel') cancelHandoff(ctx, id)
       else throw new HttpError(400, 'Unknown action')
     },

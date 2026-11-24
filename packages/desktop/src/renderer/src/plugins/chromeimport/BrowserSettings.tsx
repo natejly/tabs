@@ -21,7 +21,7 @@ export function BrowserSettings() {
   const d = useOwnerData()
   const [sheet, setSheet] = useState(false)
   const [shares, setShares] = useState<ChromeLogin[]>([])
-  const loadShares = useCallback(() => { api.chromeGrantsAll().then((r) => setShares(r.filter((g) => g.source === 'web-tab' && g.status === 'active'))).catch(() => setShares([])) }, [])
+  const loadShares = useCallback(() => { api.chromeGrantsAll().then((r) => setShares(r.filter((g) => (g.source === 'web-tab' || g.source === 'chrome') && g.status === 'active'))).catch(() => setShares([])) }, [])
   useEffect(() => { loadShares() }, [loadShares])
   const revoke = async (g: ChromeLogin) => {
     try { const r = await api.chromeRevoke(g.id); toast(r.status === 'pending' ? `Your login for ${g.site} will be removed when ${g.agentName}\u2019s browser is back` : `${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
