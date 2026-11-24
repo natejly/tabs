@@ -30,6 +30,8 @@ export const RELAY_METHODS: ReadonlySet<string> = new Set([
   'Boathouse.console', 'Boathouse.status', 'Boathouse.resetView',
   // Owner tabs (see OWNER_TAB_METHODS): list what the owner has open (title and address only), take a tab the owner handed over, give it back, open a page in an owner tab, drop every grant of this Bot.
   'Boathouse.ownerTabs', 'Boathouse.takeTab', 'Boathouse.giveTab', 'Boathouse.openOwner', 'Boathouse.releaseAll',
+  // The sign-in offer on a handoff card: how many cookies the owner's Browser tab session holds for a site (a count, never a value), and the owner's one-click share of that site's login into this Bot (main sends the values to the server itself).
+  'Boathouse.ownerLogin', 'Boathouse.shareLogin',
 ])
 /**
  * What a Bot may do on a tab of the owner's own session while that tab is handed to it. A subset of RELAY_METHODS: the normal high-level browse actions
