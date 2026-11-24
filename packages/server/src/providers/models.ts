@@ -20,8 +20,24 @@ export const normModel = (m: string): string => {
 export const providerOf = (m: string): AnyProviderId => splitModel(m).provider
 
 /** USD per million tokens; `cr`/`cw` = cache read / write as a fraction of `in`. */
-export interface Price { in: number; out: number; cr: number; cw: number }
-const A = (i: number, o: number): Price => ({ in: i, out: o, cr: 0.1, cw: 1.25 })
+export interface Price {
+  in: number; out: number; cr: number; cw: number
+  /** A prompt (input + cache tokens of one call) over `over` bills the whole call at this rate card instead. */
+  long?: { over: number; in: number; out: number }
+}
+const A = (i: number, o: number, cr = 0.1, long?: Price['long']): Price => ({ in: i, out: o, cr, cw: 1.25, ...(long ? { long } : {}) })
+/** Anthropic list prices, USD per 1M (2026-11-03). First match wins; an id matching none is unpriced, like unknown Fireworks ids. */
+const ANTHROPIC: [RegExp, Price][] = [
+  [/^claude-(fable|mythos)-5-2(?!\d)/i, A(8, 40, 0.025)],
+  [/^claude-(fable|mythos)-/i, A(10, 50)],
+  [/^claude-opus-5-5(?!\d)/i, A(4, 20, 0.05)],
+  [/opus/i, A(5, 25)],
+  [/^claude-sonnet-5-5(?!\d)/i, A(2, 10, 0.05)],
+  [/^claude-sonnet-5(?!-\d{1,2}(?!\d))/i, A(2, 10)],
+  [/sonnet/i, A(3, 15)],
+  [/^claude-haiku-5-5(?!\d)/i, A(0.1, 0.5, 0.1, { over: 100_000, in: 0.5, out: 2.5 })],
+  [/haiku/i, A(1, 5)],
+]
 const O = (i: number, o: number, cr = 0.1): Price => ({ in: i, out: o, cr, cw: 1 })
 /**
  * The OpenAI catalog (developers.openai.com pricing + models, 2026-10-21). Only these ids are offered; order = picker order.
@@ -99,7 +115,7 @@ export function priceOf(model: string): Price | undefined {
 }
 const tablePrice = (model: string): Price | undefined => {
   const { provider, id } = splitModel(model)
-  if (provider === 'anthropic') return /opus/i.test(id) ? A(4, 20) : /haiku/i.test(id) ? A(0.1, 0.5) : A(2, 10)
+  if (provider === 'anthropic') return ANTHROPIC.find(([re]) => re.test(id))?.[1]
   if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out) : AUX[id] }
   if (provider === 'fireworks') return FIREWORKS[fwShort(id)]
   return undefined
@@ -131,13 +147,14 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
 }
 
 /**
- * Boot-time, idempotent: an OpenAI id that is no longer offered becomes the OpenAI default; `cheap` slots (reviewer, activity line)
- * holding an old small-model id become the OpenAI background model. Other providers and still-listed ids pass through.
+ * Boot-time, idempotent: an unlisted OpenAI id from a generation whose catalog is complete (gpt-3/4/5, o-series, chatgpt) becomes the
+ * OpenAI default; `cheap` slots (reviewer, activity line) holding an old small-model id become the OpenAI background model.
+ * Newer unlisted ids (the ChatGPT plan serves models the catalog lacks) and other providers pass through.
  */
 const OLD_CHEAP = /^(gpt-5(\.\d)?-(nano|mini)|gpt-4\.1-(nano|mini)|gpt-4o-mini|o\d-mini)/
 export function migrateOpenAi(m: string, cheap = false): string {
   const { provider, id } = splitModel(m)
   if (provider !== 'openai') return m
   if (cheap && OLD_CHEAP.test(id)) return OPENAI_CHEAP
-  return openAiModel(id) ? m : OPENAI_DEFAULT
+  return openAiModel(id) || !/^(gpt-[345]|o\d|chatgpt)/.test(id) ? m : OPENAI_DEFAULT
 }

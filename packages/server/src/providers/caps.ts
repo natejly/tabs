@@ -31,7 +31,7 @@ export interface ModelCaps {
 
 export const DEFAULT_WINDOW = 200_000
 /** Context window by model family on the full `provider:id`; first match wins. */
-const WINDOWS: [RegExp, number][] = [[/\[1m\]/i, 1_000_000], [/^openai:gpt-6/, 1_050_000]]
+const WINDOWS: [RegExp, number][] = [[/\[1m\]/i, 1_000_000], [/^anthropic:claude-(?:(?:fable|mythos)-5|opus-(?:4-[6-9]|[5-9])|sonnet-(?:4-[6-9]|[5-9])|haiku-5-5)/, 1_000_000], [/^openai:gpt-6/, 1_050_000]]
 const VISION = /vl|vision|llava|maverick|scout|gemma-3/i
 /** Custom endpoints serve anything, so the name guess is wider; the owner can correct it per model. */
 const CUSTOM_VISION = /vl|vision|llava|maverick|scout|gemma-3|gpt-4o|gpt-4\.1|gpt-5|gpt-6|claude|gemini|pixtral|llama-?4|omni/i

@@ -40,6 +40,9 @@ test('OpenAI prices match the published table', () => {
 
 test('migrateOpenAi: removed ids -> gpt-6.1-terra, old cheap slots -> gpt-6.1-terra, idempotent', () => {
   assert.equal(migrateOpenAi('openai:gpt-4.1'), 'openai:gpt-6.1-terra')
+  assert.equal(migrateOpenAi('openai:gpt-4o'), 'openai:gpt-6.1-terra')
+  assert.equal(migrateOpenAi('openai:gpt-5.3-codex'), 'openai:gpt-6.1-terra') // unlisted gpt-5: that catalog is complete
+  assert.equal(migrateOpenAi('openai:gpt-6.2-sol'), 'openai:gpt-6.2-sol') // the ChatGPT plan serves it; the catalog just lacks it
   assert.equal(migrateOpenAi('openai:gpt-5'), 'openai:gpt-5')
   assert.equal(migrateOpenAi('openai:gpt-5-mini'), 'openai:gpt-5-mini')
   assert.equal(migrateOpenAi('openai:gpt-5-mini', true), 'openai:gpt-6.1-terra')
@@ -82,6 +85,33 @@ test('hardening: junk and unknown ids never throw, and every tier stays on its o
     assert.doesNotThrow(() => { splitModel(junk); normModel(junk); priceOf(junk); estimateUsd(junk, t); migrateOpenAi(junk); migrateOpenAi(junk, true) }, JSON.stringify(junk.slice(0, 20)))
     assert.ok(!(estimateUsd(junk, t) < 0))
   }
-  assert.equal(migrateOpenAi('openai:gone-model'), 'openai:gpt-6.1-terra') // a model the catalog dropped falls to the default, not to nothing
+  assert.equal(migrateOpenAi('openai:gpt-4-gone'), 'openai:gpt-6.1-terra') // a model the catalog dropped falls to the default, not to nothing
   assert.equal(migrateOpenAi('opencode:fake/m'), 'opencode:fake/m') // OpenCode ids are the owner's own: never rewritten
+})
+
+test('anthropic price table: first match wins, sonnet-5 is not sonnet-5-5, unknown is unpriced', () => {
+  const row = (id: string) => { const p = priceOf(id)!; return [p.in, p.out, p.cr] }
+  assert.deepEqual(row('claude-fable-5-2'), [8, 40, 0.025])
+  assert.deepEqual(row('anthropic:claude-mythos-5-2'), [8, 40, 0.025])
+  assert.deepEqual(row('claude-fable-5-1'), [10, 50, 0.1])
+  assert.deepEqual(row('claude-opus-5-5'), [4, 20, 0.05])
+  assert.deepEqual(row('anthropic:claude-opus-5-5'), row('claude-opus-5-5'))
+  assert.deepEqual(row('claude-opus-4-6'), [5, 25, 0.1])
+  assert.deepEqual(row('claude-sonnet-5-5'), [2, 10, 0.05])
+  assert.deepEqual(row('claude-sonnet-5-5[1m]'), [2, 10, 0.05])
+  assert.deepEqual(row('claude-sonnet-5'), [2, 10, 0.1])
+  assert.deepEqual(row('claude-sonnet-5-20261001'), [2, 10, 0.1])
+  assert.deepEqual(row('claude-sonnet-4-6'), [3, 15, 0.1])
+  assert.deepEqual(row('claude-haiku-5-5'), [0.1, 0.5, 0.1])
+  assert.deepEqual(row('claude-haiku-4-5'), [1, 5, 0.1])
+  assert.equal(priceOf('claude-opus-5-5')!.cw, 1.25)
+  assert.equal(priceOf('anthropic:claude-unknown-1'), undefined)
+  assert.equal(priceOf('claude-cli:claude-opus-5-5'), undefined)
+})
+
+test('haiku 5.5 bills the whole call at the long-prompt rate over 100K prompt tokens', () => {
+  const z = { output: 1e6, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
+  assert.equal(estimateUsd('claude-haiku-5-5', { ...z, input: 100_000 }), 0.01 + 0.5)
+  assert.equal(estimateUsd('claude-haiku-5-5', { ...z, input: 100_001 }), 0.0500005 + 2.5)
+  assert.equal(estimateUsd('claude-haiku-5-5', { ...z, input: 1, cacheRead: 100_000 }), (0.5 + 100_000 * 0.1 * 0.5) / 1e6 + 2.5) // cache tokens count toward the prompt
 })
