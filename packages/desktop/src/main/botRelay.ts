@@ -2,7 +2,7 @@ import { scopeOwnerTabs } from './ownerScope'
 import { randomBytes } from 'node:crypto'
 import { session, webContents, type BrowserWindow } from 'electron'
 import WebSocket from 'ws'
-import { botPartition, previewKey, type RelayReply, type RelayRequest } from '@boathouse/protocol'
+import { BOT_SAFE_ID, botPartition, previewKey, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { agentPartition } from '../shared/previewUrl'
@@ -13,12 +13,23 @@ import { join } from 'node:path'
 import { dataRoot } from './paths'
 import { serverToken, serverUrl } from './server'
 import { lifecycle } from './state'
+import { ownerLoginCount, webShare } from './web'
 
 const OPEN_MS = 15_000
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** An address without its query or fragment: tokens ride there, and the log goes back to a model. */
 const bare = (u: unknown): string => { try { const x = new URL(String(u)); return x.origin + x.pathname } catch { return '' } }
 const LEVELS = ['verbose', 'info', 'warning', 'error']
+
+const SITE = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/
+/** The sign-in offer's two calls, answered from the owner's Browser tab session. The server asks only while posting the handoff card (count) or after the owner's click (share); a Bot has no way to send either. */
+function login(r: RelayRequest): Promise<unknown> | null {
+  if (r.method !== 'Boathouse.ownerLogin' && r.method !== 'Boathouse.shareLogin') return null
+  const site = typeof r.params?.site === 'string' ? r.params.site : ''
+  if (!BOT_SAFE_ID.test(String(r.agentId)) || !SITE.test(site)) return Promise.reject(new Error('Bad site'))
+  if (r.method === 'Boathouse.ownerLogin') return ownerLoginCount(site).then((cookies) => ({ cookies }))
+  return webShare(r.agentId, `https://${site}/`).then((x) => { if (!x.ok) throw new Error(x.error); return { shared: x.shared } })
+}
 
 /**
  * Dials the server's owner-only relay and answers its CDP calls against Bot tabs (Electron <webview>s in the main window, each in the Bot's own
@@ -179,7 +190,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
           let r: RelayRequest
           try { r = JSON.parse(String(raw)) as RelayRequest } catch { return }
           if (r?.op !== 'cdp' || typeof r.id !== 'number') return
-          shim.handle(r).then((result) => send({ id: r.id, ok: true, result: r.method === 'Boathouse.ownerTabs' ? scopeOwnerTabs(result, r.agentId, ownerOf) : result }), (e: unknown) => send({ id: r.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 300) }))
+          (login(r) ?? shim.handle(r)).then((result) => send({ id: r.id, ok: true, result: r.method === 'Boathouse.ownerTabs' ? scopeOwnerTabs(result, r.agentId, ownerOf) : result }), (e: unknown) => send({ id: r.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 300) }))
         })
         ws.on('error', () => {})
         ws.on('unexpected-response', () => done(false))
