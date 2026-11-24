@@ -129,7 +129,7 @@ export async function autoReview(
   const user = JSON.stringify({
     tool: p.toolName,
     surface: p.surface,
-    input: p.input,
+    input: redactValue(p.input),
     ownerMessages: p.ownerMessages,
     botInstructions: p.botInstructions.slice(0, 4000),
     allowRules: allowInstructions,
@@ -384,7 +384,7 @@ export class Approvals {
     if (this.approved.size) { const pre = this.preApproved(p); if (pre) return pre }
     // Re-read the Bot: "always allow" may have been granted earlier in this same turn.
     let mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, p.surface)
-    const skipOn = p.skip ?? (p.source === 'user' && !!ctx.agents.get(t.agent.id)?.skipPermissions) // attended owner turns only
+    const skipOn = p.skip ?? (p.source === 'user' && !!ctx.agents.get(t.agent.id)?.skipPermissions) // owner turns, incl. ones a plugin sends on the owner's behalf (initiator 'user')
     let floor: SkipFloor | undefined
     if (skipOn && mode !== 'blocked') {
       // Skip waives every card except the floors; force/strict (Ask, destructive, danger list) are waived too; taint is a floor only for a caller that passes `taint` (the loop does not: Skip waives taint). Name/command/secret checks run even when the caller named a floor.
