@@ -139,6 +139,14 @@ export async function webShare(agentId: string, url: string): Promise<{ ok: true
   } catch { return { ok: false, error: 'The login was not shared.' } } finally { for (const c of jar) c.value = '' }
 }
 
+/** How many cookies the owner's Browser tab session holds for this site. A count only: values stay in main. */
+export async function ownerLoginCount(site: string): Promise<number> {
+  const jar = cookiesForSite(await webSession().cookies.get({}), site)
+  const n = jar.length
+  for (const c of jar) c.value = ''
+  return n
+}
+
 /** The Bot browser's current cookies for the shared site come back into the tab session: that site only, never anything else. */
 export async function webTake(agentId: string, url: string): Promise<number> {
   const site = siteOfUrl(url)

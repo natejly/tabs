@@ -362,6 +362,20 @@ function routes(app: Hono, ctx: Ctx): void {
   }))
 }
 
+// ---- the sign-in offer on a Bot's handoff card (boathouse-browser): what it may ask of this plugin ----
+/** This Bot already has a live login covering this host (any source): nothing to offer. */
+export const hasLogin = (ctx: Ctx, agentId: string, host: string): boolean => liveSites(ctx, agentId).some((s) => hostMatches(host, s))
+/** Chrome has cookies for this site (names and counts only, no Keychain prompt). Any failure reads as no. */
+export const chromeHasLogin = (ctx: Ctx, site: string): Promise<boolean> =>
+  Promise.resolve().then(() => logins(ctx).origins()).then((r) => r.origins.some((o) => o.site === site && o.cookies > 0), () => false)
+/** The owner's click on "Use my <site> login" with Chrome as the source: the same one-site import as the Computer tab's, grant, audit and all. Throws Fail with a sentence safe to show. */
+export async function shareChromeLogin(ctx: Ctx, agentId: string, site: string): Promise<void> {
+  const r = await doImport(ctx, { agentId, sites: [site], expiry: '7d' })
+  if (!r.imported[site]) throw new Fail('no_login', `No login found for ${site} in Chrome.`)
+}
+/** The sentence to show for whatever a share threw (a Fail, a LoginsError or anything else). */
+export const shareError = (e: unknown): string => (e instanceof Fail || e instanceof LoginsError ? e.message : CODES.failed!.message)
+
 const chromeimport: PluginManifest = {
   id: 'chromeimport',
   name: 'Chrome logins',
