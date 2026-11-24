@@ -45,6 +45,7 @@
 .ss-search::placeholder { color: var(--text-3); }
 .ss-search:hover:not(:focus):not(#x), .ss-search:focus:not(#x) { background: var(--surface); }
 .ss-search:focus-visible:not(#x) { outline: none; box-shadow: inset 0 0 0 1px var(--control-border); }
+.ss-date { margin: var(--s-2) 0 0; padding-inline: var(--s-2); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
 .ss-import, .ss-import-quiet { color: var(--text-3); }
 .ss-import-quiet { align-self: center; margin-top: calc(-1 * var(--s-6)); }
 .ss .ss-title { font-size: var(--fs-1); font-weight: 500; }

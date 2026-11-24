@@ -20,7 +20,7 @@ export const resumeAtOptions = (s: Pick<Rec, 'resumeAt'>): { resumeSessionAt?: s
 
 /** Why the conversation cannot be rolled back for `turn`, if so. */
 export function conversationProblem(ctx: Ctx, s: Rec, turn: number): string | undefined {
-  if (engineOf(s) !== 'claude-code') return `${engineOf(s)} has no conversation rollback in Boathouse yet, so only the files are rewound`
+  if (engineOf(s) !== 'claude-code') return `${engineOf(s)} has no conversation rollback in Tabs yet, so only the files are rewound`
   if (config(ctx).interactive === true && config(ctx).auth === 'cli') return 'the interactive terminal mode cannot cut a conversation, so only the files are rewound'
   if (!s.sdkSessionId) return 'there is no conversation to cut yet, so only the files are rewound'
   if (!s.rewindPts?.find((p) => p.turn === turn)?.uuid) return 'that turn has no recorded message to resume at, so only the files are rewound'
