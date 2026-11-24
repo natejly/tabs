@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 import { shotPath } from '../shot'
 
 // Real server, fake SDK (BOATHOUSE_FAKE_PROVIDER), a temp git repo with no remote. The test writes the changed file into the session's own folder.
@@ -33,7 +34,7 @@ test('details never covers the composer, the diff falls back to stacked, the com
 
   await page.locator('.rail .rail-bot').first().click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i') // the Sessions pin is a top-rail tab now
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.locator(`[data-session="${started.id}"]`).click()
   const tab = page.getByTestId('code-session').last()
   await expect(tab).toBeVisible()

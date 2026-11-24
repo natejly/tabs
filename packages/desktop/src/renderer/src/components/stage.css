@@ -269,3 +269,15 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 
 /* The expand/collapse button floats over the chat window's top-right: the transcript starts below it, so it never covers the first bubble. */
 .cs-chat.strip .transcript.transcript { padding-top: 44px; scroll-padding-top: 44px; }
+
+/* The Library section: preview tiles (thumbnail, then the name), about eight in one or two rows. */
+.ntp-prevs { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: var(--s-3); padding-top: 6px; }
+.ntp-prev { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-2); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.ntp-prev > .truncate { max-width: 100%; padding: 0 2px; }
+.ntp-prev.sel, .ntp-prev:hover { background: var(--surface); }
+.ntp-prev .file-thumb.large { border-radius: var(--radius-md); }
+.ntp-prev .file-thumb-icon { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-3); }
+.ntp-prev .file-thumb-icon svg { width: 32px; height: 32px; }
+.ntp-prev .file-thumb-tag { display: none; }
+.ntp-more.ui-btn { height: 24px; padding: 0 var(--s-2); font-size: 13px; color: var(--text-2); text-decoration: none; border: 1px solid var(--border-strong); background: var(--surface); }
+.ntp-code { margin-top: var(--s-4); align-self: flex-start; }

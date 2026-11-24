@@ -117,7 +117,7 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   if (await div.count()) { await div.focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); await exact('divider'); await page.keyboard.press('ArrowRight'); await exact('divider back') }
 
   // Another item and back (a panel), then another Bot page and back.
-  await page.locator('.top-rail [data-pin="details"]').click()
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toBeVisible()
   await tab('Bot Fixture').click(); await exact('back from panel')
   await run('bw open page two')

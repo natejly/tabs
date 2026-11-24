@@ -91,7 +91,7 @@ export function OpenBox() {
     ]
     return { screens: boxUp ? [{ botId: owner.id, name: owner.name, state: 'running' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxUp])
-  const codingOn = useDesktopPlugins().enabled.includes('coding') // the same test as the Sessions pin in the top rail
+  const codingOn = useDesktopPlugins().enabled.includes('coding') // coding is on: the Sessions panel exists
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
   const cmds = useCommands(open && text.startsWith('>'), text.slice(1).trim())
   const model = useMemo(() => boxModel(text, { commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, coding, engine: settings.searchEngine, fileMode }), [text, sites, home, pages, files, computer, coding, settings.searchEngine, fileMode, cmds.commands])

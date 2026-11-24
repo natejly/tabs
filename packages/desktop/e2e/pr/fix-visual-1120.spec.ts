@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { gotoUrl, toggleFull } from '../stage'
+import { gotoUrl, openSessions, toggleFull } from '../stage'
 
 // fix/visual-1120: a downloaded file opened "in browser" has its own chip in the strip; a very long Bot name truncates (pill and toolbar chip); the chat window's expand button never covers
 // the first bubble; /help in a session runs and clears the box; the start page's attach strip does not move the composer.
@@ -70,7 +70,7 @@ async function codeSession(page: Page, env: any) {
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return page.getByTestId('code-session')
 }
@@ -185,7 +185,7 @@ test('the start page attach strip does not move the composer', async ({ page, en
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   const card = page.locator('[data-testid="ncs"] .ncs-card')
   await expect(card).toBeVisible(); await page.waitForTimeout(700)
   const before = await box(page, '[data-testid="ncs"] .ncs-card'), mid = await page.evaluate(() => { const p = document.querySelector('[data-testid="sessions-panel"]')!.closest('.stage-panel')!.getBoundingClientRect(); const c = document.querySelector('[data-testid="ncs"] .ncs-card')!.getBoundingClientRect(); return (c.top + c.height / 2 - p.top) / p.height })

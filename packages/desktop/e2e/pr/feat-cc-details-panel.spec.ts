@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // The Details panel of the coding tab: STUBBED session and routes, so the sections are deterministic; dark and light shots go to the scratchpad.
 const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/panel-shots'
@@ -41,7 +42,7 @@ test('details panel: toggles, shows its sections, opens the diff from Changes, p
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible()

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSessions, openStagePanel } from '../stage'
 
 // Real server + desktop, fake provider/engine. Screenshots: SHOTS (default: scratch folder under test-results).
 const SHOTS = process.env.CHAT_SHOTS ?? join(import.meta.dirname, '..', 'test-results', 'chat-rendering')
@@ -21,10 +22,9 @@ const openBot = async (page: Page, name: string) => {
   await expect(page.locator('.ui-scrim')).toHaveCount(0)
 }
 const hideStage = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i'); await expect(page.locator('.composer textarea')).toBeVisible() }
-const showStage = async (page: Page) => { // ⌘I toggles: press only while the rail pins are not showing
-  const pin = page.locator('.top-rail [data-pin="details"]')
-  if (!(await pin.isVisible().catch(() => false))) await page.keyboard.press('ControlOrMeta+i')
-  await expect(pin).toBeVisible()
+const showStage = async (page: Page) => { // ⌘I toggles: press only while the Stage is off
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
 }
 
 test.beforeEach(({}, info) => { test.skip(!['large-dark', 'large-light', 'small-light'].includes(info.project.name), 'three projects are enough') })
@@ -59,11 +59,11 @@ test.describe('chat renders', () => {
   test('main views draw: Library, Settings, coding panel', async ({ page }, info) => {
     await openBot(page, 'Bot 03')
     await showStage(page)
-    await page.locator('.top-rail [data-pin="library"]').click()
+    await openStagePanel(page, 'Library')
     await expect(page.getByRole('region', { name: 'Library', exact: true })).toBeVisible()
     await page.waitForTimeout(1500) // files load
     await shot(page, 'library', info)
-    await page.locator('.top-rail [data-pin="sessions"]').click()
+    await openSessions(page)
     await expect(page.getByTestId('sessions-panel')).toBeVisible()
     await expect(page.getByText('Checking your coding engines')).toHaveCount(0, { timeout: 15_000 })
     await shot(page, 'coding-panel', info)
@@ -90,7 +90,7 @@ test.describe('a coding job log shows', () => {
     expect(r.j.length).toBe(n - 1)
     await openBot(page, 'Bot 03')
     await showStage(page)
-    await page.locator('.top-rail [data-pin="sessions"]').click()
+    await openSessions(page)
     await page.locator(`.ss-row[data-session="${id}"]`).first().click()
     await expect(page.locator('.ct-lane')).toBeVisible()
     await expect(page.locator('.ct-lane')).toContainText('hello job')
@@ -103,7 +103,7 @@ test.describe('a coding job log shows', () => {
     const id = started.j.id as string
     await openBot(page, 'Bot 03')
     await showStage(page)
-    await page.locator('.top-rail [data-pin="sessions"]').click()
+    await openSessions(page)
     await page.locator(`.ss-row[data-session="${id}"]`).first().click()
     await expect(page.locator('.ct-lane')).toContainText('live job', { timeout: 30_000 })
     const rows = () => page.locator('.ct-lane > *').count()
@@ -112,15 +112,5 @@ test.describe('a coding job log shows', () => {
     expect(sent.status, JSON.stringify(sent.j)).toBeLessThan(300)
     await expect(page.locator('.ct-lane')).toContainText('second message while open', { timeout: 30_000 })
     expect(await rows()).toBeGreaterThan(first)
-  })
-})
-
-test.describe('coding tab order', () => {
-  test('the Coding (Sessions) pin sits right after Library', async ({ page }) => {
-    await openBot(page, 'Bot 03')
-    await showStage(page)
-    await page.locator('.top-rail [data-pin="sessions"]').waitFor()
-    const pins = await page.locator('.top-rail [data-pin]').evaluateAll((els) => els.map((e) => e.getAttribute('data-pin')))
-    expect(pins.indexOf('sessions')).toBe(pins.indexOf('library') + 1)
   })
 })

@@ -104,7 +104,7 @@ test('crew settings: Members and Add Bot come first, and the empty crew chat has
     await page.locator('.rail').locator(`[data-id="${crew.id}"]`).first().click()
     await expect(page.getByTestId('starter-cards')).toContainText('Whole crew')
     await expect(page.getByTestId('starter-cards')).not.toContainText('cheaper flight')
-    await page.getByTestId('chat-identity').click()
+    await page.getByTestId('chat-menu-chevron').click()
     await page.getByRole('menuitem', { name: /Crew settings/ }).click()
     const dlg = page.getByRole('dialog', { name: 'Crew settings' })
     await expect(dlg).toBeVisible()

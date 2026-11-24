@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { currentLayout, layoutButton, openStagePanel, PANE, setLayout } from '../stage'
+import { PANE, currentLayout, layoutButton, openNewTab, openStagePanel, setLayout } from '../stage'
 
 // The Stage's top right had a ⤢ full-screen button next to a layout cycle button, both changing the same layout. Now there is one layout control (menu: Split, Full, Hide panel) and ×.
 // The Computer pane: one heading, the container name only in Dev mode, "Stopped" once, Start when stopped, Reset outlined and confirmed.
@@ -112,7 +112,8 @@ test('Computer pane: one heading, no container name without Dev mode, Stopped on
   const dev = () => page.evaluate(() => document.documentElement.hasAttribute('data-dev'))
   if (await dev()) await press(page, `${MOD}+Shift+t`) // Dev mode off
   await mock(page, box('stopped'))
-  await expect(page.locator('.top-rail [data-pin="computer"]')).toBeVisible({ timeout: 15_000 })
+  await openNewTab(page) // Computer is a row on the New tab once the Bot has a box
+  await expect(page.getByTestId('newtab').getByRole('option', { name: /^Computer\b/ }).first()).toBeVisible({ timeout: 15_000 })
   const pane = await openStagePanel(page, 'Computer')
 
   // one heading for the one thing; the old "Screen" strip title is gone

@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 import { createHash } from 'node:crypto'
+import { openSessions } from '../stage'
 
 // The coding tab's plan card, todo checklist, question card and subagent labels, in a STUBBED session (events, asks) so every answer path can be read back from the
 // request the page made. Shots in both themes at both sizes go to qa-shots/tab-plan.
@@ -67,7 +68,7 @@ async function boot(page: any, env: any, o: Opts) {
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return { tab: page.getByTestId('code-session') }
 }
