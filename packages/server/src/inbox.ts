@@ -13,7 +13,7 @@ import { runWidgetAction, WIDGET_DONE } from './plugins/core/widgets.js'
  * keyed by the item id. Plugins keep running inline actions in `manifest.inbox.act` (through the card's buttons).
  */
 /** The only in-app links an action may carry: connect an app, optionally one account (percent-encoded). */
-export const NAVIGATE = /^(connect:[a-z0-9-]+(:[A-Za-z0-9._@+%-]{1,200})?|settings:models)$/
+export const NAVIGATE = /^(connect:[a-z0-9-]+(:[A-Za-z0-9._@+%-]{1,200})?|settings:(models|general|connections|bots))$/
 
 /** Text from untrusted sources (email subjects, page titles) lands here: one line, no control or bidi characters, capped. */
 export const clean = (s: string, max: number): string => {

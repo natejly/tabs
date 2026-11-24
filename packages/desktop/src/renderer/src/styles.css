@@ -662,6 +662,12 @@ button.sysline:hover { color: var(--text-2); }
 .notice { display: flex; align-items: center; gap: var(--s-3); color: var(--text-3); font-size: var(--fs-1); }
 .notice::before, .notice::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .old-thread-banner { margin: 52px var(--s-4) 0; position: relative; z-index: 1; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2, var(--bg-2)); color: var(--text-2); font-size: var(--fs-1); text-align: center; }
+.notice-group { color: var(--text-3); font-size: var(--fs-1); }
+.notice-group > summary { cursor: pointer; list-style: none; text-align: center; }
+.notice-group > summary::-webkit-details-marker { display: none; }
+.notice-group > summary:hover { color: var(--text-2); }
+.notice-group[open] > summary { margin-bottom: var(--s-2); }
+.notice-group .notice { margin-top: var(--s-1); }
 .notice-block { color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
 .notice-body { margin-top: var(--s-2); }
 .error-entry { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-4); border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
@@ -1975,7 +1981,7 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .blabel-role { min-width: 0; font-size: var(--fs-0); line-height: 16px; color: var(--text-3); font-weight: 400; }
 .blabel-sub > :not(.blabel-role) { flex: none; }
 .blade-swatch { flex: none; display: block; }
-.ui-tip .blabel-name { font-weight: 600; }
+.ui-tip .blabel-name { font-weight: 600; white-space: normal; overflow-wrap: anywhere; } /* the full name, wrapped, never cut with an ellipsis */
 .palette-list li.has-role { height: 48px; }
 .bchip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 8px 1px 4px; border: 0; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--text); font-size: var(--fs-1); line-height: 20px; vertical-align: middle; }
 button.bchip { cursor: pointer; }
