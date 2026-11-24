@@ -41,7 +41,7 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
     ...(server.some((s) => s.name === 'web_search' && s.type.startsWith('web_search')) ? [{ type: 'web_search' }] : []),
   ]
   return {
-    model, instructions: sysText(req.system), input, store: false, prompt_cache_key: 'boathouse',
+    model, instructions: sysText(req.system), input, store: false, prompt_cache_key: (req.sessionId ?? 'boathouse').slice(-64), // per conversation: one shared key piles every Bot into one cache bucket. Tail kept: thread ids run past 64 chars and end in the unique part
     ...(tools.length ? { tools } : {}),
     ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
     ...(capsOf(`openai:${model}`).reasoning ? { reasoning: { effort: req.effort } } : {}),
@@ -97,6 +97,7 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
       const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
         model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: req.user }] }], store: false, stream: true,
         text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
+        ...(capsOf(req.model).reasoning ? { reasoning: { effort: 'low' } } : {}), // yes/no helpers must not run at the model's default effort
       }, AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]), viaPlan ? PLAN_POLICY : undefined))))
       req.onUsage?.(tokensFrom(m))
       const text = m.content.find((b) => b.type === 'text')
