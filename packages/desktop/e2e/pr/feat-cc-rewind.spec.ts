@@ -34,7 +34,7 @@ async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 
       const p = u.pathname
       if (p === `/api/agents/${agentId}/transcript`) return json({ entries: o.chat ? [{ seq: 1, updatedSeq: 1, entryId: 'ap-1', agentId, sessionId, createdAt: now, body: o.chat }] : [{ seq: 1, updatedSeq: 1, entryId: 't3-1', agentId, sessionId, createdAt: now, body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding "Add greeting helper"', data } }] })
       if (p === '/api/claude-code/sessions/s1/rewind-points') return json({ points: o.points })
-      if (p === '/api/claude-code/sessions/s1/rewind-plan') return json({ restore: ['src/greeting.ts'], remove: ['src/extra.ts'], skipped: [], conflicts: [], notes: [], conversationNote: u.searchParams.get('turn') === '1' ? null : 'codex has no conversation rollback in Boathouse yet' })
+      if (p === '/api/claude-code/sessions/s1/rewind-plan') return json({ restore: ['src/greeting.ts'], remove: ['src/extra.ts'], skipped: [], conflicts: [], notes: [], conversationNote: u.searchParams.get('turn') === '1' ? null : 'codex has no conversation rollback in Tabs yet' })
       if (p === '/api/claude-code/sessions/s1/rewind' && init?.method === 'POST') { const turn = JSON.parse(init.body).turn; ;(window as any).__rewound = turn; ev.push({ seq: ev.length + 1, at: Date.now(), kind: 'rewind', to: turn, after: o.points.find((x: any) => x.turn === turn).seq }); return json({ restore: ['src/greeting.ts'], remove: ['src/extra.ts'], skipped: [], notes: [], conversation: true, conversationNote: null }) }
       if (p === '/api/claude-code/sessions') return json([session()])
       if (p === '/api/claude-code/sessions/s1') return json(session())

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { log } from '../../log.js';
 import type { PluginManifest } from '../types.js'
-import { collectHealth, probeBins, publishHealth, RESUME_HALT, watchDisk, watchResume, watchUnattended } from './check.js'
+import { collectHealth, forOwner, probeBins, publishHealth, RESUME_HALT, watchDisk, watchResume, watchUnattended } from './check.js'
 import { HttpError } from '../../util.js'
 import { digestItem } from './digest.js'
 import { countEvent, watchRepeats } from '../../errors.js'
@@ -34,7 +34,7 @@ const health: PluginManifest = {
   start: (ctx) => {
     if (process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))) return () => {}
     const check = () => {
-      try { publishHealth(ctx, collectHealth(ctx, probeBins())) } catch (e) { log.error('health', '[health]', { extra: e instanceof Error ? e.message : e }) }
+      try { publishHealth(ctx, forOwner(ctx, collectHealth(ctx, probeBins()))) } catch (e) { log.error('health', '[health]', { extra: e instanceof Error ? e.message : e }) }
     }
     const run = () => {
       check()
@@ -63,7 +63,7 @@ const health: PluginManifest = {
       let n = 0
       for (const r of ctx.scheduler.list()) if (r.paused && r.pausedBy === 'halt') (ctx.scheduler.update(r.id, { paused: false }), n++)
       ctx.audit.log('kill_switch', undefined, { action: 'resume-routines', resumedHaltPaused: n, via: 'inbox' })
-      publishHealth(ctx, collectHealth(ctx, probeBins()))
+      publishHealth(ctx, forOwner(ctx, collectHealth(ctx, probeBins())))
     },
   },
   // Routes are mounted whether or not the plugin is on for any Bot, so the daily check above is untouched.
