@@ -40,13 +40,44 @@ const AGAIN = /\b(regularly|on a regular basis|weekly|daily|monthly|every (?:day
 const FINISHED = /\b(done|finished|shipped|merged|committed|all set)\b/i
 const NOT_DONE = /\b(not done|isn't done|is not done|waiting on|failed because)\b/i
 
-/** One routine to offer after finished work that the owner is likely to ask for again. Null when it is not grounded. */
-export function followUp(user: string, assistant: string): { name: string; prompt: string; cron: string; reason: string } | null {
+const ASKED_ROUTINE = /\broutines?\b|\bremind me\b|\bschedule (?:this|that|it)\b|\bevery\b[^.?!]{0,30}\bat\s+\d/i
+const ROUTINE_TOOLS = new Set(['routine_create', 'routine_update'])
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+
+/** Cron for the schedule the owner stated: "8am", "7:30 pm", "at 7", a weekday. 9:00 only when no time was said. Local clock: routines run in the owner's zone. */
+export function cronOf(user: string): string {
+  const m = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(user) ?? /\bat\s+(\d{1,2})(?::(\d{2}))?()\b/i.exec(user)
+  let h = 9, min = 0
+  if (m) {
+    h = Number(m[1]) % 12 + (m[3]?.toLowerCase() === 'pm' ? 12 : 0)
+    if (!m[3] && Number(m[1]) > 12) h = Number(m[1])
+    min = Number(m[2] ?? 0)
+    if (h > 23 || min > 59) { h = 9; min = 0 }
+  }
+  const day = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}s?\\b`, 'i').test(user))
+  const dow = day >= 0 ? String(day) : /\bweekdays?\b/i.test(user) ? '1-5' : /\b(daily|every (?:day|morning))\b/i.test(user) ? '*' : '1'
+  return `${min} ${h} * * ${dow}`
+}
+
+/** A short task for the card title: no "can we", no "create a routine to", no schedule words. */
+export function nameOf(user: string): string {
+  let t = user.replace(/\s+/g, ' ').trim()
+  for (let prev = ''; prev !== t;) {
+    prev = t
+    t = t.replace(/^(?:hey|hi|ok|okay|so)[,\s]+/i, '').replace(/^(?:(?:can|could|would|will) (?:you|we)|please|let's|i want you to|i'd like you to)\s+/i, '').replace(/^(?:(?:create|make|set up|add|schedule)\s+)?(?:(?:a|an|the)\s+)?(?:routine|schedule)\s+(?:to|that|for|which)\s+/i, '')
+  }
+  t = t.replace(/\s*\b(?:every|each|daily|weekly|monthly|regularly|on a regular basis|at \d)\b.*$/i, '').replace(/[\s.!?,]+$/, '')
+  return (t ? t[0]!.toUpperCase() + t.slice(1) : '').slice(0, 80)
+}
+
+/** One routine to offer after finished work that the owner is likely to ask for again. Null when it is not grounded, when the owner asked for a routine, or when the turn already made one. */
+export function followUp(user: string, assistant: string, tools: readonly string[] = []): { name: string; prompt: string; cron: string; reason: string } | null {
+  if (tools.some((t) => ROUTINE_TOOLS.has(t)) || ASKED_ROUTINE.test(user)) return null
   if (routineIntent(user)) return null
   if (promiseOf(assistant)) return null
   if (NOT_DONE.test(assistant) || !FINISHED.test(assistant)) return null
   if (!AGAIN.test(user)) return null
-  const name = user.replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').slice(0, 80)
+  const name = nameOf(user)
   if (name.length < 3) return null
-  return { name, prompt: user.trim().slice(0, 500), cron: /\b(daily|every (?:day|morning))\b/i.test(user) ? '0 9 * * *' : '0 9 * * 1', reason: `Run this on a schedule? ${name}`.slice(0, 200) }
+  return { name, prompt: user.trim().slice(0, 500), cron: cronOf(user), reason: `Run this on a schedule? ${name}`.slice(0, 200) }
 }
