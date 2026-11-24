@@ -50,8 +50,8 @@ export const removeKey = (ctx: Ctx, p: AnyProviderId): void => {
 export async function listAnthropic(key: string, f: typeof fetch = fetch): Promise<ModelInfo[]> {
   const res = await f('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } })
   if (!res.ok) throw await failure('Anthropic', res)
-  const j = (await res.json()) as { data?: { id: string }[] }
-  return (j.data ?? []).flatMap((m) => describeModel('anthropic', m.id) ?? [])
+  const j = (await res.json()) as { data?: { id: string; max_input_tokens?: number }[] }
+  return (j.data ?? []).flatMap((m) => describeModel('anthropic', m.id, m.max_input_tokens) ?? [])
 }
 const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelInfo[]>> = {
   anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks, local: async () => [], 'claude-cli': async () => [], opencode: async () => [],
