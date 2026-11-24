@@ -69,7 +69,10 @@ test('steer ack: direct ack() posts only while the turn runs; timeout, throw and
     assert.equal(n(), before)
     ctx.agents.setStatus(main.id, 'working')
     claude.reviewer = () => new Promise(() => {})
+    let sig: AbortSignal | undefined
+    claude.reviewer = (r) => { sig = r.signal; return new Promise(() => {}) }
     await ack(ctx, t, 20) // never resolves
+    assert.equal(sig?.aborted, true) // the timed-out call is cancelled, not left billing
     claude.reviewer = () => { throw new Error('boom') }
     await ack(ctx, t)
     claude.reviewer = () => ({ ack: '' })
