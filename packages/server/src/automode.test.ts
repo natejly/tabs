@@ -249,3 +249,21 @@ test('mode truth: picking Act or Skip then New chat gives back the Auto the Bot 
     assert.equal(ctx.agents.fresh(s.id).autoMode, true) // and the next new chat is Auto again
   } finally { cleanup() }
 })
+
+test('classify: a command over 3000 chars asks without a model call; long non-command input is flagged truncated', async () => {
+  const s = setup({ verdict: 'allow' })
+  try {
+    const run = (input: Record<string, unknown>) => classify(s.ctx, { toolName: 'box_shell', surface: 'box_shell', input, ownerMessages: ['hi'] })
+    const v = await run({ command: `echo ${'a'.repeat(3000)}; rm -rf ~` })
+    assert.equal(v.verdict, 'ask')
+    assert.equal(v.reason, 'Too long to check')
+    assert.notEqual(v.reason, UNAVAILABLE)
+    assert.equal(s.calls.length, 0)
+    assert.equal((await run({ path: 'a.txt', content: 'x'.repeat(4000) })).verdict, 'allow')
+    assert.equal(s.calls.length, 1)
+    assert.equal(JSON.parse(s.calls[0]!.user).inputTruncated, true)
+    assert.match(s.calls[0]!.system, /inputTruncated/)
+    await run({ command: 'ls' })
+    assert.equal(JSON.parse(s.calls[1]!.user).inputTruncated, undefined)
+  } finally { s.done() }
+})
