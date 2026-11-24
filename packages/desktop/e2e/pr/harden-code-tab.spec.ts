@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -37,7 +38,7 @@ test('code tab: a hung pty socket falls back to polling once per page, and closi
   }, { agentId: env.throwaway, sessionId })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s-live"]').click()
   await expect(page.getByTestId('code-session')).toBeVisible()
   await page.getByTestId('code-session').locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the Terminal button is gone (#1132): the Dev mode key opens it

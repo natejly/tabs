@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // Rewind to turn N: "Rewind to here" on a settled turn's divider, a confirm that lists the files, then the later turns stay in the transcript dimmed with a "Rewound" label.
 // Stubbed session and rewind routes (the server side is covered by rewind.test.ts).
@@ -50,7 +51,7 @@ async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   if (o.chat) return page.locator('.chat-stage')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return page.getByTestId('code-session')
 }

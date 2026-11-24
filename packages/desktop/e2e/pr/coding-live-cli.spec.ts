@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { openStagePanel } from '../stage'
+import { openSessions, openStagePanel } from '../stage'
 
 // The worker's page is shared: leave Dev mode off, or later specs (the bubbles in dark-bubble-wizard, which only 'auto' shows outside Dev mode) run in it.
 test.afterEach(async ({ page }) => { await page.evaluate(() => (window as unknown as { desktop?: { setDevMode?(v: boolean): Promise<unknown> } }).desktop?.setDevMode?.(false)).catch(() => {}) })
@@ -51,7 +51,7 @@ test('typing into a live interactive Claude Code log sends input directly', asyn
   }, { agentId: env.throwaway, sessionId })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s-live"]').click()
   await page.getByTestId('code-session').locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the Terminal button is gone (#1132): the Dev mode key opens it
   await page.locator('.stage-item[data-kind="codeview"]').getByTestId('code-term').click()

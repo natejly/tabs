@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // verify-r3 fixes in a STUBBED coding session: Tab reaches the approval card, a natural card title, Esc closes only the Details overlay, a disabled Split says why, tabs keep a readable title.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -34,7 +35,7 @@ async function boot(page: any, env: any) {
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return page.getByTestId('code-session')
 }

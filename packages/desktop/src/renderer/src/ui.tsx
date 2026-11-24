@@ -55,18 +55,24 @@ export function Avatar({ agent, size = 'sm' }: {
 }
 
 /** Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mood and the chat's name (the Bot for its Main chat, the thread title for a side thread). Draggable, no handlers. */
-export function ChatIdentity({ agent, status, label, onOpen, onShow, open }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** Makes the pill a button that opens the chat's menu. */ onOpen?(rect: DOMRect): void; /** Click shows the chat instead; the menu moves to right-click, the menu key and ArrowDown. */ onShow?(): void; open?: boolean }) {
+export function ChatIdentity({ agent, status, label, onOpen, onShow, open }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** Makes the pill a button that opens the chat's menu. */ onOpen?(rect: DOMRect): void; /** Click does this instead of opening the menu (the rail opens Details); the menu moves to a chevron beside the pill, right-click, the menu key and ArrowDown. */ onShow?(): void; open?: boolean }) {
   const s = status ?? agent.status ?? 'idle'
   const name = label || agent.name
   const body = (<><Avatar agent={{ ...agent, status: s }} size={24} /><span className="chat-id-name truncate">{name}</span></>)
   const title = name === agent.name ? name : `${agent.name}: ${name}`
   if (onOpen) {
     const menu = (e: { currentTarget: HTMLElement }) => onOpen(e.currentTarget.getBoundingClientRect())
-    return <button type="button" className="chat-id" data-testid="chat-identity" aria-label={onShow ? `${name} — show chat` : name} aria-haspopup="menu" aria-expanded={!!open} title={onShow ? `${title} · Show chat` : title}
+    const pill = <button type="button" className="chat-id" data-testid="chat-identity" aria-label={onShow ? `${name} — details` : name} aria-haspopup="menu" aria-expanded={!!open} title={onShow ? `${title} · Details` : title}
       onClick={onShow ?? menu}
       {...(onShow ? { onContextMenu: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); menu(e) }, onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => { if (e.key === 'ArrowDown') { e.preventDefault(); menu(e) } } } : {})}>{body}</button>
+    return onShow ? <>{pill}<ChatMenuChevron open={!!open} onOpen={onOpen} /></> : pill
   }
   return <div className="chat-id" data-testid="chat-identity" role="group" aria-label={name} title={title}>{body}</div>
+}
+
+/** The small chevron beside a pill whose click does something else: it opens the pill's menu. */
+export function ChatMenuChevron({ open, onOpen }: { open: boolean; onOpen(rect: DOMRect): void }) {
+  return <Button variant="ghost" icon="chevronDown" className="chat-id-chev" data-testid="chat-menu-chevron" aria-label="Chat menu" aria-haspopup="menu" aria-expanded={open} onClick={(e) => onOpen(e.currentTarget.getBoundingClientRect())} />
 }
 
 /** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon. */

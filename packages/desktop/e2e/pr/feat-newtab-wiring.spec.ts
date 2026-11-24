@@ -52,7 +52,7 @@ test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place;
   await expect(tabs).toHaveCount(0)
 
   // ⌘L on a panel focuses the composer; it no longer opens a New tab (#1193)
-  await page.locator('.top-rail [data-pin="details"]').click()
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await page.locator('.stage-item[data-kind="pane"]:not(.kept)').click({ position: { x: 60, y: 120 } })
   await page.keyboard.press(`${MOD}+l`)
   await expect(tabs).toHaveCount(0)

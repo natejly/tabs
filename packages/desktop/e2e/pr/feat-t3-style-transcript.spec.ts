@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // The coding tab's transcript drawn T3-style: grouped work lines, the settled-turn fold, a live shimmer row, subagent cards with nested calls, thoughts, inline approval.
 // Stubbed session (events as the server would log them). SHOT_DIR, when set, receives light/dark screenshots named by the project.
@@ -65,7 +66,7 @@ async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return page.getByTestId('code-session')
 }

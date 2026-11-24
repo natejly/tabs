@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // Subagent group card (T3's V2SubagentGroup) in the coding transcript, and the Claude Code approval card in chat showing what it will run.
 // Stubbed session (events as the server would log them). SHOT_DIR, when set, receives light/dark screenshots named by the project.
@@ -58,7 +59,7 @@ async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   if (o.chat) return page.locator('.chat-stage')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return page.getByTestId('code-session')
 }
@@ -108,7 +109,7 @@ test('chat approval card shows the command, the session title and an Open sessio
   const command = 'rm -rf node_modules && pnpm install --frozen-lockfile && pnpm build'
   const chat = { kind: 'approval', approvalId: 'a1', toolUseId: 'u', surface: 'host_shell', title: 'Claude Code: Bash', toolName: 'claude_code.Bash', summary: 'Bash', intent: 'Run a complex command', detail: `In /repo\n${command}`, command, folded: true, context: 'Add greeting helper', open: { label: 'Open session', kind: 'code', ref: 's1', title: 'Add greeting helper' }, status: 'pending', actionHash: 'h', grant: true }
   const stage = await boot(page, env, { events: [...settled.slice(0, 2)], state: 'waiting', chat })
-  const show = page.getByRole('button', { name: /show chat/ }) // a narrow window starts with the chat folded away
+  const show = page.getByTestId('chat-tab') // a narrow window starts with the chat folded away
   if (await show.count()) await show.click()
   const card = stage.locator('.approval.pending')
   await expect(card).toContainText('Run a complex command', { timeout: 15_000 }) // the act is the title, the engine the context line (#1181)

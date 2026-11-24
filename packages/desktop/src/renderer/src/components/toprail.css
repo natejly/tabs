@@ -80,3 +80,10 @@
 .top-rail .bs-more { align-self: center; }
 .tr-div { align-self: center; }
 .top-rail .bs-tab.on, .tr-tabs > .tr-tab.tr-pin.on { height: 32px; align-self: flex-end; margin-bottom: 0; background: var(--stage-bg, var(--bg)); box-shadow: none; position: relative; z-index: 1; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+
+/* The pill's chevron: opens its menu (the name opens Details). Sits against the pill, same height. */
+.top-rail .ui-btn.chat-id-chev { width: 20px; height: 28px; padding: 0; margin-left: -4px; flex: none; color: var(--text-3); -webkit-app-region: no-drag; }
+.top-rail .ui-btn.chat-id-chev:hover { color: var(--text); }
+/* The Chat tab (Full and a narrow window): first in the strip, an icon tab like the page tabs. */
+.tr-tabs > .ui-btn.tr-chat-tab { width: 32px; padding: 0; color: var(--text-3); }
+.tr-tabs > .ui-btn.tr-chat-tab.on { color: var(--text); }

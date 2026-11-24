@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // Sessions panel composer (moved from the New tab, feat/sessions-tab-composer): pick project, engine, model and mode, type, Enter: the session's coding tab opens with the first message. Fake provider (no real claude, codex or model); engines are listed from a
 // stub of GET /api/claude-code/engines (the unit tests cover the real readiness), the start itself is the real owner-only POST against the throwaway server and temp git repos.
 test.use({ keys: false })
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/newtab-code'
 // the composer is at the top of the Bot's Sessions panel
-const openComposer = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i'); await page.locator('.top-rail [data-pin="sessions"]').click(); await expect(page.getByTestId('ncs').or(page.getByTestId('ncs-empty'))).toBeVisible() }
+const openComposer = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i'); await openSessions(page); await expect(page.getByTestId('ncs').or(page.getByTestId('ncs-empty'))).toBeVisible() }
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const mkRepo = (name: string) => {
   const d = join(mkdtempSync(join(tmpdir(), 'cc-ntc-')), name); mkdirSync(d)
@@ -111,7 +112,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   expect(made.cwd).not.toBe(beta) // its own worktree
 
   // back on the Sessions panel: the box was cleared by the send and the new session is in the list
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await expect(page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })).toHaveValue('')
   await expect(page.getByTestId('sessions-panel').locator('[data-session]', { hasText: 'Add a /health route' })).toHaveCount(1)
   // remembered: project, engine, model and mode come back on the next one

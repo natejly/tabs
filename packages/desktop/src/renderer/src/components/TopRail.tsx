@@ -3,10 +3,7 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../context'
 import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
-import { itemId, layoutOf, openPanel, setLayout, stageDispatch, toggleStage, useStage, type Layout, type PanelName } from '../lib/stage'
-import { useCodingSessions } from '../lib/codingSessions'
-import { boxExists } from '../lib/stagePanes'
-import { useBoxState } from './useBoxState'
+import { layoutOf, openPanel, setLayout, stageDispatch, toggleStage, useStage, type Layout } from '../lib/stage'
 import { api } from '../api'
 import { emit } from '../lib/bus'
 import { Button, MenuTrigger, Tip, type MenuEntry } from '../ui'
@@ -15,7 +12,6 @@ import { BrowserStrip } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
 import { useWebBar } from '../lib/webBar'
 import { useStageScope } from './useStageScope'
-import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import './toprail.css'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
@@ -24,9 +20,9 @@ const SHIFT = MAC ? '⇧' : 'Shift+'
 const LAYOUT: Record<Layout, { icon: IconName; label: string }> = { split: { icon: 'panel', label: 'Split' }, full: { icon: 'layoutFull', label: 'Full' }, hidden: { icon: 'layoutChat', label: 'Chat only' } }
 
 /**
- * The one 40px rail across the top of the chat and the Stage (in the title-bar row, clear of the traffic lights): the Bot pill (its menu: Start fresh, Bot settings, Members),
- * then, over the Stage, its tabs (Details pinned, then pages and the panels the owner opened) and at the right end all tabs, Open and the layout control.
- * Split: the rail divides where the chat and the Stage do. Full (and a narrow window): the Stage fills the window and Chat is the first tab. Hidden: the pill, Open and the layout control.
+ * The one 40px rail across the top of the chat and the Stage (in the title-bar row, clear of the traffic lights): the Bot pill (its name opens a Details tab; its chevron, right-click and ArrowDown open the menu: Start fresh, Bot settings, Members),
+ * then, over the Stage, its tabs (the Chat tab in Full, then pages, Details and the other panels the owner opened; no pinned icons: Library, Computer and Sessions open from the New tab) and at the right end all tabs, Open and the layout control.
+ * Split: the rail divides where the chat and the Stage do. Full (and a narrow window): the Stage fills the window and Chat is the first tab (the pill opens Details, not the chat). Hidden: the pill, Open and the layout control.
  */
 export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { stageW: number; /** The Stage is on the left of the chat (Panel side setting): the rail mirrors with it. */ left: boolean; narrow: boolean; strip: boolean; drawer: boolean; onChatTab(): void }) {
   const { agents, crews, selected, selectedCrew } = useApp()
@@ -34,7 +30,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => { setSlot(document.getElementById('top-rail-slot')) }, [])
   const st = useStage()
-  const { owner, bots } = useStageScope()
+  const { bots } = useStageScope()
   const layout = layoutOf(st)
   const pages = useBotPagesCount(selected?.kind === 'bot' ? selected.id : '') // pages the Bot has open
   const { entries } = useBotWeb()
@@ -42,18 +38,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   const members = selectedCrew ? selectedCrew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? []) : []
   void crews
   const cols = layout === 'hidden' ? '1fr' : full ? 'auto 1fr' : left ? `${stageW}px 1fr` : `1fr ${stageW}px` // hidden: the pill is centred over the whole chat; the right controls overlay its end
-  // The pinned panels: icon tabs that are always there and never close. Computer shows when the Bot has a box or any coding or terminal session.
-  const bot = selected?.kind === 'bot' ? selected : undefined
-  const hasComputer = !!bot && (!bot.plugins || bot.plugins.includes('computer'))
-  const box = useBoxState(hasComputer ? owner : null, layout !== 'hidden')
-  const sessions = useCodingSessions(bot ? owner : null, layout !== 'hidden')
-  const codingOn = useDesktopPlugins().enabled.includes('coding') // the Sessions list is the coding plugin's
-  const pins: { name: PanelName; icon: IconName }[] = [
-    { name: 'Details', icon: 'info' },
-    ...((hasComputer && boxExists(box.state)) || sessions.length > 0 ? [{ name: 'Computer' as const, icon: 'computer' as const }] : []),
-    { name: 'Library', icon: 'library' },
-    ...(bot && codingOn ? [{ name: 'Sessions' as const, icon: 'code' as const }] : []),
-  ]
+  const showDetails = () => { const id = selectedCrew?.id ?? selected?.id; if (id) openPanel(id, 'Details') } // a normal tab: opened, or focused if it is already there; a hidden Stage comes back with it in front
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
   const bar = useWebBar(webItem?.id)
   const moreItems: MenuEntry[] = bar ? [
@@ -78,8 +63,8 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
       <div className={`tr-chat${full ? ' left' : ''}`}>
         {selectedCrew
-          ? <BotPillMenu crew={selectedCrew} members={members} onShow={full ? onChatTab : undefined} />
-          : selected && <BotPillMenu agent={selected} onShow={full ? onChatTab : undefined} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
+          ? <BotPillMenu crew={selectedCrew} members={members} onShow={showDetails} />
+          : selected && <BotPillMenu agent={selected} onShow={showDetails} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
         {selected?.kind === 'bot' && pages > 0 && (
           <button type="button" className="tr-pages" data-testid="pages-chip" aria-label={`${pages} ${pages === 1 ? 'page' : 'pages'} open in ${selected.name}'s browser`} onClick={() => { const e = entries.filter((x) => x.agentId === selected.id).at(-1); if (e) stageDispatch({ t: 'focus', id: pageItemId(e) }) }}>{pages} {pages === 1 ? 'page' : 'pages'}</button>
         )}
@@ -87,11 +72,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
       <div className="tr-stage">
         {layout !== 'hidden' && (
           <div className="tr-tabs" role="presentation">
-            {owner && pins.map((p) => {
-              const on = st.current === itemId('pane', p.name, owner)
-              return <Tip key={p.name} label={p.name} side="bottom"><button type="button" role="tab" className={`tr-tab tr-pin${on ? ' on' : ''}`} aria-selected={on} aria-label={p.name} data-pin={p.name.toLowerCase()} onClick={(e) => openPanel(owner, p.name, { beside: e.metaKey || e.ctrlKey })}><Icon name={p.icon} size={16} /></button></Tip>
-            })}
-            {owner && <span className="tr-div" role="separator" aria-orientation="vertical" />}
+            {(narrow || strip) && <Tip label={`Chat · ${MOD}${MAC ? '⌥' : 'Alt+'}B`} side="bottom"><Button variant="ghost" icon="chat" role="tab" className={`tr-tab tr-pin tr-chat-tab${drawer ? ' on' : ''}`} aria-selected={drawer} aria-label="Chat" data-testid="chat-tab" onClick={onChatTab} /></Tip>} {/* the way back to the chat: the pill opens Details */}
             <BrowserStrip bots={bots} end={openBtn} />
           </div>
         )}

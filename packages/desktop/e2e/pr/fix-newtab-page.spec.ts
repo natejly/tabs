@@ -36,11 +36,10 @@ test('New tab: styled sections and tiles, Bookmarks are Chrome bookmarks, Favori
     expect(parseFloat(await css('.ntp-tile-ico', 'border-top-left-radius'))).toBeGreaterThan(0)
     expect(parseFloat(await css('.ntp-row', 'column-gap'))).toBeGreaterThan(0)
     expect(parseFloat(await css('.ntp-row', 'height'))).toBe(30)
-    const row = body.locator('section[aria-label="Library"] .ntp-row').first()
-    await expect(row).toBeVisible()
-    const [name, age] = await Promise.all([row.locator('.truncate').first().boundingBox(), row.locator('.ntp-age').boundingBox()])
-    expect(age!.x - (name!.x + name!.width)).toBeGreaterThan(8) // the time is apart from the name, at the right edge
-    expect(await row.locator('.ntp-age').evaluate((e) => getComputedStyle(e).color)).not.toBe(await row.locator('.truncate').first().evaluate((e) => getComputedStyle(e).color))
+    const tile = body.locator('section[aria-label="Library"] .ntp-prev').first() // the Library is preview tiles now: a thumbnail, then the name under it
+    await expect(tile).toBeVisible()
+    const [thumb, label] = await Promise.all([tile.locator('.file-thumb').boundingBox(), tile.locator('.truncate').boundingBox()])
+    expect(label!.y).toBeGreaterThan(thumb!.y + thumb!.height - 1)
 
     // Bookmarks: the imported Chrome bookmarks, as tiles. Favorites: the pinned Bot, and no bookmarks.
     const bookmarks = body.locator('section[aria-label="Bookmarks"]')

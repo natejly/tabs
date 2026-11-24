@@ -74,15 +74,18 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await expect(head.getByRole('button', { name: /^(Expand|Restore|Close)$/ })).toHaveCount(0)
   await expect(head.getByRole('button', { name: 'More', exact: true })).toHaveCount(1)
 
-  // Full screen: no Chat tab; the Bot pill brings the chat up, by click and by keyboard; its menu stays on right-click / ArrowDown.
-  await expect(rail.getByRole('tab', { name: /^Chat/ })).toHaveCount(0)
-  await expect(rail.locator('.tr-chat-tab')).toHaveCount(0)
-  const pill = rail.getByRole('button', { name: /— show chat$/ })
+  // Full screen: the Chat tab (first in the strip) brings the chat up; the Bot pill's name opens Details and its menu is the chevron, right-click and ArrowDown.
+  const chatTab = rail.getByTestId('chat-tab')
+  await expect(chatTab).toHaveCount(1)
+  await expect(chatTab).toHaveAttribute('role', 'tab')
+  const pill = rail.getByRole('button', { name: /— details$/ })
   await expect(pill).toHaveCount(1)
   await expect(pill).toHaveAttribute('aria-haspopup', 'menu')
   await shot('full-before-pill')
   await pill.click()
-  if (narrow) { // the Stage has the window: the chat comes back as the view, as the Chat tab did
+  await expect(rail.locator('.bs-tab[data-kind="pane"]', { hasText: 'Details' })).toHaveClass(/\bon\b/)
+  await chatTab.click()
+  if (narrow) { // the Stage has the window: the chat comes back as the view
     await expect(page.locator('.cs-chat')).toBeVisible()
     await shot('full-after-pill')
     return
@@ -91,18 +94,13 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await shot('full-after-pill')
   await page.keyboard.press('Escape') // the drawer covers the rail; Esc closes it
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await pill.focus(); await page.keyboard.press('Enter')
-  await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await pill.focus(); await page.keyboard.press('Space')
-  await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
   await pill.press('ArrowDown')
   await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
   await pill.click({ button: 'right' })
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await rail.getByTestId('chat-menu-chevron').click()
   await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
   if (!narrow) {
@@ -214,7 +212,7 @@ test('preview and history items have their own tabs; no switcher in any layout',
   await boot()
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   const rail = page.locator('.top-rail')
-  await rail.locator('.chat-id').click()
+  await rail.getByTestId('chat-menu-chevron').click()
   await page.getByRole('menuitem', { name: /^Past threads/ }).click()
   await page.getByRole('menuitemcheckbox', { name: /Planning the offsite/ }).click()
   const hist = rail.locator('.bs-tab[data-kind="history"]')
