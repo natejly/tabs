@@ -29,7 +29,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Commands' | 'Starters' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; act: BoxAct }
+export interface BoxRow { id: string; group: 'Open' | 'Commands' | 'Starters' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -59,6 +59,8 @@ export interface BoxSource {
   pages: OPage[]
   files: LibFile[]
   computer?: BoxComputer
+  /** The Bot has a box or any coding or terminal session (the old Computer pin's condition): the Computer row shows even when the rows above are empty. */
+  computerPanel?: boolean
   /** False when coding is off or the open chat is not a Bot: no Sessions panel, so no "Start a coding task…" row. */
   coding?: boolean
   engine?: SearchEngineId
@@ -66,6 +68,8 @@ export interface BoxSource {
   fileMode?: boolean
   /** App commands for `>` (lib/useCommands.ts). */
   commands?: OCommand[]
+  /** The Bot whose New tab this is (the Computer row opens its panel). */
+  botId?: string
   /** The page the owner was last on, for the New tab's page starters. */
   page?: { url: string; title: string }
 }
@@ -90,6 +94,8 @@ export function computerRows(c: BoxComputer | undefined, q: string, cap: number)
   const sessions = [...c.sessions].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt)
   return [...c.screens.map(screenRow), ...sessions.map(sessionRow)].filter(ok).slice(0, cap)
 }
+/** "Computer": the Bot's Computer panel (its screen, then its sessions) as a tab. */
+const computerRow = (botId: string): BoxRow => ({ id: 'computer', group: 'Computer', kind: 'computer', hint: 'Computer', label: 'Computer', sub: 'Screen and sessions', act: { do: 'item', item: { kind: 'pane', ref: 'Computer', botId, title: 'Computer' } } })
 const commandRow = (c: OCommand): BoxRow => ({ id: `cmd-${c.id}`, group: 'Commands', kind: 'command', hint: c.create ? 'New' : 'Command', label: c.label, sub: c.detail, age: c.shortcut, act: { do: 'cmd', c } })
 /** One-line prompts about the page the owner was last on. They fill the chat's composer and send nothing. */
 export const PAGE_STARTERS = ['Summarize this page', 'List the key facts on this page', 'Explain this page in plain words']
@@ -103,7 +109,7 @@ const extOf = (t: string): string => /\.([a-z0-9]+)$/i.exec(t)?.[1]?.toLowerCase
 const CODE_EXT = new Set(['json', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'py', 'sh', 'css', 'yaml', 'yml', 'xml', 'sql', 'rb', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'swift', 'toml'])
 /** A Library file's icon by type: a document, a sheet (csv, xlsx), code and data (`<>`), or an html page. */
 export const fileIcon = (title: string): NonNullable<BoxRow['ico']> => { const e = extOf(title); return e === 'csv' || e === 'tsv' || e === 'xlsx' || e === 'xls' ? 'sheet' : e === 'html' || e === 'htm' ? 'panel' : CODE_EXT.has(e) ? 'code' : 'file' }
-const fileRow = (f: LibFile): BoxRow => ({ id: `file-${f.item.type}-${f.item.id}`, group: 'Files', kind: f.item.type === 'canvas' || f.item.type === 'doc' ? 'doc' : f.item.type === 'preview' ? 'preview' : 'file', hint: f.item.type === 'canvas' ? 'Canvas' : 'File', ico: fileIcon(f.item.title), label: displayName(f.item.title), sub: f.item.type === 'canvas' ? 'Canvas' : 'File', act: { do: 'item', item: itemFor(f.item, f.botId) } })
+const fileRow = (f: LibFile): BoxRow => ({ id: `file-${f.item.type}-${f.item.id}`, group: 'Files', kind: f.item.type === 'canvas' || f.item.type === 'doc' ? 'doc' : f.item.type === 'preview' ? 'preview' : 'file', hint: f.item.type === 'canvas' ? 'Canvas' : 'File', ico: fileIcon(f.item.title), label: displayName(f.item.title), sub: f.item.type === 'canvas' ? 'Canvas' : 'File', act: { do: 'item', item: itemFor(f.item, f.botId) }, file: f.item })
 
 /** Favorites: pinned Bots first (rail order), then pinned canvases and sessions, most recent first. At most 6. */
 export function starRows(st: BoxStars | undefined, now: number): BoxRow[] {
@@ -160,8 +166,8 @@ export function groupJump(rows: { group: string }[], idx: number, dir: 1 | -1): 
 }
 
 
-/** A section of the New tab page: `tiles` (favicon tiles), `grid` (cards, two columns) or `list`. */
-export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list'; rows: BoxRow[]; /** Shown instead of rows when there are none (the section is kept). */ empty?: string; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct } }
+/** A section of the New tab page: `tiles` (favicon tiles), `grid` (cards, two columns), `previews` (Library thumbnails) or `list`. */
+export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list' | 'previews'; rows: BoxRow[]; /** Shown instead of rows when there are none (the section is kept). */ empty?: string; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct } }
 export interface TabModel { sections: TabSection[]; all: BoxRow[] }
 /** "3 h", "2 d": how long ago, short. */
 export function ago(at: number, now: number): string {
@@ -171,7 +177,7 @@ export function ago(at: number, now: number): string {
 const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'], Bookmarks: ['Bookmarks', 'list'] }
 /**
  * The New tab page (components/NewTabPage.tsx).
- * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions), Bookmarks (up to 8 tiles), Library (newest 4 as a grid, Show all), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
+ * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions), Bookmarks (up to 8 tiles), Library (newest 8 as preview tiles, Show library), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
  * Typed: Go first, then Library, Open pages, Computer, History, Bookmarks (the same rows as the Open box).
  */
 export function tabModel(query: string, src: BoxSource, now = Date.now()): TabModel {
@@ -179,14 +185,14 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
   let sections: TabSection[]
   if (!q) {
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
-    const libRows = lib.slice(0, 5).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
+    const libRows = lib.slice(0, 8).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
     const computer = computerRows(src.computer, '', 6)
-    if (src.computer && src.coding !== false) computer.push(codeStarter())
+    if (src.computerPanel && src.botId) computer.unshift(computerRow(src.botId)) // the one row the Computer pin was
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'list', rows: starRows(src.stars, now), empty: 'Nothing starred yet. Pin a Bot, a canvas or a coding session and it shows up here.' },
       { id: 'bookmarks', title: 'Bookmarks', layout: 'tiles', rows: src.home.bookmarks.slice(0, 8).map((s, i) => siteRow(s, 'Bookmarks', i)) },
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
-      { id: 'library', title: 'Library', layout: 'list', rows: libRows, more: { label: 'Show all', act: { do: 'library' } } },
+      { id: 'library', title: 'Library', layout: 'previews', rows: libRows, more: { label: 'Show library', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
       { id: 'recent', title: 'Recent', layout: 'list', rows: src.home.recent.slice(0, 5).map((s, i) => siteRow(s, 'Recent', i)) },
     ]

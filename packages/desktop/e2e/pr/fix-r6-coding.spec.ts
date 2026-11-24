@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // Round 6 coding fixes, with STUBBED sessions and routes so every state is deterministic: Review beside the transcript, the Diff header and its Commit button, a visible Rewind action,
 // the engine shown once, a steer that settles the interrupted ask, and a Bot switch that brings the session tab back. Dark and light shots go to the scratchpad.
@@ -50,7 +51,7 @@ async function openSession(page: import('@playwright/test').Page, env: { throwaw
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator(`[data-session="${id}"]`).click()
   const tab = page.getByTestId('code-session').last()
   await expect(tab).toBeVisible()

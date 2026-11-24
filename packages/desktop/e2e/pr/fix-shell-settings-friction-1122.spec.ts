@@ -23,11 +23,11 @@ test('a New Bot button in the rail opens the New Bot dialog with Name focused', 
   await expect(page.getByText('Lets the Bot check in on its own')).toBeVisible()
 })
 
-test('⌘I opens Details and ⌘K opens the Open box', async ({ page }) => {
+test('⌘I on a Bot with nothing open shows a New tab and ⌘K opens the Open box', async ({ page }) => {
   await page.locator('.rail [data-id]').first().click()
   await page.locator('.cs-chat').click({ position: { x: 5, y: 300 } })
   await page.keyboard.press(`${MOD}+i`)
-  await expect(page.locator('.top-rail [data-pin="details"]')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('newtab')).toBeVisible() // a blank New tab, not Details and not an empty Stage
   await expect(page.getByText(/Nothing open/)).toHaveCount(0)
   await page.keyboard.press(`${MOD}+i`)
   await expect(page.locator('aside.stage')).toHaveClass(/off/) // toggles
@@ -110,9 +110,9 @@ test('a Bot page in the background: ⌘I shows it and the chip clears the panel 
     await expect(page.getByText(/Nothing open/)).toHaveCount(0) // the page, not an empty Stage
     await expect(page.locator('.top-rail .bs-tab.on')).toContainText('Bot Fixture')
     // The chip and the panel icons never overlap, nor does the chip run into the tabs.
-    const chip = (await page.getByTestId('pages-chip').boundingBox())!, pin = (await page.locator('.top-rail [data-pin="details"]').boundingBox())!
+    const chip = (await page.getByTestId('pages-chip').boundingBox())!, pin = (await page.locator('.top-rail .bs-tab.on').boundingBox())!
     const overlap = chip.x < pin.x + pin.width && chip.x + chip.width > pin.x && chip.y < pin.y + pin.height && chip.y + chip.height > pin.y
-    expect(overlap, `chip ${JSON.stringify(chip)} vs Details icon ${JSON.stringify(pin)} at ${size.width}px`).toBe(false)
+    expect(overlap, `chip ${JSON.stringify(chip)} vs the front tab ${JSON.stringify(pin)} at ${size.width}px`).toBe(false)
   } finally { writeFileSync(env.fakeScript, before) }
 })
 

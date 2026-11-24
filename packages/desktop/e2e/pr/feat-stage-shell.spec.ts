@@ -26,7 +26,8 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   const layoutBtn = rail.getByRole('button', { name: /^Layout/ })
   await setLayout(page, 'split') // chat only -> split: the Stage shows beside the chat
   await expect(stage).toHaveAttribute('data-stage', 'on')
-  await expect(rail.locator('[data-pin="details"]')).toBeVisible() // Details is pinned; nothing else is open
+  await expect(page.getByTestId('newtab')).toBeVisible() // nothing else is open: the Stage shows a blank New tab
+  await expect(rail.locator('[data-pin]')).toHaveCount(0) // no pinned icons
   // 900px: the Stage opens as Full, which hides the sidebar, so the window is no longer narrow and there is no layout toggle (Full has ⤢ and ×)
   await shot('empty')
   if (vp.width > 1000) await setLayout(page, 'full') // split -> full: the layout control stays, × closes it
@@ -79,16 +80,15 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   const strip = await page.locator('.top-rail .bs-tab').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tabId)) // Ctrl+Tab steps through the strip (ab11f51b7); with one web tab or none it falls back to the most recent
   await page.keyboard.press('Control+Tab')
   expect(await cur()).toBe(strip.length > 1 ? strip[(strip.indexOf(b!) + 1) % strip.length] : a)
-  // Details, Computer and Library are pinned icon tabs in the rail; the front tab is remembered per Bot.
-  await expect(page.locator('.top-rail [data-pin="details"]')).toBeVisible()
-  await page.locator('.top-rail [data-pin="details"]').click()
+  // Details (the Bot pill's name), Library and Computer (the New tab) are ordinary tabs; the front tab is remembered per Bot.
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept) .stage-panel')).toBeVisible()
   await shot('details')
   const offered = await panelNames(page)
   if (offered.includes('Computer')) { await openStagePanel(page, 'Computer'); await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept) .stage-panel')).toBeVisible(); await shot('computer') }
-  await page.locator('.top-rail [data-pin="details"]').click()
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await page.reload(); await page.locator('.rail').waitFor()
-  await expect(page.locator('.top-rail [data-pin="details"]')).toHaveAttribute('aria-selected', 'true') // remembered per Bot
+  await expect(page.locator('.top-rail .bs-tab.on')).toHaveAttribute('data-tab-id', /:Details$/) // remembered per Bot
   await expect(page.locator('.top-rail .bs-tab').first()).toBeVisible()
 
   // ⌘I hides and shows the panel; items stay open. ⌘W closes the current item, then the Stage hides when none are left; the chat stays.
@@ -136,7 +136,7 @@ test('Stage at 900px: the Stage has the window, the chat is a tab of the rail', 
   await expect(page.locator('.cs-chat')).toBeHidden() // the Stage has the window
   await expect(page.locator('.stage')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/900-stage-${theme}.png` })
-  await page.locator('.top-rail .chat-id').click() // the Chat tab: back to the chat
+  await page.locator('.top-rail [data-testid="chat-tab"]').click() // the Chat tab: back to the chat
   await expect(page.locator('.cs-chat')).toBeVisible()
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   await setLayout(page, 'split') // the page is still open: the layout control brings the Stage back
@@ -170,7 +170,7 @@ test('Details from a crew folder opens that crew\'s panel, not the open Bot\'s',
   await expect(page.locator('.top-rail .chat-id').first()).toHaveAttribute('aria-label', /^Crew/) // the chat is the crew's
   const body = page.locator('.stage-item[data-kind="pane"]:not(.kept) .stage-panel')
   await expect(body.getByRole('heading', { name: 'Members' })).toBeVisible() // a crew panel, not the Bot's
-  await expect(page.locator('.top-rail [data-pin="details"]')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.top-rail .bs-tab.on')).toHaveAttribute('data-tab-id', /:Details$/)
   await expect(page.locator('.top-rail [data-pin="computer"]')).toHaveCount(0) // a crew has no computer
 })
 
@@ -181,13 +181,13 @@ test('Library is a panel tab: a Bot shows its files and it comes back with the B
   await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible()
   await page.keyboard.press(`${MOD}+i`)
   const panel = await openStagePanel(page, 'Library')
-  await expect(page.locator('.top-rail [data-pin="library"]')).toHaveAttribute('aria-selected', 'true') // a pinned icon tab
+  await expect(page.locator('.top-rail .bs-tab.on')).toHaveAttribute('data-tab-id', /:Library$/) // an ordinary tab
   await expect(panel.getByText('notes.md').first()).toBeVisible() // the Bot's files
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-library-${theme}.png` })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.keyboard.press(`${MOD}+i`)
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
-  await expect(page.locator('.top-rail [data-pin="library"]')).toHaveAttribute('aria-selected', 'true') // remembered per Bot
+  await expect(page.locator('.top-rail .bs-tab.on')).toHaveAttribute('data-tab-id', /:Library$/) // remembered per Bot
 
   // a crew: its shared files
   await page.keyboard.press(`${MOD}+Shift+t`) // crews are Dev mode only

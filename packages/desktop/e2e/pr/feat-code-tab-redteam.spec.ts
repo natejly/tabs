@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // The tab's git header (#1072) asks for /git, which these stubbed sessions do not serve: that 404 is expected.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -64,7 +65,7 @@ async function boot(page: any, env: any, cfg: Cfg) {
   let seen = -1
   await expect.poll(() => { const stable = reqs.length === seen; seen = reqs.length; return stable }, { intervals: [500], timeout: 10_000 }).toBe(true)
   reqs.length = 0
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   return { tab: page.getByTestId('code-session'), reqs }
 }

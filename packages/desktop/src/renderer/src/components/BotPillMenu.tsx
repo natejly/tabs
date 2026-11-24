@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import type { Agent, AgentStatus, Crew } from '@boathouse/protocol'
 import { openPanel } from '../lib/stage'
-import { ChatIdentity, ContextMenu, CrewAvatar, type MenuItem } from '../ui'
+import { ChatIdentity, ChatMenuChevron, ContextMenu, CrewAvatar, type MenuItem } from '../ui'
 import { useChatItems } from './ChatMenu'
 import { CrewSettings } from './CrewSettings'
 
-type Props = { agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click shows the chat (full screen); the menu stays on right-click and ArrowDown. */ onShow?(): void }
+type Props = { agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click does this (the rail opens Details); the menu moves to the chevron, right-click and ArrowDown. */ onShow?(): void }
 
 /**
- * The chat's name as a button that opens its menu: Start fresh, Bot settings and Details for a Bot; Members and Crew settings for a crew.
+ * The chat's name as a button that opens its menu: Start fresh and Bot settings for a Bot (Details too where the name does not open it); Members and Crew settings for a crew.
  * Standalone (takes the selected Bot or crew), so any header can host it unchanged; the host restyles `.chat-id`.
  */
 export function BotPillMenu(p: Props) {
@@ -22,7 +22,7 @@ export function BotPillMenu(p: Props) {
 type Host = { at: { x: number; y: number } | null; toggle(r: DOMRect): void; close(): void }
 
 function BotPill({ agent, sessionId, label, status, onFresh, onShow, at, toggle, close }: Host & { onShow?(): void; agent: Agent; sessionId: string; label?: string; status?: AgentStatus; onFresh(): void }) {
-  const items = useChatItems(agent.id, sessionId, onFresh)
+  const items = useChatItems(agent.id, sessionId, onFresh, !onShow)
   return (
     <>
       <ChatIdentity agent={agent} status={status} label={label} open={!!at} onOpen={toggle} onShow={onShow} />
@@ -40,12 +40,13 @@ function CrewPill({ crew, members, onShow, at, toggle, close }: Host & { onShow?
   ]
   return (
     <>
-      <button type="button" className="chat-id" data-testid="chat-identity" aria-label={`${crew.name}, ${count}${onShow ? ' — show chat' : ''}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => (onShow ? onShow() : toggle(e.currentTarget.getBoundingClientRect()))}
+      <button type="button" className="chat-id" data-testid="chat-identity" aria-label={`${crew.name}, ${count}${onShow ? ' — details' : ''}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => (onShow ? onShow() : toggle(e.currentTarget.getBoundingClientRect()))}
         {...(onShow ? { onContextMenu: (e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); toggle(e.currentTarget.getBoundingClientRect()) }, onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => { if (e.key === 'ArrowDown') { e.preventDefault(); toggle(e.currentTarget.getBoundingClientRect()) } } } : {})}>
         <CrewAvatar members={members} size={24} />
         <span className="chat-id-name truncate">{crew.name}</span>
         <span className="chat-id-sub">{count}</span>
       </button>
+      {onShow && <ChatMenuChevron open={!!at} onOpen={toggle} />}
       {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={close} />}
       {settings && <CrewSettings id={crew.id} onClose={() => setSettings(false)} />}
     </>

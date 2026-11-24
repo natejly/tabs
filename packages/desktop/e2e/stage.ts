@@ -1,41 +1,56 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
-/** A Bot's panels: Details, Computer and Library are pinned icon tabs in the top rail; Context opens as an ordinary tab from the context ring (Dev mode). The shown panel item: */
+/** A Bot's panels are all ordinary tabs (nothing is pinned): Details opens from the Bot pill's name, Library and Computer from the New tab; Context opens as an ordinary tab from the context ring (Dev mode). The shown panel item: */
 export const PANEL = '.stage-item[data-kind="pane"]:not(.kept)'
 
-/** Shows the Stage if hidden and the panel `name`: a pinned panel from its icon, Context from the context ring. Returns its `.stage-panel` region. */
+/** Shows the Stage if hidden and the panel `name`: Details from the Bot pill's name, Library and Computer from the New tab, Context from the context ring. Returns its `.stage-panel` region. */
 export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 'Library' | 'Context' = 'Details'): Promise<Locator> {
   const panel = page.locator(PANEL).getByRole('region', { name, exact: true })
   if (await panel.isVisible().catch(() => false)) return panel
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   if (name === 'Context') { await showChat(page); await page.getByRole('button', { name: /^Context \d+% full/ }).click() } // the ring is in the composer: at 900px the chat has to be the view
-  else await page.locator(`.top-rail [data-pin="${name.toLowerCase()}"]`).click()
+  else if (name === 'Details') await page.locator('.top-rail [data-testid="chat-identity"]').click()
+  else if (name === 'Library') { await openNewTab(page); await page.getByTestId('ntp-more-library').click() } // Show library: the New tab becomes the Library tab
+  else { await openNewTab(page); await page.getByTestId('newtab').getByRole('option', { name: /^Computer\b/ }).first().click() }
   await panel.waitFor()
+  return panel
+}
+
+/** ⌘T: the New tab (the + in the rail), with its page showing. */
+export async function openNewTab(page: Page): Promise<void> {
+  if (!(await page.getByTestId('newtab').isVisible())) await page.locator('.top-rail .stage-open').click()
+  await page.getByTestId('newtab').waitFor()
+}
+
+/** Start coding session on the New tab: it becomes the Sessions panel (the start composer, then the list). Returns its `.stage-panel`. */
+export async function openSessions(page: Page): Promise<Locator> {
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await openNewTab(page)
+  await page.getByTestId('ntp-start-coding').click()
+  const panel = page.locator(PANE)
+  await panel.first().waitFor()
   return panel
 }
 
 /** The visible Bot panel's body (replaces the old right pane): count 0 when no panel tab is in front. */
 export const PANE = `${PANEL} .stage-panel`
 
-/** The panels offered, in the old segment order: Computer (when the Bot has a box or sessions), Details, Library, Context (Dev mode). Reads the pinned tabs. */
+/** The panels on offer: Details (the Bot pill), Library and Computer (the New tab; Computer only when the Bot has a box or sessions), Context (Dev mode). Nothing is pinned any more. */
 export async function panelNames(page: Page): Promise<string[]> {
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  const rail = page.locator('.top-rail')
-  await rail.locator('[data-pin="details"]').waitFor()
-  // Computer joins once the Bot's /box answers: read until two reads agree.
-  const read = async () => (await rail.locator('[data-pin]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? '')))
-  let names = await read()
-  for (let i = 0; i < 6; i++) { await page.waitForTimeout(300); const next = await read(); if (next.join() === names.join() && i > 0) break; names = next }
+  await openNewTab(page)
+  const read = async () => page.getByTestId('newtab').getByRole('option', { name: /^Computer\b/ }).count()
+  let n = await read()
+  for (let i = 0; i < 6; i++) { await page.waitForTimeout(300); const next = await read(); if (next === n && i > 0) break; n = next } // Computer joins once the Bot's /box answers
   const dev = await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))
-  const all = [...names, ...(dev ? ['Context'] : [])]
-  return ['Computer', 'Details', 'Library', 'Context'].filter((n) => all.includes(n))
+  return ['Computer', 'Details', 'Library', 'Context'].filter((x) => x === 'Details' || x === 'Library' || (x === 'Computer' && n > 0) || (x === 'Context' && dev))
 }
 
 /** At 900px the chat and the Stage take turns: the Bot pill brings the chat back when the Stage has the window (a no-op at larger sizes). */
 export async function showChat(page: Page): Promise<void> {
   if ((await page.locator('.chat-stage[data-narrow]').count()) === 0) return
-  // The Bot pill is the way back to the chat while the Stage has the window (there is no Chat tab).
-  if (await page.locator('.cs-chat').isHidden()) await page.locator('.top-rail .chat-id').click()
+  // The Chat tab is the way back to the chat while the Stage has the window (the pill opens Details).
+  if (await page.locator('.cs-chat').isHidden()) await page.locator('.top-rail [data-testid="chat-tab"]').click()
 }
 
 /** The address is the omnibox: the web tab's toolbar pill, or the New tab page's field when that is what is showing. Type an address or a search, Enter. */
@@ -69,14 +84,8 @@ export async function dismissAddress(page: Page): Promise<void> {
 
 /** The session card is gone from the chat (#1149): a coding session tab opens from its row in the Sessions panel. */
 export async function openSessionTab(page: Page, id: string): Promise<void> {
-  // A Bot-started session opens its own tab and turns the stage on by itself, so a ⌘I sent on a stale "off" reading would hide it again: re-read each round.
-  const pin = page.locator('.top-rail [data-pin="sessions"]')
-  await expect.poll(async () => {
-    if (await pin.isVisible()) return true
-    if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-    return false
-  }, { timeout: 15_000 }).toBe(true)
-  await pin.click()
+  // A Bot-started session opens its own tab and turns the stage on by itself; the Sessions panel is reached from the New tab's Start coding session.
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator(`[data-session="${id}"]`).dispatchEvent('click') // a needs-you toast can sit over the row
 }
 

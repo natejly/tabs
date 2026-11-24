@@ -94,7 +94,7 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   const win = (fn: string) => env.app.evaluate(({ BrowserWindow }, f) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && !x.webContents.getURL().includes('quick')) as any; return new Function('w', f)(w) }, fn)
   const fs = async (on: boolean) => { await win(`w.setFullScreen(${on})`); await page.waitForTimeout(2500) }
   const toggleStage = () => page.keyboard.press('ControlOrMeta+i')
-  const showPanel = async () => { await page.locator('.top-rail [data-pin="details"]').click(); await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toBeVisible() }
+  const showPanel = async () => { await page.locator('.top-rail [data-testid="chat-identity"]').click(); await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toBeVisible() }
 
   // 1. Stage hidden (page parked), window changes, Stage shown again.
   await toggleStage(); await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')

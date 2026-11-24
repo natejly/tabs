@@ -5,7 +5,7 @@ import { notifyError, useApp } from '../../../context'
 import { Icon } from '../../../components/icons'
 import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
-import { itemFor, openItem } from '../../../lib/stage'
+import { itemFor, itemId, openItem, replaceItem } from '../../../lib/stage'
 import { Button, EmptyState, Skeleton, useNow } from '../../../ui'
 import { codeApi } from '../api'
 import { ImportPane } from './ImportPane'
@@ -70,7 +70,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   return (
     <div className="ss" data-testid="sessions-panel" data-empty={quiet ? '' : undefined}>
       <div className="ss-hero">
-        <CodingComposer agent={agent} onStarted={(item) => { openItem(itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} />
+        <CodingComposer agent={agent} onStarted={(item) => { replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
       </div>
       {!quiet && (
         <div className="ss-recent">

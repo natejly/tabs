@@ -33,7 +33,7 @@ test('active rail tile: a soft Bot-tinted square, no ring, glow or bar', async (
 
 test('the chat name pill and the ⋯ button open real menus', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
-  const pill = page.getByTestId('chat-identity').first()
+  const pill = page.getByTestId('chat-menu-chevron').first() // the chevron beside the name opens the menu; the name opens Details
   await pill.click()
   const menu = page.getByRole('menu').first()
   await expect(menu.getByRole('menuitem', { name: 'Start fresh' })).toBeVisible()
@@ -42,7 +42,8 @@ test('the chat name pill and the ⋯ button open real menus', async ({ page }) =
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
   await pill.click() // the pill is the only menu now (no ⋯ in the chat)
-  for (const n of ['Start fresh', 'Bot settings', 'Details']) await expect(page.getByRole('menu').first().getByRole('menuitem', { name: n })).toBeVisible()
+  for (const n of ['Start fresh', 'Bot settings']) await expect(page.getByRole('menu').first().getByRole('menuitem', { name: n })).toBeVisible()
+  await expect(page.getByRole('menu').first().getByRole('menuitem', { name: 'Details' })).toHaveCount(0) // the name opens it as a tab
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('chat-menu')).toHaveCount(0)
 })
@@ -54,7 +55,7 @@ test('crew pill: Members and Crew settings; collapsing Crews keeps the open crew
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator('.rail').locator(`[data-id="${crew.id}"]`).first().click()
-  await page.getByTestId('chat-identity').first().click()
+  await page.getByTestId('chat-menu-chevron').first().click()
   await expect(page.getByRole('menu').first().getByRole('menuitem', { name: 'Members' })).toBeVisible()
   await page.getByRole('menu').first().getByRole('menuitem', { name: 'Crew settings' }).click()
   await expect(page.getByRole('dialog', { name: 'Crew settings' })).toBeVisible()

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // Coding-session friction fixes: the header in a narrow pane, the Split fallback, folded approval rows, the model chip and the themed, collapsed report.
 // STUBBED session, routes and transcript (as feat-cc-details-panel.spec.ts), so rows and sizes are deterministic.
@@ -56,7 +57,7 @@ async function openSession(page: Page, env: { url: string; token: string; throwa
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   await expect(page.getByTestId('code-session')).toBeVisible()
 }

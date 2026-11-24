@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { dismissAddress, openStagePanel, showChat, toggleFull, setLayout, layoutButton } from '../stage'
+import { dismissAddress, openNewTab, openStagePanel, showChat, toggleFull, setLayout, layoutButton } from '../stage'
 import { devOn } from '../devMode'
 
 // The top rail: one 40px row across the window top (pill, Stage tabs, all tabs, Open, layout), no segmented row, panels as tabs, and the layout cycle.
@@ -49,7 +49,7 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
   const rb = (await rail.boundingBox())!, pg = (await page.locator('.stage-item[data-kind="web"]:not(.kept)').boundingBox())!
   expect(rb.height).toBe(40)
   expect(Math.abs(pg.y - (rb.y + rb.height))).toBeLessThanOrEqual(1)
-  await expect(rail.locator('[data-pin="details"]')).toBeVisible()
+  await expect(rail.locator('[data-pin]')).toHaveCount(0) // no pinned icons: every tab is closable
   await expect(rail.getByRole('tab', { name: /New page|Details/ }).first()).toBeVisible()
   // the rail has no fill of its own: it sits on the frame (#1115)
   expect(await page.locator('.top-rail').first().evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
@@ -57,15 +57,15 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
   await expect(rail.locator('.sw-btn')).toHaveCount(0) // no count in the rail
   await expect(rail.locator('.bs-tab')).toHaveCount(2)
   await shot('split-tabs')
-  if (vp.width < 1000) { // a narrow window is always the full view: the pill is the way back to the chat
-    await rail.locator('.chat-id').click()
+  if (vp.width < 1000) { // a narrow window is always the full view: the Chat tab is the way back to the chat
+    await rail.getByTestId('chat-tab').click()
     await expect(page.locator('.cs-chat')).toBeVisible()
     return
   }
-  // the pill opens the chat's menu
-  await rail.locator('.chat-id').click()
+  // the pill's chevron opens the chat's menu (the name opens Details)
+  await rail.getByTestId('chat-menu-chevron').click()
   const menu = page.getByRole('menu').first()
-  for (const n of ['Start fresh', 'Bot settings', 'Details']) await expect(menu.getByRole('menuitem', { name: n })).toBeVisible()
+  for (const n of ['Start fresh', 'Bot settings']) await expect(menu.getByRole('menuitem', { name: n })).toBeVisible()
   await shot('pill-menu')
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
@@ -99,30 +99,17 @@ test('pinned panel tabs: Details, Computer and Library are icon-only, never clos
   await stageOn(page) // opens on Details by default
   const rail = page.locator('.top-rail')
   const pane = page.locator('.stage-item[data-kind="pane"]:not(.kept)')
-  await newPage(page) // an opened tab after the divider
-  await expect(rail.locator('[data-pin="details"]')).toHaveAttribute('aria-selected', 'false') // the page is in front now
-  for (const n of ['details', 'computer', 'library']) {
-    const pin = rail.locator(`[data-pin="${n}"]`)
-    await expect(pin).toBeVisible()
-    const b = (await pin.boundingBox())!
-    expect(b.width).toBe(32) // a 32px-wide icon button at every width; the lit one is 32 tall and joins the Stage, the others 30
-    expect(await pin.evaluate((e) => getComputedStyle(e).borderTopLeftRadius)).toBe('8px')
-    expect((await pin.innerText()).trim()).toBe('') // no label
-    await expect(pin).toHaveAttribute('aria-label', /^(Details|Computer|Library)$/)
-  }
-  await expect(rail.locator('[data-pin="context"], [data-pin="coding"]')).toHaveCount(0) // Context is not pinned, and Coding lives in Computer
-  await expect(rail.locator('.tr-div')).toBeVisible() // the divider before the opened tabs
-  await rail.locator('[data-pin="details"]').click()
+  await newPage(page) // an opened tab
+  await expect(rail.locator('[data-pin], .tr-div')).toHaveCount(0) // nothing is pinned; the strip is just closable tabs
+  await rail.locator('[data-testid="chat-identity"]').click() // the Bot's name opens Details as a tab
   await expect(pane.getByRole('region', { name: 'Details', exact: true })).toBeVisible()
-  await expect(rail.locator('[data-pin="details"]')).toHaveAttribute('aria-selected', 'true')
-  await shot('pinned-details')
-  await rail.locator('[data-pin="library"]').click()
+  const dtab = rail.locator('.bs-tab[data-kind="pane"]', { hasText: 'Details' })
+  await expect(dtab).toHaveClass(/\bon\b/)
+  await expect(dtab.getByRole('button', { name: /^Close tab/ })).toBeAttached()
+  await shot('details-tab')
+  await openStagePanel(page, 'Library') // Show library on the New tab
   await expect(pane.getByRole('region', { name: 'Library', exact: true })).toBeVisible()
-  await rail.locator('[data-pin="computer"]').click()
-  await expect(pane.getByRole('heading', { name: /'s computer$/ })).toBeVisible()
-  // pinned tabs cannot be closed, and no panel tab appears among the opened ones
-  await expect(rail.locator('[data-pin] + .bs-x, [data-pin] .bs-x, [data-pin][aria-label^="Close"]')).toHaveCount(0)
-  await expect(rail.locator('.bs-tab[data-kind="pane"]')).toHaveCount(0)
+  await expect(rail.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1)
   // the context ring (Dev mode) opens Context as an ordinary closable tab after the divider
   await showChat(page) // at 900 the Stage has the window: the ring is in the chat
   await page.getByRole('button', { name: /^Context \d+% full/ }).click()
@@ -133,7 +120,6 @@ test('pinned panel tabs: Details, Computer and Library are icon-only, never clos
   // opened tabs stay with their Bot; the pinned ones are every Bot's
   await tiles.nth(2).click()
   await expect(rail.locator('.bs-tab[data-kind="pane"]')).toHaveCount(0)
-  await expect(rail.locator('[data-pin="details"]')).toBeVisible()
   await tiles.nth(1).click()
   await expect(ctx).toHaveClass(/\bon\b/) // that Bot's last tab is back
   await ctx.getByRole('button', { name: /^Close tab/ }).click()
@@ -150,17 +136,22 @@ test('the Computer tab: a box-only Bot, a sessions-only Bot, both stacked, none;
   const id = bots[1]!
   await page.locator(`.rail [data-id="${id}"]`).first().click()
   await stageOn(page)
-  const rail = page.locator('.top-rail'), computer = rail.locator('[data-pin="computer"]')
+  const rail = page.locator('.top-rail')
+  const computerRows = () => page.getByTestId('newtab').getByRole('option', { name: /^Computer\b/ })
+  const freshNewTab = async () => { if (await page.getByTestId('newtab').isVisible()) await page.getByTestId('newtab').getByRole('combobox').press('Escape'); await openNewTab(page) } // close and reopen: the page reads the mocks on mount
+  const computer = { click: async () => { await openStagePanel(page, 'Computer') } }
   const sessions = { '/api/claude-code/sessions$': [{ ...SESSION, agentId: id }, { ...SESSION, id: 's2', title: 'Add the signup form', step: 'Reading', agentId: id, createdAt: Date.now() - 60_000 }], '/api/claude-code/sessions/s1(\\?|$)': { ...SESSION, agentId: id }, '/api/claude-code/sessions/s[12]/events': [], '/api/claude-code/sessions/s[12]/git': { branch: 'cc/x', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null }, '/api/claude-code/sessions/s[12]/checkpoints': { turns: [], latest: null, redo: null }, /* the tab's git bar and checkpoint list poll these; the mock sessions have no server record */ /* the session tab reads its transcript: these sessions exist only in the mock */ '/api/claude-code/sessions/s2(\\?|$)': { ...SESSION, id: 's2', title: 'Add the signup form', agentId: id }, '/api/claude-code/sessions/s2/term': { text: 'second run\\r\\n', next: 12, reset: false, source: 'log' }, '/api/claude-code/sessions/s1/term': { text: 'hello from the run\r\n', next: 20, reset: false, source: 'log' }, '/api/coding/terminals\\?': [] }
   const noSessions = { '/api/claude-code/sessions$': [], '/api/coding/terminals\\?': [] }
   const box = (state: string) => ({ [`/api/agents/${id}/box$`]: { state, provider: 'fake', label: 'Fake' } })
   const pane = page.locator('.stage-item[data-kind="pane"]:not(.kept)')
   // none: no box and no session, no Computer tab
   await mock(page, { ...box('absent'), ...noSessions })
-  await expect(computer).toHaveCount(0, { timeout: 15_000 })
+  await freshNewTab() // the New tab reads the Bot's box and sessions when it opens
+  await expect(computerRows()).toHaveCount(0, { timeout: 15_000 })
   // sessions only
   await mock(page, { ...box('absent'), ...sessions })
-  await expect(computer).toBeVisible({ timeout: 15_000 })
+  await freshNewTab()
+  await expect(computerRows().first()).toBeVisible({ timeout: 15_000 })
   await computer.click()
   await expect(pane.getByRole('region', { name: 'Coding sessions' })).toBeVisible()
   await expect(pane.getByRole('region', { name: 'Live screen' })).toHaveCount(0)
@@ -171,7 +162,6 @@ test('the Computer tab: a box-only Bot, a sessions-only Bot, both stacked, none;
   const tab1 = rail.locator('.bs-tab[data-kind="code"]', { hasText: 'Fix the login bug' })
   await expect(tab1).toHaveClass(/\bon\b/)
   await expect(tab1.getByRole('button', { name: /^Close tab/ })).toBeVisible()
-  await expect(rail.locator('[data-pin="computer"]')).toHaveAttribute('aria-selected', 'false')
   await shot('computer-session-tab')
   // clicking it again from the list switches to the tab that is open, never a second one
   await computer.click()
@@ -247,7 +237,7 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   await shot('full-chat')
   await press(page, `${MOD}+Alt+b`)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await rail.locator('.chat-id').click() // the Chat tab does the same
+  await rail.getByTestId('chat-tab').click() // the Chat tab does the same
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await press(page, 'Escape')
   await press(page, `${MOD}+i`) // ⌘I hides, and brings back full (the last layout)
@@ -368,7 +358,7 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await expectLayout(page, 'split')
   await expect.poll(async () => Math.abs((await stageWidth()) - w0)).toBeLessThanOrEqual(2) // back at the splitter width it had (once --rail-live-w has finished its transition)
   // Details: any tab kind
-  await rail.locator('[data-pin="details"]').click()
+  await rail.locator('[data-testid="chat-identity"]').click()
   await toggleFull(page)
   await expectLayout(page, 'full')
   await shot('fullscreen-details')

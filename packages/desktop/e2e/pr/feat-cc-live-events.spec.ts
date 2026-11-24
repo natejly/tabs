@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // The coding tab reads its transcript from the live event stream. The GET /events stub only ever returns the first page,
 // so a line pushed on the stream can reach the transcript only through the stream, never through the 4 s poll.
@@ -41,7 +42,7 @@ test('a pushed event shows in the transcript in under a second, and the stream r
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
   const tab = page.getByTestId('code-session')
   await expect(tab).toContainText('Starting.', { timeout: 15_000 })

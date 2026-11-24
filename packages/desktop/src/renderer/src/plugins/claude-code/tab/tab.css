@@ -170,3 +170,4 @@
 .ct-model.ui-btn:disabled { background: none; }
 
 .ct-rewind-none { padding: 0 var(--s-1); color: var(--text-3); font-size: inherit; cursor: help; }
+.ct-switch.ui-btn { width: 22px; height: 22px; padding: 0; flex: none; }
