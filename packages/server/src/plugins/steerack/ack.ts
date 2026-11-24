@@ -1,6 +1,7 @@
 import { afterFresh } from '../../transcript.js'
 import type { Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { raceAbort } from '../../decisions.js'
 import { log } from '../../log.js'
 import { fallbackLabel, scrub } from '../activity/narrator.js'
 
@@ -35,9 +36,9 @@ export async function ack(ctx: Ctx, t: { agentId: string; sessionId: string; sin
   let timer: NodeJS.Timeout | undefined
   try {
     const user = buildUser(t.text, activityNote(afterFresh(ctx.tx.page(t.agentId, undefined, 30, t.sessionId)), t.since))
-    const call = ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: ctx.vault?.scrubAll?.(user) ?? user, schema: SCHEMA, agentId: t.agentId, sessionId: t.sessionId, source: 'steer_ack' })
-    call.catch(() => {}) // a loser of the race must not become an unhandled rejection
-    const r = await Promise.race([call, new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('timeout')), timeoutMs)))]) as { ack?: unknown }
+    const ac = new AbortController()
+    timer = setTimeout(() => ac.abort(), timeoutMs) // abort, not just stop waiting: a lost call would keep billing
+    const r = await raceAbort(ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: ctx.vault?.scrubAll?.(user) ?? user, schema: SCHEMA, agentId: t.agentId, sessionId: t.sessionId, source: 'steer_ack', signal: ac.signal }), ac.signal) as { ack?: unknown }
     const text = cleanAck(r?.ack)
     if (!text || ctx.agents.get(t.agentId)?.status === 'idle') return // late: the final answer already landed
     ctx.tx.add(t.agentId, t.sessionId, { kind: 'assistant_text', text, streaming: false, replyTo: t.messageId })
