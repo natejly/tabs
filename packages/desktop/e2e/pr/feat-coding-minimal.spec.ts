@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
+import { openSessions } from '../stage'
 
 // The minimal coding tab (feat/coding-minimal): the start page has no Plan / Multitask pills and its composer sits in the vertical middle, with or without recent sessions; a session tab has a title,
 // one meta line and only Diff and Files; /stop stops the turn; the transcript's text is the chat's size. Sessions and engines are stubbed at fetch (no real agent).
@@ -61,7 +62,7 @@ const boot = async (page: Page, env: any, sessions: boolean) => {
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   return page.getByTestId('sessions-panel')
 }
 /** Where the composer card's middle is in the panel the owner sees: 0 is its top edge, 1 the bottom. */
@@ -115,7 +116,7 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   await expect(tab.locator('.ct-meta')).toContainText('cc/s1 ← main')
   await expect(tab.locator('.ct-meta')).toContainText('$0.16')
   const names = await tab.locator('.ct-head').getByRole('button').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()).filter(Boolean))
-  expect(names.filter((n) => !/^(Diff|Files|Details|Model and effort.*)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
+  expect(names.filter((n) => !/^(Diff|Files|Details|Switch session|Model and effort.*)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
   expect(names).toEqual(expect.arrayContaining(['Diff', 'Files']))
   for (const t of ['Only you', 'Hand to', 'Review guide', 'Commit', 'Handoff', 'Open in editor']) await expect(tab.locator('.ct-head')).not.toContainText(t)
   await expect(tab.getByRole('combobox', { name: 'Hand to a Bot' })).toHaveCount(0) // the composer has its own mode and model selects now

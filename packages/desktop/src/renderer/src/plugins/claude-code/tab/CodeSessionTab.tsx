@@ -29,6 +29,7 @@ import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
 import { HandoffLinks } from './Handoff'
 import { ModelChip } from './ModelChip'
+import { SessionSwitcher } from './SessionSwitcher'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Transcript } from './Transcript'
 import './tab.css'
@@ -271,6 +272,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         <div className="ct-row">
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <strong className="ct-title truncate" title={s.title}>{s.title}</strong>
+          <SessionSwitcher tab={tab} />
           <Chip tone={chip.tone}>{chip.label}</Chip>
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />

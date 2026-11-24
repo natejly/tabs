@@ -6,6 +6,7 @@ import { crc32, deflateSync } from 'node:zlib'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
+import { openSessions } from '../stage'
 
 // fix/coding-leftovers. Real server, fake engine (BOATHOUSE_FAKE_PROVIDER); only the engine list is stubbed, as in the other start-page specs.
 // A scratch session lists /project and /discard (a repo session does not); @ lists files, then a Sessions group; files picked on the start page are staged and reach the first message.
@@ -27,7 +28,7 @@ const png = (n: number, [r, g, b]: number[]): Buffer => {
   const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: n }, () => [r, g, b]).flat())])
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: n }, () => row)))), chunk('IEND', Buffer.alloc(0))])
 }
-const openComposer = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i'); await page.locator('.top-rail [data-pin="sessions"]').click(); await expect(page.getByTestId('ncs')).toBeVisible() }
+const openComposer = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i'); await openSessions(page); await expect(page.getByTestId('ncs')).toBeVisible() }
 
 test('scratch-only /project and /discard, @ sessions group, start-page attachments', async ({ page, env, theme, size }) => {
   test.setTimeout(180_000)

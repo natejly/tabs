@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures'
 import type { Locator, Page } from '@playwright/test'
 import { shotPath } from '../shot'
+import { openSessions } from '../stage'
 
 // Diff v2: Branch / Turn / Commits modes and Undo turn. Sessions and every claude-code route are STUBBED at fetch (fake sessions, no git, no real agent).
 // Electron file:// fetches are not seen by page.route, so the stub is an init script driven by localStorage (inert unless a test sets it).
@@ -92,7 +93,7 @@ async function open(page: Page, env: { throwaway: string; url: string; token: st
   await page.locator('.rail').waitFor()
   await page.locator(`.rail [data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s-diff"]').click()
   await page.getByTestId('code-session').getByRole('button', { name: 'Diff', exact: true }).click()
   const panel = page.locator('.stage-item[data-kind="codeview"]:not(.kept)')
