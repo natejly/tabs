@@ -94,6 +94,8 @@ interface Live {
   /** The one shared record: every mutation goes through it, then `save`. */
   rec: Rec
   resumed: boolean
+  /** The session ran under the owner's CLI login: its tokens are plan usage, not API dollars. Never set for other engines. */
+  plan?: boolean
   done: boolean
   /** Cost of the earlier processes of this crash-restart chain, and of this one: a restart's budget is the cap minus what the chain already spent. */
   carried?: number
@@ -372,7 +374,7 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
     const p = prev[model]
     const d = (a: number, b?: number) => Math.max(0, a - (b ?? 0))
     const tokens = { input: d(u.inputTokens, p?.inputTokens), output: d(u.outputTokens, p?.outputTokens), cacheRead: d(u.cacheReadInputTokens, p?.cacheReadInputTokens), cacheWrite: d(u.cacheCreationInputTokens, p?.cacheCreationInputTokens), serverTools: d(u.webSearchRequests, p?.webSearchRequests) }
-    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens })
+    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens, ...(l.plan ? { billing: 'subscription' as const } : {}) })
   }
   seen.set(s.id, mu)
   if (Object.keys(mu).length) s.tokens = tot
@@ -855,7 +857,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     assertSafe(options)
     let q: Query
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
-    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(carried ? { carried } : {}) }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
   if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
