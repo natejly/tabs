@@ -587,6 +587,16 @@ t('auth apiKey (the optional alternative): the SDK gets the stored key', [[init(
   await x.start()
   assert.equal((x.fakes[0]!.options.env as Record<string, string>).ANTHROPIC_API_KEY, 'sk-ant-test-1234')
 }, { auth: 'apiKey' })
+const billings = (x: H) => x.ctx.db.prepare("SELECT billing, usd FROM usage WHERE source='claude-code'").all()
+t('usage billing: apiKey auth is priced as api_key', [[init(), done({ cost: 0.5, turns: 1, models: { 'claude-sonnet-4-5': usage(1000, 200) } })]], async (x) => {
+  await idle(x, await x.start())
+  assert.deepEqual(billings(x), [{ billing: 'api_key', usd: 0.006 }]) // 1000 in at $3 + 200 out at $15 per 1M
+}, { auth: 'apiKey' })
+t('usage billing: cli auth (the login) is a subscription at $0, tokens kept', [[init(), done({ cost: 0.5, turns: 1, models: { 'claude-sonnet-4-5': usage(1000, 200) } })]], async (x) => {
+  await idle(x, await x.start())
+  assert.deepEqual(billings(x), [{ billing: 'subscription', usd: 0 }])
+  assert.equal((x.ctx.db.prepare("SELECT SUM(input) n FROM usage WHERE source='claude-code'").get() as { n: number }).n, 1000)
+}, { auth: 'cli' })
 t('auth cli: the SDK gets no key variables', [[init()]], async (x) => {
   const saved = process.env.ANTHROPIC_API_KEY
   process.env.ANTHROPIC_API_KEY = 'leaked-from-server'

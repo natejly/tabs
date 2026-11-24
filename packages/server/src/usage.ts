@@ -16,7 +16,9 @@ export interface Tokens {
 
 /** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". `capped` charges them FALLBACK_PRICE: used only by cap accounting (spentToday), never the recorded cost. */
 export function estimateUsd(model: string, t: Tokens, capped = false): number {
-  const p = priceOf(model) ?? (capped ? FALLBACK_PRICE : undefined)
+  const base = priceOf(model) ?? (capped ? FALLBACK_PRICE : undefined)
+  // ponytail: `t` is one call everywhere except Claude Code's per-result totals, which can cross `over` as a sum and price high; pass per-call tokens there if that ever matters
+  const p = base?.long && t.input + t.cacheRead + t.cacheWrite > base.long.over ? { ...base, ...base.long } : base
   return p ? ((t.input + t.cacheRead * p.cr + t.cacheWrite * p.cw) * p.in + t.output * p.out) / 1e6 + t.serverTools * WEB_REQUEST_USD : 0
 }
 export const isPriced = (model: string): boolean => !!priceOf(model)
