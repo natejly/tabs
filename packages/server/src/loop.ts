@@ -425,7 +425,7 @@ export class Loop {
   /** Untrusted sources a finished turn had read, by model session, until a caller takes them (see `takeSources`). */
   private turnSources = new Map<string, string[]>()
   /** The last turn's outcome per model session, read by afterTurn for `turnDone`. */
-  private outcomes = new Map<string, { outcome: Outcome; reasons: string[] }>()
+  private outcomes = new Map<string, { outcome: Outcome; reasons: string[]; tools: string[] }>()
   private sides = new Map<string, Set<Side>>()
   /** Triage runs one message at a time per thread, so handling order is arrival order. */
   private triageTail = new Map<string, Promise<unknown>>()
@@ -1140,7 +1140,7 @@ export class Loop {
     const oc = this.outcomes.get(mSessionId)
     this.outcomes.delete(mSessionId)
     for (const p of this.ctx.plugins.list()) {
-      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(this.chatTaint.get(mSessionId)?.size ? { chatSources: [...this.chatTaint.get(mSessionId)!] } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
+      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(this.chatTaint.get(mSessionId)?.size ? { chatSources: [...this.chatTaint.get(mSessionId)!] } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons, tools: oc.tools } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
     }
   }
 
@@ -1362,7 +1362,7 @@ export class Loop {
       oc = seen.end && seen.turn ? this.outcomeOf(o, seen.turn, seen.end, finalText) : undefined
       if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child, ...(oc?.outcome ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) })
       if (seen.end) this.runEvent(o, o.child ? 'SubagentStop' : o.signal.aborted ? 'Interrupt' : 'Stop', seen.end.guard.turnId)
-      if (oc?.outcome) this.outcomes.set(o.t.mSessionId, { outcome: oc.outcome, reasons: oc.reasons }); else this.outcomes.delete(o.t.mSessionId)
+      if (oc?.outcome) this.outcomes.set(o.t.mSessionId, { outcome: oc.outcome, reasons: oc.reasons, tools: seen.end!.guard.calls.filter((c) => c.status === 'done').map((c) => c.name) }); else this.outcomes.delete(o.t.mSessionId)
       if (seen.turn?.chat?.size) kvSet(this.ctx.db, `chattaint:${o.t.mSessionId}`, JSON.stringify([...seen.turn.chat]))
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)

@@ -104,7 +104,7 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
     }
     return
   }
-  const offer = followUp(e.messageText, e.text)
+  const offer = followUp(e.messageText, e.text, e.tools)
   if (!offer) return
   try {
     ctx.suggestions.create(

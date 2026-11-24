@@ -309,6 +309,8 @@ export interface TurnDone {
   /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */
   outcome?: Outcome
   outcomeReasons?: string[]
+  /** Names of the tool calls that finished OK this turn, in order; absent for plain chat. */
+  tools?: string[]
 }
 export interface ThreadDriver {
   /** Does this id name a thread this plugin runs? */
