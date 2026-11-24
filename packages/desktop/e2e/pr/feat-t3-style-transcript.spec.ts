@@ -128,14 +128,12 @@ test('running turn: one live row with the shimmer, no spinner on tools', async (
   await shot(page, 'running-open', info)
 })
 
-test('waiting for approval: the command is a warning row in the transcript', async ({ page, env }, info) => {
+test('waiting for approval: the card carries the command; the inline row would only repeat it, so it is hidden', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   const tab = await boot(page, env, { events: [...turn1.slice(0, 6), { kind: 'tool_use', id: 'z1', name: 'Bash', input: { command: 'rm -rf node_modules && pnpm install --frozen-lockfile && pnpm build' } }], state: 'waiting' })
-  const row = tab.getByTestId('tl-approval')
-  await expect(row).toContainText('pnpm install --frozen-lockfile && pnpm build', { timeout: 15_000 }) // the row keeps the command's tail, cut with an ellipsis (#1178); the card shows it whole
-  await expect(row).toContainText('Waiting for approval')
-  await expect(tab.locator('.tl-approval-wait')).toHaveCSS('color', /rgb/)
-  await expect(tab.locator('.approval.pending')).toBeVisible() // the existing card keeps Approve and Deny
+  await expect(tab.locator('.approval.pending')).toBeVisible({ timeout: 15_000 }) // the existing card keeps Approve and Deny
+  await expect(tab.locator('.approval.pending')).toContainText('pnpm install --frozen-lockfile && pnpm build')
+  await expect(tab.getByTestId('tl-approval')).toHaveCount(0)
   await page.waitForTimeout(500)
   await shot(page, 'approval', info)
 })

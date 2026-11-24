@@ -11,9 +11,9 @@ struct BoathouseControls: WidgetBundle {
 struct CallControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.natejly.boathouse.call") {
-            ControlWidgetButton(action: TalkIntent()) { Label("Call Boathouse", systemImage: "phone.fill") }
+            ControlWidgetButton(action: TalkIntent()) { Label("Call Tabs", systemImage: "phone.fill") }
         }
-        .displayName("Call Boathouse")
+        .displayName("Call Tabs")
         .description("Start a live voice call with your main Bot.")
     }
 }

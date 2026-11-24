@@ -7,7 +7,7 @@ import { clearErrors, recordError } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
-import { collectHealth, hintOf, publishHealth, watchDisk, watchResume, watchUnattended } from './check.js'
+import { collectHealth, forOwner, hintOf, type Finding, publishHealth, watchDisk, watchResume, watchUnattended } from './check.js'
 
 const bins = { claude: true }
 disk.free = () => Infinity // a nearly-full dev machine must not add a disk finding to the empty-inbox tests
@@ -47,11 +47,6 @@ test('health stays out of the inbox until something is broken, then leaves when 
     accounts(ctx).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, perms: FULL_PERMS, granted: [] })
     assert.ok(collectHealth(ctx, bins).some((f) => /about to break/.test(f.title)))
 
-    const m = ctx.bridge.listMachines()[0]!
-    ctx.bridge.hello(m.machineId, { label: m.label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
-    const row = ctx.bridge.machines.get(m.machineId)!
-    ctx.bridge.machines.put({ ...row, lastSeen: 1 })
-    assert.ok(collectHealth(ctx, bins).some((f) => /paired but offline/.test(f.title)))
   } finally {
     if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
     else process.env.ANTHROPIC_API_KEY = saved
@@ -424,11 +419,12 @@ test('the morning card is a checklist: plain sentences, a Connect Google button,
     publishHealth(ctx, collectHealth(ctx, bins)) // no Mac paired and Google not connected
     const card = ctx.inbox.list()[0]!
     const items = (card as unknown as { items: { text: string; hint?: string; label?: string; navigate?: string }[] }).items
-    assert.ok(items.length >= 3)
+    assert.ok(items.length >= 2) // Gmail, Calendar: the Mac row is gone
     assert.ok(items.some((i) => i.text === 'Gmail is not connected' && i.label === 'Connect Google' && i.navigate === 'connect:google'))
     assert.ok(items.every((i) => !/daemon/i.test(i.text + (i.hint ?? ''))))
     assert.ok(!/daemon/i.test(card.summary))
     assert.ok(items.every((i) => !/^Fix:/.test(i.hint ?? '')))
+    assert.ok(items.every((i) => i.label && i.navigate), 'every row has a button that goes somewhere')
   } finally {
     if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
     else process.env.ANTHROPIC_API_KEY = saved
@@ -439,4 +435,25 @@ test('the morning card is a checklist: plain sentences, a Connect Google button,
 test('hintOf reads "Fix: open X." as "Open X."', () => {
   assert.equal(hintOf('Fix: open Settings.'), 'Open Settings.')
   assert.equal(hintOf('Some scopes are not granted yet. Fix: grant access.'), 'Some scopes are not granted yet. Grant access.')
+})
+
+test('fresh install: setup findings wait for 24 hours or the first message; real errors always show', () => {
+  const saved = process.env.ANTHROPIC_API_KEY
+  delete process.env.ANTHROPIC_API_KEY
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'google'] })
+    const real: Finding = { id: 'disk', title: 'Disk is almost full', summary: 's', go: { label: 'Open Settings', navigate: 'settings:general' } }
+    const all = [...collectHealth(ctx, { claude: false }), real]
+    assert.ok(all.some((f) => f.setup), 'there are setup findings to hold back')
+    const now = Date.now()
+    assert.deepEqual(forOwner(ctx, all, now).map((f) => f.id), ['disk'])
+    assert.equal(forOwner(ctx, all, now + 25 * 3_600_000).length, all.length, 'a day later they show')
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: 'hi', initiator: 'user' })
+    assert.equal(forOwner(ctx, all, now).length, all.length, 'the first message releases them')
+  } finally {
+    if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved
+    cleanup()
+  }
 })
