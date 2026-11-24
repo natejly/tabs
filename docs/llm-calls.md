@@ -1,64 +1,67 @@
 # LLM and model calls
 
-An inventory of every model call Boathouse can make. It covers generation, quick checks, embeddings, speech, external coding CLIs, on-device models and dev scripts. It was built by reading the code on `build` at `18f183e7` plus the `fix/nokey-local-fallbacks-doc` branch (2026-10-27). Paths are relative to `packages/server/src/` unless they start with `packages/`, `ios/` or `scripts/`. Line numbers are approximate anchors. Anything not confirmed in code is marked **UNCERTAIN**.
+An inventory of every model call Boathouse can make. It covers generation, quick checks, embeddings, speech, external coding CLIs, on-device models and dev scripts. It was built by reading the code on `build` at `19c1d506b` (2026-11-24), plus the model-call changes in PRs #1202 to #1205. Paths are relative to `packages/server/src/` unless they start with `packages/`, `ios/` or `scripts/`. Line numbers are approximate anchors. Anything not confirmed in code is marked **UNCERTAIN**.
 
 Terms used below:
 
-- **Bot model**: `settings.modelFor(agent)`. That is `agent.model`, else the global model. The default is `anthropic:claude-sonnet-5-5`.
-- **lowModel / the Background model**: `settings.lowModel(agent?)` in `settings.ts`. THE one setting for every cheap or secondary call (Settings > Models > Background model, stored as `reviewerModel`). It is the owner's pick if it was changed from `anthropic:claude-haiku-5-5` (that value means "Automatic"). Otherwise it is the low tier of the Bot's provider (haiku-5-5, gpt-6-luna, Fireworks glm-5p3-flash; claude-cli: Haiku through the plan), a local Bot keeps its own model, and with no key but a running local runtime it is `local:default`.
-- **FAST**: removed. The per-provider small-model table is gone; its callers (steer ack, triage fallback, fast voice turns, meetings assist, workers) resolve through `lowModel`.
+- **Bot model**: `settings.modelFor(agent)`. That is `agent.model`, else the global model. The default is `anthropic:claude-opus-5-5` (`DEFAULT_MODEL`; `LEGACY_DEFAULT_MODEL` is sonnet-5-5 and is treated as the untouched default).
+- **lowModel / the Background model**: `settings.lowModel(agent?)` in `settings.ts`. THE one setting for every cheap or secondary call (Settings > Models > Background model, stored as `reviewerModel`). The order is:
+  - the owner's `reviewerModel`, when it differs from `anthropic:claude-haiku-5-5` (that value is only the "Automatic" sentinel) and its provider is known, even when that is a different provider from the Bot;
+  - a local Bot keeps its own model;
+  - `lowFallback`, a local model when the Bot's provider has no key (and, for OpenAI, no ChatGPT plan) and a local runtime is running;
+  - the low tier of the Bot's provider (see [Defaults and tiers](#defaults-and-tiers)). OpenCode and custom-provider Bots have no tiers and keep their own model.
 - **payFor**: `plugins/chatgpt/pay.ts`. It decides whether an OpenAI Responses call is billed to the ChatGPT plan or to the API key (see [Billing](#billing-chatgpt-plan-vs-api-key)).
-- **ledger**: a row in `usage_calls`, recorded by `withGuards` (`claude.ts:279`) or by a direct `ctx.usage.record`. See [Usage ledger](#usage-ledger).
+- **ledger**: a row in `usage_calls`, recorded by `withGuards` (`claude.ts` `withGuards`) or by a direct `ctx.usage.record`. See [Usage ledger](#usage-ledger).
 
-> **One Background model (2026-11-12).** Every cheap or secondary call above (titles, activity line, memory, ctxindex, optmem, botid, meetings notes, assist and question check, steer ack, steer/parallel triage, crew routing, heartbeat and proactive gates, voice end-of-call, Auto-mode classifier, approvals auto-review, Claude Code quick check, fast voice turns, background workers) resolves its model through `settings.lowModel(agent)`. The settings `activity.model`, meetings `notesModel` / `assistModel`, `quickChecks.{enabled,model}` and the `FAST` table are gone; older text below that mentions them is superseded by this note and the Quick checks section.
+> **One Background model (2026-11-12).** Every cheap or secondary call (activity line, memory, ctxindex, optmem, botid, meetings notes and assist, steer ack, steer/parallel triage, main Bot router, heartbeat and proactive gates, voice end-of-call, Auto-mode classifier, approvals auto-review, Claude Code quick check, fast voice turns, plain `task` workers) resolves its model through `settings.lowModel(agent)`. The per-provider `FAST` table, `activity.model`, meetings `notesModel` / `assistModel` and `quickChecks` are gone.
 
 ## Summary table
 
 | # | Feature | Where | Provider | Default model | API | Billing | Stream |
 |---|---|---|---|---|---|---|---|
-| 1 | Main chat turn (also routines, task results, wake) | `loop.ts:1084` `converse` | Bot's provider | Bot model (`claude-sonnet-5-5`) | Anthropic Messages / OpenAI Responses / Fireworks or local chat completions | Anthropic key; OpenAI via payFor; Fireworks key; local free | yes |
-| 2 | Sub-agents, `task`, `ask_bot`, `run_in_background` workers | `tools/task.ts:95` to `runConversation`; tiers in `routing.ts` | Bot's provider | persona model, or a tier from `routeJob` | same as #1 | same as #1 | yes |
-| 3 | Heartbeat turn | `heartbeat.ts:141` | Bot's provider | Bot model (full, effort low) | same as #1 | same as #1 | yes |
-| 4 | Prompt-cache prewarm | `loop.ts:701`, `plugins/voice/thread.ts:204` | Anthropic only | Bot model (+ FAST on voice) | Messages, `max_tokens:0` | Anthropic key | no |
-| 5 | Steer/parallel triage fallback | `loop.ts:480` `triageDefault` | Bot's provider | `lowModel(agent)` | stream, `tools:[]` | per provider | yes (collected) |
-| 6 | Voice spoken turn | `plugins/voice/thread.ts:298` `converse` | Bot's provider | `routeVoiceModel`: FAST or Bot model | stream | per provider | yes |
-| 7 | Voice lookup answer | `plugins/voice/thread.ts:275` `answerLookup` | Bot's provider | same as #6 | stream | per provider | yes |
-| 8 | Meetings live assist (overlay) | `plugins/meetings/assist.ts:63` | Bot's provider | `lowModel(agent)` | stream | per provider | yes |
-| 9 | Approval auto-review | `approvals.ts:79` `autoReview` | lowModel's | lowModel | review (JSON schema) | per provider | no |
-| 10 | Claude Code tool-call judge | `plugins/claude-code/policy.ts:234` `llmJudge` | lowModel's | lowModel | review | per provider | no |
-| 11 | Library/context index summaries | `plugins/core/ctxindex.ts:80` | lowModel's | lowModel | review | per provider | no |
-| 12 | Memory capture at turn end | `plugins/memory/facts.ts:57` `captureTurn` | lowModel's | lowModel | review | per provider | no |
-| 13 | Memory ADD/UPDATE/SUPERSEDE decision | `plugins/memory/decide.ts:124` `decideMemory` | lowModel's | lowModel | review | per provider | no |
-| 14 | Live activity line | `plugins/activity/index.ts:27` | Anthropic/OpenAI | `lowModel(agent)` | review | per provider | no |
-| 15 | Bot role refinement | `plugins/agents/botid.ts:70` `refine` | lowModel's | lowModel | review | per provider | no |
-| 16 | Bot avatar spec (living avatars) | `plugins/agents/botid.ts:91` | lowModel's | lowModel | review | per provider | no |
-| 17 | New-bot suggestion | `plugins/agents/botid.ts:169` | lowModel's | lowModel | review | per provider | no |
-| 18 | Crew floor manager: who answers the owner (one call per un-tagged message; also each Discuss round and Test the floor) | `plugins/crew/manager.ts` `rank` | lowModel's | lowModel | review (JSON schema) | per provider | no (the lead answers) |
-| 18b | Crew novelty check on a Bot-to-Bot reply or second voice (a bare "agreed" skips it) | `plugins/crew/manager.ts` `heldBack` | lowModel's | lowModel | review (JSON schema) | per provider | no (the reply posts) |
-| 19 | Meeting notes, summary, expand, ask | `plugins/meetings/model.ts:11` `askMarkdown` | lowModel's | `lowModel(agent)` | review | per provider | no |
+| 1 | Main chat turn (also routines, task results, wake) | `loop.ts:1406` `converse` | Bot's provider | Bot model (`claude-opus-5-5`) | Anthropic Messages / OpenAI Responses / chat completions (Fireworks, local, custom) / Claude plan CLI / OpenCode | Anthropic key; OpenAI via payFor; Fireworks key; local free; Claude plan and OpenCode through the owner's login | yes |
+| 2 | Sub-agents, `task`, `ask_bot`, `run_in_background` workers | `tools/task.ts:145` to `runConversation`; tiers in `routing.ts` | Bot's provider, except a plain `task` worker (`lowModel`'s) | plain `task`: `lowModel(persona)`; `ask_bot`: persona model; routed jobs: a tier from `routeJob` | same as #1 | same as #1 | yes |
+| 3 | Heartbeat turn | `heartbeat.ts:146` | Bot's provider | Bot model (full, effort low); a Claude plan or OpenCode Bot runs it on the Background model | same as #1 | same as #1 | yes |
+| 4 | Prompt-cache prewarm | `loop.ts:969` `prewarm`, `plugins/voice/thread.ts:198` `prewarmVoice` | Anthropic; Claude plan (process pre-spawn only) | Bot model (+ `lowModel` on voice, same provider only) | Messages, `max_tokens:0` (Anthropic) | Anthropic key; none for the Claude plan | no |
+| 5 | Steer/parallel triage fallback | `loop.ts:678` `triageDefault` | Bot's provider | `lowModel(agent)` | stream, `tools:[]` | per provider | yes (collected) |
+| 6 | Voice spoken turn | `plugins/voice/thread.ts:290` `converse` | Bot's provider | `routeVoiceModel`: `lowModel` or Bot model | stream | per provider | yes |
+| 7 | Voice lookup answer | `plugins/voice/thread.ts:264` `answerLookup` | Bot's provider | same as #6 | stream | per provider | yes |
+| 8 | Meetings live assist (overlay) | `plugins/meetings/assist.ts:62` | Bot's provider | `lowModel(agent)` | stream | per provider | yes |
+| 9 | Approval auto-review | `approvals.ts:124` `autoReview` | lowModel's | lowModel | review (JSON schema) | per provider | no |
+| 10 | Claude Code tool-call judge | `plugins/claude-code/policy.ts:740` `review` (`judgeTool`, `judgePlan`, `judgeAnswers`) | Bot's provider | Bot model (`modelFor`) | review | per provider | no |
+| 11 | Library/context index summaries | `plugins/core/ctxindex.ts:81` | lowModel's | lowModel | review | per provider | no |
+| 12 | Memory capture at turn end | `plugins/memory/facts.ts:107` `captureTurn` | lowModel's | lowModel | review | per provider | no |
+| 13 | Memory ADD/UPDATE/SUPERSEDE decision | `plugins/memory/decide.ts:86` `decideMemory` | lowModel's | lowModel | review | per provider | no |
+| 14 | Live activity line | `plugins/activity/index.ts:32` | lowModel's | `lowModel(agent)` | review | per provider | no |
+| 15 | Bot role refinement | `plugins/agents/botid.ts:72` `refine` | lowModel's | lowModel | review | per provider | no |
+| 16 | Bot avatar spec (living avatars) | `plugins/agents/botid.ts:93` | lowModel's | lowModel | review | per provider | no |
+| 17 | New-bot suggestion | `plugins/agents/botid.ts:179` | lowModel's | lowModel | review | per provider | no |
+| 18, 18b | (removed) Crew floor manager and novelty check; no code emits `crew-floor` or `crew-novelty` | - | - | - | - | - | - |
+| 19 | Meeting notes, summary, expand, ask | `plugins/meetings/model.ts:7` `askMarkdown` | lowModel's | `lowModel(agent)` | review | per provider | no |
 | 20 | Quick check (yes/no or pick-one) | `decisions.ts` `triage` / `triageChoice` | any (the Background model's) | `lowModel(agent)` | review, JSON `{answer, confidence}` | per provider | no |
 | 21-22 | (removed) OpenAI Decisions / Responses / local-logprobs engines | - | - | - | - | - | - |
-| 23 | Embeddings: OpenAI | `plugins/retrieval/openai.ts:18` | OpenAI | `text-embedding-3-small` @256 | `POST /v1/embeddings` | API key only | no |
+| 23 | Embeddings: OpenAI | `plugins/retrieval/openai.ts` | OpenAI | `text-embedding-3-small` @256 | `POST /v1/embeddings` | API key only | no |
 | 24 | Embeddings: Fireworks | `plugins/retrieval/fireworks.ts:19` | Fireworks | `fireworks/qwen3-embedding-8b` @256 | `POST /inference/v1/embeddings` | Fireworks key | no |
 | 25 | Embeddings: local (default, and the stand-in when the OpenAI or Fireworks key is missing) | `plugins/retrieval/llama.ts:218`, `plugins/local/runtime.ts:188` | llama-server / local runtime | EmbeddingGemma 2 270M Q8 | `/v1/embeddings` | free | no |
 | 26 | Reranker (opt-in) | `plugins/retrieval/llama.ts:234` | llama-server | `$BOATHOUSE_LLAMA_RERANKER` | `/v1/rerank` | free | no |
 | 27 | Meeting question classifier | `plugins/meetings/qcheck.ts:36` `classify` | llama-server | EmbeddingGemma 2 | `/v1/embeddings` | free | no |
-| 28 | File/dictation transcription: OpenAI | `plugins/voice/transcriber.ts`, wrapped by `transcriberFor` in `plugins/voice/index.ts:23` | OpenAI | `gpt-transcribe`, fallback `gpt-4o-transcribe` | `POST /v1/audio/transcriptions` | API key only (local whisper stands in, see [Speech](#speech)) | no |
+| 28 | File/dictation transcription: OpenAI | `plugins/voice/transcriber.ts`, wrapped by `transcriberFor` in `plugins/voice/index.ts:25` | OpenAI | `gpt-transcribe`, fallback `gpt-4o-transcribe` | `POST /v1/audio/transcriptions` | API key only (local whisper stands in, see [Speech](#speech)) | no |
 | 29 | Transcription: local whisper.cpp (chosen, or the stand-in for #28) | `plugins/voice/whisper.ts` | local | `base.en` | whisper-server / whisper-cli | free | no |
 | 30 | Live call transcription | `plugins/voice/live.ts:70` | OpenAI | `gpt-live-transcribe` | Realtime WS `?intent=transcription` | API key only (HTTP 503 at upgrade without one) | yes |
 | 31 | Text to speech | `plugins/voice/speech.ts:22` | OpenAI | `gpt-4o-mini-tts` | `POST /v1/audio/speech` (wav) | API key only (HTTP 503 `no_key` without one) | yes (body) |
-| 32 | Claude Code sessions | `plugins/claude-code/runner.ts` | Anthropic (CLI/Agent SDK) | `s.model ?? config.model`, else CLI default | Claude Agent SDK / `claude` pty | CLI login (default) or Anthropic key | yes |
+| 32 | Claude Code sessions | `plugins/claude-code/runner.ts` | Anthropic (CLI/Agent SDK) | `s.model ?? config.model`, else CLI default | Claude Agent SDK / `claude` pty | CLI login (`subscription`, $0) or Anthropic key (`api_key`) | yes |
+| 33 | Codex, Cursor and ACP engines, OpenCode | `plugins/codex-cli`, `plugins/cursor-engine`, `plugins/acp-engine`, `plugins/opencode` | the engine's own login | the engine's model | engine CLI / SDK / ACP / OpenCode server | the engine's login (only Codex writes a ledger row; the others keep tokens on the session; see [External coding engines](#external-coding-engines)) | yes |
 | 35 | Desktop Apple STT | `packages/desktop/native/stt/main.swift` | Apple on-device | SFSpeechRecognizer en-US | Speech framework | free | yes |
 | 36 | "Hey Boathouse" wake word | `packages/desktop/native/wake/main.swift` | Apple on-device | SFSpeechRecognizer (on-device required) | Speech framework | free | yes |
 | 37 | Desktop local read-aloud (also the stand-in when cloud TTS fails) | `packages/desktop/src/main/voice.ts:174` `createSpeaker` | macOS `say` | Samantha/Ava/Zoe | `/usr/bin/say` | free | chunked |
 | 38 | iOS hands-free STT | `ios/Boathouse/App/HandsFree.swift:354` | Apple | SFSpeechRecognizer | Speech framework | free | yes |
 | 39 | iOS hold-to-talk fallback | `ios/Boathouse/App/VoiceSession.swift:111` `deviceTranscript` | Apple | SFSpeechURLRecognitionRequest | Speech framework | free | no |
 | 40 | iOS read-aloud | `ios/Boathouse/App/VoiceSession.swift:96`, `HandsFree.swift:268` | Apple | AVSpeechSynthesizer | AVFoundation | free | yes |
-| 41 | Main Bot router (pre-turn pick) | `plugins/crew/route.ts:38` `pickBot` | lowModel's | lowModel | review (JSON schema) | per provider | no |
+| 41 | Main Bot router (pre-turn pick) | `plugins/crew/route.ts:55` `pickBot` | lowModel's | lowModel | review (JSON schema) | per provider | no |
 
-Quick-check **callers** (they all reach #20–#22 through `triage`, `triageChoice` or `predicate`, which is now `triage`) are listed in [Quick checks](#quick-checks-decisions-responses-local). Dev-only scripts are listed in [Dev scripts and evals](#dev-scripts-and-evals).
+Quick-check **callers** (they all reach #20 through `triage`, `triageChoice` or `predicate`, an alias of `triage`) are listed in [Quick checks](#quick-checks-the-background-model). Dev-only scripts are listed in [Dev scripts and evals](#dev-scripts-and-evals).
 
-Count: 35 product call sites on the server and clients (#1–#34 and #41), 6 on-device model uses (#35–#40), 8 quick-check callers that issue their own questions, and 4 dev scripts or evals that can spend real keys.
+Count: 31 product call sites on the server and clients (#1–#17, #19, #20, #23–#33 and #41), 6 on-device model uses (#35–#40), 6 quick-check callers that issue their own questions, and 4 dev scripts or evals that can spend real keys.
 
 ## Provider routing
 
@@ -70,12 +73,15 @@ Count: 35 product call sites on the server and clients (#1–#34 and #41), 6 on-
 | `openai` | `createOpenAI` (`providers/openai.ts`) | `POST https://api.openai.com/v1/responses`, `stream:true`, `store:false` | plan OAuth token or API key, chosen by payFor |
 | `fireworks` | `createFireworks` (`providers/fireworks.ts`) | `POST https://api.fireworks.ai/inference/v1/chat/completions` | Fireworks key |
 | `local` | `createFireworks({name:'Local'})` | `POST <active local base>/chat/completions` | none (or a local key) |
+| `claude-cli` | the Claude plan client (`plugins/claude-plan/client.ts`) | the `claude` CLI under the owner's login | none; billed as `subscription` |
+| `opencode` | the OpenCode client (`plugins/opencode/client.ts`), reached through the router's plugin hook | the owner's OpenCode server | none; the owner's own login |
+| a custom id | `createFireworks` per custom provider | `POST <base>/chat/completions` | key under `custom:<id>` (see [Custom providers](#custom-providers-model-capabilities-fallback)) |
 
-Every call through `ctx.claude` passes through `withGuards` (`claude.ts:279`). It does the following:
+Every call through `ctx.claude` passes through `withGuards` (`claude.ts` `withGuards`). It does the following:
 
 - checks halt and budget;
-- retries once after 1 s on a transient failure (connection error, 5xx, 529, overloaded) when nothing has streamed yet;
-- records the ledger row. Billing comes from `req.paid`, else `local` for local models, else `api_key`. Plan-billed calls cost $0. `ClaudeClient` requests carry a `source` (`Initiator | 'prewarm' | 'triage' | 'voice' | 'meetings'`, `claude.ts:25`).
+- owns all retries (`retryDelay`): up to 4 retries (5 requests) on a transient failure (connection error, 408/409, 5xx, 529, overloaded) before anything streams, with backoff of 500 ms times 2^(n-1), capped at 8 s. A provider `Retry-After` wins when it is at most 30 s. A 429 gets 2 retries. A stalled stream gets 1. Quota, usage-limit, auth and invalid-request errors are never retried;
+- records the ledger row. Billing comes from `req.paid`, else `local` for local models, else `api_key`. Plan-billed calls cost $0. `ClaudeClient` requests carry a `source` (`Initiator | 'prewarm' | 'triage' | 'voice' | 'meetings'`, `claude.ts:30`; `review` callers pass free-form labels).
 
 `ClaudeClient` has three methods:
 
@@ -84,7 +90,7 @@ Every call through `ctx.claude` passes through `withGuards` (`claude.ts:279`). I
   - Anthropic: `messages.create`, `max_tokens 4096`, `effort low`, 120 s timeout.
   - OpenAI: Responses with a strict `json_schema`, streamed and collected, through payFor.
   - Fireworks and local: chat completions with `response_format`.
-- `prewarm`: Anthropic only. Other providers return an empty message.
+- `prewarm`: Anthropic warms the prompt cache. `claude-cli` only pre-spawns a CLI process (`plugins/claude-plan/client.ts` `prewarm`) and makes no model call. Other providers return an empty message.
 
 Anthropic main-turn specifics (`claude.ts`):
 
@@ -92,46 +98,53 @@ Anthropic main-turn specifics (`claude.ts`):
 - Prompt caching.
 - Betas: `server-side-fallback-2026-07-01` with `fallbacks:'default'`, and context editing (`clear_tool_uses`). The compaction beta `compact-2026-01-12` is added when enabled.
 - A 400 naming a beta turns that beta off for the process, then the call is retried.
-- SDK `maxRetries: 3`.
+- SDK `maxRetries: 0`; `withGuards` owns retries.
 - A 90 s stall watchdog (`BOATHOUSE_STREAM_STALL_MS`).
 
-OpenAI-specific: `postJson` (`providers/wire.ts:125`) goes through `fetchWithPolicy` (`util.ts`). That gives a 30 s timeout and 2 retries on 429/500/502/503/504 or a network error. **On the ChatGPT plan path** (`viaPlan`) the caller passes `PLAN_POLICY` (`util.ts:52`), which drops 429 from the retry set, so a plan limit reaches payFor at once. This applies to the OpenAI client's `stream` and `review` and to `responsesAnswer`. Fireworks, local and the embedding engines use the default policy.
+OpenAI-specific: `postJson` (`providers/wire.ts`) goes through `fetchWithPolicy` (`util.ts`). Model-turn `stream` calls on OpenAI, Fireworks and local pass `GUARDED` (`retries: 0`), so only `withGuards` retries them. The OpenAI `review` call and the embedding engines use the default policy: a 30 s header timeout and 2 retries on 429/500/502/503/504 or a network error. **On the ChatGPT plan path** (`viaPlan`) the OpenAI `review` passes `PLAN_POLICY` (`util.ts:53`), which drops 429 from the retry set, so a plan limit reaches payFor at once.
+
+OpenAI requests send the conversation's session id (last 64 characters) as `prompt_cache_key`, falling back to `'boathouse'`. The OpenAI `review` call sends `reasoning: {effort: 'low'}` when the model takes an effort.
 
 ### Defaults and tiers
 
 Model ids come from `packages/protocol/src/index.ts` and `providers/models.ts`:
 
-- `DEFAULT_MODEL = anthropic:claude-sonnet-5-5`
-- `REVIEWER_MODEL = anthropic:claude-haiku-5-5`
-- `OPENAI_DEFAULT = openai:gpt-6.1-sol`
-- `OPENAI_CHEAP = openai:gpt-6-luna`
+- `DEFAULT_MODEL = anthropic:claude-opus-5-5` (`LEGACY_DEFAULT_MODEL = anthropic:claude-sonnet-5-5`)
+- `REVIEWER_MODEL = anthropic:claude-haiku-5-5`, only the "Automatic" sentinel for the Background model
+- `OPENAI_DEFAULT = openai:gpt-6.1-terra`
+- `OPENAI_CHEAP = openai:gpt-6.1-terra`
 
 `TIERS` in `providers/models.ts`:
 
 | Provider | medium (main chat) | low (background) |
 |---|---|---|
-| anthropic | claude-sonnet-5-5 | claude-haiku-5-5 |
-| openai | gpt-6.1-sol | gpt-6-luna |
+| anthropic | claude-opus-5-5 | claude-sonnet-5-5 |
+| openai | gpt-6.1-terra | gpt-6.1-terra |
 | fireworks | glm-5p3 | models/glm-5p3-flash |
 | local | local:default | local:default |
+| claude-cli | claude-opus-5-5 | claude-sonnet-5-5 |
 
-- `settings.globalModel()` swaps the untouched Anthropic default for `gpt-6.1-sol` when only OpenAI has a key.
-- The OpenAI picker offers only `OPENAI_MODELS`: gpt-6-astra, gpt-6.1-sol, gpt-6-sol, gpt-6-luna, and the gpt-5.x rows.
-- `migrateOpenAi` rewrites unlisted OpenAI ids to gpt-6.1-sol, and old small ids in cheap slots to gpt-6-luna.
+OpenCode and custom providers have no tiers: a Bot on one keeps its own model (`tierModel`).
+
+- `settings.globalModel()` swaps the untouched default (current or legacy) for `gpt-6.1-terra` when only OpenAI has a key.
+- The OpenAI picker offers only `OPENAI_MODELS`: gpt-6-astra, gpt-6.1-sol, gpt-6.1-terra, gpt-6-sol, gpt-6-luna, and the gpt-5.x rows.
+- Boot migration (`migrateOpenAi`) rewrites only unlisted gpt-3/4/5, o-series and chatgpt ids to the OpenAI default, and old small ids in cheap slots to `OPENAI_CHEAP`. Newer unlisted ids (plan-only models) pass through.
+- Anthropic prices come from an ordered table in `providers/models.ts` (not a regex per family), including a long-prompt rate card for Haiku 5.5 over 100K tokens. An unknown Anthropic id is unpriced.
+- Current Claude API models have a 1M context window in `providers/caps.ts`; a listed `max_input_tokens` wins.
 - The Anthropic catalog is fetched live from `GET /v1/models`.
 - `BOATHOUSE_FAKE_PROVIDER=1` swaps in `providers/fake.ts`, which makes no network calls.
 
 ## Billing: ChatGPT plan vs API key
 
-`payFor` is used by exactly two paths: the OpenAI client (`providers/openai.ts` `authed`, which covers #1–#19 on OpenAI models) and `responsesAnswer` (#21). It works through these steps in order:
+`payFor` is used by one path: the OpenAI client (`providers/openai.ts` `authed`, which covers every OpenAI call here that goes through `ctx.claude`). It works through these steps in order:
 
-1. **Newest turn has an image.** The API key pays. If you are signed in with "ChatGPT plan only" on, it throws `PlanStop`. With no key it throws `IMAGE_NEEDS_KEY`.
-2. **No plan source.** The API key pays.
-3. **Model not on the plan** (`plan.serves`: the plan's `GET /v1/models` list via `@siwc/local`, cached 10 minutes). The API key pays, unless plan-only is on.
-4. **Otherwise the plan pays.** The OAuth bearer goes to the same `api.openai.com/v1/responses` URL, with all images stripped. On a 401 it refreshes the token once.
-5. **429, a usage-limit message, or a dead token.** The 429 arrives at once (`PLAN_POLICY`: no HTTP retry on the plan path). The API key is used only if `planFallback` is on, `planOnly` is off, and a key exists. Otherwise it throws `PlanStop` with a readable notice. Both settings default to off.
+1. **No plan source.** The API key pays.
+2. **Model not on the plan** (`plan.serves`: the plan's `GET /v1/models` list via `@siwc/local`, cached 10 minutes). The API key pays; with plan-only on it throws `PlanStop`. With no key it throws the no-key error.
+3. **Otherwise the plan pays.** The OAuth bearer goes to the same `api.openai.com/v1/responses` URL. Images take the same path as text. On a 401 it refreshes the token once.
+4. **429, a usage-limit message, or a dead token.** The 429 arrives at once (`PLAN_POLICY`: no HTTP retry on the plan path), and the plan is marked out until its reset time. The API key is used only if `planFallback` is on, `planOnly` is off, and a key exists. Otherwise it throws `PlanStop` with a readable notice. `planFallback` defaults to on, `planOnly` to off.
+5. **The plan refuses a request with images (a 4xx that is not auth or a limit).** The key is used under the same conditions, else `PlanImageRejected`.
 
-Everything else is API key (or local, free) only. That covers Decisions (#20), embeddings (#23, #24), transcription (#28, #30), TTS (#31), Anthropic and Fireworks. A ChatGPT plan alone never pays for audio or embeddings. The ChatGPT sign-in package is `packages/siwc` (OAuth issuer `auth.openai.com`). The server uses only its `accessToken`, `listModels`, `signIn` and `getSession`.
+Everything else is API key (or local, free) only. That covers embeddings (#23, #24), transcription (#28, #30), TTS (#31), Anthropic and Fireworks. A ChatGPT plan alone never pays for audio or embeddings. The Claude plan and OpenCode do not use payFor: their clients run under the owner's login. The ChatGPT sign-in package is `packages/siwc` (OAuth issuer `auth.openai.com`). The server uses its `accessToken`, `listModels`, `signIn` and `getSession`; `streamResponse` has no caller.
 
 ## Generation calls
 
@@ -142,8 +155,7 @@ Everything else is API key (or local, free) only. That covers Decisions (#20), e
   - default: the Bot model;
   - overrides: a per-turn voice model (`setTurnModel`) or a routed `o.model`.
 - **Fallbacks:**
-  - withGuards retries a transient failure once;
-  - the Anthropic SDK retries up to 3 times and drops a rejected beta;
+  - withGuards retries a transient failure up to 4 times (see [Provider routing](#provider-routing)) and drops a rejected Anthropic beta;
   - an image error strips images from history and retries once (`loop.ts`).
 - **Extra rounds:** agent persistence and error nudges add rounds of this same call, bounded by `loop.persistence` and `maxRounds`.
 - **Web search:**
@@ -153,13 +165,16 @@ Everything else is API key (or local, free) only. That covers Decisions (#20), e
 
 ### 2. Sub-agents and workers
 
-- **Where:** `tools/task.ts:95` calls `runConversation` with `child:true, effort:'low', quiet:true, source:'task'`.
-- **Model:** the persona's model, except `run_in_background`, which uses `routeJob` in `routing.ts`:
+- **Where:** `tools/task.ts:145` calls `runConversation` with `child:true, effort:'low', quiet:true, source:'task'`.
+- **Model:**
+  - a plain `task` worker defaults to `lowModel(persona)`, which can be on a different provider from the Bot;
+  - `ask_bot` runs on the asked Bot's own model;
+  - a routed job (`i.route`) uses `routeJob` in `routing.ts`:
 
   | Job kind | Tier | Model |
   |---|---|---|
-  | lookup, summarize | low | FAST |
-  | research, data, writing | medium | Anthropic DEFAULT_MODEL / OpenAI OPENAI_DEFAULT |
+  | lookup, summarize | low | the Background model (`lowModel`) |
+  | research, data, writing | medium | stays on the Bot's provider: Anthropic `DEFAULT_MODEL`, OpenAI `OPENAI_DEFAULT`, Fireworks medium; any other provider keeps the Bot's model |
   | code, general | high | Bot model |
 
 - **Validated jobs:** a job with a `check` tries low, then medium.
@@ -167,38 +182,38 @@ Everything else is API key (or local, free) only. That covers Decisions (#20), e
 
 ### 3. Heartbeat turn
 
-- **Where:** `heartbeat.ts:141`, a read-only `runConversation` with effort low.
-- **Model:** the full Bot model. It is not downgraded to lowModel.
+- **Where:** `heartbeat.ts:146`, a read-only `runConversation` with effort low.
+- **Model:** the full Bot model. It is not downgraded to lowModel, except for a Claude plan or OpenCode Bot: those models only run attended chats, so `unattendedAgent` (`providers/background.ts`) swaps the run to the Background model when the owner has picked one. With no pick (Automatic) the plan client throws `NeedsUnattendedModel` and the UI asks for a Background model. The same swap applies to routines and wakes. The plan clients accept only the sources `user`, `task` and `triage` for turns (`ATTENDED`).
 - **Gate:** the optional quick-check gate (`decisionsGate`) is listed under quick checks.
 
 ### 4. Prompt-cache prewarm
 
 - **Where:**
-  - `loop.ts:701`: when a Bot becomes visible, at most once per 4 minutes;
-  - `plugins/voice/thread.ts:204`: at call start, for the Bot model and FAST.
-- **API:** `messages.create` with `max_tokens:0`. Anthropic only.
-- **Ledger:** yes, source `prewarm`. Failures are audited as `prewarm_failed`.
+  - `loop.ts:969`: when a Bot becomes visible, at most once per 4 minutes;
+  - `plugins/voice/thread.ts:198` `prewarmVoice`: at call start, for the Bot model and `lowModel` when it is on the same provider.
+- **API:** `messages.create` with `max_tokens:0` on Anthropic. On `claude-cli` (`warmable` in `providers/models.ts`) it only pre-spawns a CLI process and makes no model call. Other providers are skipped.
+- **Ledger:** yes for Anthropic, source `prewarm`. Failures are audited as `prewarm_failed`.
 
 ### 5. Steer/parallel triage fallback
 
-- **When:** a burst of owner messages arrives while a turn is live. The quick check (`loop.ts:469`, 1.5 s, 0.95 bar) runs first. When it does not decide, `loop.ts:480` streams this call.
-- **Model:** FAST for the Bot's provider, `tools:[]`, effort low, `AbortSignal.timeout(1500)`.
+- **When:** a burst of owner messages arrives while a turn is live. The quick check (`triageDefault`, 1.5 s, 0.95 bar) runs first. When it does not decide, `triageDefault` streams this call.
+- **Model:** `lowModel(agent)`, `tools:[]`, effort low, `AbortSignal.timeout(1500)` (`TRIAGE_MS`).
 - **Output:** JSON `{verdict, target, long}`.
-- **Fallback:** any failure, or a local Bot (no FAST entry), means "steer the newest".
+- **Fallback:** any failure means "steer the newest".
 - **Ledger:** `source:'triage'` (was `user`).
 
 ### 6–7. Voice turns
 
 - **Where:** `plugins/voice/thread.ts` `runVoiceTurn`:
-  - `converse` (line 298) runs up to 3 rounds, with the handoff, end, lookup and settings tools;
-  - `answerLookup` (line 275).
-- **Model:** `routeVoiceModel` (`voiceRoute.ts:10`), mode `auto|same|fast` (default `auto`). It picks FAST for short, tool-free asks when the account lists that model. Otherwise it uses the Bot model.
+  - `converse` (line 290) runs up to 3 rounds, with the handoff, end, lookup and settings tools;
+  - `answerLookup` (line 264).
+- **Model:** `routeVoiceModel` (`plugins/voice/route.ts`), mode `auto|same|fast` (default `auto`). It picks `lowModel` for short, tool-free asks when it is on the Bot's provider and the account lists it. Otherwise it uses the Bot model.
 - **Effort:** `VOICE_EFFORT = 'low'`. Streamed.
 - **Ledger:** `source:'voice'` (was `user`).
 
 ### 8. Meetings live assist
 
-- **Where:** `plugins/meetings/assist.ts:63`.
+- **Where:** `plugins/meetings/assist.ts:62`.
 - **Trigger:** from the overlay, as a detected or typed question, `say`, or `screen` (which includes a screenshot).
 - **Model:** `lowModel(agent)`.
 - **Request:** `tools:[]`, effort low, thinking omitted, streamed.
@@ -214,21 +229,20 @@ These are non-streaming JSON-schema calls. They go through `ctx.claude.review`, 
 
 | # | Call | Trigger | Model | Source | Fallback |
 |---|---|---|---|---|---|
-| 9 | `approvals.ts:79` autoReview | A tool needs approval on an auto-review surface (not an `alwaysHuman` call) | lowModel(agent) | reviewer | failure means "ask the owner" |
-| 10 | `plugins/claude-code/policy.ts:234` llmJudge | A Claude Code gray-area tool call with `permissions.agentDecides`, 8 s race | lowModel() | cc-approval | anything but "allow" goes to the owner |
-| 11 | `plugins/core/ctxindex.ts:80` | Background indexing of Library and context items, hourly cap, 4 in flight | lowModel(agent) | reviewer | 10 min backoff; never for untrusted items |
-| 12 | `plugins/memory/facts.ts:57` captureTurn | `turnEnd` after a clean owner turn | lowModel(agent) | memory-capture | errors logged and ignored |
-| 13 | `plugins/memory/decide.ts:124` decideMemory | A new memory note has near neighbours | lowModel(agent) | memory | failure or no neighbours means ADD |
-| 14 | `plugins/activity/index.ts:27` | A Bot is working and someone is viewing; `activity.enabled`; the plugin is default-off | `lowModel(agent)` | activity | deterministic labels |
-| 15 | `plugins/agents/botid.ts:70` refine | Auto-role Bot, once per fingerprint | lowModel(a) | botid | 10 min backoff |
-| 16 | `plugins/agents/botid.ts:91` | `POST /api/botid/avatar/:id` (Regenerate). Returns `{glyph, hat, eyewear, accessory, colors}`; no image model | lowModel(a) | botid | none |
-| 17 | `plugins/agents/botid.ts:169` | `POST /api/botid/suggest` | lowModel() | botid | none |
-| 18 | `plugins/crew/manager.ts` rank | Crew floor manager: an owner message with no tag, reply-to or single Bot; each Discuss round; Test the floor | lowModel() | crew-floor | the lead answers |
-| 18b | `plugins/crew/manager.ts` heldBack | A Bot-to-Bot reply or second voice, before posting (not a bare "agreed") | lowModel() | crew-novelty | the reply posts |
-| 19 | `plugins/meetings/model.ts:11` askMarkdown | Meeting end or Regenerate (`summarize.ts`), note expansion (`expand.ts`), questions over transcripts (`ask.ts`) | `lowModel(agent)` | meetings | the summary keeps the existing notes and transcript |
-| 41 | `plugins/crew/route.ts:38` pickBot | An owner message to the main Bot, concierge Suggest or Auto, at least one other Bot, no @Bot in the text | lowModel() | main-router | the main Bot answers itself |
+| 9 | `approvals.ts:124` autoReview | A tool needs approval on an auto-review surface (not an `alwaysHuman` call); sends the redacted tool input | lowModel(agent) | reviewer | failure means "ask the owner" |
+| 10 | `plugins/claude-code/policy.ts:740` review | A Claude Code gray-area tool call with `permissions.agentDecides`; the Bot's main model (`modelFor`), not lowModel; aborts at the 8 s deadline (`judgeMs`) | `modelFor(agent)` | cc-approval | anything but "allow" goes to the owner |
+| 11 | `plugins/core/ctxindex.ts:81` | Background indexing of Library and context items, hourly cap, 4 in flight | lowModel(agent) | reviewer | 10 min backoff; never for untrusted items |
+| 12 | `plugins/memory/facts.ts:107` captureTurn | `turnEnd` after a clean owner turn | lowModel(agent) | memory-capture | errors logged and ignored |
+| 13 | `plugins/memory/decide.ts:86` decideMemory | A new memory note has near neighbours | lowModel(agent) | memory | failure or no neighbours means ADD |
+| 14 | `plugins/activity/index.ts:32` | A Bot is working and someone is viewing; `activity.enabled`; the plugin is default-off; at most one call per 4 s (`THROTTLE_MS`) | `lowModel(agent)` | activity | deterministic labels |
+| 15 | `plugins/agents/botid.ts:72` refine | Auto-role Bot, once per fingerprint | lowModel(a) | botid | 10 min backoff |
+| 16 | `plugins/agents/botid.ts:93` | `POST /api/botid/avatar/:id` (Regenerate). Returns `{glyph, hat, eyewear, accessory, colors}`; no image model | lowModel(a) | botid | none |
+| 17 | `plugins/agents/botid.ts:179` | `POST /api/botid/suggest` | lowModel() | botid | none |
+| 18, 18b | (removed) Crew floor manager and novelty check. `plugins/crew/manager.ts` does not exist; the `crew-floor` and `crew-novelty` source labels remain only so old ledger rows still display | - | - | - | - |
+| 19 | `plugins/meetings/model.ts:7` askMarkdown | Meeting end or Regenerate (`summarize.ts`), note expansion (`expand.ts`), questions over transcripts (`ask.ts`) | `lowModel(agent)` | meetings | the summary keeps the existing notes and transcript |
+| 41 | `plugins/crew/route.ts:55` pickBot | An owner message to the main Bot, concierge Suggest or Auto, at least one other Bot, no @Bot in the text | lowModel() | main-router | the main Bot answers itself |
 
-With no key for the background provider, lowModel returns `local:default` when a local server is running (see [Terms](#llm-and-model-calls)); otherwise each call fails as in the table. Budget refusals on #14–#18 are treated as cosmetic: they throw but do not pause the Bot.
+With no key for the background provider, lowModel returns `local:default` when a local server is running (see [Terms](#llm-and-model-calls)); otherwise each call fails as in the table. Budget refusals on #14–#17 are treated as cosmetic: they throw but do not pause the Bot.
 
 ### 41. Main Bot router
 
@@ -242,7 +256,7 @@ With no key for the background provider, lowModel returns `local:default` when a
 
 ## Quick checks (the Background model)
 
-Yes/no and pick-one questions go through `triage` / `triageChoice` in `decisions.ts` (and `predicate`, an alias). One `ctx.claude.review` call on `settings.lowModel(agent)` with the schema `{answer: <one of the options>, confidence: 0..1}`; the probability is the model's own stated confidence ("no" with confidence c is a yes-probability of 1 - c). It works on any provider. There is no Decisions endpoint, no Responses variant, no local-logprobs engine, no `quickChecks` setting and no on/off switch: a missing key, an error, a timeout (default 4 s, or the caller's `timeoutMs` / `signal`, also enforced when a provider client ignores the signal) or a malformed answer returns `null`, and each caller keeps its own fail mode.
+Yes/no and pick-one questions go through `triage` / `triageChoice` in `decisions.ts` (and `predicate`, an alias). One `ctx.claude.review` call on `settings.lowModel(agent)` with the schema `{answer: <one of the options>, confidence: 0..1}`; the probability is the model's own stated confidence ("no" with confidence c is a yes-probability of 1 - c). It works on any provider. `QUICK_SURE` is 0.95. There is no on/off switch: a missing key, any error, a timeout (default 4 s, or the caller's `timeoutMs` / `signal`, also enforced when a provider client ignores the signal) or a malformed answer returns `null`, and each caller keeps its own fail mode.
 
 | Caller | Where | Question | Timeout and bar | On null |
 |---|---|---|---|---|
@@ -252,9 +266,8 @@ Yes/no and pick-one questions go through `triage` / `triageChoice` in `decisions
 | Meetings question veto | `plugins/meetings/assist.ts` | Is this a question addressed to the listener? (only `questionCheck: 'openai'`, shown as "Background model") | 4 s | no veto |
 | Proactive sweep | `plugins/proactive/sweep.ts` | Is someone waiting on the owner? | 3 s | keep the candidate |
 | Claude Code quick check | `plugins/claude-code/prompts.ts` via `policyEnv.quick` | Is this tool call read-only or in-task? | 4 s, p >= 0.95 allows | the card |
-| Ultrafast / Decisions browser | not a background job: an acting agent. Only when a Bot's browser agent is set to OpenAI Ultrafast or Decisions; the default is the Bot's own model driving Chrome. Uses its own OpenAI model env (`OPENAI_DECISIONS_MODEL`), not the Background model. |  |  |  |
 
-**Auto mode and approvals.** Hard floors (sends, payments, force-push, secrets, Touch ID, Mac deletes, `host_*`, outbound) run first in code and never reach a model. For a gated call on an owner turn, `automode.ts` `classify` is the single model check: one review call (`source:'auto-mode'`, 3 s) returning `{verdict, reason, confidence}`. Only `allow` with confidence >= `ALLOW_BAR` (0.9, higher than the old 0.7 because stated confidence is less calibrated than token odds) acts; deny needs 0.9; everything else, an error, a timeout or a malformed answer asks the owner. The old three-question quick-check triage in `autoReview` is gone; `autoReview` (the older auto-review surfaces) is one review call on the Background model, and `alwaysHuman` calls go to the owner without any model call. The approval card's one-line intent is `deterministicIntent` (or the acting model's own `intent` input): no model rewrites it.
+**Auto mode and approvals.** Hard floors (sends, payments, force-push, secrets, Touch ID, Mac deletes, `host_*`, outbound) run first in code and never reach a model. For a gated call on an owner turn, `automode.ts` `classify` is the single model check: one review call on the Background model (`source:'auto-mode'`, 3 s timeout, `AUTO_TIMEOUT_MS`) returning `{verdict, reason, confidence}`. Only `allow` with confidence >= `ALLOW_BAR` (0.9, higher than the old 0.7 because stated confidence is less calibrated than token odds) acts; deny needs 0.9; everything else, an error, a timeout or a malformed answer asks the owner. A command longer than 3000 characters asks the owner without a model call; any other input over 3000 characters is truncated and the payload carries `inputTruncated`. `autoReview` (the older auto-review surfaces) is one review call on the Background model, and `alwaysHuman` calls go to the owner without any model call. The approval card's one-line intent is `deterministicIntent` (or the acting model's own `intent` input): no model rewrites it.
 
 Ledger source for quick checks is the caller's `source` option, default `triage` (`heartbeat`, `voice-end`, `proactive`, `cc-approval`, `auto-mode`).
 
@@ -281,7 +294,7 @@ Same name, but no model call: `decide` in `approvals.ts`, `plugins/claude-code/p
   - there is no provider chain for a key that is present: if its provider is down or rate-limited, the embed call is retried by `fetchWithPolicy` (2 retries on 429/5xx), then the batch is retried chunk by chunk, then the docs back off 1, 5 and 30 minutes and park as `failed` after 3 fails;
   - search falls back to keyword (FTS) when the embedder is down or not ready;
   - switching engines re-indexes.
-- **Ledger (new):** `counted()` wraps every embedder and records one row per embed call, source `embeddings`, with tokens estimated as characters / 4. Models: `openai:text-embedding-3-small` ($0.02 per 1M in `AUX`, `providers/models.ts:61`), `fireworks:qwen3-embedding` (no price, shows tokens only), `local:embeddinggemma` (billing `local`, $0). The reranker records source `rerank`, model `local:reranker`, billing `local`. The ledger never fails indexing.
+- **Ledger (new):** `counted()` wraps every embedder and records one row per embed call, source `embeddings`, with tokens estimated as characters / 4. Models: `openai:text-embedding-3-small` ($0.02 per 1M in `AUX`, `providers/models.ts:83`), `fireworks:qwen3-embedding` (no price, shows tokens only), `local:embeddinggemma` (billing `local`, $0). The reranker records source `rerank`, model `local:reranker`, billing `local`. The ledger never fails indexing.
 
 ## Speech
 
@@ -290,7 +303,7 @@ Same name, but no model call: `decide` in `approvals.ts`, `plugins/claude-code/p
   - Fallback: a 400 or 404 about the model flips the process to `gpt-4o-transcribe`. That model is flagged deprecated, shutdown 2027-02-26.
   - Callers: `POST /api/voice/transcribe` (dictation, fn key, the Talk file path, the live-call fallback) and meeting chunks (through `getTranscriber`, `plugins/meetings/slots.ts`, whose id is now `local` when there is no OpenAI key).
   - Engine choice: the `transcriber` slot (`openai` or `local`). With no choice made, it is `openai` when a key exists, else `local` (`SLOT_DYNAMIC`).
-  - **Local stand-in (new, `transcriberFor`, `plugins/voice/index.ts:23`).** When the slot is `openai`, the voice plugin is on, and local whisper is ready (`localStatus(ctx).ready`), the engine is a wrapper:
+  - **Local stand-in (new, `transcriberFor`, `plugins/voice/index.ts:25`).** When the slot is `openai`, the voice plugin is on, and local whisper is ready (`localStatus(ctx).ready`), the engine is a wrapper:
     - no OpenAI key: whisper answers;
     - key present and OpenAI throws a `VoiceError` with code `provider` (429, quota, 5xx, other HTTP error, unreachable), but not 401/403 (a rejected key is rethrown so the owner sees it): it logs `[stt] OpenAI failed` and whisper answers that call;
     - any other error is rethrown. If whisper is not ready, the old behaviour stays: a missing key gives a 503 `no_key`.
@@ -314,7 +327,7 @@ Same name, but no model call: `decide` in `approvals.ts`, `plugins/claude-code/p
   - Ledger (new): source `tts`, model `openai:gpt-4o-mini-tts`. The API sends no usage, so input is characters / 4 and the price row (`$66` per 1M estimated tokens) blends in the audio output (about $0.015 a minute). An approximation.
   - `warmSpeech` sends `GET /v1/models` only to open TLS. It is not a model call.
 
-## External coding CLIs
+## External coding engines
 
 These bypass `ctx.claude` and the router.
 
@@ -323,17 +336,21 @@ These bypass `ctx.claude` and the router.
   - Model: `s.model ?? config.model`, else the CLI default. The Bot model is not used.
   - Auth (`CodeConfig.auth`): `cli` (default, your Claude Code login) or `apiKey` (`ANTHROPIC_API_KEY` from the stored key, non-interactive only).
   - Budget gate: `maxBudgetUsd` (default 10).
-  - Ledger: usage is recorded from the SDK `modelUsage` as source `claude-code` (`runner.ts:239`). The cost is estimated whatever the login.
+  - Ledger: SDK sessions record per-model usage deltas from the SDK `modelUsage` as source `claude-code` (`runner.ts` `accrue`). Under the CLI login the row is `billing: subscription` ($0); under an API key it is `api_key` and priced. Live (pty) sessions keep token totals on the session only and write no ledger row.
+- **Codex** (`plugins/codex-cli`): records one ledger row per turn (`query.ts` `ledger`, source `codex`) with real billing: `subscription` ($0) under a ChatGPT sign-in, `api_key` otherwise.
+- **OpenCode** (`plugins/opencode/query.ts`), **Cursor** (`plugins/cursor-engine/query.ts`) and **ACP agents** (`plugins/acp-engine/query.ts`): tokens go on the session record only. They call no `ctx.usage.record` and write no ledger row, because the owner's own login pays. Cursor refuses any source but `user` with `NeedsUnattendedModel`.
 
 ## Usage ledger
 
-Every row lands in `usage` (daily totals) and `usage_calls` (one per call) through `ctx.usage.record` (`usage.ts:85`). Billing defaults to `local` for a `local:` model, else `api_key`; `subscription` costs $0.
+Every row lands in `usage` (daily totals) and `usage_calls` (one per call) through `ctx.usage.record` (`usage.ts:87`). Billing defaults to `local` for a `local:` model, else `api_key`; `subscription` and `local` rows cost $0. Daily budget caps (`check`, `spentToday`) compare dollars only, so they cannot bind on subscription usage (ChatGPT plan, Claude plan, Claude Code under the CLI login). With a hard stop on, an unpriced `api_key` model is charged a fallback price for cap accounting only (the recorded cost stays $0).
 
-Sources and how they count toward budgets (`featureOf`, `packages/protocol/src/index.ts:297`):
+Sources and how they count toward budgets (`featureOf`, `packages/protocol/src/index.ts:416`):
 
 | Source | Written by | Budget feature |
 |---|---|---|
-| `user`, `routine`, `task`, `heartbeat`, `agent`, `crew-floor`, `crew-novelty`, `main-router`, `claude-code` | main loop and plugins (unchanged) | chat, routines, tasks, heartbeat, agents, claude-code |
+| `user`, `routine`, `task`, `heartbeat`, `agent`, `claude-code` | main loop and plugins | chat, routines, tasks, heartbeat, agents, claude-code |
+| `crew-floor`, `crew-novelty` | no longer written; old rows only | agents |
+| any other label (`main-router`, `auto-mode`, `activity`, `memory`, `steer_ack`, ...) | background `review` callers | background (default) |
 | `triage` | steer fallback (#5), approvals quick checks, meetings veto, the default for any `decisions.ts` call | chat |
 | `voice` | voice turns (#6, #7) | chat |
 | `meetings` | meetings assist (#8) and notes (#19) | background (default) |
@@ -341,11 +358,11 @@ Sources and how they count toward budgets (`featureOf`, `packages/protocol/src/i
 | `stt` | OpenAI and whisper transcription | chat |
 | `realtime` | live call transcription | chat |
 | `tts` | `plugins/voice/speech.ts` | chat |
-| `codex`, `cursor` | removed plugins; rows written before the cut still count here | claude-code |
+| `codex` | `plugins/codex-cli` (`cursor` rows are old only) | claude-code |
 
-`voice` and `triage` used to be `user`; they keep the `chat` budget feature. `payerOf` (`usage.ts:45`) shows `codex` and `cursor` as their own payers ("Who paid" in `pages/Usage.tsx`).
+`voice` and `triage` used to be `user`; they keep the `chat` budget feature. `payerOf` (`usage.ts:47`) shows `codex` and `cursor` as their own payers ("Who paid" in `pages/Usage.tsx`).
 
-Prices for non-chat OpenAI models live in the `AUX` table (`providers/models.ts:61`): `text-embedding-3-small` $0.02 per 1M in, `text-embedding-3-large` $0.13, `gpt-transcribe`, `gpt-live-transcribe` and `gpt-4o-transcribe` $2.50 in and $10 out, `gpt-4o-mini-tts` $66 in per estimated text token (blended with audio out). The audio rows are estimates (the ledger has no seconds or characters column). Fireworks has no price table, so its embeddings show tokens only. Claude Code is recorded at an estimated price. Codex and Cursor are `subscription` rows.
+Anthropic chat prices come from an ordered table in `providers/models.ts`, with a long-prompt rate card for Haiku 5.5 over 100K tokens; an unknown Anthropic id is unpriced. Prices for non-chat OpenAI models live in the `AUX` table (`providers/models.ts:83`): `text-embedding-3-small` $0.02 per 1M in, `text-embedding-3-large` $0.13, `gpt-transcribe`, `gpt-live-transcribe` and `gpt-4o-transcribe` $2.50 in and $10 out, `gpt-4o-mini-tts` $66 in per estimated text token (blended with audio out). The audio rows are estimates (the ledger has no seconds or characters column). Fireworks has no price table, so its embeddings show tokens only. Claude Code is `subscription` under the CLI login and priced under an API key. Codex is `subscription` under a ChatGPT sign-in; old Cursor rows are `subscription`.
 
 Still not in the ledger: web search and fetch tools (Brave is not a model call), the Anthropic server tools beyond their counted `serverTools`, and the dev scripts.
 
@@ -366,17 +383,16 @@ On-device models:
   - `SFSpeechURLRecognitionRequest` for the hold-to-talk fallback. It never requires on-device.
   - AVSpeechSynthesizer when `/api/voice/speak` fails or a local voice is chosen.
 
-**Local fallback hints.** `localFallbacks()` (`packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/BoathouseKit/Sources/BoathouseKit/LocalFallbacks.swift`, texts kept identical) turns the key state into a list of notes. Features: `voice`, `dictation`, `search`, `quick-checks`, `background`, `speech`.
+**Local fallback hints.** `localFallbacks()` (`packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/BoathouseKit/Sources/BoathouseKit/LocalFallbacks.swift`, texts kept identical) turns the key state into a list of notes. Features: `voice`, `dictation`, `search`, `quick-checks`, `background`, `speech`. `quick-checks` is dead: its input `quickModel` is no longer set by any client, so the note never shows.
 
 | Feature | Shown when | Note says |
 |---|---|---|
 | `voice`, `dictation` | no OpenAI key | no live Realtime voice; dictation on a small whisper model |
 | `search` | the chosen engine's key is missing (`local`: no OpenAI and no Fireworks key; `openai`: no OpenAI key; `fireworks`: no Fireworks key) | EmbeddingGemma stands in |
-| `quick-checks` | the chosen quick model is OpenAI, no OpenAI key, no ChatGPT plan | runs on local Qwen3 1.7B (`quickLocal`), else "quick checks are off" |
 | `background` | the background model's provider has no key (OpenAI counts the plan) | runs on a local model if a server runs (`localRuntime`), else "will not run" |
 | `speech` | no OpenAI key (desktop only) | macOS voice instead of an OpenAI voice |
 
-Desktop (`components/LocalFallbacks.tsx`): `useLocalFallbacks` reads `/api/voice`, `/api/retrieval/status`, `/api/providers`, `/api/chatgpt` and `/api/local-runtimes` (`quickEngine`, running runtimes) plus the quick-check and reviewer settings, and refreshes on window focus. `LocalFallbackHint` appears under the matching setting: `quick-checks` under the Quick checks switch and `voice`, `dictation`, `speech` in Settings > Voice (`SettingsVoice.tsx`), `background` under the Reviewer model (`SettingsAdvanced.tsx` Models page), `search` in Settings > Memory (`SettingsMemory.tsx`). `LocalFallbackBanner` (mounted in `VoiceHost.tsx`) shows once, listing every active feature, and is dismissible. Both have an **Add API key** button that goes to the Settings models page (`emit('navigate','models')`). The mic hint (`lib/micHint.ts`) now says "Add an OpenAI key or set up local dictation in Settings > Voice".
+Desktop (`components/LocalFallbacks.tsx`): `useLocalFallbacks` reads `/api/voice`, `/api/retrieval/status`, `/api/providers`, `/api/chatgpt` and `/api/local-runtimes` (running runtimes) plus the `reviewerModel` setting, and refreshes on window focus. `LocalFallbackHint` appears under the matching setting: `voice`, `dictation`, `speech` in Settings > Voice (`SettingsVoice.tsx`), `background` under the Background model (`SettingsAdvanced.tsx` Models page), `search` in Settings > Memory (`SettingsMemory.tsx`). `LocalFallbackBanner` (mounted in `VoiceHost.tsx`) shows once, listing every active feature, and is dismissible. Both have an **Add API key** button that goes to the Settings models page (`emit('navigate','models')`). The mic hint (`lib/micHint.ts`) now says "Add an OpenAI key or set up local dictation in Settings > Voice".
 
 iOS: `AppSettingsSheet.swift` builds the list from `/api/voice` alone (`LocalFallback.list(for:)` passes only `openaiReady`), so only `voice`, `dictation` and `search` can come out, and the sheet filters `search` away. The phone shows the voice and dictation notes, with no button; the key is added on the Mac.
 
@@ -398,45 +414,39 @@ These are not shipped. They spend real keys only when asked.
 ## Not present
 
 - **Image generation:** none. `gpt-image`, `dall-e` and `images/generations` appear only in the `SKIP` filter in `providers/models.ts`. Avatars are a JSON spec rendered by the app (#16).
-- **Chat title generation:** no model call found. **UNCERTAIN:** this is based on grep; no title-generation path turned up.
+- **Chat title generation:** none. No code emits `thread-title`; the label remains only in budget and usage mappings for old rows.
 - **Separate summarization or compaction model:** none. Compaction is Anthropic server-side (beta) or the Bot calling `ctx_compress` within its own turn. Index summaries are #11.
-- **No model calls of their own:** `plugins/ambition` (verdicts are tool-driven), `plugins/computer` (a tool for the main turn, Anthropic only), files and attachments (PDF pages rendered for the main turn), ctxtree, ctxpanel, health, routines (a routine run is a main turn), and briefings, google, notify, favicon, mcp, chromectl.
-- **Dead code:**
-  - `@siwc/local` `streamResponse` has no caller.
-  - `decisions.ts` `llamaChoice` is used only in tests.
+- **No model calls of their own:** `plugins/ambition` (verdicts are tool-driven), `plugins/boathouse-browser` (the Bot's main model drives its tool), `plugins/computer` (tools for the main turn: only the pixel `computer` tool is Anthropic-only; the box shell tools and `agent_desktop` go to every provider), files and attachments (PDF pages rendered for the main turn), ctxtree, ctxpanel, health, routines (a routine run is a main turn), and briefings, google, notify, favicon, mcp. The `chromectl` plugin, the Ultrafast / Decisions browser agent and the `browserAgent` setting are removed.
+- **Dead code:** `@siwc/local` `streamResponse` has no caller.
 
 ## Surprises and risks
 
 Fixed on this branch (kept so the history is clear):
 
-1. **Fixed: the proactive sweep ignored the quick-checks switch.** `decide()` now returns all null when quick checks are off or nobody can answer, and `predicate` is just `triage` (`decisions.ts:98`).
-2. **Fixed: plan 429s were retried twice before payFor saw them.** The plan path passes `PLAN_POLICY` (no 429 in the retry set) from the OpenAI client and `responsesAnswer`, so a plan limit costs one request before the key fallback or the stop notice.
-3. **Fixed, mostly: the usage ledger missed calls.** Embeddings, rerank, stt, realtime, tts, codex and cursor now write rows (see [Usage ledger](#usage-ledger)). Still unrecorded: web search and fetch tools (not model calls).
-4. **Fixed: mislabelled ledger sources.** Triage (#5), voice (#6, #7) and meetings (#8, #19) have their own sources. `voice`, `triage`, `stt`, `tts` and `realtime` keep the `chat` budget feature, and `meetings`, `embeddings` and `rerank` count as `background`.
-5. **Fixed: `gpt-6-luna` was hardcoded in `decisions.ts`.** The OpenAI quick model is now `quickOpenAiModel` (reviewerModel if OpenAI, else `OPENAI_CHEAP`). The stored ids `decisions:gpt-6-luna` and `openai:gpt-6-luna` are still names of the two transports.
-6. **Fixed: local quick checks on llama.cpp were effectively off.** `LLAMA_QUICK_MIN` is now 4000 (`b11146` and `b11799` verified). A cold server returns null while it warms, and without a key the check falls back to `local:qwen3-1.7b` when the GGUF is already cached.
-7. **Fixed in part: audio was OpenAI-key-only.** Dictation, file and meeting transcription fall back to local whisper (no key, or a provider error), TTS falls back to `say`, and embeddings fall back to EmbeddingGemma. Realtime live transcription is still key-only (503 at upgrade), and the client then uses Apple STT or the file path.
+1. **Fixed: plan 429s were retried twice before payFor saw them.** The plan path passes `PLAN_POLICY` (no 429 in the retry set) from the OpenAI `review` call, and model-turn streams pass `GUARDED` (no fetch retries), so a plan limit costs one request before the key fallback or the stop notice.
+2. **Fixed, mostly: the usage ledger missed calls.** Embeddings, rerank, stt, realtime, tts and codex write rows (see [Usage ledger](#usage-ledger)). Still unrecorded: web search and fetch tools (not model calls), live Claude Code sessions, and OpenCode, Cursor and ACP sessions (tokens on the session only).
+3. **Fixed: mislabelled ledger sources.** Triage (#5), voice (#6, #7) and meetings (#8, #19) have their own sources. `voice`, `triage`, `stt`, `tts` and `realtime` keep the `chat` budget feature, and `meetings`, `embeddings` and `rerank` count as `background`.
+4. **Fixed in part: audio was OpenAI-key-only.** Dictation, file and meeting transcription fall back to local whisper (no key, or a provider error), TTS falls back to `say`, and embeddings fall back to EmbeddingGemma. Realtime live transcription is still key-only (503 at upgrade), and the client then uses Apple STT or the file path.
 
 Still open:
 
-1. **Decisions never uses the plan.** For a signed-in owner who also has an API key, every quick check on the `decisions` engine bills the key, unless plan-only is on (then it goes to Responses on the plan).
-2. **Two tier tables disagree.** `providers/models.ts` `TIERS` differs from `routing.ts` and `voiceRoute.ts` `FAST`, which has no `local` entry. Local Bots therefore get no fast voice model, no triage fallback, and no FAST assist model.
-3. **The heartbeat turn runs on the full Bot model.** Only its optional gate is cheap.
+1. **The heartbeat turn runs on the full Bot model.** Only its optional gate is cheap. A Claude plan or OpenCode Bot is the exception: its heartbeats, routines and wakes run on the Background model, or fail with `NeedsUnattendedModel` when none is picked.
+2. **The Claude Code judge (#10) runs on the Bot's main model**, not the Background model, so every gray-area tool call costs a full-model review.
+3. **Budget caps cannot bind on subscription usage.** Plan-billed rows cost $0 and caps compare dollars only (`usage.ts` `check`, `spentToday`).
+4. **A plain `task` worker can run on another provider.** It defaults to `lowModel(persona)`, so a worker for an Anthropic Bot may bill a different provider's key.
 5. **"On-device" speech is not guaranteed.** The desktop STT helper and iOS hands-free fall back to Apple server recognition on unsupported hardware. iOS hold-to-talk never requires on-device.
-6. **Claude Code is recorded at an estimated price** whatever the login pays. Old `codex` and `cursor` rows are `subscription` ($0).
-8. **iOS shows only the voice and dictation notes.** `/api/voice` does not expose the other inputs (quick-check model, background model, retrieval engine, local runtimes), so the phone cannot build the quick-checks, background or speech notes, and it hides the search note.
-9. **TTS and audio prices are approximations.** The API sends no seconds or characters, so TTS input is characters / 4 with a blended price, and transcription falls back to `bytes / 100` tokens when no usage arrives.
-10. **Embedding tokens are estimated** at characters / 4, not read from the provider's usage. Fireworks has no price, so only tokens show.
-11. **A key-present embeddings outage does not switch to local.** Only a missing key does. A down or rate-limited provider backs docs off (1, 5, 30 minutes, then `failed`) and search uses keyword results meanwhile.
-12. **The background-model local stand-in sends the model id `default`.** `lowFallback` returns `local:default`. llama-server accepts any name, but Ollama and LM Studio may reject it. **UNCERTAIN:** not tested on those runtimes. It also keys on "no key", not on an outage, and a cloud `reviewerModel` the owner chose is never replaced.
-13. **`lowFallback` is installed after a lazy import.** The `local` plugin's `start` hook (`plugins/local/index.ts`) imports `chatgpt/session.js` lazily, because that module registers itself with `providers/keys.ts`, which imports the local plugin. So the stand-in is active a tick after boot, not synchronously.
-14. **Audio is OpenAI-key-only for Realtime.** A ChatGPT-plan-only owner has no live Realtime transcription or OpenAI voice. Local whisper, `say` and Apple speech still work.
-15. **Plan 429 surfaces at once, by design.** The owner asked for no retries before the fallback, so a 1 s `Retry-After` burst now triggers `planFallback` (key billing) or `PlanStop`.
-16. **`quickOpenAiModel` follows an OpenAI `reviewerModel`.** An owner who picks a large OpenAI reviewer makes quick checks slower and costlier (the latency-path callers fail soft on timeout), and `/v1/decisions` may reject non-luna models (then Responses answers).
-17. **STT 401/403 no longer falls back.** A rejected OpenAI key surfaces its error instead of switching to local whisper. 429, quota, 5xx and unreachable still fall back.
-18. **A present-but-rejected embeddings key never falls back to local.** Only a missing key does.
-19. **STT, TTS and embeddings rows count toward totals but are not budget-gated.**
-20. **A mid-stream cloud TTS failure re-speaks the whole line locally.**
+6. **iOS shows only the voice and dictation notes.** `/api/voice` does not expose the other inputs (background model, retrieval engine, local runtimes), so the phone cannot build the background or speech notes, and it hides the search note.
+7. **TTS and audio prices are approximations.** The API sends no seconds or characters, so TTS input is characters / 4 with a blended price, and transcription falls back to `bytes / 100` tokens when no usage arrives.
+8. **Embedding tokens are estimated** at characters / 4, not read from the provider's usage. Fireworks has no price, so only tokens show.
+9. **A key-present embeddings outage does not switch to local.** Only a missing key does. A down or rate-limited provider backs docs off (1, 5, 30 minutes, then `failed`) and search uses keyword results meanwhile. A present-but-rejected key never falls back either.
+10. **The background-model local stand-in sends the model id `default`.** `lowFallback` returns `local:default`. llama-server accepts any name, but Ollama and LM Studio may reject it. **UNCERTAIN:** not tested on those runtimes. It also keys on "no key", not on an outage, and a cloud `reviewerModel` the owner chose is never replaced.
+11. **`lowFallback` is installed after a lazy import.** The `local` plugin's `start` hook (`plugins/local/index.ts`) imports `chatgpt/session.js` lazily, because that module registers itself with `providers/keys.ts`, which imports the local plugin. So the stand-in is active a tick after boot, not synchronously.
+12. **Audio is OpenAI-key-only for Realtime.** A ChatGPT-plan-only owner has no live Realtime transcription or OpenAI voice. Local whisper, `say` and Apple speech still work.
+13. **Plan 429 surfaces at once, by design.** The owner asked for no retries before the fallback, so a 1 s `Retry-After` burst triggers `planFallback` (key billing, on by default) or `PlanStop`.
+14. **STT 401/403 does not fall back.** A rejected OpenAI key surfaces its error instead of switching to local whisper. 429, quota, 5xx and unreachable still fall back.
+15. **STT, TTS and embeddings rows count toward totals but are not budget-gated.**
+16. **A mid-stream cloud TTS failure re-speaks the whole line locally.**
+17. **Quick-check and Auto-mode confidence is the model's own stated number**, not token odds, so the bars (0.95 for quick checks, 0.9 for Auto mode) rest on a less calibrated number.
 
 ## Fallback map
 
@@ -444,34 +454,31 @@ What happens to each call in the [Summary table](#summary-table) under five cond
 
 Shorthand for retry layers:
 
-- **T-A (Anthropic):** the SDK retries 3 times (`maxRetries: 3`, includes 429, 5xx, connection errors), then `withGuards` retries once after 1 s on 500/502/503/504/529 or a network error, only when nothing has streamed. A 400 naming a beta drops that beta and retries. The server-side fallback beta (`fallbacks:'default'`) is also sent.
-- **T-O (OpenAI key, Fireworks, local chat):** `fetchWithPolicy` makes 2 retries on 429/500/502/503/504 or a network error (30 s header timeout). Then `withGuards` retries once on 5xx or a network error (not 429) when nothing has streamed.
-- **T-P (OpenAI on the plan):** like T-O but a 429 is not retried (`PLAN_POLICY`). `payFor` then uses the API key only if `planFallback` is on, plan-only is off and a key exists; otherwise it throws `PlanStop` (never retried, shown as a notice).
-- **stall:** a 90 s stream stall aborts the call, and the transient retry runs.
+- **T-A (Anthropic):** the SDK does not retry (`maxRetries: 0`). `withGuards` retries up to 4 times (500 ms backoff doubling to 8 s, a `Retry-After` up to 30 s honored) on 408/409/5xx/529 or a network error, and twice on a 429, only when nothing has streamed. A 400 naming a beta drops that beta and retries. The server-side fallback beta (`fallbacks:'default'`) is also sent.
+- **T-O (OpenAI key, Fireworks, local chat):** model-turn streams have no fetch-level retries (`GUARDED`); `withGuards` retries them as in T-A. The OpenAI `review` call also gets `fetchWithPolicy`'s 2 retries on 429/5xx (30 s header timeout).
+- **T-P (OpenAI on the plan):** like T-O but a 429 is not retried (`PLAN_POLICY`). `payFor` then uses the API key only if `planFallback` is on (the default), plan-only is off and a key exists; otherwise it throws `PlanStop` (never retried, shown as a notice).
+- **stall:** a 90 s stream stall aborts the call, and one retry runs.
 
 | Call | No key | Plan only | Rate-limited | Provider down | Offline |
 |---|---|---|---|---|---|
 | #1 Main chat turn | Anthropic Bot: error `NO_KEY_MESSAGE`. OpenAI Bot: error `NO_OPENAI_KEY` (or the plan, see next column). Fireworks Bot: error. Local Bot needs none. The Bot's model is never swapped for a local one | OpenAI Bot: the plan pays when it serves the model; an image in the newest turn or a model not on the plan needs the key (error, or `PlanStop` if plan-only). Anthropic and Fireworks Bots: no key error (the untouched default only swaps to OpenAI when an OpenAI *key* exists) | Anthropic: T-A. OpenAI key, Fireworks: T-O, then error. OpenAI plan: T-P | T-A or T-O or T-P, then error with a described message (`errorDetails`/`describeApiError`); stall applies | Same as provider down; only a local Bot keeps working |
-| #2 Sub-agents and workers | as #1 (same provider as the Bot) | as #1 | as #1 | as #1 | as #1 |
-| #3 Heartbeat turn | as #1 | as #1 | as #1 | as #1 | as #1 |
-| #4 Prompt-cache prewarm | Anthropic: rejected (`prewarm_failed` audit). Other providers: empty reply, no call | none (Anthropic only) | T-A, then `prewarm_failed` | same | same |
-| #5 Steer/parallel triage fallback | Error, so "steer the newest". A local Bot has no FAST model: same | same as no key | the 1.5 s abort cuts retries; failure means "steer the newest" | same | same |
-| #6, #7 Voice turn and lookup | as #1 on the routed model (FAST or Bot model) | as #1 | as #1 | as #1 | as #1; the failure reaches the call. **UNCERTAIN:** exact message |
-| #8 Meetings live assist | Error written to the overlay (never throws). Model order is `assistModel`, FAST, then lowModel, so the local stand-in is only reached for a local Bot | OpenAI Bot: FAST `gpt-6-luna` on the plan | as #1 | as #1 | as #1 |
-| #9 Approval auto-review | lowModel. With no key for the provider and a local server running: `local:default`. Else error, so "ask the owner". A chosen cloud `reviewerModel` is used as is | OpenAI: `gpt-6-luna` on the plan. Anthropic or Fireworks Bot: as no key | T-x (by provider), then error, so "ask the owner" | same | same, or the local stand-in if the owner chose a local `reviewerModel` |
-| #10 Claude Code judge | as #9; anything but "allow" goes to the owner | as #9 | as #9 (8 s race) | as #9 | as #9 |
+| #2 Sub-agents and workers | as #1 on the worker's model (a plain `task` worker is on `lowModel`, so the provider can differ from the Bot's) | as #1 | as #1 | as #1 | as #1 |
+| #3 Heartbeat turn | as #1. A Claude plan or OpenCode Bot runs on the Background model if one is picked, else `NeedsUnattendedModel` | as #1 | as #1 | as #1 | as #1 |
+| #4 Prompt-cache prewarm | Anthropic: rejected (`prewarm_failed` audit). `claude-cli`: pre-spawns a process, no call. Other providers: skipped | none (Anthropic and Claude plan only) | T-A, then `prewarm_failed` | same | same |
+| #5 Steer/parallel triage fallback | Error, so "steer the newest" | same as no key | the 1.5 s abort cuts retries; failure means "steer the newest" | same | same |
+| #6, #7 Voice turn and lookup | as #1 on the routed model (`lowModel` or Bot model) | as #1 | as #1 | as #1 | as #1; the failure reaches the call. **UNCERTAIN:** exact message |
+| #8 Meetings live assist | Error written to the overlay (never throws). Model is `lowModel(agent)`, so the local stand-in applies as in #9 | OpenAI Bot: `gpt-6.1-terra` on the plan | as #1 | as #1 | as #1 |
+| #9 Approval auto-review | lowModel. With no key for the provider and a local server running: `local:default`. Else error, so "ask the owner". A chosen cloud `reviewerModel` is used as is | OpenAI: `gpt-6.1-terra` on the plan. Anthropic or Fireworks Bot: as no key | T-x (by provider), then error, so "ask the owner" | same | same, or the local stand-in if the owner chose a local `reviewerModel` |
+| #10 Claude Code judge | Bot's main model (`modelFor`), no local stand-in; anything but "allow" goes to the owner | as #1 | T-x, then the owner (aborts at 8 s) | same | same |
 | #11 Context index summaries | as #9; failure means 10 min backoff | as #9 | as #9 | as #9 | as #9 |
 | #12 Memory capture | as #9; error logged and ignored | as #9 | as #9 | as #9 | as #9 |
 | #13 Memory decision | as #9; failure means ADD | as #9 | as #9 | as #9 | as #9 |
-| #14 Live activity line | No call for providers other than Anthropic and OpenAI; no local stand-in (its own model). Error leaves deterministic labels | OpenAI: `gpt-6-luna` on the plan | error, deterministic labels | same | same |
+| #14 Live activity line | as #9. Error leaves deterministic labels | OpenAI: `gpt-6.1-terra` on the plan | error, deterministic labels | same | same |
 | #15 Bot role refinement | as #9; 10 min backoff | as #9 | as #9 | as #9 | as #9 |
 | #16, #17 Avatar spec, new-bot suggestion | as #9; the route returns the error | as #9 | as #9 | as #9 | as #9 |
-| #18 Crew router fallback | as #9; failure means nobody speaks (or the first candidate when the owner just spoke) | as #9 | as #9 | as #9 | as #9 |
-| #19 Meeting notes and ask | `notesModel` else lowModel (local stand-in as #9); error keeps the existing notes | as #9 | as #9 | as #9 | as #9 |
+| #19 Meeting notes and ask | lowModel (local stand-in as #9); error keeps the existing notes | as #9 | as #9 | as #9 | as #9 |
 | #41 Main Bot router | as #9; failure, an unknown id or confidence under 0.75 means the main Bot answers itself | as #9 | as #9 | as #9 | as #9 |
-| #20 Quick check: Decisions | No key: skipped, `decisionsCall` throws, so Responses (#21), else the local stand-in (Qwen, if the GGUF is cached and llama.cpp is at least b4000), else null | Plan-only on: no Decisions call (Decisions has no plan path), Responses on the plan. Plan, plan-only off, no key: as no key | 3 s timeout with up to 2 retries on 429, then Responses (#21), else null | Responses (#21), else null | null, so each caller's own fallback (see Quick checks callers) |
-| #21 Quick check: Responses | Plan connected: the plan. Else the local stand-in (cached Qwen), else null | The plan pays (T-P). On a 429 the key is used only with `planFallback`, otherwise null | Key: T-O inside the 5 s timeout, then null. Plan: no HTTP retry, key fallback as in the left column | null (a 400 retries once without logprobs first) | null |
-| #22 Quick check: local | n/a: this is the stand-in; it only runs when the GGUF is cached (nothing is downloaded) | same | n/a | server not running or build too old: null. Cold: starts, returns null while warming | works (no network) |
+| #20 Quick check | as #9; returns null, so each caller's own fallback (see Quick checks callers) | as #9 | 4 s timeout (1.5 s for steer triage), then null | same | same |
 | #23 Embeddings: OpenAI | Local EmbeddingGemma stands in (`effective`/`fallback` in `/api/retrieval/status`); one re-index when the engine flips | same (the plan never pays embeddings) | T-O (2 retries), then a chunk-by-chunk retry, then docs back off 1/5/30 min and park as `failed`; keyword search meanwhile. No switch to local | same | same; local stays unused while the key exists |
 | #24 Embeddings: Fireworks | as #23 | as #23 | as #23 | as #23 | as #23 |
 | #25 Embeddings: local | This is the stand-in and the default | same | n/a | `llama-server` fails: engine `failed`, keyword search | works once the GGUF is downloaded; the first download needs a network |
@@ -491,7 +498,7 @@ Shorthand for retry layers:
 
 ## System design
 
-This section describes how the parts fit together. It was read from code on the `nokey-fallbacks` worktree. Paths follow the same rule as the top of this document. Anything not confirmed is marked **UNCERTAIN**.
+This section describes how the parts fit together. It was read from code on `build` at `19c1d506b`. Paths follow the same rule as the top of this document. Anything not confirmed is marked **UNCERTAIN**.
 
 ### High-level design
 
@@ -529,7 +536,7 @@ flowchart LR
 | Desktop app | `packages/desktop`. Main process reads the owner token from `server.json`, calls the server with a bearer token, and follows `GET /events` (SSE). The renderer is the UI. | `packages/desktop/src/main/events.ts`, `server.ts:103` |
 | Daemon | `packages/daemon`. A separate process on the owner's computer. It implements the `local-exec` slot: shell, file read/write, iMessage, Chrome profile access, each behind per-action permissions and a deny list. It connects out to the server: `POST /uc/hello`, `GET /uc/watch` (SSE), `POST /uc/poll`, `POST /uc/submit`. The desktop app starts it and hands over a credential. | `packages/daemon/src/main.ts`, `transport.ts`, `executor.ts`, `packages/desktop/src/main/daemon.ts` |
 | iOS app | `ios/`, with `BoathouseKit` (API client) and the app target. It starts unpaired, pairs with a code (`plugins/devices/pairing.ts`) and then calls the same HTTP API with a device token. The server reaches it through a tailnet address; `ConnectionState.swift` separates "tailnet down" from "server down behind `tailscale serve`". | `ios/Boathouse/App/AppState.swift`, `plugins/devices/`, `bind.ts` |
-| Chrome extension (retired: the `chromectl` plugin and its socket are gone) | `clients/browser-extension`. It connected a websocket to `/ext/chrome` (plugin `chromectl`, `upgrades` hook). The plugin also serves an MCP endpoint (`chromectl/mcp.ts`) so Claude Code can drive Chrome through the same broker. Policy ask goes to a popup in the extension. | `plugins/chromectl/broker.ts:106`, `mcp.ts` |
+| Chrome extension | `clients/browser-extension`. The `chromectl` plugin, its `/ext/chrome` socket and its MCP endpoint are gone; the extension is a side panel that pairs as a device. **UNCERTAIN:** the extension's README still names `/api/chromectl/pair`, which the server answers with 404. | `clients/browser-extension/` |
 | Native helpers | Swift binaries under `packages/desktop/native/`: `stt` (Apple speech to text), `wake` (wake word), `ptt` (push to talk), `sck` (ScreenCaptureKit capture), `notch` (notch UI). Each is wrapped by a file in `packages/desktop/src/main/` (`appleStt.ts`, `wake.ts`, `ptt.ts`, `sck.ts`, `notchProc.ts`). | `packages/desktop/native/`, `packages/desktop/src/main/` |
 | Plugins | `plugins/<id>/`, all built in and loaded in-process. A manifest (`PluginManifest`, `plugins/types.ts`) adds tools and optional hooks. | see below |
 
@@ -569,7 +576,7 @@ The data root is `BOATHOUSE_DATA_ROOT`, else `GROKBOT_DATA_ROOT`, else `~/.boath
 
 ### LLMs
 
-The call inventory is above: [Summary table](#summary-table), [Provider routing](#provider-routing), [Billing](#billing-chatgpt-plan-vs-api-key) and [Quick checks](#quick-checks-decisions-responses-local), [Usage ledger](#usage-ledger) and the [Fallback map](#fallback-map). The path of one call:
+The call inventory is above: [Summary table](#summary-table), [Provider routing](#provider-routing), [Billing](#billing-chatgpt-plan-vs-api-key) and [Quick checks](#quick-checks-the-background-model), [Usage ledger](#usage-ledger) and the [Fallback map](#fallback-map). The path of one call (the `claude-cli` and `opencode` clients run under the owner's login and skip the key and payFor boxes):
 
 ```mermaid
 flowchart LR
@@ -577,20 +584,19 @@ flowchart LR
   G -->|"halt, budget, retry, ledger"| R["router: provider prefix"]
   R --> A["anthropic client"]
   R --> O["openai client"]
-  R --> F["fireworks / local client"]
+  R --> F["fireworks / local / custom client"]
+  R --> CL["claude-cli / opencode client"]
   O --> PF{"payFor"}
   PF -->|"plan"| PL["ChatGPT plan OAuth"]
   PF -->|"key"| OK["OpenAI API key"]
   A --> AK["Anthropic key"]
   F --> LR["Fireworks key or local runtime"]
   Q["triage / predicate"] --> DEC["decisions.ts"]
-  DEC -->|"logprobs"| LR
-  DEC -->|"fallback"| O
-  DEC -->|"no key, GGUF cached"| LR
+  DEC -->|"review on lowModel"| G
 ```
 
-- `ctx.claude` is wrapped in `withGuards` (`claude.ts:279`). The router (`providers/router.ts`) picks the client by model prefix.
-- Quick checks do not use `ctx.claude`. They go through `decisions.ts`, where `quickCheckEngine` picks the OpenAI Decisions endpoint (API key), Responses through payFor (key or plan), or a local model with logprobs. With no key and no plan, a cached `local:qwen3-1.7b` stands in. Anything else means no quick check.
+- `ctx.claude` is wrapped in `withGuards` (`claude.ts` `withGuards`). The router (`providers/router.ts`) picks the client by model prefix.
+- Quick checks go through `decisions.ts`, which makes one `ctx.claude.review` call on `lowModel`, so routing, billing and the ledger apply as for any other call. Any failure means no quick check (`null`).
 - When a Bot's provider has no key and a local server runs, background calls (`lowModel`) use `local:default`. The Bot's own model is never swapped.
 - Local runtimes are llama-server, Ollama or MLX, found by `plugins/local/runtime.ts` (default probe `127.0.0.1:8080`). Retrieval and whisper start their own processes.
 
@@ -598,19 +604,19 @@ flowchart LR
 
 **Bots.** A Bot is a row in the `agents` collection: name, instructions (persona), `model`, `plugins`, `skills`, `approvalModes`, `planMode`, `skipPermissions`, `allowTools`, `proactivity` (`packages/protocol/src/index.ts`). The model is `settings.modelFor(agent)`.
 
-**The loop.** `loop.ts` `runConversation` runs one conversation: build the prompt from the persona and plugin `context` blocks, stream from the model, run tool calls, repeat until the model stops. Each tool call passes `toolpipeline.ts` (`gateDecision`, taint tracking, audit, undo record). In plan mode (`planMode`) only tools marked `readOnly` run; others return `PLAN_REFUSAL` (`loop.ts:1292`). Composer modes (Normal, Plan, Skip) set `planMode` and `skipPermissions`. Skip permissions resets on restart.
+**The loop.** `loop.ts` `runConversation` runs one conversation: build the prompt from the persona and plugin `context` blocks, stream from the model, run tool calls, repeat until the model stops. Each tool call passes `toolpipeline.ts` (`gateDecision`, taint tracking, audit, undo record). In plan mode (`planMode`) only tools marked `readOnly` run; others return `PLAN_REFUSAL` (`loop.ts:1839`). Composer modes (Normal, Plan, Skip) set `planMode` and `skipPermissions`. Skip permissions resets on restart.
 
-**Approvals.** A gated call creates a card in `approvals` and waits. The card reaches clients over SSE. The owner approves or declines. `autoReview` (`approvals.ts`) can decide with `lowModel`. A reply from the owner mid-turn steers the turn (`approvals.steer`).
+**Approvals.** A gated call creates a card in `approvals` and waits. The card reaches clients over SSE. The owner approves or declines. `autoReview` (`approvals.ts`) can decide with `lowModel`; Auto mode (`automode.ts` `classify`) is one review on `lowModel`. A reply from the owner mid-turn steers the turn (`approvals.steer`).
 
-**Workers and sub-agents.** `tools/task.ts` calls `runConversation` with `child: true`, `quiet: true`, effort low. The tool offers `background` runs and `ask_bot` (another Bot). `routing.ts` maps a job type to a tier (`low`, `medium`, `high`) and a model on the same provider as the Bot. A validated job tries low, then medium. Plugins can mark themselves `childExcluded`.
+**Workers and sub-agents.** `tools/task.ts` calls `runConversation` with `child: true`, `quiet: true`, effort low. The tool offers `background` runs and `ask_bot` (another Bot). `routing.ts` maps a job type to a tier (`low`, `medium`, `high`): low is the Background model (which can be on another provider), medium stays on the Bot's provider, high is the Bot's model. A plain `task` worker defaults to `lowModel(persona)`. A validated job tries low, then medium. Plugins can mark themselves `childExcluded`.
 
-**Crews.** `plugins/crew/` groups Bots with a shared brief and files and one thread. It drives the thread as a `threads` plugin. Who answers an un-tagged owner message is the floor manager (`manager.ts`, one Background-model call): picks of 0.5 or more, top two; nothing picked means the lead answers (or a clarify card asks), so the owner is never ignored. A tag, a reply to a Bot, `@everyone`, an armed chip or a one-Bot crew skips the call. A silent Bot-to-Bot thread is by design: only an explicit @tag continues, two hand-overs deep.
+**Crews.** `plugins/crew/` groups Bots with a shared brief and files and one thread. It drives the thread as a `threads` plugin. A room (`room.ts`) calls Bots by `@` mention (`mentions.ts`); a Bot can `pass`. No model call picks who answers (the floor manager was removed). Brakes: 3 messages per Bot, 8 Bot messages and 300 s per owner post. A Bot-to-Bot thread continues only on an explicit @tag. The main Bot router (#41) is a separate pre-turn call.
 
-**Routines and triggers.** `plugins/routines/` stores routines (cron, once, webhook, app event). `scheduler.ts` ticks every 60 s for due routines, heartbeats and digests. Heartbeat (`heartbeat.ts`) is a low-effort, read-only turn in session `hb:<agentId>`; the reply `NO_REPLY` shows nothing. Webhooks arrive at `POST /hooks/:id?k=<secret>` (`hooks.ts`, off unless the owner allows them). Gmail events come from `plugins/google/gmail-trigger.ts`.
+**Routines and triggers.** `plugins/routines/` stores routines (cron, once, webhook, app event). `scheduler.ts` ticks every 60 s for due routines, heartbeats and digests. Heartbeat (`heartbeat.ts`) is a low-effort, read-only turn in session `hb:<agentId>`; the reply `NO_REPLY` shows nothing. Routines, heartbeats and wakes of a Claude plan or OpenCode Bot run on the Background model (`unattendedAgent`) or fail with `NeedsUnattendedModel`. Webhooks arrive at `POST /hooks/:id?k=<secret>` (`hooks.ts`, off unless the owner allows them). Gmail events come from `plugins/google/gmail-trigger.ts`.
 
-**External coding agents.** `plugins/claude-code` starts the vendor CLI as a session the Bot controls.
+**External coding agents.** `plugins/claude-code` starts the vendor CLI as a session the Bot controls. Codex (`plugins/codex-cli`), Cursor (`plugins/cursor-engine`), ACP agents (`plugins/acp-engine`) and OpenCode (`plugins/opencode`) are further engines behind the same session UI.
 
-- Claude Code runs through the Agent SDK or, in Live mode, a `claude` pty. Hook events are written to a `claude-<id>.hooks.jsonl` file through `--settings`, and `onHook` (`runner.ts:410`) turns them into session state. Tool calls are judged by `plugins/claude-code/policy.ts` (rules, then `llmJudge`), with an allow, deny or ask verdict. The verdict returns over HTTP: the `PreToolUse` hook command pipes the payload to `curl -X POST http://127.0.0.1:<port>/claude-code-hook/<id>` with an `x-hook-secret` header (`runner.ts:477`). The route (`policy.ts:266`) answers with Claude Code's hook JSON (`hookSpecificOutput.permissionDecision`), or 204, which leaves the TUI's normal prompt. A live terminal is served on `GET /api/coding/terminals/:id/ws`.
+- Claude Code runs through the Agent SDK or, in Live mode, a `claude` pty. Hook events are written to a `claude-<id>.hooks.jsonl` file through `--settings`, and `onHook` (`runner.ts:901`) turns them into session state. Tool calls are judged by `plugins/claude-code/policy.ts` (rules, then `judgeTool`, a review on the Bot's main model), with an allow, deny or ask verdict. The verdict returns over HTTP: the `PreToolUse` hook command pipes the payload to `curl -X POST http://127.0.0.1:<port>/claude-code-hook/<id>` with an `x-hook-secret` header (`runner.ts:1004`). The route (`policy.ts:818`) answers with Claude Code's hook JSON (`hookSpecificOutput.permissionDecision`), or 204, which leaves the TUI's normal prompt. A live terminal is served on `GET /api/coding/terminals/:id/ws`.
 - The Bot's own Linux computer is a separate path: plugin `computer` (Docker or Apple containers) and `code` (`execute`).
 
 One owner message in a Bot's chat:
@@ -641,10 +647,10 @@ sequenceDiagram
   L->>S: plugin turnEnd, turnDone, memory capture
 ```
 
-The chat message route is `POST /api/sendPrompt` (`http.ts:191`), which calls `ctx.loop.sendPrompt` (`loop.ts:315`).
+The chat message route is `POST /api/sendPrompt` (`http.ts:272`), which calls `ctx.loop.sendPrompt` (`loop.ts:486`).
 
 ## Custom providers, model capabilities, fallback
 
 - **Custom providers** (`Settings.customProviders`, owner-only routes in `plugins/providers`): any OpenAI-compatible Chat Completions endpoint, reached through the same client as Fireworks and Local. Model ids are `<providerId>:<model>`. A bare id is Anthropic; a slug prefix that is neither built in nor configured is refused by the router with a `ConfigError` naming it. The key is sealed in `provider_keys` under `custom:<id>` (never in settings, never returned; only its last 4 characters are).
 - **`capsOf(model)`** (`providers/caps.ts`) is the one place that answers "what can this model do": owner override (`Settings.modelOverrides`), then the provider's own model list (context window, vision, price), then built-in tables, then defaults. Behaviour that used to test the provider string (images, PDFs, reasoning parameter, context clearing, cache marks, tool search, context window, price) reads it. Wire shape (which client, which request format) is still chosen by provider.
-- **Fallback** (`Settings.fallbackModel`): in `withGuards`, after retries are used up on a transient failure with nothing streamed and no Stop, the request is sent once to the fallback through its own client. It is skipped when the fallback cannot take the request (tools, images, PDFs, size), for background calls (activity, triage), and it never falls back again. Usage is recorded against the fallback, and the chat gets one notice per turn.
+- **Fallback** (`Settings.fallbackModel`): in `withGuards`, after retries are used up on a transient failure with nothing streamed and no Stop, the request is sent once to the fallback through its own client. It is skipped when the fallback cannot take the request (tools, images, PDFs, size), for background calls (activity, botid, triage), and it never falls back again. Usage is recorded against the fallback, and the chat gets one notice per turn.
