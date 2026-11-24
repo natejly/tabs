@@ -142,6 +142,7 @@ export class Suggestions {
       if (!bot) throw new HttpError(404, 'The Bot that made this suggestion no longer exists')
       const r = await this.perform(s, bot.id)
       const done = this.settle(s, 'accepted', r.result, r.note)
+      r.after?.() // after settle, so its final note is never overwritten by the interim one
       this.addNotice(bot.id, `Owner accepted: ${s.title}${r.note ? ` (${r.note})` : ''}${r.detail ? `. ${r.detail}` : ''}`)
       this.ctx.audit.log('suggestion_accepted', bot.id, { suggestionId: id, kind: s.kind, result: r.result })
       return done
@@ -165,7 +166,7 @@ export class Suggestions {
     return next
   }
 
-  private async perform(s: Suggestion, botId: string): Promise<{ result: Record<string, unknown>; note?: string; detail?: string }> {
+  private async perform(s: Suggestion, botId: string): Promise<{ result: Record<string, unknown>; note?: string; detail?: string; after?: () => void }> {
     const { ctx } = this
     const p = s.payload
     const bot = ctx.agents.get(botId)!
@@ -196,9 +197,11 @@ export class Suggestions {
       }
       case 'profile': // retired kind: the owning plugin files it
         return this.byPlugin(s, bot, [])
-      case 'routine':
-        void this.createRoutine(s, p)
-        return { result: { pending: 'approval' }, note: 'waiting for approval', detail: 'The routine goes through the normal approval; you will get another notice when it is created.' }
+      case 'routine': {
+        const dup = this.sameRoutine(bot.id, p)
+        if (dup) throw new HttpError(409, `You already have a routine "${dup.name}" with the same ${dup.prompt.trim() === p.prompt.trim() ? 'task' : 'schedule'}. Dismiss this suggestion instead.`)
+        return { result: { pending: 'approval' }, note: 'waiting for approval', after: () => void this.createRoutine(s, p), detail: 'The routine goes through the normal approval; you will get another notice when it is created.' }
+      }
     }
   }
 
@@ -219,6 +222,17 @@ export class Suggestions {
     return card.result?.agentId as string
   }
 
+  /** A live routine of this Bot with the same prompt or the same cron: accepting would add a duplicate. */
+  private sameRoutine(botId: string, p: Extract<SuggestionPayload, { kind: 'routine' }>) {
+    return this.ctx.scheduler.list(botId).find((r) => r.state !== 'done' && !r.internal && (r.prompt.trim() === p.prompt.trim() || (r.trigger.kind === 'cron' && r.cron === p.cron.trim())))
+  }
+
+  /** The card's footer follows the real outcome of the approval, never the interim "waiting" note. */
+  private finish(s: Suggestion, note: string, result?: Record<string, unknown>): void {
+    this.ctx.tx.update(s.entryId, { note })
+    if (result) { const cur = this.get(s.id); if (cur) this.coll.put({ ...cur, result }) }
+  }
+
   /** Routine creation still goes through the automation_write approval gate; this is the same path routine_create takes. */
   private async createRoutine(s: Suggestion, p: Extract<SuggestionPayload, { kind: 'routine' }>): Promise<void> {
     const { ctx } = this
@@ -237,14 +251,17 @@ export class Suggestions {
       if (!g.ok) {
         ctx.tx.update(card.entryId, { status: 'denied', output: g.reason, endedAt: Date.now() })
         this.addNotice(bot.id, `The routine "${p.name}" was not created: ${g.reason}`)
+        this.finish(s, 'not created', { denied: g.reason })
         return
       }
       const r = ctx.scheduler.create(host.id, input)
       ctx.tx.update(card.entryId, { status: 'done', output: `Created routine ${r.id}`, endedAt: Date.now() })
       this.addNotice(bot.id, `Routine "${p.name}" was created (id ${r.id}).`)
+      this.finish(s, 'routine created', { routineId: r.id })
     } catch (e) {
       ctx.tx.update(card.entryId, { status: 'error', output: errMsg(e), endedAt: Date.now() })
       this.addNotice(bot.id, `The routine "${p.name}" was not created: ${errMsg(e)}`)
+      this.finish(s, 'not created', { error: errMsg(e) })
     }
   }
 }
