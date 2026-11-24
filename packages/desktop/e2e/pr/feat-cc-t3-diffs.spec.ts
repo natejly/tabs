@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 import type { Locator, Page } from '@playwright/test'
-import { setLayout } from '../stage'
+import { openSessions, setLayout } from '../stage'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -67,7 +67,7 @@ async function open(page: Page, env: { url: string; token: string }) {
   await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').nth(1).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
   await box.fill('Page the list')
   await box.press('Enter')

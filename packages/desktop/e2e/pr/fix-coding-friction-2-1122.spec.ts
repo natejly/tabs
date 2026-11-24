@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // Coding friction pass 2 (1122): Stop, Force stop, failed turns, usage-limit wait, Rewind on an idle session, Sessions list states. Sessions are STUBBED in the page (fetch), so every state is deterministic.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -39,7 +40,7 @@ async function boot(page: any, env: any, o: { over?: Over; others?: Over[]; even
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   return { panel: page.getByTestId('sessions-panel'), tab: () => page.getByTestId('code-session') }
 }
 const open = async (page: any, panel: any) => { await panel.locator('[data-session="s1"]').click(); await expect(page.getByTestId('code-session')).toBeVisible() }

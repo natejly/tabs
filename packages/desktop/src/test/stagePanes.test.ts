@@ -6,7 +6,7 @@ test('a computer exists only once its box is created', () => {
   assert.deepEqual(['running', 'stopped', 'absent', 'unavailable', undefined].map(boxExists), [true, true, false, false, false])
 })
 
-test('the Coding (Sessions) tab sits right after Library in the pinned rail', async () => {
+test('no panel is pinned: Details, Library, Computer and Sessions are ordinary tabs', async () => {
   const { PINNED_PANELS } = await import('../renderer/src/lib/stage')
-  assert.deepEqual([...PINNED_PANELS], ['Details', 'Computer', 'Library', 'Sessions'])
+  assert.deepEqual([...PINNED_PANELS], [])
 })

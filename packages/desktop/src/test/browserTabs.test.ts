@@ -21,10 +21,10 @@ test('strip: pages, files and canvases; yours plus this Bot; a followed browser 
   assert.equal(lit('w1', items, tabs, () => undefined), 'w1')
   assert.equal(lit('f', items, tabs, () => undefined), 'f', 'a file is a tab of its own')
 })
-test('the pinned panels (Details, Computer, Library) are never tabs; Context and the other panels are, with this Bot', () => {
+test('every panel (Details, Library, Computer, Context) is an ordinary tab of its own Bot; nothing is pinned', () => {
   const pane = (id: string, ref: string, bot: string) => ({ ...it(id, 'pane', bot), ref })
   const items = [it('w1', 'web', 'a'), pane('pl', 'Library', 'a'), pane('pd', 'Details', 'a'), pane('pc', 'Computer', 'a'), pane('px', 'Context', 'a'), pane('pxb', 'Context', 'b')]
-  assert.deepEqual(stripTabs(items, new Set(['a'])).map((i) => i.id), ['w1', 'px'])
+  assert.deepEqual(stripTabs(items, new Set(['a'])).map((i) => i.id), ['w1', 'pl', 'pd', 'pc', 'px'])
 })
 test('switching Bots: the owner keeps its own front item; none falls back, then restores', () => {
   resetBrowserTabs()

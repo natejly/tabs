@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // A session's terminal opens from the Sessions panel. Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page. The pty websocket is stubbed down so the view polls.
 async function stub(page: import('@playwright/test').Page, agentId: string, sessionId: string, t: { live: boolean; interactive: boolean }) {
@@ -33,7 +34,7 @@ async function stub(page: import('@playwright/test').Page, agentId: string, sess
   }, [agentId, sessionId, t] as const)
   await page.locator(`.rail-bot[data-id="${agentId}"]`).click()
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
+  await openSessions(page)
   await page.getByTestId('sessions-panel').locator('[data-session="s-tui"]').click()
   await page.getByTestId('code-session').locator('.ct-head').click(); await page.keyboard.press('ControlOrMeta+Shift+KeyJ') // the Terminal button is gone (#1132): the Dev mode key opens it
 }

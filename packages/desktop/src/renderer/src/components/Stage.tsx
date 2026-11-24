@@ -10,7 +10,7 @@ import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { toastedAsks } from '../lib/askToast'
-import { clampHalf, clampRatio, cycleLayout, frontCount, getLastFull, itemOf, openPanel, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
+import { clampHalf, clampRatio, cycleLayout, frontCount, getLastFull, itemOf, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { loadLayouts, putLayout, sameLayout, saveLayouts, type BotLayout } from '../lib/botLayout'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
@@ -157,13 +157,13 @@ export function ChatStage() {
   const F = useRef(front); F.current = front
   const { tabs: pageTabs, active: lit_ } = useStripTabs(bots)
   const T = useRef(pageTabs); T.current = pageTabs
-  // The Stage just opened with nothing of this Bot in front (⌘I, a layout button): its newest page, else Details. Never an empty pane.
+  // The Stage just opened with nothing of this Bot in front (⌘I, a layout button): its newest tab, else a blank New tab (the ⌘T page). Never an empty pane.
   const wasShown = useRef(st.shown)
   useEffect(() => {
     const was = wasShown.current; wasShown.current = st.shown
     if (!st.shown || was || F.current || !owner) return
     const page = T.current.filter((t) => t.kind !== 'pane' && t.kind !== 'newtab').at(-1) ?? T.current.at(-1)
-    if (page) stageDispatch({ t: 'focus', id: page.id }); else openPanel(owner, 'Details')
+    if (page) stageDispatch({ t: 'focus', id: page.id }); else openNewTab(owner)
   }, [st.shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const L = useRef(lit_); L.current = lit_ // the tab lit in the strip: what ⌘W closes (a followed Bot page lights its Bot's tab)
   // Something of another Bot put in front on purpose (a file from the Open box, a link): that Bot's chat comes with it, so it is not left hidden.

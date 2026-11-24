@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, setMainSize, test } from '../fixtures'
+import { openSessions } from '../stage'
 
 // Round 7 leftovers: grouped session-start notices, date headers in Sessions, the rail label shown once, the inline approval row hidden under its card, and a fresh install that opens quietly.
 // Notices, sessions and the approval are stubbed (deterministic); the rail and the fresh install are real. Shots go to SHOTS.
@@ -56,11 +57,6 @@ async function stub(page: Page, agentId: string, sessionId: string, o: { notices
 const openBot = async (page: Page, id: string) => {
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${id}"]`).click()
-}
-const openSessions = async (page: Page) => {
-  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.top-rail [data-pin="sessions"]').click()
-  await expect(page.getByTestId('sessions-panel')).toBeVisible()
 }
 
 test('3+ session-start notices fold into one line that expands; a lone one stays a line', async ({ page, env }, info) => {
