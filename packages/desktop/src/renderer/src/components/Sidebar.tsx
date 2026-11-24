@@ -230,7 +230,7 @@ export function Sidebar() {
   const stateOf = (a: Agent, active: boolean) => rowState({ error: failed(a), needsYou: a.status === 'waiting', status: a.status, unread: (unread.has(a.id) || !!a.markedUnread) && !active })
   /** The row's single status mark; same words as the tooltip and aria. */
   const mark = (s: RowState, status?: string) => s === 'none' ? null : <span className={`row-dot ${s}${s === 'unread' ? ' unread-dot' : ''}`} role="img" aria-label={rowWords(s, status)} />
-  const state = (a: Agent, s: RowState) => <BotLabel agent={a} meta={rowWords(s, a.status) ?? (devMode ? agentStatusLabel(a.status) : CALLS.idle)} />
+  const state = (a: Agent, s: RowState) => <BotLabel agent={a.role && a.name.toLowerCase().includes(a.role.toLowerCase()) ? { ...a, role: undefined } : a} meta={rowWords(s, a.status) ?? (devMode ? agentStatusLabel(a.status) : CALLS.idle)} />
   /** The Bot's character with its status as the mood. */
   const face = (a: Agent) => <BotCrewmate agent={a} size={RAIL_AV} mood={railMood(a, failed(a))} />
   /** Count bubble in the given color: approvals pending, else a plain dot for unread. */

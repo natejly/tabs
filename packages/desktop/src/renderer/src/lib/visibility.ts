@@ -219,3 +219,23 @@ export function noticeBlock(text: string): { head: string; body: string } | null
   if (i < 0 && text.length <= 200) return null
   return i < 0 ? { head: text.slice(0, 120).trimEnd() + '…', body: text } : { head: text.slice(0, i), body: text.slice(i + 1) }
 }
+
+/** The session title in a session-start notice: the current `Started coding session "<t>"` or the older `Shared "<t>" with this Bot.` / `with a Bot.`; null for any other notice. */
+export function sessionNoticeTitle(text: string): string | null {
+  const m = /^Started coding session (.+)$/s.exec(text) ?? /^Shared (.+) with (?:this|a) Bot\.$/s.exec(text)
+  return m ? m[1]! : null
+}
+
+/** Runs of 3+ consecutive session-start notices collapse to one line: the first entry's id maps to the run, the rest of the run's ids to null (render nothing). */
+export function sessionNoticeRuns(items: readonly object[]): Map<string, Entry[] | null> {
+  const out = new Map<string, Entry[] | null>()
+  let run: Entry[] = []
+  const flush = () => { if (run.length >= 3) run.forEach((e, i) => out.set(e.entryId, i ? null : run)); run = [] }
+  for (const it of items) {
+    const e = (it as { entry?: Entry }).entry
+    if (e && e.body.kind === 'notice' && sessionNoticeTitle(e.body.text) !== null) run.push(e)
+    else flush()
+  }
+  flush()
+  return out
+}

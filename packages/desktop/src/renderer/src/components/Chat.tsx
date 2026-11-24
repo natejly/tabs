@@ -14,7 +14,7 @@ import './chat-fidelity.css'
 import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
-import { conversationTotals, costLabel, dedupeEventLines, failedSteps, tokenParts, visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, failedSteps, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
@@ -297,6 +297,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   useEffect(() => { if (empty) moment({ kind: 'greet', agentId }) }, [empty, agentId]) // the character says hello (lib/moments.ts)
   const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
+  const noticeRuns = useMemo(() => sessionNoticeRuns(items), [items])
   const cardsAt = useMemo(() => pageCardSlot(items), [items])
   const pageCards = readOnly ? null : <BotPageCards botIds={crew ? crew.memberIds : [agentId]} ownerId={(crew ?? agent)?.id ?? agentId} />
   const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
@@ -392,6 +393,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
               ? <div key={`t-${it.entries[0].entryId}`} className="bot-item"><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
               : null
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`} className="bot-item"><SubagentFold title={it.title} entries={it.entries} /></div>
+            const grouped = noticeRuns.get(it.entry.entryId)
+            if (grouped === null) return null // the rest of a collapsed run of session-start notices
+            if (grouped) return <details key={`ng-${it.entry.entryId}`} className="notice-group bot-item"><summary>{grouped.length} coding sessions started</summary>{grouped.map((g) => <div key={g.entryId} className="notice"><span>{g.body.kind === 'notice' ? `Started coding session ${sessionNoticeTitle(g.body.text)}` : ''}</span></div>)}</details>
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)

@@ -15,7 +15,7 @@ struct AppSettingsSheet: View {
             Form {
                 Section {
                     Toggle("Require Face ID", isOn: $lock).onChange(of: lock) { _, v in state.lockEnabled = v }
-                } footer: { Text("Face ID or your passcode is asked each time Boathouse opens.") }
+                } footer: { Text("Face ID or your passcode is asked each time Tabs opens.") }
 
                 Section {
                     NavigationLink { ServersView() } label: { LabeledContent("Server", value: state.creds?.url.host ?? "-") }
@@ -40,7 +40,7 @@ struct AppSettingsSheet: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationTitle("Boathouse").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Tabs").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .onAppear { lock = state.lockEnabled }
             .confirmationDialog("Stop everything?", isPresented: $confirmStop, titleVisibility: .visible) {
@@ -81,7 +81,7 @@ struct VoiceSettingsSection: View {
                 Text(f.note + " Add an API key in Settings > Models on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
             }
         } header: { Text("Voice") } footer: {
-            Text("Call from the Action button: Settings > Action Button > Shortcut or Controls > Call Boathouse. You can add it to Control Center too.")
+            Text("Call from the Action button: Settings > Action Button > Shortcut or Controls > Call Tabs. You can add it to Control Center too.")
         }
         .onChange(of: picked) { _, v in VoiceStore.picked = v }
         .onChange(of: onDevice) { _, v in VoiceStore.transcriber = v ? .apple : .live }

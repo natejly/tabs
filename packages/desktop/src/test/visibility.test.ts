@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
-import { decisionWidget, dedupeEventLines, errorView, failedSteps, PLAIN_ERROR, STEP_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
+import { decisionWidget, dedupeEventLines, errorView, failedSteps, PLAIN_ERROR, STEP_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry, sessionNoticeRuns, sessionNoticeTitle } from '../renderer/src/lib/visibility'
 import { errText } from '../renderer/src/api'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
@@ -274,3 +274,18 @@ test('a file save that cannot reach the server uses file wording; the chat wordi
   assert.match(OFFLINE_ERROR, /Your message is kept/)
 })
 
+
+test('session-start notices: 3+ consecutive collapse (old and new wording), fewer or interrupted ones stay lines', () => {
+  const n = (text: string, i: number) => ({ entry: e({ kind: 'notice', text }, i) })
+  assert.equal(sessionNoticeTitle('Started coding session "Fix it"'), '"Fix it"')
+  assert.equal(sessionNoticeTitle('Shared "Fix it" with this Bot.'), '"Fix it"')
+  assert.equal(sessionNoticeTitle('New conversation'), null)
+  const three = [n('Started coding session "A"', 1), n('Shared "B" with this Bot.', 2), n('Started coding session "C"', 3)]
+  const r = sessionNoticeRuns(three)
+  assert.equal(r.get('e1')?.length, 3)
+  assert.equal(r.get('e2'), null)
+  assert.equal(r.get('e3'), null)
+  assert.equal(sessionNoticeRuns(three.slice(0, 2)).size, 0)
+  const msg = { entry: e({ kind: 'assistant_text', text: 'hi', streaming: false }, 9) }
+  assert.equal(sessionNoticeRuns([three[0]!, three[1]!, msg, three[2]!]).size, 0)
+})

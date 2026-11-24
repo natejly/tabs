@@ -11,7 +11,7 @@ const RANK: Record<ListState, number> = { 'needs-you': 0, running: 1, waiting: 2
 
 export interface Group { repoId: string; label: string; rows: CodeSession[] }
 export interface Grouped { groups: Group[]; settled: CodeSession[] }
-const at = (s: CodeSession): number => s.endedAt ?? s.startedAt ?? s.createdAt
+export const at = (s: CodeSession): number => s.endedAt ?? s.startedAt ?? s.createdAt
 
 /**
  * Group by project. In a group: pinned first, then what needs you or runs, then the newest. Settled sessions leave the groups and wait in `settled`.
@@ -33,3 +33,25 @@ export function group(list: readonly CodeSession[], repoLabel: (id: string) => s
 /** Render a search snippet (the server marks matches with \u0001 ... \u0002) as plain parts; the UI draws the marked parts bold. Never markup. */
 export const snippetParts = (snip: string): { text: string; hit: boolean }[] =>
   snip.split('\u0001').flatMap((p, i) => { if (i === 0) return p ? [{ text: p, hit: false }] : []; const [h, ...rest] = p.split('\u0002'); return [{ text: h!, hit: true }, ...(rest.join('\u0002') ? [{ text: rest.join('\u0002'), hit: false }] : [])] })
+
+export type DateBucket = 'Today' | 'Yesterday' | 'This week' | 'Earlier'
+/** Calendar-day buckets by last activity, in the owner's local time: today, yesterday, the 5 days before that ("This week"), then everything older. A future time counts as today. */
+export function dateBucket(ts: number, now: number): DateBucket {
+  const d = new Date(now); d.setHours(0, 0, 0, 0)
+  const day = 86_400_000
+  return ts >= d.getTime() ? 'Today' : ts >= d.getTime() - day ? 'Yesterday' : ts >= d.getTime() - 6 * day ? 'This week' : 'Earlier'
+}
+
+/** One project's rows split under date headers. Pinned and running/needs-you rows lead with no header (the group's order already puts them first); the rest follow newest first, a header at each change of bucket. */
+export function byDate(rows: readonly CodeSession[], now: number): { label: DateBucket | null; rows: CodeSession[] }[] {
+  const lead = rows.filter((s) => s.pinnedAt || RANK[stateOf(s)] <= 1)
+  const rest = rows.filter((s) => !lead.includes(s)).sort((a, b) => at(b) - at(a))
+  const out: { label: DateBucket | null; rows: CodeSession[] }[] = lead.length ? [{ label: null, rows: lead }] : []
+  for (const s of rest) {
+    const label = dateBucket(at(s), now)
+    const last = out[out.length - 1]
+    if (last && last.label === label) last.rows.push(s)
+    else out.push({ label, rows: [s] })
+  }
+  return out
+}

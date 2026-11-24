@@ -1,6 +1,6 @@
 import type { Agent, CodeSearchHit, CodeSession } from '@boathouse/protocol'
 import { engineLabel } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { notifyError, useApp } from '../../../context'
 import { Icon } from '../../../components/icons'
 import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
@@ -9,7 +9,7 @@ import { itemFor, openItem } from '../../../lib/stage'
 import { Button, EmptyState, Skeleton, useNow } from '../../../ui'
 import { codeApi } from '../api'
 import { ImportPane } from './ImportPane'
-import { group, snippetParts, stateLabel, stateOf } from './model'
+import { byDate, group, snippetParts, stateLabel, stateOf } from './model'
 import './sessions.css'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
@@ -104,7 +104,12 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       {!hits && g.groups.map((x) => (
         <section key={x.repoId} className="pane-section ss-group" aria-label={x.label} data-testid="sessions-group">
           <h3 className="pane-title ss-title"><Icon name="folder" size={13} /><span className="truncate">{x.label}</span><span className="hint">{x.rows.length}</span></h3>
-          <ul className="list compact">{x.rows.map(row)}</ul>
+          {byDate(x.rows, now).map((b) => (
+            <Fragment key={b.label ?? 'lead'}>
+              {b.label && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
+              <ul className="list compact">{b.rows.map(row)}</ul>
+            </Fragment>
+          ))}
         </section>
       ))}
       {!hits && g.settled.length > 0 && (
