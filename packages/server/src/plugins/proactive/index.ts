@@ -7,6 +7,7 @@ import { routineIntent } from '../../gateapi.js'
 import { promiseOf, followUp } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
+import { greet } from './greet.js'
 import { transition, type Act } from './state.js'
 import { getConfig, HOURS, nudges, dropConflicts, dropRepeatOffers, recordOwnerMessage, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
 
@@ -172,6 +173,8 @@ const proactive: PluginManifest = {
     app.post('/api/proactive/sweep', async (c) => c.json({ published: await runSweep(ctx) }))
   },
   turnDone: onTurn,
+  // A new Bot says hi in its own chat; fire and forget (the hook is not awaited by the request).
+  onAgentCreate: (ctx, a) => greet(ctx, a),
   migrate: dropRepeatOffers,
   start(ctx) {
     dropConflicts(ctx)
