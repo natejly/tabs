@@ -34,8 +34,9 @@ export function chromeMacos(ctx: Ctx): BrowserLogins {
       return { machine: machine?.label ?? 'your Mac', profiles: f.profiles ?? [], origins: f.origins ?? [] }
     },
     async cookies(sites, profile) {
+      const machine = ctx.bridge.connectedMachine()
       const f = await ask({ type: 'chrome_cookies', requestId: uid(), origins: sites, ...(profile ? { profile } : {}), authorizedBy: 'approval' }, COOKIES_TIMEOUT_MS)
-      return { cookies: f.cookies ?? [], skipped: f.skipped ?? {} }
+      return { cookies: f.cookies ?? [], skipped: f.skipped ?? {}, ...(machine ? { machine: machine.label } : {}) }
     },
   }
 }
