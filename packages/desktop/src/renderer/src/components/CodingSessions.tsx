@@ -57,7 +57,7 @@ export function CodingSessions({ agentId }: { agentId: string }) {
   ].sort((a, b) => Number(b.live) - Number(a.live) || b.at - a.at)
   return (
     <section className="cs-sessions" aria-label="Coding sessions">
-      <h3 className="pane-title">Sessions</h3>
+      <h3 className="pane-title">Coding</h3>
       {err != null && <p className="hint" role="alert">Couldn't cancel that job</p>}
       <ul className="list compact">{all.map((x) => x.node)}</ul>
     </section>
