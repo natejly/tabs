@@ -310,6 +310,8 @@ export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({
 
 /** The panels a Bot has beside its pages. None is pinned: Details (the Bot pill's name), Library, Computer and Sessions (the New tab, ⌘T), Context (the context ring) and Meetings all open as ordinary closable tabs. All stay with their Bot. */
 export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Computer', 'Context', 'Sessions'] as const
+/** What the owner reads for a panel; the key (`Sessions`) stays stable for ids and saved tabs. */
+export const panelLabel = (name: string): string => (name === 'Sessions' ? 'Coding' : name)
 export const PINNED_PANELS = [] as readonly PanelName[]
 export type PanelName = (typeof PANEL_NAMES)[number]
 
@@ -336,5 +338,5 @@ export const nextLayout = (l: Layout, narrow = false): Layout => (l === 'hidden'
 
 /** Open one of a Bot's panels as a tab beside its pages. */
 export function openPanel(botId: string, name: PanelName, opts: { beside?: boolean } = {}): void {
-  openItem({ kind: 'pane', ref: name, botId, title: name }, opts)
+  openItem({ kind: 'pane', ref: name, botId, title: panelLabel(name) }, opts)
 }

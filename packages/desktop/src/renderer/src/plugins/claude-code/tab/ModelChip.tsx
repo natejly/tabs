@@ -1,17 +1,18 @@
 import { engineLabel, type CodeEngineOption, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
-import { Icon } from '../../../components/icons'
+import { Icon, type IconName } from '../../../components/icons'
 import { Button, Menu, type MenuEntry } from '../../../ui'
 import { tabApi } from './api'
-import { modelLabel, modelShown } from './labels'
+import { modelLabel } from './labels'
 
 export { friendlyModel, modelLabel, modelShown } from './labels'
 
 const EFFORTS = [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }]
 const CAN_SWITCH = new Set(['claude-code', 'codex'])
+const ENGINE_ICON: Record<string, IconName> = { 'claude-code': 'asterisk', cursor: 'cube' } // the rest read as code
 
-/** The session's model chip: one compact button, the same size running or idle, that opens a menu of models and efforts. Claude Code and Codex can switch mid-session (Claude at once, Codex on the next turn); another engine shows the model as the same chip without a menu. */
+/** The session's model chip, at the right of the composer bar (engine mark, model, effort): one compact button, the same size running or idle, that opens a menu of models and efforts. Claude Code and Codex can switch mid-session (Claude at once, Codex on the next turn); another engine shows the model as the same chip without a menu. */
 export function ModelChip({ s }: { s: CodeSession }) {
   const eng = s.engine ?? 'claude-code'
   const [models, setModels] = useState<CodeEngineOption['models']>([])
@@ -24,8 +25,9 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (CAN_SWITCH.has(eng)) void tabApi.engines().then((r) => setModels(r.engines.find((e) => e.id === eng)?.models ?? [])).catch(() => undefined) }, [eng])
   const switchable = CAN_SWITCH.has(eng) && !!s.live
-  const text = [modelShown(modelLabel(s.model, models), engineLabel(s)), EFFORTS.find((e) => e.value === effort)?.label].filter(Boolean).join(' · ')
-  if (!text && !switchable) return null
+  const modelText = modelLabel(s.model, models) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
+  const effortText = EFFORTS.find((e) => e.value === effort)?.label
+  const text = [modelText, effortText].filter(Boolean).join(' · ')
   const set = async (b: { model?: string; effort?: string }) => {
     setNote(''); setErr('')
     try { const r = await tabApi.setModel(s.id, b); setNote(r.applied === 'now' ? 'Applied' : 'Next turn') } catch (e) { setNote('Failed'); setErr(errText(e)) }
@@ -39,8 +41,9 @@ export function ModelChip({ s }: { s: CodeSession }) {
   ]
   return (
     <span className="ct-modelbox">
-      <Button ref={btn} variant="ghost" size="sm" className="ct-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? 'Model and effort' : CAN_SWITCH.has(eng) ? 'This session is closed. Resume it to change its model.' : 'Model and effort')} onClick={() => setOpen((o) => !o)}>
-        <span className="truncate">{note || text || 'Model'}</span><Icon name="chevronDown" size={12} />
+      <Button ref={btn} variant="ghost" size="sm" className="ct-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? 'Model and effort' : CAN_SWITCH.has(eng) ? 'This session is closed. Resume it to change its model.' : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen((o) => !o)}>
+        <span className={`ct-model-ico ${eng}`}><Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} /></span>
+        {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate">{effortText}</span>}</>}
       </Button>
       {open && <Menu anchor={btn} items={items} label="Model and effort" onClose={() => setOpen(false)} />}
       <span className="sr-only" role="status">{note}</span>

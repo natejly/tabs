@@ -110,11 +110,13 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible()
   await expect(tab.locator('.ct-scroll')).toContainText('Done. The helper', { timeout: 15_000 })
-  // header: title + state, a meta line with engine, model, branch and cost
+  // header: title + state; the composer bar carries engine, model, branch and cost
   await expect(tab.locator('.ct-title')).toHaveText('Add a greeting helper')
-  await expect(tab.locator('.ct-meta')).toContainText('Opus') // the compact ModelChip label (#1174)
-  await expect(tab.locator('.ct-meta')).toContainText('cc/s1 ← main')
-  await expect(tab.locator('.ct-meta')).toContainText('$0.16')
+  const bar = tab.locator('.ct-composer .ct-bar') // the model, branch and cost sit in the composer bar, not under the title
+  await expect(tab.locator('.ct-meta')).toHaveCount(0)
+  await expect(bar.getByTestId('ct-model')).toContainText('Opus') // the compact ModelChip label (#1174)
+  await expect(bar.getByTestId('ct-branch')).toContainText('cc/s1 ← main')
+  await expect(bar.getByTestId('ct-cost')).toContainText('$0.16')
   const names = await tab.locator('.ct-head').getByRole('button').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()).filter(Boolean))
   expect(names.filter((n) => !/^(Diff|Files|Details|Switch session|Model and effort.*)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
   expect(names).toEqual(expect.arrayContaining(['Diff', 'Files']))

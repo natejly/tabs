@@ -42,7 +42,7 @@ export interface NewTabPageProps {
   focusToken?: number
 }
 
-/** The New tab: a large field, then Favorites (what you starred), Bookmarks, Library, Computer and Recent; typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
+/** The New tab: a large field, then Favorites (what you starred, when any), Library, Computer and Recent, then Start coding session; typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
 export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPageProps) {
   const { agents, crews, selectedCrew, settings, tasks } = useApp()
   const st = useStage()
@@ -139,7 +139,6 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
       <div className="ntp-col">
         <AddressBar value={text + comp} onChange={type} inputRef={input} label="Search or type an address" placeholder={addressPlaceholder(settings.searchEngine)}
           inputProps={{ autoFocus: true, role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': all.length ? `${listId}-${idx}` : undefined, 'aria-autocomplete': 'both' }} />
-        {coding && !text.trim() && <Button variant="primary" icon="code" className="ntp-code" data-testid="ntp-start-coding" onClick={() => onPick({ do: 'compose' }, 'open')}>Start coding session</Button>}
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
@@ -160,6 +159,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
           ))}
           {!sections.length && <p className="ntp-none" role="presentation">Nothing matches.</p>}
         </div>
+        {coding && !text.trim() && <Button variant="primary" icon="code" className="ntp-code" data-testid="ntp-start-coding" onClick={() => onPick({ do: 'compose' }, 'open')}>Start coding session</Button>}
       </div>
     </div>
   )

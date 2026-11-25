@@ -137,8 +137,7 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
     await page.keyboard.press(`${MOD}+t`)
     const body = page.getByTestId('newtab')
-    await expect(body.locator('.ntp-tile')).toHaveCount(8)
-    await expect(body.locator('.ntp-tile img.favicon')).toHaveCount(8, { timeout: 15_000 }) // Chrome's icons from the fixture Favicons DB
+    await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0) // no Bookmarks group on the New tab any more
     await expect(body.locator('section[aria-label="Library"] .ntp-more')).toHaveText('Show library')
     await expect(body.locator('section[aria-label="Library"] .ntp-prev')).toHaveCount(8) // the newest 8 (this server also holds the earlier tests' files)
     const lib = body.locator('section[aria-label="Library"] .ntp-prev')

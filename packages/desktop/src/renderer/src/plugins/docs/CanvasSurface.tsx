@@ -4,7 +4,7 @@ import { useApp } from '../../context'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon, type IconName } from '../../components/icons'
 import { Tip, Button } from '../../ui'
-import { PinnedCard, useCanvasPresence } from './CanvasLive'
+import { useCanvasPresence } from './CanvasLive'
 import { usePointAsk } from './CanvasPoint'
 import { ZOOM_FIT, ZOOM_MAX, ZOOM_MIN, zoomIn, zoomOut, zoomPct, zoomStyle } from '../../lib/canvasZoom'
 
@@ -33,7 +33,6 @@ export function CanvasSurface({ canvasId, agentId, frame, source, children, tool
     <div className="canvas-surface">
       {children(source ? {} : zoomStyle(z))}
       {layer}
-      <PinnedCard canvasId={canvasId} agentId={agentId} />
       {presence && (
         <div className="canvas-chip" role="status" aria-label={`${bot?.name ?? 'A Bot'} is ${presence === 'refresh' ? 'updating' : 'editing'}`}>
           <BotCrewmate agent={bot ?? { id: agentId, name: 'Bot' }} mood="working" size={20} />
