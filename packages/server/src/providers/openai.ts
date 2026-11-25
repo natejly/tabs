@@ -64,10 +64,11 @@ export function fromResponse(r: any): BetaMessage {
     }
   }
   const cached = r.usage?.input_tokens_details?.cached_tokens ?? 0
+  const write = r.usage?.input_tokens_details?.cache_write_tokens ?? 0 // GPT-5.6+; input_tokens includes both
   const stop_reason = refusal ? 'refusal' : r.incomplete_details?.reason === 'max_output_tokens' ? 'max_tokens' : content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn'
   return {
     id: r.id ?? 'resp', type: 'message', role: 'assistant', model: r.model ?? '', content, stop_reason, stop_sequence: null,
-    usage: usageOf((r.usage?.input_tokens ?? 0) - cached, r.usage?.output_tokens ?? 0, cached, searches),
+    usage: usageOf(Math.max(0, (r.usage?.input_tokens ?? 0) - cached - write), r.usage?.output_tokens ?? 0, cached, searches, write),
   } as unknown as BetaMessage
 }
 
@@ -126,7 +127,7 @@ export async function readResponse(res: Response, h?: { start(k: 'text'): void; 
 
 const tokensFrom = (m: BetaMessage): Tokens => {
   const u = m.usage as any
-  return { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: 0, serverTools: 0 }
+  return { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens ?? 0, serverTools: 0 }
 }
 
 export async function listOpenAI(key: string, f: typeof fetch = fetch, base = BASE): Promise<ModelInfo[]> {

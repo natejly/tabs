@@ -15,10 +15,16 @@ test('model ids: bare is anthropic, prefix splits once', () => {
 
 test('prices: anthropic unchanged, openai known, unknown is $0 and unpriced', () => {
   assert.equal(estimateUsd('anthropic:claude-sonnet-5-5', t), estimateUsd('claude-sonnet-5-5', t))
-  assert.equal(estimateUsd('openai:gpt-5', t), 1.25 + 10 + 0.125 + 1.25)
+  assert.equal(estimateUsd('openai:gpt-5', t), 1.25 + 10 + 0.125 + 1.25 * 1.25)
   assert.equal(estimateUsd('openai:some-new-model', t), 0)
   assert.equal(estimateUsd('fireworks:accounts/fireworks/models/llama', { ...t, serverTools: 5 }), 0)
   assert.equal(priceOf('openai:some-new-model'), undefined)
+})
+
+test('openai cache multipliers: writes 1.25x, reads 0.1x except 0.05x on 6.1 Sol/Terra', () => {
+  assert.deepEqual([priceOf('openai:gpt-6.1-terra')!.cr, priceOf('openai:gpt-6.1-terra')!.cw], [0.05, 1.25])
+  assert.equal(priceOf('openai:gpt-6.1-sol')!.cr, 0.05)
+  assert.deepEqual([priceOf('openai:gpt-6-sol')!.cr, priceOf('openai:gpt-6-sol')!.cw], [0.1, 1.25])
 })
 
 test('describeModel hides non-chat models and labels known ones', () => {
