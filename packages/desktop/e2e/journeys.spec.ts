@@ -47,7 +47,7 @@ test.afterEach(async ({ page }, info) => {
   await page.screenshot({ path: join(ART, 'failures', `${info.title.replace(/\W+/g, '-').slice(0, 40)}-${info.project.name}.png`) }).catch(() => {})
 })
 
-test('journey 1: new bot opens an empty chat with the six starter cards', async ({ page }, info) => {
+test('journey 1: new bot opens a chat where the Bot greets you, with no starter grid', async ({ page }, info) => {
   const shot = shooter(page, 'new-bot', info)
   await shot('start')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
@@ -64,10 +64,10 @@ test('journey 1: new bot opens an empty chat with the six starter cards', async 
   await dlg.getByRole('button', { name: 'Create' }).click()
   await expect(dlg).toHaveCount(0)
   await expect(page.getByPlaceholder('Message Inbox Pilot…')).toBeVisible() // a Bot's own chat has no title bar (134fee82); the composer names it
-  const cards = page.getByTestId('starter-cards')
-  await expect(cards.getByRole('heading', { name: 'What can I do for you?' })).toBeVisible()
-  await expect(cards.getByRole('button')).toHaveCount(6) // nothing was sent: a new Bot no longer starts a setup conversation
-  await shot('starter-cards')
+  await expect(page.getByTestId('starter-cards')).toHaveCount(0)
+  await expect(page.getByText('What can I do for you?')).toHaveCount(0)
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('?', { timeout: 15_000 }) // the Bot's own one-line greeting (a template when no model answers)
+  await shot('greeting')
 })
 
 const send = async (page: Page, text: string) => {

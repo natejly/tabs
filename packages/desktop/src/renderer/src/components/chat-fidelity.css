@@ -23,7 +23,6 @@
 /* ---- transcript: column centered, item gap 12 (change of speaker); same-sender bubbles sit 4 apart (styles.css .bub:not(.bub-tail)) ---- */
 .chat { --chat-gap: 12px; }
 .chat .transcript-col { max-width: var(--chat-col); margin-inline: auto; gap: var(--chat-gap); } /* spans the pane up to the column cap, centered: Bot left, owner right of the column */
-.chat .transcript-col:has(> .starter) { padding: 48px 0 0; gap: 16px; } /* an empty thread: the prompt sits top-left, not centered */
 
 /* Bot turns as prose (messageBubbles off): no character, text flush left */
 .chat:not(.crew-view) .transcript:not(.bubbles) .bot-item .assistant > .md { padding: 0; } /* prose has no surface to pad inside */

@@ -48,10 +48,9 @@ test('Settings: no uppercase group label, no 700 text, no negative tracking; ske
   await openSettingsPage(page, 'general')
 })
 
-test('Empty chat: one short starter line; rail count is 600', async ({ page, theme }) => {
+test('Empty chat: no starter grid; rail count is 600', async ({ page, theme }) => {
   await page.locator('.rail-bot').nth(1).click(); await page.waitForTimeout(500)
-  const sub = page.locator('.starter-head p')
-  if (await sub.count()) await expect(sub).toHaveText('Pick a starter or type your own. Nothing runs until you send.')
+  await expect(page.locator('.starter-head')).toHaveCount(0)
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bot-contrast').trim())).not.toBe('')
   await shot(page, 'empty-chat', theme)
 })
