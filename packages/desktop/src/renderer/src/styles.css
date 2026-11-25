@@ -2640,19 +2640,12 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .u-key { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-sm); margin-right: 4px; }
 .u-chip { font-weight: 600; }
 
-/* Living pages: live status in the viewer header, the Pinned card on the canvas surface, pin badges (plugins/docs/CanvasLive.tsx). */
+/* Living pages: live status in the viewer header, pin badges (plugins/docs/CanvasLive.tsx). */
 .canvas-status { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; max-width: 260px; font-size: var(--fs-1); white-space: nowrap; }
 .live-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--st-working); animation: dot-pulse 1.4s ease-in-out infinite; }
-.canvas-pinned { position: absolute; z-index: 2; top: var(--s-3); left: var(--s-3); width: 200px; max-width: 40%; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 10px rgb(0 0 0 / 0.22); animation: canvas-ctl-in var(--dur-hover) var(--ease) both; }
-.canvas-pinned-head { display: flex; align-items: center; gap: var(--s-1); width: 100%; padding: var(--s-1) var(--s-2); background: none; border: 0; color: var(--text-2); font-size: var(--fs-1); font-weight: 600; text-align: left; cursor: pointer; }
-.canvas-pinned-list { list-style: none; margin: 0; padding: 0 var(--s-1) var(--s-1); max-height: 40vh; overflow: auto; }
-.canvas-pinned-row { display: flex; align-items: center; gap: var(--s-1); }
-.canvas-pinned-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); font-size: var(--fs-1); text-align: left; cursor: pointer; }
-.canvas-pinned-open:hover, .canvas-pinned-open[aria-current] { background: var(--surface-2); }
-.canvas-pinned-open[aria-current] { font-weight: 600; }
 .pin-badge { flex: none; display: inline-flex; color: var(--text-2); }
 .lib-pin { position: absolute; top: var(--s-2); right: var(--s-2); }
-@media (prefers-reduced-motion: reduce) { .live-dot, .canvas-pinned { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 
 /* ===== live meeting (LiveMeeting.tsx, NotesView.tsx) ===== */
 .lm { container-type: inline-size; }

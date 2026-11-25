@@ -8,7 +8,7 @@ const FX = join(process.cwd(), 'e2e', 'chrome-fixture', 'Default')
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/fix-newtab-page'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
-test('New tab: styled sections and tiles, Bookmarks are Chrome bookmarks, Favorites are pinned items', async ({ page, env, theme, size: vp }) => {
+test('New tab: styled sections and tiles, no Bookmarks group, Favorites are pinned items', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   rmSync(FX, { recursive: true, force: true }); mkdirSync(FX, { recursive: true })
@@ -31,9 +31,6 @@ test('New tab: styled sections and tiles, Bookmarks are Chrome bookmarks, Favori
     const css = (sel: string, prop: string) => body.locator(sel).first().evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop)
     expect(await css('.ntp-col', 'margin-left')).not.toBe('0px')
     expect(parseFloat(await css('.ntp-sec', 'margin-top'))).toBeGreaterThan(0)
-    expect(await css('.ntp-tiles', 'display')).toBe('grid')
-    expect(parseFloat(await css('.ntp-tiles', 'column-gap'))).toBeGreaterThan(0)
-    expect(parseFloat(await css('.ntp-tile-ico', 'border-top-left-radius'))).toBeGreaterThan(0)
     expect(parseFloat(await css('.ntp-row', 'column-gap'))).toBeGreaterThan(0)
     expect(parseFloat(await css('.ntp-row', 'height'))).toBe(30)
     const tile = body.locator('section[aria-label="Library"] .ntp-prev').first() // the Library is preview tiles now: a thumbnail, then the name under it
@@ -41,10 +38,9 @@ test('New tab: styled sections and tiles, Bookmarks are Chrome bookmarks, Favori
     const [thumb, label] = await Promise.all([tile.locator('.file-thumb').boundingBox(), tile.locator('.truncate').boundingBox()])
     expect(label!.y).toBeGreaterThan(thumb!.y + thumb!.height - 1)
 
-    // Bookmarks: the imported Chrome bookmarks, as tiles. Favorites: the pinned Bot, and no bookmarks.
-    const bookmarks = body.locator('section[aria-label="Bookmarks"]')
-    await expect(bookmarks.locator('.ntp-tile')).toHaveCount(2)
-    await expect(bookmarks.locator('.ntp-tile', { hasText: 'Mail' })).toBeVisible()
+    // Bookmarks: imported Chrome bookmarks no longer get a group here. Favorites: the pinned Bot, and no bookmarks.
+    await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0)
+    await expect(body.getByText('Mail')).toHaveCount(0)
     const favs = body.locator('section[aria-label="Favorites"]')
     await expect(favs.locator('.ntp-row', { hasText: 'Throwaway' })).toBeVisible()
     await expect(favs.getByText('Mail')).toHaveCount(0)

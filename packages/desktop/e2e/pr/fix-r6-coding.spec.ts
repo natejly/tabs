@@ -97,11 +97,11 @@ test('the turn divider has a visible Rewind action', async ({ page, env }, info)
   await page.screenshot({ path: `${SHOTS}/e2e-rewind-${info.project.name}.png` })
 })
 
-test('a Codex header names the engine once', async ({ page, env }, info) => {
+test('a Codex session names the engine once (on the model chip)', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   const tab = await openSession(page, env, 's2')
-  const meta = (await tab.locator('.ct-meta').innerText()).split(/\s+/).filter((w) => /^codex$/i.test(w))
+  const meta = (await tab.locator('.ct-composer .ct-bar').innerText()).split(/\s+/).filter((w) => /^codex$/i.test(w))
   expect(meta).toHaveLength(1)
   await page.screenshot({ path: `${SHOTS}/e2e-codex-header-${info.project.name}.png` })
 })

@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import type { IconName } from '../components/icons'
-import type { StageItem } from './stage'
+import { panelLabel, type StageItem } from './stage'
 
 /**
  * The item-kind registry: how the Stage draws and closes each kind of item. Other parts plug in by calling `registerTabKind`
@@ -39,4 +39,4 @@ export const registerTabKind = (k: TabKind): void => void kinds.set(k.kind, k)
 export const tabKindOf = (kind: string): TabKind | undefined => kinds.get(kind)
 export const tabKinds = (): TabKind[] => [...kinds.values()]
 export const tabIcon = (tab: StageItem): IconName => { const i = kinds.get(tab.kind)?.icon; return typeof i === 'function' ? i(tab) : (i ?? 'file') }
-export const tabTitle = (tab: StageItem): string => kinds.get(tab.kind)?.title?.(tab) || tab.title || tab.kind
+export const tabTitle = (tab: StageItem): string => kinds.get(tab.kind)?.title?.(tab) || (tab.kind === 'pane' ? panelLabel(tab.ref) : '') || tab.title || tab.kind // a pane saved as "Sessions" reads Coding

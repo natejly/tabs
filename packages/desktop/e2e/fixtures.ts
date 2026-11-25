@@ -189,8 +189,8 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       if (typeof script !== 'function') return addInitScript.call(page, script as never, arg)
       return addInitScript.call(page, { content: `(() => { try { if (localStorage.getItem('__e2e_test') !== ${JSON.stringify(testId)}) return } catch { return } (${script.toString()})(${JSON.stringify(arg)}) })()` })
     }) as typeof page.addInitScript
-    // Polled: the first test in a worker can read the page before the seeded theme's tokens are applied (light project failed on 'dark').
-    await expect.poll(() => page.evaluate(() => { const m = getComputedStyle(document.querySelector('.main') ?? document.body).backgroundColor.match(/\d+/g); if (!m) return 'unknown'; const [r, g, b] = m.map(Number); return (r! + g! + b!) / 3 > 128 ? 'light' : 'dark' }), { message: 'the seeded theme is applied' }).toBe(theme)
+    // Reads the --bg token (macOS vibrancy leaves .main itself transparent). Polled: the first test in a worker can read the page before the seeded theme's tokens are applied (light project failed on 'dark').
+    await expect.poll(() => page.evaluate(() => { const probe = document.createElement('div'); probe.style.background = 'var(--bg)'; document.body.appendChild(probe); const m = getComputedStyle(probe).backgroundColor.match(/\d+/g); probe.remove(); if (!m) return 'unknown'; const [r, g, b] = m.map(Number); return (r! + g! + b!) / 3 > 128 ? 'light' : 'dark' }), { message: 'the seeded theme is applied' }).toBe(theme)
     const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
     const modes = new Map<string, { planMode: boolean; skipPermissions: boolean; autoMode: boolean }>()
     for (const b of await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }[]) modes.set(b.id, { planMode: !!b.planMode, skipPermissions: !!b.skipPermissions, autoMode: !!b.autoMode })
