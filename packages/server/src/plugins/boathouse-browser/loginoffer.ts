@@ -2,7 +2,6 @@ import { isSensitiveSite, registrableDomain, type InboxAction } from '@boathouse
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
-import { chromeHasLogin, hasLogin, shareChromeLogin, shareError } from '../chromeimport/index.js'
 import { handBack } from './control.js'
 import { relayOf } from './relay.js'
 import * as B from './session.js'
@@ -15,6 +14,7 @@ import { siteOf } from './policy.js'
  */
 export interface Offer { site: string; from: 'tab' | 'chrome' }
 
+const ask = <T>(ctx: Ctx, name: string, ...a: string[]) => ctx.plugins.call<T>('chromeimport', name, ...a)
 const ASK_MS = 3000
 const within = <T>(p: Promise<T>, fallback: T): Promise<T> => { let t: NodeJS.Timeout; return Promise.race([p.catch(() => fallback), new Promise<T>((r) => { t = setTimeout(() => r(fallback), ASK_MS) })]).finally(() => clearTimeout(t)) }
 
@@ -27,9 +27,9 @@ export async function offerFor(ctx: Ctx, s: B.Session, agentId: string, url?: st
   const host = url ? siteOf(url) : undefined
   if (!s.l.desktop || !host) return undefined
   const site = registrableDomain(host)
-  if (isSensitiveSite(host) || isSensitiveSite(site) || hasLogin(ctx, agentId, host)) return undefined
+  if (isSensitiveSite(host) || isSensitiveSite(site) || await ask<boolean>(ctx, 'hasLogin', agentId, host).catch(() => false)) return undefined
   if (await tabCount(ctx, agentId, site) > 0) return { site, from: 'tab' }
-  if (await within(chromeHasLogin(ctx, site), false)) return { site, from: 'chrome' }
+  if (await within(ask<boolean>(ctx, 'chromeHasLogin', site), false)) return { site, from: 'chrome' }
   return undefined
 }
 
@@ -67,9 +67,9 @@ export async function useLogin(ctx: Ctx, agentId: string): Promise<void> {
   const { site, from } = o.offer
   try {
     if (from === 'tab') await relayOf(ctx).call(agentId, 'Boathouse.shareLogin', { site }) // main reads the tab's cookies and posts them to /api/chromeimport/web-share: grant, sealed copy and audit are that route's
-    else await shareChromeLogin(ctx, agentId, site)
+    else await ask(ctx, 'shareChromeLogin', agentId, site)
   } catch (e) {
-    const why = `Your login for ${site} was not shared. ${from === 'tab' ? String((e as Error)?.message ?? '').slice(0, 160) || 'It did not work.' : shareError(e)}`
+    const why = `Your login for ${site} was not shared. ${String((e as Error)?.message ?? '').slice(0, 160) || 'It did not work.'}`
     untrack(ctx, agentId) // one try: the card falls back to signing in by hand
     o.fail(why)
     ctx.audit.log('browser_login_offer', agentId, { agentId, site, from, outcome: 'failed' })
