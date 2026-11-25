@@ -1,9 +1,8 @@
 import type { Canvas, Routine } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { Icon } from '../../components/icons'
-import { itemFor, openItem } from '../../lib/stage'
 import { buildCron, FREQUENCIES, WEEKDAYS, type Frequency } from '../../lib/routines'
 import { REFRESH_PRESETS, refreshing, statusLine } from '../../lib/canvasLive'
 import { ContextMenu, Modal, Tip, useNow, type MenuLeaf, Button, Field, Select } from '../../ui'
@@ -74,39 +73,5 @@ export function CanvasLiveBar({ canvas, routine }: { canvas: Canvas; routine?: R
       {at && <ContextMenu x={at.x} y={at.y} items={k.items} onClose={() => setAt(null)} />}
       {k.dialog}
     </>
-  )
-}
-
-const OPEN_KEY = 'boathouse.pinnedCardOpen'
-const readOpen = () => { try { return localStorage.getItem(OPEN_KEY) !== '0' } catch { return true } }
-
-/** Floating card on the canvas surface (left): this Bot's pinned canvases; a click switches the viewer to that one. Hidden when nothing is pinned. */
-export function PinnedCard({ canvasId, agentId }: { canvasId: string; agentId: string }) {
-  const { subscribeCanvas, routines } = useApp()
-  const [rows, setRows] = useState<Omit<Canvas, 'html'>[]>([])
-  const [open, setOpen] = useState(readOpen)
-  const dead = useRef(false)
-  const load = useCallback(() => { void api.canvases(agentId).then((l) => { if (!dead.current) setRows(l.filter((c) => c.pinned)) }).catch(() => {}) }, [agentId])
-  useEffect(() => { dead.current = false; load(); const off = subscribeCanvas(load); return () => { dead.current = true; off() } }, [load, subscribeCanvas])
-  if (!rows.length) return null
-  const toggle = () => { setOpen((o) => { try { localStorage.setItem(OPEN_KEY, o ? '0' : '1') } catch { /* storage blocked */ } return !o }) }
-  const live = (c: Omit<Canvas, 'html'>) => !!c.refresh && routines.find((r) => r.id === c.refresh!.routineId)?.state === 'active'
-  return (
-    <div className="canvas-pinned" role="region" aria-label="Pinned canvases">
-      <button type="button" className="canvas-pinned-head" aria-expanded={open} onClick={toggle}><Icon name="pin" size={12} /><span className="grow">Pinned</span><span className="hint tnum">{rows.length}</span></button>
-      {open && (
-        <ul className="canvas-pinned-list">
-          {rows.map((c) => (
-            <li key={c.id} className="canvas-pinned-row">
-              <button type="button" className="canvas-pinned-open truncate" aria-current={c.id === canvasId ? 'true' : undefined} onClick={() => { if (c.id !== canvasId) openItem(itemFor({ type: 'canvas', id: c.id, title: c.title, version: c.version }, agentId)) }}>
-                {live(c) && <span className="live-dot" role="img" aria-label="Updates automatically" />}
-                <span className="truncate">{c.title}</span>
-              </button>
-              <Tip label="Unpin"><Button type="button" aria-label={`Unpin ${c.title}`} onClick={() => void api.pinCanvas(c.id, false).catch(() => {})} variant="ghost" size="sm" className="icon"><Icon name="pin" size={12} /></Button></Tip>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   )
 }

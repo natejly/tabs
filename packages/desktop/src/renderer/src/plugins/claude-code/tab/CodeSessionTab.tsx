@@ -15,7 +15,6 @@ import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
 import { codeError } from '../errors'
 import { limitUntil, reviewable, statusOf } from '../status'
-import { usd } from '../text'
 import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
 import { CodeComposer } from './Composer'
@@ -28,7 +27,6 @@ import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
 import { HandoffLinks } from './Handoff'
-import { ModelChip } from './ModelChip'
 import { SessionSwitcher } from './SessionSwitcher'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Transcript } from './Transcript'
@@ -235,7 +233,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const phase = phaseOf(s)
   const stat = statusOf(s)
   const chip = stopping ? { ...stat, label: 'Stopping', tone: undefined } : stat // between the stop and the server's idle the stored step is already gone, which would read "Starting"
-  const base = s.result?.base ?? s.ship?.base
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr(null)
@@ -277,13 +274,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
-        </div>
-        <div className="ct-row ct-meta">
-          <span className="ct-engine">{engineLabel(s)}</span>
-          <ModelChip s={s} />
-          {s.scratch && <span title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder, no project</span>}
-          {s.branch && <span className="ct-branch" title={s.branch}>{s.branch}{base ? ` ← ${base.replace(/^origin\//, '')}` : ''}</span>}
-          {s.costUsd > 0 && <span className="tnum" title="Cost so far">{usd(s.costUsd)}</span>}
         </div>
         {(s.continuedOn || s.continuedFrom || s.forkedFrom) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}

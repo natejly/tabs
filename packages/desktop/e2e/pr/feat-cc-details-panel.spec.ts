@@ -47,13 +47,14 @@ test('details panel: toggles, shows its sections, opens the diff from Changes, p
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible()
   const panel = page.getByTestId('code-details')
-  await expect(panel).toHaveCount(0)
-
-  await tab.getByTestId('ct-details-toggle').click()
+  const wide = (await page.evaluate(() => innerWidth)) >= 1100
+  if (wide) await expect(panel).toBeVisible() // open by default in a wide window
+  else { await expect(panel).toHaveCount(0); await tab.getByTestId('ct-details-toggle').click() } // closed in a narrow one
   await expect(panel).toBeVisible()
   expect((await panel.boundingBox())!.width).toBeLessThan(300)
   await expect(page.getByTestId('dp-machine')).toContainText('MacBook Pro')
-  await expect(page.getByTestId('dp-open-in')).toContainText('Open in Cursor')
+  await expect(page.getByTestId('dp-open-in')).toHaveCount(0) // no Open in Cursor row
+  await expect(panel).not.toContainText('Open in')
   await expect(page.getByTestId('dp-add-script')).toContainText('Add project script')
   await expect(page.getByTestId('dp-branch')).toContainText('plans-background-work')
   await expect(page.getByTestId('dp-commit')).toContainText('Commit, push & PR')
