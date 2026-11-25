@@ -93,7 +93,7 @@ test('memory: long text clamps with Show more, dates are local, and a memory can
   await expect(dlg.locator('.memory-row', { hasText: 'Prefers oat milk' })).toBeVisible()
 })
 
-test('crew settings: Members and Add Bot come first, and the empty crew chat has crew starters', async ({ page, env }, info) => {
+test('crew settings: Members and Add Bot come first, and the empty crew chat has no starter grid', async ({ page, env }, info) => {
   await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   const ids = ((await api(env, 'GET', '/api/agents')) as { id: string; name: string }[]).filter((a) => /^Bot 0[1-3]$/.test(a.name)).map((a) => a.id)
@@ -102,8 +102,7 @@ test('crew settings: Members and Add Bot come first, and the empty crew chat has
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.locator('.rail').locator(`[data-id="${crew.id}"]`).first().click()
-    await expect(page.getByTestId('starter-cards')).toContainText('Whole crew')
-    await expect(page.getByTestId('starter-cards')).not.toContainText('cheaper flight')
+    await expect(page.getByTestId('starter-cards')).toHaveCount(0)
     await page.getByTestId('chat-menu-chevron').click()
     await page.getByRole('menuitem', { name: /Crew settings/ }).click()
     const dlg = page.getByRole('dialog', { name: 'Crew settings' })

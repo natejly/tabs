@@ -99,7 +99,7 @@ test('connect a model: the Claude plan row signs in (stubbed) and shows plain st
   await expect(dlg(page).getByLabel('API key')).toHaveAttribute('type', 'password')
 })
 
-test('a starter card fills the box and sends nothing, in step 4 and in any empty chat', async ({ page, env, boot }) => {
+test('a starter card fills the box and sends nothing in step 4; a new Bot chat has no starter grid', async ({ page, env, boot }) => {
   const main = await mainId(env)
   const sent = async () => (await call(env, 'GET', `/api/agents/${main}/transcript?limit=50`)).entries.map((e: any) => e.body).filter((b: any) => b.kind !== 'widget') // a background health notice may land in the chat; only messages and replies count
   const before = (await sent()).length
@@ -116,13 +116,11 @@ test('a starter card fills the box and sends nothing, in step 4 and in any empty
   const bot = await call(env, 'POST', '/api/agents', { name: 'Empty Starter' })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-  const empty = page.getByTestId('starter-cards')
-  await expect(empty.getByRole('button')).toHaveCount(6)
-  await empty.getByRole('button', { name: /Watch this page for changes/ }).click()
-  await expect(page.locator('.composer textarea')).toHaveValue('Watch this page for changes')
+  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(page.getByTestId('starter-cards')).toHaveCount(0)
   await page.waitForTimeout(800)
-  expect(await entries(env, bot.id)).toBe(0)
-  await expect(empty).toBeVisible() // still an empty chat: no message went out
+  const mine = (await call(env, 'GET', `/api/agents/${bot.id}/transcript?limit=50`)).entries.map((e: any) => e.body.kind)
+  expect(mine.includes('user_message'), 'the greeting is the Bot speaking; nothing went out as the owner').toBe(false)
 })
 
 test('name and face: picking a face renames a default-named Bot, and Skip keeps the choice', async ({ page, env, boot }) => {
@@ -212,7 +210,7 @@ test('screenshots: each step at 1440 and 900', async ({ page, env, boot, theme }
       const bot = await call(env, 'POST', '/api/agents', { name: 'Shot Bot' })
       await page.reload(); await page.locator('.rail').waitFor()
       await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-      await page.getByTestId('starter-cards').waitFor(); await page.waitForTimeout(400)
+      await page.locator('.composer textarea').waitFor(); await page.waitForTimeout(400)
       await page.screenshot({ path: join(dir!, `5-empty-chat-${w}-${theme}.png`) })
       await call(env, 'DELETE', `/api/agents/${bot.id}`)
     }
