@@ -91,7 +91,7 @@ test('fallback: only when the fallback can do what the request needs (images, PD
     await assert.rejects(noPdf.c.stream(R({ model: 'anthropic:claude-sonnet-5-5', messages: pdf as any }), H))
     assert.equal(noPdf.calls.includes('openai:gpt-6.1-sol'), false)
     const huge = rig({ broken: { 'openai:gpt-6.1-sol': down } , fallback: 'anthropic:claude-sonnet-5-5' })
-    await assert.rejects(huge.c.stream(R({ messages: [{ role: 'user', content: 'x'.repeat(900_000) }] as any }), H), 'a request that cannot fit the fallback window is not sent')
+    await assert.rejects(huge.c.stream(R({ messages: [{ role: 'user', content: 'x'.repeat(4_500_000) }] as any }), H), 'a request that cannot fit the fallback window is not sent') // Sonnet 5.5 has a 1M window
   } finally { setModelConfig([], {}) }
 })
 

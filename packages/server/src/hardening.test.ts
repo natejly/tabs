@@ -18,7 +18,7 @@ class MeteredClaude implements ClaudeClient {
   }
   async review(r: ReviewRequest) {
     this.calls++
-    r.onUsage?.({ input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }) // haiku: $0.10
+    r.onUsage?.({ input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }) // haiku, 1M prompt (long card): $0.50
     return { verdict: 'allow', reason: '' }
   }
   async prewarm(req: TurnRequest) {
@@ -33,9 +33,9 @@ const h = { handlers: { start() {}, delta() {} } }
 
 test('H1: pricing table', () => {
   const t = { input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000, cacheWrite: 1_000_000, serverTools: 0 }
-  assert.equal(estimateUsd('claude-sonnet-5-5', t), 2 + 10 + 0.2 + 2.5)
-  assert.equal(estimateUsd('claude-opus-5-5', t), 4 + 20 + 0.4 + 5)
-  assert.equal(estimateUsd('claude-haiku-5-5', t), 0.1 + 0.5 + 0.01 + 0.125)
+  assert.equal(estimateUsd('claude-sonnet-5-5', t), 2 + 10 + 0.1 + 2.5)
+  assert.equal(estimateUsd('claude-opus-5-5', t), 4 + 20 + 0.2 + 5)
+  assert.equal(estimateUsd('claude-haiku-5-5', t), 0.5 + 2.5 + 0.05 + 0.625) // prompt over 100K: the long-prompt card
 })
 
 test('H1: caps refuse before the call, usage is recorded, routines stay active, other Bots unaffected', async () => {
@@ -73,7 +73,7 @@ test('H1: caps refuse before the call, usage is recorded, routines stay active, 
     await ctx.claude.review({ model: 'claude-haiku-5-5', system: '', user: '', schema: {}, agentId: b.id })
     await ctx.claude.prewarm!(sonnet(b.id, 'prewarm'))
     const brows = ctx.usage.report(1).rows.filter((r) => r.agentId === b.id)
-    assert.ok(brows.some((r) => r.source === 'reviewer' && Math.abs(r.usd - 0.1) < 1e-9))
+    assert.ok(brows.some((r) => r.source === 'reviewer' && Math.abs(r.usd - 0.5) < 1e-9))
     assert.ok(brows.some((r) => r.source === 'prewarm' && Math.abs(r.usd - 2.5) < 1e-9)) // cache write 1.25x
     await assert.rejects(ctx.claude.review({ model: 'claude-haiku-5-5', system: '', user: '', schema: {}, agentId: a.id }), /Daily spend limit/)
     ctx.settings.put({ budget: { dailyUsdTotal: 1 } }, 'owner')

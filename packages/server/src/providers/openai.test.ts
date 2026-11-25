@@ -75,6 +75,15 @@ const completed = {
   usage: { input_tokens: 1000, output_tokens: 50, input_tokens_details: { cached_tokens: 400 } },
 }
 
+test('response: cache writes are split out of input, never below 0; absent on older models', () => {
+  const u = (d: object, n = 12000) => (fromResponse({ output: [], usage: { input_tokens: n, output_tokens: 5, input_tokens_details: d } }) as any).usage
+  const w = u({ cached_tokens: 4000, cache_write_tokens: 7000, cache_write_tokens_details: { ttl_30m_tokens: 3000, ttl_12h_tokens: 4000 } })
+  assert.deepEqual([w.input_tokens, w.cache_read_input_tokens, w.cache_creation_input_tokens], [1000, 4000, 7000])
+  assert.equal(u({ cached_tokens: 4000, cache_write_tokens: 9000 }).input_tokens, 0)
+  const o = u({ cached_tokens: 4000 })
+  assert.deepEqual([o.input_tokens, o.cache_read_input_tokens, o.cache_creation_input_tokens], [8000, 4000, 0])
+})
+
 test('response: blocks, usage with cached split, stop reason', () => {
   const m = fromResponse(completed) as any
   assert.deepEqual(m.content, [
