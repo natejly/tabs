@@ -45,7 +45,7 @@ function Sessions() {
   const rows: CodeSession[] = data ?? []
   return (
     <section className="card stack gap-2" aria-label="Codex sessions">
-      <strong>Sessions</strong>
+      <strong>Coding</strong>
       {!data && <Skeleton lines={2} />}
       {data && !rows.length && <p className="hint">No Codex sessions yet. Pick Codex as a Bot's coding engine, then ask the Bot to start one.</p>}
       {rows.slice(0, 20).map((s) => (

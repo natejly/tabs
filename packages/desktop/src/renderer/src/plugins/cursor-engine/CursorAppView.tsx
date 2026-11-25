@@ -12,7 +12,7 @@ function Sessions() {
   const rows: CodeSession[] = data ?? []
   return (
     <section className="card stack gap-2" aria-label="Cursor sessions">
-      <strong>Sessions</strong>
+      <strong>Coding</strong>
       {!data && <Skeleton lines={2} />}
       {data && !rows.length && <p className="hint">No Cursor sessions yet. Pick Cursor as a Bot's coding engine, or ask a Bot to use Cursor for a task.</p>}
       {rows.slice(0, 20).map((s) => (
