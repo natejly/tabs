@@ -185,6 +185,12 @@ export class Plugins {
     this.factories.set(prefix, fn)
   }
 
+  /** Ask plugin `id` to run its `serve` hook; runs under its own scoped ctx (see `PluginManifest.serve`). */
+  async call<T = unknown>(id: string, name: string, ...args: unknown[]): Promise<T> {
+    const m = this.map.get(id)
+    if (!m?.serve) throw new Error(`plugin ${id} serves nothing`)
+    return (await this.view(m).serve!(this.ctx, name, ...args)) as T
+  }
   get(id: string): PluginManifest | undefined {
     const known = this.map.get(id)
     if (known) return this.view(known)

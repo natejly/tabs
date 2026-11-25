@@ -206,7 +206,7 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
     const mine = got.cookies.filter((c) => sites.some((s) => hostMatches(c.host, s)))
     let landed: Record<string, number>
     try { landed = await inject(cdp, sites, mine) } catch { throw new Fail('failed', `The Bot's browser did not take the logins. ${NOT_IMPORTED}`) }
-    const machine = ctx.bridge.connectedMachine()?.label ?? 'your Mac'
+    const machine = got.machine ?? 'your Mac'
     const now = Date.now()
     const have = new Map(forBot(ctx, agent.id).map((g) => [g.site, g]))
     for (const site of sites) {
@@ -385,6 +385,14 @@ const chromeimport: PluginManifest = {
   // The owner's flow lives on the Bot's Computer tab; the Bot has no tools here and nothing to turn on.
   hidden: true, suggestable: false, ambient: true, defaultEnabled: false,
   capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
+  // What boathouse-browser's "Use my <site> login" card asks of us; through ctx.plugins.call so its ctx (no host_shell) never reaches the bridge.
+  async serve(ctx, name, ...a) {
+    const [agentId, site] = a as string[]
+    if (name === 'hasLogin') return hasLogin(ctx, agentId!, site!)
+    if (name === 'chromeHasLogin') return chromeHasLogin(ctx, agentId!) // one arg: the site
+    if (name === 'shareChromeLogin') return shareChromeLogin(ctx, agentId!, site!).catch((e) => { throw new Error(shareError(e)) })
+    throw new Error(`unknown call ${name}`)
+  },
   tools: [], hot: [], outbound: [],
   consumes: ['browser-logins', 'browser'],
   provides: [{ slot: 'browser-logins', id: 'chrome-macos', label: 'Chrome on macOS', description: "Reads the logins of sites you pick from Chrome on a Mac that runs the Tabs desktop app", platforms: ['darwin'], impl: chromeMacos }],
