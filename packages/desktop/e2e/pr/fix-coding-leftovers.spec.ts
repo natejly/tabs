@@ -70,7 +70,7 @@ test('scratch-only /project and /discard, @ sessions group, start-page attachmen
   await expect(page.getByTestId('ct-slash')).not.toContainText('/discard')
   await msg.fill('')
 
-  // 1b. A second repo session: @ lists files, then a Sessions group with the sibling; picking it sends its id with the message.
+  // 1b. A second repo session: @ lists files, then a Coding group with the sibling; picking it sends its id with the message.
   await openComposer(page)
   await box.fill('Second task in the repo'); await box.press('Enter')
   const second = front()
@@ -78,7 +78,7 @@ test('scratch-only /project and /discard, @ sessions group, start-page attachmen
   const msgB = second.getByLabel('Message to the session')
   await msgB.fill('compare with @Sibling')
   const picker = page.getByTestId('ct-files')
-  await expect(picker.locator('.ct-pick-group')).toHaveText('Sessions')
+  await expect(picker.locator('.ct-pick-group')).toHaveText('Coding')
   await expect(picker.getByRole('option')).toHaveCount(1)
   await expect(picker.getByRole('option')).toContainText('@Sibling-task-in-the-repo')
   await page.screenshot({ path: shotPath('fix-coding-leftovers', `at-sessions-${tag}.png`) })

@@ -6,14 +6,14 @@ const sess = [{ id: 's1', title: 'Fix the login bug', engine: 'claude-code' as c
 
 test('mentions: files first, sessions in a second group, each group headed once', () => {
   const rows = mentionRows(['a.ts', 'b.ts'], sess)
-  assert.deepEqual(rows.map((r) => r.group), ['Files', undefined, 'Sessions', undefined])
+  assert.deepEqual(rows.map((r) => r.group), ['Files', undefined, 'Coding', undefined])
   assert.deepEqual(rows.map((r) => r.session), [undefined, undefined, 's1', 's2'])
   assert.equal(rows[2]!.label, '@Fix-the-login-bug')
   assert.equal(rows[2]!.desc, 'Fix the login bug')
 })
 
 test('mentions: no files means the sessions group heads the list; neither means nothing', () => {
-  assert.deepEqual(mentionRows([], sess).map((r) => r.group), ['Sessions', undefined])
+  assert.deepEqual(mentionRows([], sess).map((r) => r.group), ['Coding', undefined])
   assert.deepEqual(mentionRows(['a.ts'], []).map((r) => r.group), ['Files'])
   assert.deepEqual(mentionRows([], []), [])
 })

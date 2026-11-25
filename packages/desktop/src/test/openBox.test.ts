@@ -156,8 +156,8 @@ test('Favorites are what is starred in Tabs, never bookmarks: pinned Bots, canva
 test('New tab, typed: Go, Library, Open pages, Computer, History, Bookmarks', () => {
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Fix notes' }], () => 'https://t.test/fix')
   const t = tabModel('fix', src({ pages, computer, files: [{ item: { type: 'file', id: 'f', title: 'fix.md' }, botId: 'a', updatedAt: 1 }], sites: [site('https://h.test/fix', 'Fix h'), site('https://b.test/fix', 'Fix b', 'bookmark')] }))
-  assert.deepEqual(t.sections.map((x) => x.title), ['Go', 'Library', 'Open pages', 'Computer', 'History', 'Bookmarks'])
-  assert.equal(t.sections[5]!.rows[0]!.act.do, 'web')
+  assert.deepEqual(t.sections.map((x) => x.title), ['Go', 'Library', 'Open pages', 'Computer', 'History'])
+  assert.equal(t.sections[4]!.rows.length, 2) // the bookmark is a History row
 })
 
 test('ago: minutes, hours, days', () => {

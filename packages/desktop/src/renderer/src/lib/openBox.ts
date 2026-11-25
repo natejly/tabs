@@ -146,11 +146,10 @@ export function boxModel(query: string, src: BoxSource): BoxModel {
   const lq = q.toLowerCase()
   const pages = src.pages.filter((p) => `${p.title}\n${p.url}`.toLowerCase().includes(lq)).slice(0, 3)
     .map((p): BoxRow => ({ id: `page-${p.tabId}`, group: 'Pages open', kind: 'page', hint: 'Page', label: p.title || p.host, sub: p.driven ? `${p.host} · a Bot is driving` : p.host, url: p.url, act: { do: 'switch', id: p.tabId } }))
-  const sites = src.sites.filter((s) => s.kind !== 'bookmark').slice(0, 5).map((s, i) => siteRow(s, 'History', i))
-  const marks = src.sites.filter((s) => s.kind === 'bookmark').slice(0, 3).map((s, i) => siteRow(s, 'Bookmarks', i))
+  const sites = src.sites.slice(0, 8).map((s, i) => siteRow(s, 'History', i)) // bookmarks are findable here too, under no heading of their own
   const files = src.files.map((f) => ({ f, s: textScore(q, f.item.title) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || b.f.updatedAt - a.f.updatedAt).slice(0, 4).map((x) => fileRow(x.f))
   const computer = computerRows(src.computer, q, 5)
-  const results = [...top, ...files, ...pages, ...computer, ...sites, ...marks]
+  const results = [...top, ...files, ...pages, ...computer, ...sites]
   return { actions: [], computer: [], bookmarks: [], recent: [], results, all: results }
 }
 
@@ -174,11 +173,11 @@ export function ago(at: number, now: number): string {
   const m = Math.max(0, Math.floor((now - at) / 60_000))
   return m < 1 ? 'now' : m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`
 }
-const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'], Bookmarks: ['Bookmarks', 'list'] }
+const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'] }
 /**
  * The New tab page (components/NewTabPage.tsx).
  * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions; left out when empty), Library (newest 8 as preview tiles, Show library), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
- * Typed: Go first, then Library, Open pages, Computer, History, Bookmarks (the same rows as the Open box).
+ * Typed: Go first, then Library, Open pages, Computer, History (bookmarks match there; the same rows as the Open box).
  */
 export function tabModel(query: string, src: BoxSource, now = Date.now()): TabModel {
   const q = query.trim()
