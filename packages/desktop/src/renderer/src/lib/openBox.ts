@@ -81,7 +81,7 @@ const ACTIONS: BoxRow[] = [
   { id: 'lib', group: 'Open', kind: 'doc', hint: 'Library', label: 'From Library', sub: 'Browse everything', act: { do: 'library' } },
 ]
 /** The "New coding session" row: it opens the Sessions panel with the composer focused and starts nothing. */
-const codeStarter = (): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code', hint: 'Coding', label: 'Start a coding task…', sub: 'In the Sessions panel', act: { do: 'compose' } })
+const codeStarter = (): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code', hint: 'Coding', label: 'Start a coding task…', sub: 'In the Coding panel', act: { do: 'compose' } })
 /** The one place a session becomes a Stage item. TODO(browser-mode 1.6): a dedicated `code` tab kind replaces the viewer item (kind 'viewer', ref `code:<id>`) with the attached terminal. */
 export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'terminal'>): OpenItem => itemFor({ type: 'code', id: s.terminal ? `term:${s.id}` : s.id, title: s.title }, s.botId)
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
@@ -177,7 +177,7 @@ export function ago(at: number, now: number): string {
 const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'], Bookmarks: ['Bookmarks', 'list'] }
 /**
  * The New tab page (components/NewTabPage.tsx).
- * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions), Bookmarks (up to 8 tiles), Library (newest 8 as preview tiles, Show library), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
+ * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions; left out when empty), Library (newest 8 as preview tiles, Show library), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
  * Typed: Go first, then Library, Open pages, Computer, History, Bookmarks (the same rows as the Open box).
  */
 export function tabModel(query: string, src: BoxSource, now = Date.now()): TabModel {
@@ -189,8 +189,7 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
     const computer = computerRows(src.computer, '', 6)
     if (src.computerPanel && src.botId) computer.unshift(computerRow(src.botId)) // the one row the Computer pin was
     sections = [
-      { id: 'favorites', title: 'Favorites', layout: 'list', rows: starRows(src.stars, now), empty: 'Nothing starred yet. Pin a Bot, a canvas or a coding session and it shows up here.' },
-      { id: 'bookmarks', title: 'Bookmarks', layout: 'tiles', rows: src.home.bookmarks.slice(0, 8).map((s, i) => siteRow(s, 'Bookmarks', i)) },
+      { id: 'favorites', title: 'Favorites', layout: 'list', rows: starRows(src.stars, now) },
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
       { id: 'library', title: 'Library', layout: 'previews', rows: libRows, more: { label: 'Show library', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },

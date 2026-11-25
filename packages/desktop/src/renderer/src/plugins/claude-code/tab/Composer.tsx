@@ -2,13 +2,18 @@ import { carriedMode, codeCommands, filterCommands, type CodeMentionSession, par
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { emit, requestCodeComposer } from '../../../lib/bus'
+import { emit, on, requestCodeComposer } from '../../../lib/bus'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { primeStartBox } from '../../../components/NewTabCoding'
+import { Icon } from '../../../components/icons'
+import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
+import { usePttRecording } from '../../../lib/voiceRoute'
 import { Button, Menu, Tip } from '../../../ui'
+import { usd } from '../text'
+import { ModelChip } from './ModelChip'
 import { codeApi } from '../api'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
@@ -77,6 +82,17 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
+  const voiceOn = useDesktopPlugins().enabled.includes('voice')
+  const dictateId = `code-session:${s.id}` // the dictation host inserts into whoever listens for this id
+  const recording = usePttRecording(dictateId)
+  useEffect(() => on('dictate-insert', (d) => {
+    const r = d as { agentId: string; text: string }
+    const el = area.current
+    if (r.agentId !== dictateId || !el) return
+    const cur = el.value, a = el.selectionStart ?? cur.length, b = el.selectionEnd ?? cur.length
+    const pre = cur.slice(0, a), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + r.text, c = pre.length + ins.length
+    setText(pre + ins + cur.slice(b)); setCaret(c); requestAnimationFrame(() => { el.focus(); el.setSelectionRange(c, c) })
+  }), [dictateId])
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
   const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
@@ -154,6 +170,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
     if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) })) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
+  const base = (s.result?.base ?? s.ship?.base)?.replace(/^origin\//, '')
   const ctx = { session: s }
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
@@ -184,8 +201,13 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
         <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button size="sm" variant="ghost" icon="attach" aria-label="Attach files" disabled={!s.live} onClick={() => pickFile.current?.click()} /></Tip>
         <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
+        {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
+        {s.branch && <span className="ct-chip ct-branch" data-testid="ct-branch" title={base ? `${s.branch} ← ${base}` : s.branch}><Icon name="branch" size={12} /><span className="truncate">{s.branch}{base ? ` ← ${base}` : ''}</span></span>}
+        {s.costUsd > 0 && <span className="ct-chip ct-cost tnum" data-testid="ct-cost" title="Cost so far">{usd(s.costUsd)}</span>}
         {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
+        <ModelChip s={s} />
+        {voiceOn && <Button size="sm" variant="ghost" icon="mic" className={`ct-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Stop dictation' : 'Dictate'} aria-pressed={recording} tip={recording ? 'Stop and insert the words' : 'Dictate into this box'} onClick={() => emit('dictate-toggle', dictateId)} />}
         {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" data-testid="ct-stop" loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop}>{unresponsive ? 'Force stop' : stopping ? 'Stopping…' : 'Stop'}</Button>}
         {running && !limit && <Button size="sm" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(true)}>Steer</Button>}
         {running ? <Button size="sm" variant="primary" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)}>Queue</Button>
