@@ -6,7 +6,7 @@ import { nextFollow, touchUp, wheelUp } from '../lib/followScroll'
 import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
-import { emit, on } from '../lib/bus'
+import { on } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { moment } from '../lib/moments'
 import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
@@ -21,9 +21,7 @@ import { openPanel, toggleStage, useStage } from '../lib/stage'
 import { replyOf, setLastReply } from '../lib/lastReply'
 import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
-import { BotCrewmate } from './crewmate/BotCrewmate'
-import { StarterCards } from './StarterCards'
-import { Avatar, Banner, ChatIdentity, CrewAvatar, SkeletonList, Tip, Button } from '../ui'
+import { Avatar, Banner, ChatIdentity, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
@@ -53,7 +51,6 @@ import { appKey, inEditor } from '../lib/inEditor'
 import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
 import { BotPillMenu } from './BotPillMenu'
 import { ChatMenu } from './ChatMenu'
-import { CREW_STARTER_CARDS } from '../lib/starterCards'
 
 const FETCH = 101 // a page plus one row: a full page that ends exactly on message 0 must not offer "Load earlier messages"
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
@@ -385,7 +382,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">Load earlier messages</Button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
-          {empty && <StarterCards onPick={(s) => emit('prefill', s)} cards={crew ? CREW_STARTER_CARDS : undefined} face={crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={48} /> : agent ? <BotCrewmate agent={agent} mood="idle" size={48} track /> : undefined} />}
           {foldCards(items.map((it, i) => {
             const n = ((): React.ReactNode => {
             if (tail && !focusEntry && i < items.length - TAIL) return null
