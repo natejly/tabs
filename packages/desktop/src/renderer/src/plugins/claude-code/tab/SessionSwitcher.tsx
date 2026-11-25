@@ -22,7 +22,7 @@ export function SessionSwitcher({ tab }: { tab: StageItem }) {
       onSelect: () => { if (s.id !== tab.ref) replaceItem(tab.id, itemFor({ type: 'code', id: s.id, title: s.title }, tab.botId)) },
     })),
     ...(list.length ? ['sep' as const] : []),
-    { label: 'New session', icon: 'plus', onSelect: () => replaceItem(tab.id, { kind: 'pane', ref: 'Sessions', botId: tab.botId, title: 'Sessions' }) },
+    { label: 'New session', icon: 'plus', onSelect: () => replaceItem(tab.id, { kind: 'pane', ref: 'Sessions', botId: tab.botId, title: 'Coding' }) },
   ]
-  return <MenuTrigger label="Sessions" items={items} side="bottom" align="start">{(p) => <Button {...p} size="sm" variant="ghost" icon="chevronDown" className="ct-switch" data-testid="ct-switcher" aria-label="Switch session" tip="Switch session" />}</MenuTrigger>
+  return <MenuTrigger label="Coding" items={items} side="bottom" align="start">{(p) => <Button {...p} size="sm" variant="ghost" icon="chevronDown" className="ct-switch" data-testid="ct-switcher" aria-label="Switch session" tip="Switch session" />}</MenuTrigger>
 }

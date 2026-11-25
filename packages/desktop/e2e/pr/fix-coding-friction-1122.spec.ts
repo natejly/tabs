@@ -77,7 +77,7 @@ test('narrow pane: one-line header, compact model chip, folded approval rows, Sp
   const title = await tab.locator('.ct-title').boundingBox()
   const diffBtn = await tab.getByRole('button', { name: 'Diff' }).boundingBox()
   expect(Math.abs((title!.y + title!.height / 2) - (diffBtn!.y + diffBtn!.height / 2))).toBeLessThan(10)
-  expect((await tab.locator('.ct-meta').boundingBox())!.height).toBeLessThan(30)
+  expect((await tab.locator('.ct-composer .ct-bar').boundingBox())!.height).toBeLessThan(44) // the bar stays one row
   await expect(head).not.toContainText('$0.00')
   await expect(page.locator('.stage-item-head', { hasText: /^Add greeting/ })).toHaveCount(0)
 
@@ -112,7 +112,8 @@ test('narrow pane: one-line header, compact model chip, folded approval rows, Sp
   // Details: closed under 1000px; opens as an overlay in a frame under 720px and never narrows the transcript
   await page.evaluate(() => localStorage.setItem('boathouse.cc.details', '1'))
   const before = await tab.boundingBox()
-  await tab.getByTestId('ct-details-toggle').click()
+  const toggle = tab.getByTestId('ct-details-toggle')
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click() // open by default in a wide window
   const panel = page.getByTestId('code-details')
   await expect(panel).toBeVisible()
   const frame = (await tab.locator('xpath=..').boundingBox())!

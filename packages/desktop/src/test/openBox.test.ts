@@ -122,27 +122,24 @@ test('Tab and ⇧Tab jump between groups, wrapping', () => {
 
 const lib = (n: number) => Array.from({ length: n }, (_, i) => ({ item: { type: i % 2 ? 'canvas' as const : 'file' as const, id: `f${i}`, title: `File ${i}` }, botId: 'a', updatedAt: 1_000_000 + i * 3_600_000 }))
 
-test('New tab, empty: Favorites, Bookmarks, Library, Computer, Recent; empty groups are left out except Favorites, which shows its hint (open pages are the strip chips)', () => {
+test('New tab, empty: Favorites (only with items), Library, Computer, Recent; no Bookmarks; empty groups are left out (open pages are the strip chips)', () => {
   const bare = tabModel('', src()).sections
-  assert.deepEqual(bare.map((x) => x.title), ['Favorites'])
-  assert.equal(bare[0]!.rows.length, 0)
-  assert.match(bare[0]!.empty!, /Pin/)
+  assert.deepEqual(bare.map((x) => x.title), []) // an empty Favorites is not shown
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
   const t = tabModel('', src({ pages, computer, computerPanel: true, botId: 'a', files: lib(6), home: { bookmarks: Array.from({ length: 10 }, (_, i) => site(`https://f${i}.test/`, `F${i}`, 'bookmark')), recent: [site('https://news.test/', 'News')] } }), 1_000_000 + 10 * 3_600_000)
-  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Bookmarks', 'Library', 'Computer', 'Recent'])
-  assert.equal(t.sections[1]!.rows.length, 8) // up to 8 tiles
-  assert.deepEqual(t.sections[2]!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2', 'File 1', 'File 0']) // newest 8 as preview tiles (6 here)
-  assert.equal(t.sections[2]!.rows[0]!.age, '5 h')
-  assert.equal(t.sections[2]!.layout, 'previews')
-  assert.equal(t.sections[2]!.more!.label, 'Show library')
-  assert.deepEqual(t.sections[2]!.more!.act, { do: 'library' })
-  assert.equal(t.sections[3]!.rows[0]!.label, 'Computer') // the row the Computer pin was
-  assert.ok(!t.sections[3]!.rows.some((r) => r.id === 'newcode')) // the page has the Start coding session button instead
+  assert.deepEqual(t.sections.map((x) => x.title), ['Library', 'Computer', 'Recent'])
+  assert.deepEqual(t.sections[0]!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2', 'File 1', 'File 0']) // newest 8 as preview tiles (6 here)
+  assert.equal(t.sections[0]!.rows[0]!.age, '5 h')
+  assert.equal(t.sections[0]!.layout, 'previews')
+  assert.equal(t.sections[0]!.more!.label, 'Show library')
+  assert.deepEqual(t.sections[0]!.more!.act, { do: 'library' })
+  assert.equal(t.sections[1]!.rows[0]!.label, 'Computer') // the row the Computer pin was
+  assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'newcode')) // the page has the Start coding session button instead
   assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
 })
 
-test('New tab, before any Chrome import: no Bookmarks or Recent', () => {
-  assert.deepEqual(tabModel('', src({ files: lib(2) })).sections.map((x) => x.title), ['Favorites', 'Library'])
+test('New tab, before any Chrome import: no Recent', () => {
+  assert.deepEqual(tabModel('', src({ files: lib(2) })).sections.map((x) => x.title), ['Library'])
 })
 
 test('Favorites are what is starred in Tabs, never bookmarks: pinned Bots, canvases and sessions', () => {
@@ -153,7 +150,7 @@ test('Favorites are what is starred in Tabs, never bookmarks: pinned Bots, canva
   assert.deepEqual(fav.rows.map((r) => r.label), ['Ada', 'Fix login', 'File 1']) // Bots first, then newest pin; the unpinned file is not a favorite
   assert.deepEqual(fav.rows[0]!.act, { do: 'bot', botId: 'b1' })
   assert.ok(fav.rows.every((r) => r.group === 'Favorites' && r.url !== 'https://mail.test/'))
-  assert.deepEqual(t.sections[1]!.rows.map((r) => r.label), ['Mail'])
+  assert.equal(t.sections.length, 1) // the bookmark has no group of its own on the empty page
 })
 
 test('New tab, typed: Go, Library, Open pages, Computer, History, Bookmarks', () => {
