@@ -100,10 +100,15 @@ Anthropic main-turn specifics (`claude.ts`):
 - A 400 naming a beta turns that beta off for the process, then the call is retried.
 - SDK `maxRetries: 0`; `withGuards` owns retries.
 - A 90 s stall watchdog (`BOATHOUSE_STREAM_STALL_MS`).
+- A 400 "bound to a different conversation" means history was edited under a replayed thinking block (image pruning does this). The call is retried once without thinking blocks and the session keeps them out from then on. This lives in `claude.ts`.
 
 OpenAI-specific: `postJson` (`providers/wire.ts`) goes through `fetchWithPolicy` (`util.ts`). Model-turn `stream` calls on OpenAI, Fireworks and local pass `GUARDED` (`retries: 0`), so only `withGuards` retries them. The OpenAI `review` call and the embedding engines use the default policy: a 30 s header timeout and 2 retries on 429/500/502/503/504 or a network error. **On the ChatGPT plan path** (`viaPlan`) the OpenAI `review` passes `PLAN_POLICY` (`util.ts:53`), which drops 429 from the retry set, so a plan limit reaches payFor at once.
 
 OpenAI requests send the conversation's session id (last 64 characters) as `prompt_cache_key`, falling back to `'boathouse'`. The OpenAI `review` call sends `reasoning: {effort: 'low'}` when the model takes an effort.
+
+OpenAI cache accounting: on GPT-5.6 and later `usage.input_tokens_details.cache_write_tokens` is recorded as `cache_creation_input_tokens` (`input_tokens` includes cached and written tokens, so ordinary input is the remainder). Writes are priced at 1.25x the input rate and reads at 0.1x, or 0.05x on GPT-6.1 Sol and Terra (`providers/models.ts`). We never ask for the 12 h lifetime.
+
+Known cache breaks. OpenAI reuses only an exact prefix. Two things rewrite it by design: a tool load (`tool_search`/`load_tools`) changes `tools`, and image pruning (keep 2) rewrites an older image stub. `loop.prefix.test.ts` checks that without those, instructions, tools, `prompt_cache_key` and the input prefix stay identical from request to request. Owner ledger, Nov 13-20 (before the per-conversation key): within one turn, with byte-identical instructions and tools and append-only input, most rounds still read only the leading ~3.8k tokens from cache, and hits usually matched a request several rounds back. That points at server-side routing, not request drift. Per the OpenAI guide, on GPT-6.2 and later top-level `instructions` are appended after `input` and never cached; its remedy is a leading `developer` message in `input`. Not done here, because it cannot be tested without live credentials.
 
 ### Defaults and tiers
 
