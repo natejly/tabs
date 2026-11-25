@@ -10,7 +10,7 @@ export const sessionToken = (title: string): string => title.trim().replace(/\s+
 export function mentionRows(files: readonly string[], sessions: readonly CodeMentionSession[]): MentionRow[] {
   return [
     ...files.map((f, i): MentionRow => ({ key: f, label: f, ...(i === 0 ? { group: 'Files' } : {}) })),
-    ...sessions.map((s, i): MentionRow => ({ key: `session:${s.id}`, label: `@${sessionToken(s.title)}`, desc: s.title, session: s.id, ...(i === 0 ? { group: 'Sessions' } : {}) })),
+    ...sessions.map((s, i): MentionRow => ({ key: `session:${s.id}`, label: `@${sessionToken(s.title)}`, desc: s.title, session: s.id, ...(i === 0 ? { group: 'Coding' } : {}) })),
   ]
 }
 
