@@ -38,19 +38,20 @@ const ANTHROPIC: [RegExp, Price][] = [
   [/^claude-haiku-5-5(?!\d)/i, A(0.1, 0.5, 0.1, { over: 100_000, in: 0.5, out: 2.5 })],
   [/haiku/i, A(1, 5)],
 ]
-const O = (i: number, o: number, cr = 0.1): Price => ({ in: i, out: o, cr, cw: 1 })
+// Cache writes 1.25x, reads 0.1x (0.05x on 6.1 Sol/Terra): OpenAI prompt-caching guide, read 2026-11-24.
+const O = (i: number, o: number, cr = 0.1): Price => ({ in: i, out: o, cr, cw: 1.25 })
 /**
  * The OpenAI catalog (developers.openai.com pricing + models, 2026-10-21). Only these ids are offered; order = picker order.
  * ctx = context window in tokens (documented for astra / 6.1-sol / luna; gpt-6-sol and the 5.x rows keep the 5.x default).
  * ponytail: verify gpt-6-sol's and the 5.x windows, and PDF input (not documented, so `documents` stays false in openaiCaps).
  */
-interface OpenAiModel { id: string; label: string; hint?: string; in: number; out: number; latest: boolean; ctx?: number }
+interface OpenAiModel { id: string; label: string; hint?: string; in: number; out: number; latest: boolean; ctx?: number; cr?: number }
 const M1 = 1_050_000
 export const OPENAI_MODELS: OpenAiModel[] = [
   { id: 'gpt-6-astra', label: 'GPT-6 Astra', hint: 'Most capable', in: 10, out: 50, latest: true, ctx: M1 },
-  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', in: 2, out: 10, latest: true, ctx: M1 },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', in: 2, out: 10, latest: true, ctx: M1, cr: 0.05 },
   // unverified: $1 / $5 per 1M from aggregators (2026-10-26 release); developers.openai.com pricing page is not fetchable as text. Vision and computer use: same openaiCaps as every row.
-  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', hint: 'Balanced', in: 1, out: 5, latest: true, ctx: M1 },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', hint: 'Balanced', in: 1, out: 5, latest: true, ctx: M1, cr: 0.05 },
   { id: 'gpt-6-sol', label: 'GPT-6 Sol', in: 2, out: 10, latest: true, ctx: M1 },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', hint: 'Cheapest', in: 0.1, out: 0.5, latest: true, ctx: M1 },
   { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', in: 4, out: 20, latest: false },
@@ -116,7 +117,7 @@ export function priceOf(model: string): Price | undefined {
 const tablePrice = (model: string): Price | undefined => {
   const { provider, id } = splitModel(model)
   if (provider === 'anthropic') return ANTHROPIC.find(([re]) => re.test(id))?.[1]
-  if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out) : AUX[id] }
+  if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out, m.cr) : AUX[id] }
   if (provider === 'fireworks') return FIREWORKS[fwShort(id)]
   return undefined
 }

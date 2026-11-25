@@ -138,8 +138,8 @@ export const safeJson = (s: string): Record<string, unknown> => {
 export const zeroTokens = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
 
 /** The BetaMessage usage block `tokensOf` reads. `input` must already exclude cached tokens. */
-export const usageOf = (input: number, output: number, cached: number, webSearches = 0) => ({
-  input_tokens: input, output_tokens: output, cache_read_input_tokens: cached, cache_creation_input_tokens: 0,
+export const usageOf = (input: number, output: number, cached: number, webSearches = 0, cacheWrite = 0) => ({
+  input_tokens: input, output_tokens: output, cache_read_input_tokens: cached, cache_creation_input_tokens: cacheWrite,
   server_tool_use: { web_search_requests: webSearches, web_fetch_requests: 0 },
 })
 

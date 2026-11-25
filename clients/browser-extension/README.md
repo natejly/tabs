@@ -1,5 +1,7 @@
 # Boathouse browser extension
 
+> **Stale:** the `chromectl` server plugin was removed from `build`. `/api/chromectl/*` (pair, sites, status, pdf, mcp), the `/ext/chrome` socket, Apps > Your Chrome and `~/Boathouse-extension` no longer exist and now 404; Bots browse in the app's own browser (`plugins/boathouse-browser/`). The extension source is slated for deletion. See `docs/internal-browser-only.md`. The sections below describe the removed behaviour.
+
 Three things in one Manifest V3 extension: a **chat side panel**, Capture and Chrome control. Capture (send a page, selection or link to Boathouse) is described in `../README.md`. This file covers the side panel and **Chrome control**: a Bot acts in a dedicated "Boathouse" tab group in your own signed-in Chrome. Chrome only; Safari gets Capture but not control.
 
 ## Side panel (chat in Chrome)
