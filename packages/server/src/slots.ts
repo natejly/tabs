@@ -173,7 +173,7 @@ export interface BrowserLogins {
   /** The sites that browser has cookies for. No values, no OS prompt. */
   origins(profile?: string): Promise<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>
   /** Cookie values of the given sites only (as `origins` names them). Throws an Error with a `code` of no_daemon, timeout, refused or failed. */
-  cookies(sites: string[], profile?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number> }>
+  cookies(sites: string[], profile?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number>; /** The computer they came from, for the grant row. */ machine?: string }>
 }
 export interface SecureApproval {
   /** Something the client must satisfy: a nonce to attest, a challenge, or a password prompt. */

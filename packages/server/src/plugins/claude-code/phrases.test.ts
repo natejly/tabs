@@ -60,12 +60,13 @@ async function world(fn: (w: { ctx: ReturnType<typeof makeCtx>['ctx']; id: strin
   }
 }
 
-test('a. "fix the failing test in login-app": starts, zero cards of any kind, in the project folder (no worktree made up front)', () => world(async (w) => {
+test('a. "fix the failing test in login-app": starts, zero cards of any kind, in its own worktree off the repo (a Bot never edits the owner\'s checkout)', () => world(async (w) => {
   const r = await w.say('fix the failing test in login-app', [['code', { action: 'start', repo: 'login-app', prompt: 'Fix the failing test.', title: 'Fix failing test' }]])
   assert.match(r.out[0]!, /^Started session/)
   assert.deepEqual([r.cards.length, r.approvals.length], [0, 0])
   const s = sessions(w.ctx).list()[0]!
-  assert.deepEqual([s.repoId, s.engine, s.cwd.includes('/worktrees/'), s.madeWt], ['login-app', undefined, false, ''])
+  // Bot-started sessions default to a fresh worktree since 3648b9966 (security review); only owner-started ones may use the checkout itself.
+  assert.deepEqual([s.repoId, s.engine, s.cwd.includes('/worktrees/'), !!s.madeWt, s.cwd !== w.repos['login-app']], ['login-app', undefined, true, true, true])
 }))
 
 test('b. "use codex": the engine word picks Codex for this session only; the Bot setting is untouched', () => world(async (w) => {
