@@ -42,7 +42,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
   return (
     <div className="ss" data-testid="import-pane">
       <div className="ss-top">
-        <Button variant="ghost" size="sm" icon="chevron" className="ss-back" onClick={onBack} aria-label="Back to sessions">Sessions</Button>
+        <Button variant="ghost" size="sm" icon="chevron" className="ss-back" onClick={onBack} aria-label="Back to coding">Coding</Button>
         <h3 className="pane-title">Import from Claude Code / Codex</h3>
         <p className="hint">Sessions you already ran in a terminal. You choose which to bring in; they keep their own history and run here only when you write to them.</p>
         {repos && repos.length > 0 && <Select label="Project" value={repo} options={repos} onChange={setRepo} />}
