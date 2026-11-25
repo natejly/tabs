@@ -133,6 +133,11 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
   })
 }
 
+/** Thinking blocks removed from a history, for the retry after a 400 says the history changed under them. */
+export function withoutThinking(msgs: Msg[]): Msg[] {
+  return forAnthropic(msgs.map((m) => (typeof m.content === 'string' ? m : { ...m, content: (m.content as { type: string }[]).filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking') } as unknown as Msg)))
+}
+
 export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Models, or set ANTHROPIC_API_KEY in .env'
 /** Owner-fixable setup problem (missing key): describeApiError shows the real text with code `config`. */
 /** A 400 that blames strict tool use. A bare `tools.N` (some other tool schema problem) must not switch strict off for every tool. */
@@ -165,12 +170,16 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
   let contextEditOn = true
   let searchOn = true
   let strictOn = true
+  // Sessions whose history was edited after a thinking block was signed (image pruning etc.): the API 400s on replay, so their thinking stays out from then on.
+  const noThinking = new Set<string>()
+  const msgsFor = (req: TurnRequest, strip: boolean) => (strip || (req.sessionId && noThinking.has(req.sessionId)) ? withoutThinking(req.messages) : forAnthropic(req.messages))
   const toolsFor = (tools: ToolParam[]) => {
     const t = searchOn ? tools : withoutToolSearch(tools)
     return strictOn ? t : withoutStrict(t)
   }
 
   async function stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage> {
+    let strip = false
     for (;;) {
       const useEdit = contextEditOn && req.contextEditing !== false
       const useCompact = compactOn && req.compaction === true
@@ -192,7 +201,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             output_config: { effort: req.effort },
             cache_control: { type: 'ephemeral' },
             system: req.system,
-            messages: forAnthropic(req.messages),
+            messages: msgsFor(req, strip),
             tools: toolsFor(req.tools),
             ...(req.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {}),
             ...(betas.length ? { betas } : {}),
@@ -226,6 +235,13 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         if (stalled && !req.signal?.aborted) throw new StreamStall(stallMs())
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
+          // Documented recovery: retry once without the thinking blocks, and keep them out for the session.
+          if (!strip && /bound to a different conversation/.test(m)) {
+            strip = true
+            if (req.sessionId) noThinking.add(req.sessionId)
+            log.warn('claude', '[claude] history changed under replayed thinking (400); retrying without thinking blocks')
+            continue
+          }
           if (fallbackOn && /fallback/.test(m)) {
             fallbackOn = false
             log.warn('claude', '[claude] server-side fallback beta rejected (400); continuing without it')
@@ -287,7 +303,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         thinking: { type: 'adaptive', display: req.thinkingDisplay ?? 'summarized' },
         output_config: { effort: req.effort },
         system,
-        messages: forAnthropic(req.messages),
+        messages: msgsFor(req, false),
         tools: toolsFor(req.tools),
         ...(betas.length ? { betas } : {}),
       },
