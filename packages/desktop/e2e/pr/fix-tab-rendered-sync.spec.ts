@@ -53,7 +53,7 @@ test('rendered only: owner row, separate replies, Idle chip, cost, no Terminal b
   await expect(tab.locator('.ct-text').first()).toHaveText('pong')
   await expect(tab.locator('.ct-head')).toContainText('Idle')
   await expect(tab.locator('.ct-head')).not.toContainText('Starting')
-  await expect(tab.locator('.ct-meta')).not.toContainText('$0.00') // the cost is part of the single meta line
+  await expect(tab.locator('.ct-composer .ct-bar')).not.toContainText('$0.00') // no cost while it is unknown
   await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0)
   await expect(tab.getByRole('button', { name: 'Diff', exact: true })).toBeVisible()
   await page.waitForTimeout(500)
