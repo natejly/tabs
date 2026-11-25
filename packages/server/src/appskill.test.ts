@@ -20,5 +20,6 @@ test('the app guide skill ships its area files, is pinned from the repo and enab
   assert.equal(ctx.skills.ensureBuiltin(APP_SKILL, s.description, '', {}), true) // a changed set is repaired, then stable
   migrateAppSkill(ctx)
   assert.ok(ctx.skills.verified(APP_SKILL))
+  assert.match(appSkillFiles()['workbench.md'], /Skip permissions from your mode menu[\s\S]*session's mode chip[\s\S]*still ask[\s\S]*cannot switch either/) // owner-only route for coding sessions
   cleanup()
 })
