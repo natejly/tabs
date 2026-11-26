@@ -220,7 +220,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const input = agentPatch.partial().parse(raw)
     checkAllowTools(ctx, ctx.agents.list().find((x) => x.isMain), input.allowTools, [])
     const a = ctx.agents.create(input)
-    for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
+    ctx.plugins.agentCreated(a, input)
     return c.json(a, 201)
   })
   app.patch('/api/agents/:id', async (c) => {

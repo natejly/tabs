@@ -3,11 +3,10 @@ import { useState } from 'react'
 import { api, errText } from '../../api'
 import { Icon } from '../icons'
 import { Crewmate } from '../crewmate'
-import { StarterCards } from '../StarterCards'
 import { botPatch, faceOf, faceOfAgent, FACES, nameAfterPick, nameOk, NAME_MAX } from './faces'
 
 /**
- * Step 4: name and face for the first Bot, then its empty chat. A starter card only fills the box; nothing is sent until Send.
+ * Step 4: name and face for the first Bot, then its chat, where it greets the owner. Typing a first message is optional; nothing is sent until Send.
  * `done` saves nothing it did not change, finishes setup and lands in the chat; `text` (the sent message) is passed on.
  */
 export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Promise<void> | void }) {
@@ -46,7 +45,6 @@ export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Pr
           </div>
         </div>
       </div>
-      <StarterCards picked={draft} onPick={setDraft} />
       <div className="setup-composer">
         <input type="text" aria-label={`Message ${shown}`} placeholder={`Message ${shown}`} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send() }} />
         <button type="button" className="setup-send" aria-label="Send" disabled={!draft.trim() || !nameOk(name) || busy} onClick={send}><Icon name="send" size={14} /></button>

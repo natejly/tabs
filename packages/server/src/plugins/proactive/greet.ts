@@ -25,9 +25,9 @@ export async function greetingText(ctx: Ctx, a: Agent, ms = GREET_TIMEOUT_MS): P
   return templateGreeting(a.name)
 }
 
-/** A new Bot's first message: a plain assistant entry, never a turn, so /clear (a new chat) leaves nothing behind. */
-export async function greet(ctx: Ctx, a: Agent): Promise<void> {
-  if (a.isMain || a.hidden || a.archived) return
+/** A new Bot's first message (the main Bot only when onboarding completes, `main`): a plain assistant entry, never a turn, so /clear (a new chat) leaves nothing behind. */
+export async function greet(ctx: Ctx, a: Agent, main = false): Promise<void> {
+  if (a.isMain !== main || a.hidden || a.archived) return
   const text = await greetingText(ctx, a)
   const cur = ctx.agents.get(a.id) // deleted or started fresh while the model thought
   if (!cur || cur.currentSessionId !== a.currentSessionId || ctx.tx.count(a.id) > 0) return
