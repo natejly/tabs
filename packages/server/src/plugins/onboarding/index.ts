@@ -1,7 +1,8 @@
 import { PROVIDER_IDS, type OnboardingStatus } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet } from '../../db.js'
-import { HttpError } from '../../util.js'
+import { log } from '../../log.js'
+import { errMsg, HttpError } from '../../util.js'
 import { resolveKey } from '../../providers/keys.js'
 import { readFlag } from '../chatgpt/session.js'
 import { planConfig } from '../claude-plan/status.js'
@@ -77,7 +78,9 @@ const onboarding: PluginManifest = {
       return c.json(status(ctx))
     })
     app.post('/api/onboarding/complete', (c) => {
-      save(ctx, { ...load(ctx), done: true })
+      const cur = load(ctx)
+      save(ctx, { ...cur, done: true })
+      if (!cur.done) for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onOnboardingComplete?.(ctx)).catch((e) => log.error('plugin', `[plugin ${p.id}] onOnboardingComplete failed: ${errMsg(e)}`))
       return c.json({ done: true })
     })
     // Server-owned flag: set only here, never through PUT /api/settings.

@@ -99,16 +99,13 @@ test('connect a model: the Claude plan row signs in (stubbed) and shows plain st
   await expect(dlg(page).getByLabel('API key')).toHaveAttribute('type', 'password')
 })
 
-test('a starter card fills the box and sends nothing in step 4; a new Bot chat has no starter grid', async ({ page, env, boot }) => {
+test('step 4 has no starter cards and sends nothing; a new Bot chat has no starter grid', async ({ page, env, boot }) => {
   const main = await mainId(env)
   const sent = async () => (await call(env, 'GET', `/api/agents/${main}/transcript?limit=50`)).entries.map((e: any) => e.body).filter((b: any) => b.kind !== 'widget') // a background health notice may land in the chat; only messages and replies count
   const before = (await sent()).length
   await openAt(page, env, boot, 'bot')
-  const cards = dlg(page).getByTestId('starter-cards')
-  await expect(cards.getByRole('heading', { name: 'What can I do for you?' })).toBeVisible()
-  await expect(cards.getByRole('button')).toHaveCount(6)
-  await cards.getByRole('button', { name: /Summarize my open tabs/ }).click()
-  await expect(dlg(page).getByRole('textbox', { name: /^Message / })).toHaveValue('Summarize my open tabs')
+  await expect(dlg(page).getByTestId('starter-cards')).toHaveCount(0)
+  await expect(dlg(page).getByRole('textbox', { name: /^Message / })).toHaveValue('')
   await page.waitForTimeout(800)
   expect((await sent()).length, 'nothing ran').toBe(before)
   await dlg(page).getByRole('button', { name: 'Skip setup', exact: true }).click()
