@@ -160,6 +160,27 @@ test('New tab, typed: Go, Library, Open pages, Computer, History, Bookmarks', ()
   assert.equal(t.sections[4]!.rows.length, 2) // the bookmark is a History row
 })
 
+test('New tab with a Bot: only that Bot\'s files, sessions, favorites and browser pages; no owner browsing', () => {
+  const f = (botId: string, id: string, type: 'file' | 'canvas' = 'canvas') => ({ item: { type, id, title: `${botId}-${id}` }, botId, updatedAt: 5, pinned: true })
+  const files = [f('a', '1'), f('b', '2')]
+  const pages = pagesOf([
+    { id: 'browser:x', kind: 'browser', botId: 'a', ref: 'https://a.test/x', title: 'Ax' }, { id: 'browser:y', kind: 'browser', botId: 'b', ref: 'https://b.test/y', title: 'By' },
+    { id: 'web:w', kind: 'web', botId: 'a', ref: 'w', title: 'Mine' }], () => 'https://own.test/')
+  const comp: BoxComputer = { screens: [{ botId: 'a', name: 'A', state: 'running' }, { botId: 'b', name: 'B', state: 'running' }], sessions: [{ id: 's1', botId: 'a', title: 'A job', status: 'done', startedAt: 9 }, { id: 's2', botId: 'b', title: 'B job', status: 'done', startedAt: 9 }] }
+  const stars = { bots: [{ id: 'b', name: 'Bee' }], files, sessions: comp.sessions.map((s) => ({ ...s, pinnedAt: 1 })) }
+  const s = src({ botId: 'a', files, pages, computer: comp, stars, home: { bookmarks: [site('https://bm.test/', 'BM', 'bookmark')], recent: [site('https://news.test/', 'News')] }, sites: [site('https://h.test/a', 'hist a')] })
+  const labels = (t: ReturnType<typeof tabModel>) => t.all.map((r) => r.label)
+  const t = tabModel('', s)
+  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Library', 'Computer', 'Recent'])
+  const l = labels(t)
+  assert.ok(l.includes('a-1') && l.includes('A job') && l.includes("A's screen"))
+  assert.ok(!l.some((x) => /^b-|B job|B's screen|Bee|News|BM/.test(x)))
+  const typed = tabModel('a', s)
+  assert.ok(!typed.sections.some((x) => x.title === 'History'))
+  assert.deepEqual(typed.sections.find((x) => x.title === 'Open pages')?.rows.map((r) => r.label), ['Ax']) // Bot-driven pages of this Bot only
+  assert.ok(!labels(typed).some((x) => /^b-|B job|By|Mine|hist/.test(x)))
+})
+
 test('ago: minutes, hours, days', () => {
   assert.deepEqual([ago(0, 30_000), ago(0, 5 * 60_000), ago(0, 3 * 3_600_000), ago(0, 2 * 86_400_000)], ['now', '5 m', '3 h', '2 d'])
 })

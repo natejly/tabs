@@ -43,7 +43,7 @@ export interface NewTabPageProps {
 }
 
 /** The New tab: a large field, then Favorites (what you starred, when any), Library, Computer and Recent, then Start coding session; typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
-export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPageProps) {
+export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTabPageProps) {
   const { agents, crews, selectedCrew, settings, tasks } = useApp()
   const st = useStage()
   const [text, setText] = useState('')
@@ -58,14 +58,15 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   const input = useRef<HTMLInputElement>(null)
   const ask = useRef(newestAsk()).current
   const listId = useId()
+  const botId = tabBot || agents.find((a) => a.isMain)?.id || '' // no active Bot: the main Bot
   const owner = agents.find((a) => a.id === botId)
   useEffect(() => { input.current?.focus() }, [focusToken])
   useEffect(() => {
     let dead = false
     const o = window.desktop.chromeOwner
     void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
-    api.library({ limit: 200 }).then((p) => {
-      if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId: i.agentId ?? botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
+    api.library({ limit: 200, agentId: botId }).then((p) => {
+      if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
     }).catch(() => {})
     if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxUp(boxExists(b.state)) }).catch(() => {})
     codeApi.sessions().then((l) => { if (!dead) setPinnedSessions(l.filter((x) => x.pinnedAt && !x.settledAt).map((x) => ({ id: x.id, botId, title: x.title, status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt, pinnedAt: x.pinnedAt! }))) }).catch(() => {})
