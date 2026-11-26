@@ -26,7 +26,7 @@ import type { PickedElement } from '../../../shared/pickElement'
 import { Favicon } from './Favicon'
 import { noteVisit } from './LinkIcon'
 import { SignInOffer } from './SignInOffer'
-import { googleSignIn } from '../../../shared/googleSignin'
+import { googleSignIn, isGooglePage } from '../../../shared/googleSignin'
 import { Icon } from './icons'
 import { PickOverlay } from './PickOverlay'
 import { WebToolbar } from './WebToolbar'
@@ -78,7 +78,7 @@ const FAIL_WORDS: [RegExp, string][] = [
 const failReason = (d: string): string => FAIL_WORDS.find(([re]) => re.test(d))?.[1] ?? 'The page failed to load.'
 
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
-  const { agents, toast, settings, select } = useApp()
+  const { agents, toast, settings, select, navigate } = useApp()
   const wv = useRef<Webview | null>(null)
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
@@ -305,6 +305,14 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
   const google = googleSignIn(url)
+  const [gConnect, setGConnect] = useState(false) // the owner is signed in to Google on this page and no Google account is connected yet
+  const onGoogle = isGooglePage(url)
+  useEffect(() => {
+    if (!onGoogle || loading || driver) { setGConnect(false); return }
+    let dead = false
+    void Promise.all([window.desktop.web?.googleSignedIn(), api.googleAccounts()]).then(([on, accts]) => { if (!dead) setGConnect(!!on && accts.length === 0) }).catch(() => {})
+    return () => { dead = true }
+  }, [onGoogle, loading, !!driver, url]) // eslint-disable-line react-hooks/exhaustive-deps
   const offerHost = (() => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } })()
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
@@ -338,6 +346,15 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         <SignInOffer key={offerHost} host={offerHost} saved={saved} google={google} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
           onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Tabs' : 'Opened in your browser') })().catch(() => toast('Could not open Chrome')) }}
           onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
+      )}
+      {gConnect && !offerOff.includes('google-connect') && (
+        <div className="web-offer" role="region" aria-label="Connect Google">
+          <div className="web-offer-copy"><span>Connect Google to Tabs?</span><span className="hint">Opens Google sign-in in your browser so your Bots can use Gmail, Calendar and Drive.</span></div>
+          <div className="web-offer-act">
+            <Button size="sm" variant="primary" onClick={() => navigate('connect:google')}>Connect Google to Tabs</Button>
+            <Button size="sm" variant="ghost" onClick={() => setOfferOff((o) => [...o, 'google-connect'])}>Not now</Button>
+          </div>
+        </div>
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
