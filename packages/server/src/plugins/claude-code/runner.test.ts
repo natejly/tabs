@@ -20,7 +20,7 @@ import { assistant, done, Gate, init, installFake, newRec, progress, say, setup,
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
 import { termEntry } from './term.js'
-import { closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
+import { closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
 
@@ -247,7 +247,7 @@ t('files: relative to the cwd, deduped, paths outside the cwd stay absolute, not
 })
 
 t('step labels', [[]], async () => {
-  assert.equal(stepOf('/w', 'Bash', { command: 'ab '.repeat(40) }), `Running ${'ab '.repeat(40).slice(0, 60)}`)
+  assert.equal(stepOf('/w', 'Bash', { command: 'ab '.repeat(40) }), `Running ${'ab '.repeat(40).slice(0, 60).trimEnd()}`)
   assert.equal(stepOf('/w', 'Edit', { file_path: '/w/src/a.ts' }), 'Editing src/a.ts')
   assert.equal(stepOf('/w', 'Write', { file_path: 'b.ts' }), 'Editing b.ts')
   assert.equal(stepOf('/w', 'Read', { file_path: '/w/c.ts' }), 'Reading c.ts')
@@ -1997,4 +1997,14 @@ test('branch names are short and free of punctuation', () => {
   assert.equal(slug('Fix: the (very) long, rambling title about the login page'), 'fix-the-very-long')
   assert.equal(slug('!!!'), 'session')
   assert.ok(slug('x'.repeat(200)).length <= 32)
+})
+
+test('commandLabel drops cd hops, shortens home, and never leaves a [hidden] stub', () => {
+  assert.equal(commandLabel('cd /Users/me/proj/app && cd sub; grep -rn foo .', '/Users/me'), 'grep -rn foo .')
+  assert.equal(commandLabel('ls /Users/me/proj', '/Users/me'), 'ls ~/proj')
+  const long = commandLabel('cd /Users/me/Desktop/personal-agent/app/.claude/worktrees/composer-running-status; grep x y', '/Users/me')
+  assert.equal(long, 'grep x y')
+  const l2 = commandLabel('cat /Users/me/Desktop/personal-agent/app/.claude/worktrees/composer-running-status/a.ts', '/Users/me')
+  assert.ok(!l2.includes('hidden') && l2.endsWith('…/a.ts'), l2)
+  assert.ok(!/\[[a-z ]*$/.test(commandLabel('x '.repeat(29) + 'token=abcdef', '/h')))
 })

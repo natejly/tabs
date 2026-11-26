@@ -141,8 +141,7 @@ for (const state of ['idle', 'running'] as const) {
     expect(modelBox!.x + modelBox!.width).toBeLessThanOrEqual(last!.x + last!.width)
     if (state === 'running') {
       await expect(bar.getByTestId('ct-stop')).toBeVisible()
-      await expect(bar.getByRole('button', { name: 'Steer' })).toBeVisible()
-      await expect(bar.getByRole('button', { name: 'Queue' })).toBeVisible()
+      await expect(bar.getByRole('button', { name: /^Queue/ })).toBeVisible() // the round send button queues; ⌘Enter steers
     } else {
       const send = bar.getByRole('button', { name: 'Send' })
       const sb = (await send.boundingBox())!

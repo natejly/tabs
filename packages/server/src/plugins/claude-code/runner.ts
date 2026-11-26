@@ -267,9 +267,17 @@ const relTo = (cwd: string, p: string): string => {
   const r = path.isAbsolute(p) ? path.relative(cwd, p) : p
   return r.startsWith('..') ? p : r || p
 }
+/** The status line's label for a shell command: leading `cd <dir> &&` hops dropped, home as ~, long paths elided to their tail (the secret scrubber reads a 32+ char path as a token and leaves a stray "[hidden]"). */
+export function commandLabel(cmd: string, home: string = os.homedir()): string {
+  let c = cmd.trim()
+  for (let m: RegExpExecArray | null; (m = /^cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;)\s*/.exec(c)); ) c = c.slice(m[0].length)
+  if (home.length > 1) c = c.split(home).join('~')
+  c = c.replace(/(^|\s)((?:~|\.{0,2})\/[^\s;&|]*)/g, (_m, sp: string, p: string) => `${sp}${p.length > 24 ? `…/${p.split('/').filter(Boolean).pop() ?? ''}` : p}`)
+  return scrubSecrets(c).slice(0, 60).replace(/\[[a-z ]*$/, '').trimEnd()
+}
 export function stepOf(cwd: string, name: string, i: Record<string, unknown>): string {
   const p = pathOf(i)
-  if (name === 'Bash') return `Running ${scrubSecrets(String(i.command ?? '')).slice(0, 60)}`
+  if (name === 'Bash') return `Running ${commandLabel(String(i.command ?? ''))}`
   if (EDIT.has(name)) return p ? `Editing ${relTo(cwd, p)}` : 'Editing'
   if (name === 'Read') return p ? `Reading ${relTo(cwd, p)}` : 'Reading'
   if (name === 'Grep' || name === 'Glob') return 'Searching'
