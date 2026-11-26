@@ -40,7 +40,6 @@ export class Agents {
   defaultPlugins: () => string[] = () => LEGACY_PLUGINS
   constructor(private db: DB, private hub: Hub, private tx: Transcript) {
     this.coll = new Coll<Agent>(db, 'agents')
-    for (const a of this.coll.list()) if (a.skipPermissions) { delete a.skipPermissions; a.autonomy = 'careful'; a.autoMode = false; this.coll.put(a) } // Skip resets on restart to exactly what picking Ask first by hand stores (autoBase stays, so the next new chat is as before)
   }
 
   list = (): Agent[] => this.coll.list()
@@ -188,7 +187,7 @@ export class Agents {
   }
   private dropModes(a: Agent): void {
     delete a.planMode // plan mode never carries into a new chat
-    delete a.skipPermissions
+    if (a.skipPermissions) return // Skip is the owner's setting: only an owner PATCH (audited) turns it off, never a restart, new chat or Start fresh
     delete a.autonomy
     a.autoMode = a.autoBase ?? a.autoMode !== false // a per-chat pick (Ask, Act, Skip) flips the flag as a side effect: the Bot's own value comes back; an explicit Normal stays
     delete a.autoBase

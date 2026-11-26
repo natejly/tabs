@@ -499,15 +499,17 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
   try { ctx.scheduler.remove(id) } catch { /* already gone */ }
 }
 
-/** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments, takeovers, and a call whose caller passes `taint` (browser MCP, Codex outside-sandbox). Taint itself is waived. Everything else is waived. */
-export type SkipFloor = 'send' | 'payment' | 'takeover' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
+/** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments, a Bot overriding a session the owner is using, and a call whose caller passes `taint` (browser MCP, Codex outside-sandbox). Taint itself is waived. Everything else is waived. */
+/** Sources whose turns the owner is behind: their own messages and the results of work they started (a coding session or subagent finishing). Routines, heartbeats and Bot-to-Bot wakes stay unattended. One definition for every Skip check. */
+export const skipSource = (s?: string): boolean => s === 'user' || s === 'task'
+export type SkipFloor = 'send' | 'payment' | 'override' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean } = {}): SkipFloor | undefined {
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
   if (forceOrReset(cmd)) return 'force-push'
   if (o.send || sendHit(name, cmd)) return 'send'
   const sens = input && typeof input === 'object' ? (input as Record<string, unknown>)._sensitive : undefined
-  if (sens === 'payment' || sens === 'send' || sens === 'takeover') return sens // a prepared browser action carries its own sensitivity
+  if (sens === 'payment' || sens === 'send' || sens === 'override') return sens // override: a Bot stopping or joining a session the owner is using (the tool refuses unless a human approved). Browser takeover (the owner's tab, an upload, a preview) is waived: the sensitive-site takeover is refused outright by the browser plugin, not by a card // a prepared browser action carries its own sensitivity
   if (payHit(name, cmd)) return 'payment'
   return undefined
 }

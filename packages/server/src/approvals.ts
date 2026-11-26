@@ -8,7 +8,7 @@ import { Coll, kvGet } from './db.js'
 import { ChatRules, scopeFor, type Scope } from './chatrules.js'
 import { UNAVAILABLE, autoCached, autoFloor, autoRemember, classify, type AutoVerdict } from './automode.js'
 import { isDestructive } from './destructive.js'
-import { skipFloor, type SkipFloor } from './feel.js'
+import { skipFloor, skipSource, type SkipFloor } from './feel.js'
 import { redactSecrets, redactValue } from './redact.js'
 import { auditView, isMacHostTool } from './toolpipeline.js'
 import { noteVoiceApproval } from './plugins/voice/thread.js'
@@ -384,7 +384,7 @@ export class Approvals {
     if (this.approved.size) { const pre = this.preApproved(p); if (pre) return pre }
     // Re-read the Bot: "always allow" may have been granted earlier in this same turn.
     let mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, p.surface)
-    const skipOn = p.skip ?? (p.source === 'user' && !!ctx.agents.get(t.agent.id)?.skipPermissions) // owner turns, incl. ones a plugin sends on the owner's behalf (initiator 'user')
+    const skipOn = p.skip ?? (skipSource(p.source) && !!ctx.agents.get(t.agent.id)?.skipPermissions) // owner turns, incl. ones a plugin sends on the owner's behalf (initiator 'user')
     let floor: SkipFloor | undefined
     if (skipOn && mode !== 'blocked') {
       // Skip waives every card except the floors; force/strict (Ask, destructive, danger list) are waived too; taint is a floor only for a caller that passes `taint` (the loop does not: Skip waives taint). Name/command/secret checks run even when the caller named a floor.

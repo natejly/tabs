@@ -108,32 +108,30 @@ test('gate after prepare control: a prepare that only normalises a URL changes n
   assert.equal((call?.body as { surface?: string }).surface, undefined)
 })
 
-test('take_owner_tab through the real gate: Skip, always-allow and a trusted site never waive the card', async () => {
+test('take_owner_tab through the real gate: Skip waives the card on a normal site (Skip off still asks)', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'boathouse_browser', { action: 'take_owner_tab', tabId: 'o12' })], [text('done')]])
   const m = makeCtx(claude); cleanups.push(m.cleanup)
   const { ctx } = m
   const main = ctx.agents.ensureMain()
   ctx.settings.put({ trustedDomains: ['shop.example.com', 'example.com'] }, 'owner')
-  ctx.agents.update(main.id, { skipPermissions: true, allowTools: ['boathouse_browser'] }) // try every waiver
+  ctx.agents.update(main.id, { skipPermissions: true })
   const cdp = { async send() { return { targetInfos: [] } } } as never
   B.browsersOf(ctx).sessions.set(main.id, { agentId: main.id, l: { desktop: true, close() {}, onExit() {}, cdp } as never, cdp, lastUsed: Date.now(), busy: 0, sids: new Map(), startedAt: Date.now() } as never)
   const calls: string[] = []
   const relay = relayOf(ctx)
   relay.connected = () => true
   relay.call = (async (_a: string, method: string) => { calls.push(method); if (method === 'Boathouse.ownerTabs') return { tabs: [{ id: 'o12', title: 'Shop', url: 'https://shop.example.com/cart' }] }; return {} }) as never
-  // The real gate, not a stub: Skip, an always-allow grant and a trusted site must all still leave a card (takeover is a Skip floor).
+  // The real gate, not a stub: takeover is no Skip floor, so the Bot's Skip takes a non-sensitive site's tab with no card, audited as approval_skipped.
   void ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'take over my shop tab' })
-  const end = Date.now() + 5000
-  while (!approvals(ctx, main.id).length && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
-  assert.equal(approvals(ctx, main.id).length, 1, 'a card is raised despite Skip + always-allow + trusted site')
-  assert.ok(!calls.includes('Boathouse.takeTab'), 'nothing taken before approval')
-  ctx.loop.interrupt(main.id)
   await ctx.loop.idle(main.id)
-  assert.ok(!calls.includes('Boathouse.takeTab'), 'nothing taken after the turn ends')
+  assert.equal(approvals(ctx, main.id).length, 0, 'no card under Skip')
+  assert.ok(calls.includes('Boathouse.takeTab'), 'the tab was taken')
+  assert.ok(ctx.audit.list({ kinds: ['approval_skipped'] }).some((e) => (e.data as { reason?: string }).reason === 'skip-permissions'))
 })
 
-test('skipFloor: a prepared takeover is a floor class beside send and payment', () => {
-  for (const c of ['send', 'payment', 'takeover']) assert.equal(skipFloor('t', { _sensitive: c }), c)
+test('skipFloor: send and payment are prepared floor classes; takeover is not (Skip waives it)', () => {
+  for (const c of ['send', 'payment']) assert.equal(skipFloor('t', { _sensitive: c }), c)
+  assert.equal(skipFloor('t', { _sensitive: 'takeover' }), undefined)
 })
 
 /** Every prepared field any real prepare in src adds or rewrites; values chosen to flip a gate if a surface/outboundIf read them. */
@@ -204,11 +202,13 @@ const waivers: [string, Parameters<typeof browserRun>[0]][] = [
   ['tainted turn + skip', { url: 'https://evil.example/x', agent: { skipPermissions: true }, settings: { trustedDomains: ['evil.example'] }, script: [[toolUse('r0', 'boathouse_browser', { action: 'get_text' })], takeCall] }],
   ['forged _sensitive/_allowed', { agent: { skipPermissions: true }, script: [[toolUse('t1', 'boathouse_browser', { action: 'take_owner_tab', tabId: 'o12', _sensitive: null, _allowed: true })]] }],
 ]
+// Takeover is no Skip floor: every Skip variant takes the tab unasked (the browser plugin itself refuses a sensitive site). Without Skip, a standing grant still cannot waive it.
 for (const [name, o] of waivers)
-  test(`take_owner_tab still raises a card under: ${name}`, async () => {
+  test(`take_owner_tab under: ${name}`, async () => {
     const r = await browserRun(o)
-    assert.equal(r.taken, false, 'taken without approval')
-    assert.ok(r.n >= 1, 'no card')
+    if (name === 'standing grant') { assert.equal(r.taken, false, 'taken without approval'); assert.ok(r.n >= 1, 'no card'); return }
+    assert.equal(r.n, 0, 'no card under Skip')
+    assert.equal(r.taken, true, 'tab taken')
   })
 
 // A tool whose prepare decides the verdict: model-supplied `_` fields must not mask what prepare adds.

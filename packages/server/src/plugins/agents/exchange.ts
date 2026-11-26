@@ -1,5 +1,6 @@
 import { stripNoReply, type BotExchange, type BotFrom, type Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { skipSource } from '../../gateapi.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { wakeRuns } from '../../errors.js'
@@ -69,7 +70,7 @@ export async function confirmRoute(c: ToolCtx, toolName: string, who: string, de
   if (!c.t.agent.isMain || c.ctx.settings.get().crew.concierge !== 'suggest' || c.trusted?.mention) return // an @mention is the owner's own request
   const g = await c.ctx.gate.ask({
     t: c.t, surface: 'subagent', toolName, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { to: who, detail }, summary: `Route this to ${who}`, detail,
-    signal: c.signal, source: c.source, strict: true, skip: c.source === 'user' && !!(c.ctx.agents.get(c.t.agent.id) ?? c.t.agent).skipPermissions, title: `Ask ${who}?`, // Skip permissions waives the routing card
+    signal: c.signal, source: c.source, strict: true, skip: skipSource(c.source) && !!(c.ctx.agents.get(c.t.agent.id) ?? c.t.agent).skipPermissions, title: `Ask ${who}?`, // Skip permissions waives the routing card
   })
   if (!g.ok) throw new Error(`${toolName} failed because the owner declined routing this to ${who}. Do it yourself.`)
 }
