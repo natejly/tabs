@@ -1,5 +1,5 @@
 import { CORE_PLUGIN } from '@boathouse/protocol'
-import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
+import type { Agent, AgentInput, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
 import { outboundOf, serverToolName, SKIP_APPROVAL_PLUGINS, type PluginManifest, type PluginStatus, type WidgetAction, type WidgetType } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, kvGet, kvSet, SCHEMA } from '../db.js'
@@ -201,6 +201,10 @@ export class Plugins {
   }
   list(): PluginManifest[] {
     return [...this.map.values()].map((m) => this.view(m))
+  }
+  /** Fire `onAgentCreate` for a Bot the owner asked for (API or an accepted suggestion). Fire-and-forget; errors are logged. */
+  agentCreated(a: Agent, input: AgentInput): void {
+    for (const p of this.list()) void Promise.resolve().then(() => p.onAgentCreate?.(this.ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
   }
   /** The plugin whose conversation driver owns thread `id`, if any. */
   threadDriver(id: string): PluginManifest | undefined {
