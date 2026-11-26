@@ -50,7 +50,7 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   const items = codeModeEntries(mode, (m) => void pick(m), !!own) // a session that follows its Bot has no Skip of its own: that switch is the Bot's
   return (
     <>
-      <Button ref={btn} variant="ghost" size="sm" className={`ct-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</Button>
+      <Button ref={btn} variant="ghost" size="sm" className={`ct-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{mode === 'skip' && <span className="ct-perm-short">Skip</span>}</Button>
       {err && <span className="error-text ct-err truncate">{err}</span>}
       {open && <Menu anchor={btn} side="top" align="start" label="Permission" items={items} onClose={() => setOpen(false)} />}
     </>
@@ -208,10 +208,8 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
         <span className="grow" />
         <ModelChip s={s} />
         {voiceOn && <Button size="sm" variant="ghost" icon="mic" className={`ct-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Stop dictation' : 'Dictate'} aria-pressed={recording} tip={recording ? 'Stop and insert the words' : 'Dictate into this box'} onClick={() => emit('dictate-toggle', dictateId)} />}
-        {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" data-testid="ct-stop" loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop}>{unresponsive ? 'Force stop' : stopping ? 'Stopping…' : 'Stop'}</Button>}
-        {running && !limit && <Button size="sm" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(true)}>Steer</Button>}
-        {running ? <Button size="sm" variant="primary" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)}>Queue</Button>
-          : <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label="Send" disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />}
+        {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} />}
+        <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label={running ? (limit ? 'Queue' : 'Queue (\u2318Enter to steer now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Queue it. \u2318Enter steers now.') : undefined} disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />
       </div>
     </div>
   )
