@@ -130,6 +130,8 @@ export interface ToolDef {
   awaitsOwner?: (output: string) => boolean
   /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */
   keepImages?: boolean
+  /** This tool reports the current state of something (a page, a file). Returns the key of what a call looked at (e.g. the tab); once a newer result for the same key exists, older ones leave the model's history as a short note. `undefined`: not an observation. */
+  observation?: (input: Record<string, unknown>) => string | undefined
   /** Waits on the owner by design (a hand-off): exempt from the loop's per-call deadline. */
   noDeadline?: true
   /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
