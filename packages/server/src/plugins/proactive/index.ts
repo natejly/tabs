@@ -175,6 +175,7 @@ const proactive: PluginManifest = {
   turnDone: onTurn,
   // A new Bot says hi in its own chat; fire and forget (the hook is not awaited by the request).
   onAgentCreate: (ctx, a) => greet(ctx, a),
+  onOnboardingComplete: (ctx) => { const main = ctx.agents.list().find((a) => a.isMain); return main ? greet(ctx, main, true) : undefined },
   migrate: dropRepeatOffers,
   start(ctx) {
     dropConflicts(ctx)

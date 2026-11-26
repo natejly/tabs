@@ -54,9 +54,6 @@
 .setup-send:disabled { opacity: 0.4; cursor: default; }
 @media (max-width: 900px), (max-height: 700px) {
   .setup-bot { gap: 12px; }
-  .setup-bot .starter-head p { display: none; }
-  .setup-bot .starter-head h2 { font-size: 22px; line-height: 28px; }
-  .setup-bot .starter-card { min-height: 48px; padding: 8px 16px; }
 }
 
 /* Step 3 reuses the import sheet body: checkboxes sit beside their text, rows stay compact. */
