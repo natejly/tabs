@@ -429,10 +429,10 @@ const taskTools: GTool[] = [
     required: [],
     summary: () => 'List tasks',
     async run(i, c) {
-      const r = await c.g(`${TASKS}/lists/${tl(i)}/tasks`, { query: { showCompleted: true, showHidden: true, maxResults: LIST_CAP } })
+      const r = await c.g(`${TASKS}/lists/${tl(i)}/tasks`, { query: { showCompleted: false, maxResults: LIST_CAP } })
       const all = ((r.items ?? []) as Task[]).slice(0, LIST_CAP)
       card(c, 'google.tasks', tasksCard(all, opt(i.list) ?? '@default'))
-      const open = all.filter((t) => t.status !== 'completed').map(taskOut) // the model sees open tasks only
+      const open = all.map(taskOut) // open tasks only: completed ones must not use up the cap
       return out(r.nextPageToken ? { tasks: open, truncated: `Showing the first ${LIST_CAP} tasks; more tasks exist that are not shown.` } : open)
     },
   },
@@ -648,15 +648,22 @@ function withAccount(d: GTool): ToolDef {
         const rows: unknown[] = []
         const errors = allowedFor(c.ctx, c.t.agent.id).filter((a) => a.invalid).map((a) => ({ account: a.email, error: relogin(a) }))
         const ok = pickAll(c.ctx, c.t.agent.id).filter((a) => { try { gate(a); return true } catch (e) { errors.push({ account: a.email, error: errMsg(e) }); return false } }) // below Read: skipped and reported
+        const notes: unknown[] = [] // per-account truncated/unreadable flags, so partial rows never read as complete
         let failed = 0
         for (const a of ok) {
           try {
             const part = JSON.parse(await d.run(i, bind(c, a))) as unknown
-            rows.push(...(Array.isArray(part) ? part : []).map((r) => ({ ...(r as object), account: a.email })))
+            // Tools return a bare array, or { messages | events | tasks, truncated?, unreadable? } when partial.
+            const obj = part && typeof part === 'object' && !Array.isArray(part) ? (part as Record<string, unknown>) : undefined
+            const key = obj && ['messages', 'events', 'tasks'].find((k) => Array.isArray(obj[k]))
+            const list = Array.isArray(part) ? part : key ? (obj![key] as unknown[]) : undefined
+            if (!list) throw new Error('Unexpected result shape from this account.')
+            rows.push(...list.map((r) => ({ ...(r as object), account: a.email })))
+            if (obj && key) { const { [key]: _rows, ...rest } = obj; if (Object.keys(rest).length) notes.push({ account: a.email, ...rest }) }
           } catch (e) { failed++; errors.push({ account: a.email, error: errMsg(e).slice(0, 300) }) }
         }
         if (failed === ok.length) throw new Error(`Every account failed: ${errors.map((x) => `${x.account}: ${x.error}`).join('; ')}`)
-        return out(errors.length ? { rows, errors } : rows)
+        return out(errors.length || notes.length ? { rows, ...(errors.length ? { errors } : {}), ...(notes.length ? { notes } : {}) } : rows)
       }
       const edited = !!review && Array.isArray(c.trusted?.edited) && c.trusted.edited.includes('account') // set only by the loop when the owner changed From while approving
       if (edited) {
