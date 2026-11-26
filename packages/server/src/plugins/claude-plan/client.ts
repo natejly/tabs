@@ -6,6 +6,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Effort } from '@boathouse/protocol'
 import { ConfigError, NeedsUnattendedModel, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
+import { contextWindow } from '../../context.js'
 import { log } from '../../log.js'
 import { ProviderError, safeJson, StreamStall } from '../../providers/wire.js'
 import type { Tokens } from '../../usage.js'
@@ -194,7 +195,15 @@ interface Session {
   stallT?: ReturnType<typeof setTimeout>
   ttl?: ReturnType<typeof setTimeout>
   usedAt: number
+  /** Input tokens (fresh + cached) of the last request the CLI made, and of its first one: the growth since a respawn. */
+  lastIn?: number
+  baseIn?: number
+  /** Born from a compaction respawn: its first request sets `baseIn`. */
+  compacted?: boolean
 }
+
+/** The CLI keeps its own history that our pruning never reaches; past this share of the context window the next call respawns it from the server's pruned seed. */
+export const COMPACT_AT = 0.6
 
 const abortError = (): Error => Object.assign(new Error('The Claude CLI call was stopped'), { name: 'AbortError' })
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -405,6 +414,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         }
         deps.onAuth(true)
         const u = m.usage
+        s.lastIn = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+        if (s.compacted) s.baseIn ??= s.lastIn
         settle(s, { message: { id: m.id ?? `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: s.reqModel, content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0, server_tool_use: { web_search_requests: 0, web_fetch_requests: 0 } } } as unknown as BetaMessage })
         return
       }
@@ -556,6 +567,11 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       if (mode === 'turn') { await untilIdle(s, req.signal); if (s.dead) { mode = 'seed'; why = 'dead' } }
       if (mode === 'seed' && why === 'new') why = 'history'
     }
+    // Compact: any call boundary is safe, since a seed carries the pending tool results and the loop never re-runs a tool. A session already seeded big must grow 25% before it compacts again.
+    if (s && mode !== 'seed' && s.lastIn !== undefined && s.lastIn > COMPACT_AT * contextWindow(model) && s.lastIn > (s.baseIn ?? 0) * 1.25) {
+      log.info('claude-plan', 'compact', { tokens: s.lastIn, window: contextWindow(model), messages: msgs.length })
+      mode = 'seed'; why = 'compact'
+    }
     if (mode === 'seed') {
       toolsBefore = s?.tools.length
       if (s) drop(s)
@@ -570,6 +586,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       }
     }
     const live = s!
+    if (why === 'compact') live.compacted = true
     live.busy = true
     live.owned = !!req.signal
     live.h = h
