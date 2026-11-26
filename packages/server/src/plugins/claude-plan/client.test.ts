@@ -14,7 +14,8 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { S, type ToolDef } from '../../tools/types.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import type { PluginManifest } from '../types.js'
-import { buildArgs, cliEnv, flatten, fp, reviewArgs } from './client.js'
+import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs } from './client.js'
+import { contextWindow } from '../../context.js'
 import { initLog } from '../../log.js'
 import { handlers, req, rig, T, U } from './rig.js'
 import { noteAuth, resetStatus, claudeStatus } from './status.js'
@@ -592,6 +593,27 @@ test('turn: adopting a pooled process counts against the live-session cap', asyn
     await r.client.prewarm!(req({ tools }))
     await assert.rejects(r.client.stream(req({ tools, sessionId: 'extra' }), handlers().h), (e) => e instanceof ConfigError && /Too many/.test((e as Error).message))
   } finally { r.cleanup() }
+})
+
+test('compact: a big last request respawns the CLI once from the seed; a small one keeps the process', async () => {
+  const run = async (inTok: number) => {
+    const r = rig({ turns: [[{ ...T('one'), usage: { input_tokens: inTok, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }], [T('two')], [T('three')]] })
+    try {
+      const h: Msg[] = [{ role: 'user', content: 'hi' }]
+      for (const next of ['again', 'third']) {
+        const m = await r.client.stream(req({ messages: h }), handlers().h)
+        h.push({ role: 'assistant', content: m.content as never }, { role: 'user', content: next })
+      }
+      return { starts: r.of('start').length, last: JSON.stringify(r.of('stdin').at(-1)!.content) }
+    } finally { r.cleanup() }
+  }
+  const window = contextWindow(req().model)
+  const small = await run(Math.floor(window * 0.3))
+  assert.equal(small.starts, 1, 'below the threshold: no respawn')
+  assert.doesNotMatch(small.last, /prior_conversation/)
+  const big = await run(Math.ceil(window * COMPACT_AT) + 1)
+  assert.equal(big.starts, 2, 'above it: one respawn')
+  assert.match(big.last, /prior_conversation/, 'seeded from the server history')
 })
 
 test('tools: a changed tool set between turns spawns a new process and seeds; an unchanged one reuses it', async () => {
