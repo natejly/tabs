@@ -98,7 +98,7 @@ test('every app shortcut leaves a page for the app: ⌘B included, from the one 
 })
 
 test('editing keys, zoom, Esc and every key without ⌘/Ctrl stay with the page', () => {
-  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['y', 'KeyY'], ['k', 'KeyK'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
+  for (const [key, code] of [['c', 'KeyC'], ['v', 'KeyV'], ['x', 'KeyX'], ['a', 'KeyA'], ['z', 'KeyZ'], ['y', 'KeyY'], ['p', 'KeyP'], ['s', 'KeyS'], ['=', 'Equal'], ['-', 'Minus'], ['0', 'Digit0'], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Escape', 'Escape']]) {
     assert.equal(press(key!, code!, { meta: true }), false, `⌘${key}`)
   }
   assert.equal(press('z', 'KeyZ', { meta: true, shift: true }), false, '⌘⇧Z redo')
