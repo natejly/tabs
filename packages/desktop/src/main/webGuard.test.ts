@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { APP_CHORDS } from '../shared/appChords'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
 import { chromeGlobals, isGoogleSignInHost } from '../shared/chromeGlobals'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, googleSignedIn, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -70,6 +70,14 @@ test('logins: example.com includes app.example.com, excludes evil-example.com an
   assert.equal(siteOfUrl('https://app.example.co.uk/x'), 'example.co.uk')
   assert.equal(siteOfUrl('https://a.b.example.com/'), 'example.com')
   assert.equal(siteOfUrl('file:///x'), null)
+})
+test('googleSignedIn: SID or __Secure-1PSID on google.com only; no other site, no expired cookie', () => {
+  assert.equal(googleSignedIn([J('.google.com', 'SID')]), true)
+  assert.equal(googleSignedIn([J('.google.com', '__Secure-1PSID')]), true)
+  assert.equal(googleSignedIn([J('.google.com', 'NID')]), false)
+  assert.equal(googleSignedIn([J('.evil-google.com', 'SID'), J('google.com.evil.net', 'SID'), J('.other.org', 'SID')]), false)
+  assert.equal(googleSignedIn([J('.google.com', 'SID', { expirationDate: 5 })]), false)
+  assert.equal(googleSignedIn([]), false)
 })
 test('logins back into the tab: only that site is written, host-only cookies stay host-only', () => {
   const c = (host: string) => ({ host, name: 'n', value: 'v', path: '/', secure: true, httpOnly: false, sameSite: 'None' as const, expires: 2_000_000_000 })

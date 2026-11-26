@@ -15,6 +15,13 @@ export interface GoogleSignIn {
 const SIGNIN_PATH = /^\/(v3\/)?signin\/|^\/(ServiceLogin|AccountChooser|InteractiveLogin)\b|^\/o\/oauth2\//i
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/
 
+/** A Google page that is not a sign-in page (where a signed-in Google session means the chip may offer to connect). Loopback http stands in for Google, as above, for the e2e fixture. */
+export function isGooglePage(raw: string): boolean {
+  let u: URL
+  try { u = new URL(raw) } catch { return false }
+  return isWebUrl(raw) && !googleSignIn(raw) && ((u.protocol === 'https:' && /(^|\.)google\.com$/.test(u.hostname)) || (u.protocol === 'http:' && LOOPBACK.test(u.hostname)))
+}
+
 /** Null unless `raw` is one of Google's sign-in pages. Loopback http counts too, on the same paths: that is how the e2e fixture stands in for Google without touching it. */
 export function googleSignIn(raw: string): GoogleSignIn | null {
   let u: URL

@@ -89,6 +89,8 @@ export function cookiesForSite(jar: JarCookie[], site: string, now = Date.now())
     ...(!c.session && c.expirationDate !== undefined ? { expires: c.expirationDate } : {}),
   }))
 }
+/** True when the jar holds a live Google sign-in (SID / __Secure-1PSID on google.com). A boolean only: no value leaves this function. */
+export const googleSignedIn = (jar: JarCookie[], now = Date.now()): boolean => cookiesForSite(jar, 'google.com', now).some((c) => c.name === 'SID' || c.name === '__Secure-1PSID')
 /** Electron `cookies.set` details for one cookie that came back from the Bot's browser. Null when it is not for `site` (never written). */
 export function jarDetails(c: ChromeCookie, site: string): { url: string; name: string; value: string; domain?: string; path: string; secure: boolean; httpOnly: boolean; expirationDate?: number; sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict' } | null {
   if (!hostMatches(c.host, site)) return null
