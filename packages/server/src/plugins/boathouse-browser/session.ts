@@ -16,7 +16,8 @@ export const ID = 'boathouse-browser'
 /** Agent ids become a folder name: only the shapes the app mints. */
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MAX_ELEMENTS = 200
-export const NAV_TEXT = 6000
+export const NAV_TEXT = 0 // navigate and tab_new send no page text
+export const GET_TEXT = 6000
 
 const setting = <T>(ctx: Ctx, key: string, d: T): T => (ctx.settings.pluginSetting(ID, key) as T | undefined) ?? d
 export const backendAuto = (ctx: Ctx): boolean => setting<string>(ctx, 'backend', 'auto') !== 'headless'
@@ -426,7 +427,15 @@ export const wallOf = (s: Session, targetId: string): Promise<'captcha' | 'login
 if(document.querySelector('iframe[src*=recaptcha],iframe[src*=hcaptcha],iframe[src*="challenges.cloudflare"],#cf-challenge-running,.cf-turnstile,.g-recaptcha,.h-captcha')||/verify (that )?you are (a )?human|are you a robot|checking your browser before/i.test(t))return 'captcha';
 if(location.hostname==='accounts.google.com')return 'login';
 return document.querySelector('input[type=password]')?'login':null})()`).catch(() => null)
-export const screenshot = async (s: Session, targetId: string): Promise<string> => ((await s.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 }, await sidOf(s, targetId))) as { data: string }).data
+/** JPEG, scaled to at most 1280 CSS px wide: a retina viewport is several times the pixels the model can use. */
+export const SHOT_MAX_W = 1280
+export const screenshot = async (s: Session, targetId: string): Promise<string> => {
+  const sid = await sidOf(s, targetId)
+  const m = (await s.cdp.send('Page.getLayoutMetrics', {}, sid).catch(() => undefined)) as { cssVisualViewport?: { clientWidth: number; clientHeight: number; pageX: number; pageY: number } } | undefined
+  const v = m?.cssVisualViewport
+  const clip = v && v.clientWidth > SHOT_MAX_W ? { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight, scale: SHOT_MAX_W / v.clientWidth } : undefined
+  return ((await s.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60, ...(clip ? { clip } : {}) }, sid)) as { data: string }).data
+}
 export async function bringToFront(s: Session, targetId: string): Promise<void> {
   if (s.l.desktop) { await s.cdp.send('Boathouse.reveal', { targetId }).catch(() => undefined); return } // only handoff and the owner's own Show reach here: the Bot's tab_switch never steals the owner's focus (see tool.ts)
   await s.cdp.send('Target.activateTarget', { targetId }).catch(() => undefined)

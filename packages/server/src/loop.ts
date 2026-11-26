@@ -21,7 +21,7 @@ import { ownerCtx } from './plugins/scope.js'
 import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { afterFresh, pruneImages, stubImages } from './transcript.js'
+import { afterFresh, pruneImages, stubImages, stubSuperseded } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -1495,7 +1495,7 @@ export class Loop {
       try {
         let overflow: unknown // the context-length error, set for the one retry after it
         const call = () => {
-          const history = pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native), 2, (n) => !!snap.defs.find((d) => d.name === n)?.keepImages)
+          const history = stubSuperseded(pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native), 2, (n) => !!snap.defs.find((d) => d.name === n)?.keepImages), (n, i) => snap.defs.find((d) => d.name === n)?.observation?.(i)) // stale views of the same page/file; every backend gets this request
           const model = o.model ?? ctx.settings.modelFor(t.agent)
           let messages = foldMessages(ctx, t.agent, t.mSessionId, lastRound ? withFinalNote(history) : history)
           // Providers without native context editing get request-time clearing; Anthropic only on an overflow retry (and re-applying earlier clears), so its requests stay byte-identical otherwise.
