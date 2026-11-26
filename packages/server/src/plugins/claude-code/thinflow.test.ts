@@ -1,4 +1,4 @@
-// The thin coding flow end to end: start -> a faked worker session -> server-measured facts -> one owner notice, no Bot turn.
+// The thin coding flow end to end: start -> a faked worker session -> server-measured facts -> one owner notice, then one wake turn for the delegating Bot.
 // A real local bare remote stands in for GitHub and a fake `gh` script on PATH answers PR lookups. Nothing here touches a real remote.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -34,7 +34,7 @@ function t(name: string, o: { remote?: boolean; ghMode?: 'gh' | 'none'; signedOu
     const agentId = ctx.agents.ensureMain().id
     if (o.model) ctx.agents.update(agentId, { model: o.model })
     const sent: unknown[] = []
-    ctx.loop.sendPrompt = (async (r: unknown) => void sent.push(r)) as never // a Bot turn from a finished session is a bug on every backend
+    ctx.loop.sendPrompt = (async (r: unknown) => void sent.push(r)) as never // the one wake a finished session may cause (botwake.ts); a restart cut causes none
     try {
       await fn({
         ctx, agentId, fix, gh, sent, fakes: fake.fakes,
@@ -85,7 +85,8 @@ t('a worker that pushes and opens a PR: the owner notice has the whole message a
   assert.equal(r.result?.pr?.checks, 'passed')
   assert.equal(r.result?.claimedPrUrl, URL7)
   assert.equal(r.state, 'idle')
-  assert.deepEqual(x.sent, [], 'no Bot turn')
+  assert.equal(x.sent.length, 1, 'one wake turn for the delegating Bot')
+  assert.equal((x.sent[0] as { initiator: string }).initiator, 'task')
   // the worker was given the contract once, with the exact commands
   const first = (x.fakes[0]!.pushed[0]!.message as { content: string }).content
   assert.match(first, new RegExp(`Work only on branch ${s.branch} in this worktree\\. Commit your work\\.`))
@@ -152,7 +153,7 @@ for (const c of SHIP_CASES) t(`ship mode branch (${c.name}): the Bot is told at 
   const out = await tool.run({ action: 'start', repo: 'Repo', prompt: 'Add the hello feature', title: 'Add hello', worktree: 'new' }, { ctx: x.ctx, source: 'user', signal: new AbortController().signal, t: { agent: x.ctx.agents.get(x.agentId)!, tAgentId: x.agentId, tSessionId: 's', mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }, widget: () => '' } as never)
   assert.match(out, /Ships as a branch only \(nothing is pushed\)/)
   assert.match(out, c.why)
-  assert.match(out, /you are not woken/)
+  assert.match(out, /you are woken to tell them/)
   const s = sessions(x.ctx).list()[0]!
   assert.equal(s.ship?.mode, 'branch')
   assert.match(s.ship?.why ?? '', c.why)
@@ -170,11 +171,11 @@ for (const c of SHIP_CASES) t(`ship mode branch (${c.name}): the Bot is told at 
   const r = x.get(s.id)
   assert.deepEqual([r.state, r.phase, r.result?.reviewOn, r.error], ['idle', 'ready', 'local', undefined]) // no failure loop
   assert.equal(x.fakes.length, 1, 'nothing restarted the session')
-  assert.deepEqual(x.sent, [])
+  assert.equal(x.sent.length, 1)
 })
 
 for (const [label, model] of [['an API-key Bot', undefined], ['a Claude plan / claude-cli Bot', 'claude-cli:claude-sonnet-5-5']] as const) {
-  t(`${label}: the notice is posted, no Bot turn and no sendPrompt on any backend, and the Bot gets a one-line heads-up`, {
+  t(`${label}: the notice is posted and the Bot gets one wake turn (a tainted task turn carrying the worker's words), no extra heads-up`, {
     model, scripts: (b) => [[init(), { wait: b.gate.promise }, say(final(URL7)), done()]],
   }, async (x, b) => {
     const s = await x.start({ authorised: true })
@@ -182,11 +183,12 @@ for (const [label, model] of [['an API-key Bot', undefined], ['a Claude plan / c
     x.gh.pr(s.branch!, { url: URL7, headRefName: s.branch! }); x.gh.pr(URL7, { url: URL7, headRefName: s.branch! })
     b.gate.open()
     await waitFor(() => x.notices().length === 1, 15_000)
-    assert.deepEqual(x.sent, [])
+    await waitFor(() => x.sent.length === 1)
+    const w = x.sent[0] as { initiator: string; hidden: boolean; inheritSources: string[]; text: string }
+    assert.deepEqual([w.initiator, w.hidden, w.inheritSources.includes('claude-code')], ['task', true, true])
+    assert.match(w.text, /Added hello\.txt/)
     assert.equal(x.ctx.agents.get(x.agentId)!.markedUnread, true)
-    const [note] = x.ctx.suggestions.pendingNotices(x.agentId)
-    assert.match(note!, /do not retell it/)
-    assert.doesNotMatch(note!, /Added hello\.txt/) // no worker text in the Bot's next turn
+    assert.deepEqual(x.ctx.suggestions.pendingNotices(x.agentId), [])
   })
 }
 
