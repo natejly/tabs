@@ -59,7 +59,7 @@ test('Google sign-in rejected: banner, Sign in with Chrome opens it there, Bring
   const rejected = `${base}/v3/signin/rejected?continue=${encodeURIComponent(`${base}/done`)}`
   try {
     fixture(`INSERT INTO cookies VALUES('.other.test','sid','',X'${enc('other')}','/',${exp()},0,1,1);`) // Chrome is not signed in here
-    await page.evaluate(() => (window as any).desktop.chromeOwner.removeAll())
+    await page.evaluate(() => { localStorage.removeItem('boathouse.offerOff'); return (window as any).desktop.chromeOwner.removeAll() }) // "Not now" is remembered per site across runs
     await page.reload(); await page.locator('.rail').waitFor()
     resetOpenLog()
     await newOwnerTab(page, rejected)
@@ -91,9 +91,11 @@ test('Google sign-in rejected: banner, Sign in with Chrome opens it there, Bring
     expect((await page.evaluate(() => (window as any).desktop.chromeOwner.status())).cookies).toBe(1) // not the other site's
     await page.screenshot({ path: `${SHOTS}/${tag}-done-${theme}.png` })
 
-    // Google's normal sign-in page works in the tab (preload stub), so it offers nothing; only the rejected page does
+    // Google's normal sign-in page offers Chrome too while the owner session has no Google sign-in (Electron has no passkey UI)
     await env.app.evaluate(({ webContents }, u) => { void webContents.getAllWebContents().find((w) => w.getType() === 'webview')?.loadURL(u) }, `${base}/v3/signin/identifier?continue=${encodeURIComponent(`${base}/done`)}`)
     await expect.poll(() => guestText(env)).toContain('Sign in')
+    await expect(banner).toContainText('Stuck at a passkey?')
+    await banner.getByRole('button', { name: 'Not now' }).click()
     await expect(banner).toHaveCount(0)
 
     // A Bot driving this tab: no banner (the Bot is told a sign-in needs the owner, via the existing hand-off)

@@ -59,6 +59,11 @@ export const IDENTITY_HINT = (bot: string, site: string): string => `This signs 
 
 /** The Bot the toolbar offers first: the last one used, if it still exists, else the tab's own. */
 export const lastWebBot = (ids: string[], fallback: string, st?: Store): string => { const b = read<string>(BOT, '', st); return ids.includes(b) ? b : ids.includes(fallback) ? fallback : (ids[0] ?? fallback) }
+const OFF = 'boathouse.offerOff'
+/** Sites whose sign-in offers the owner dismissed ("Not now"): per site, kept until a later sign-in or import clears it. */
+export const offersOff = (st?: Store): string[] => read<string[]>(OFF, [], st)
+export const dismissOffer = (host: string, st?: Store): void => write(OFF, [...new Set([...offersOff(st), host])], st)
+export const clearOffer = (host: string, st?: Store): void => write(OFF, offersOff(st).filter((h) => h !== host), st)
 export const rememberWebBot = (id: string, st?: Store): void => write(BOT, id, st)
 
 /** The address bar is the Open box: it asks a page to load an address through this (the page registers while mounted). */
