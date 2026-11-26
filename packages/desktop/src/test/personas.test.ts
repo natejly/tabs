@@ -4,7 +4,6 @@ import { findCommand, matchCommands } from '../renderer/src/lib/commands'
 import { helpLine } from '../renderer/src/lib/helpme'
 import { botTabOf, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 import { PLAIN } from '../renderer/src/lib/plain'
-import { STARTER_CARDS } from '../renderer/src/lib/starterCards'
 import { completeness, holdFor, MIN_HOLD_MS, OPEN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createTalkState, DEFAULT_TALK_CFG, talkReduce } from '../renderer/src/lib/talk/machine'
 
@@ -28,9 +27,7 @@ test('productivity: Routines live on the Bot in both modes', () => {
   assert.equal(botTabOf(viewTarget('routines')), 'routines')
 })
 
-test('research: six starter cards and the Files help line', () => {
-  assert.equal(STARTER_CARDS.length, 6)
-  assert.ok(STARTER_CARDS.every((c) => c.text.length > 0 && c.tag.length > 0))
+test('research: the Files help line', () => {
   assert.match(helpLine({ view: 'library' }), /notes and documents/)
 })
 

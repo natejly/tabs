@@ -109,7 +109,7 @@ Claude Code sessions, terminals, worktrees. Dev mode is on, so Coding, Computer,
 
 ### Day
 
-1. Every empty chat shows "What can I do for you?" and six starter cards (`lib/starterCards.ts`). A card only fills the composer; nothing is sent until the owner presses send.
+1. An empty chat shows no starter grid. A new Bot greets the owner in its own chat with one line (`plugins/proactive/greet.ts`); the main Bot does so when first-run setup completes.
 2. `web_search` returns titles, links, and snippets. `web_fetch` is an http(s) GET that refuses private and loopback addresses (`plugins/web/tools.ts`).
 3. Files the Bot writes are real files under the Bot's folder. `file_search` finds text in them (`plugins/files/tools.ts`). Retrieval indexes files and memory for meaning search and has no tools of its own (`plugins/retrieval/index.ts`); `file_search` uses it when a provider is on.
 4. A longer report is `write_document`. Markdown becomes a Bot file named from the title; tsx becomes a canvas (`tools/documents.ts`). It opens beside the chat.

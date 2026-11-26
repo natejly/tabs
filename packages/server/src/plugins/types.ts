@@ -233,7 +233,9 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void
-  /** The owner created a Bot through the API (not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
+  /** The owner finished first-run setup (once per data root, not for installs that were already onboarded). Not awaited; errors are logged, never fatal. */
+  onOnboardingComplete?(ctx: Ctx): void | Promise<void>
+  /** The owner created a Bot (API or an accepted suggestion; not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
   onAgentCreate?(ctx: Ctx, agent: Agent, input: AgentInput): void | Promise<void>
   /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
   boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
