@@ -10,6 +10,7 @@ import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll, taps } from './events'
 import { registerIpc } from './ipc'
+import { installPasskeys } from './passkeys'
 import { clearBounces, dismissAll, dismissHandled, notifyCode, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
@@ -206,6 +207,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
 
   installCrashReporting()
   void app.whenReady().then(() => {
+    installPasskeys()
     lockDownSession()
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
