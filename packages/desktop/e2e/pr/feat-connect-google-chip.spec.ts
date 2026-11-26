@@ -33,6 +33,16 @@ test('Connect Google chip: only with a Google sign-in and no account; opens the 
   await page.route('**/api/apps/google/accounts', (r) => r.fulfill({ json: accounts }))
   try {
     await setSid(env, false)
+    await page.evaluate(() => localStorage.removeItem('boathouse.offerOff'))
+    // Google's sign-in page, not signed in: the Chrome offer; Not now is remembered per site (a new tab stays quiet)
+    const offer = page.getByRole('region', { name: 'Sign in' })
+    await newOwnerTab(page, `${base}/v3/signin/identifier`)
+    await expect(offer).toContainText('Stuck at a passkey?')
+    await offer.getByRole('button', { name: 'Not now' }).click()
+    await expect(offer).toHaveCount(0)
+    await newOwnerTab(page, `${base}/v3/signin/identifier?x=1`)
+    await page.waitForTimeout(1500)
+    await expect(offer).toHaveCount(0)
     await newOwnerTab(page, `${base}/`)
     await expect(page.locator('.web-load.on')).toHaveCount(0)
     await expect(chip).toHaveCount(0) // not signed in to Google
@@ -42,12 +52,15 @@ test('Connect Google chip: only with a Google sign-in and no account; opens the 
     await expect(chip).toContainText('Connect Google to Tabs')
     await chip.getByRole('button', { name: 'Not now' }).click()
     await expect(chip).toHaveCount(0)
+    await page.evaluate(() => localStorage.removeItem('boathouse.offerOff'))
 
     accounts = [{ id: 'g1', email: 'me@example.com', color: '#fff', invalid: false, connectedAt: 1 }]
     await newOwnerTab(page, `${base}/b`)
     await expect(page.locator('.web-view').last()).toBeVisible()
     await page.waitForTimeout(1500)
-    await expect(chip).toHaveCount(0) // an account is already connected
+    await expect(chip).toContainText('Connect another Google account') // an account is connected: the chip offers another
+    await chip.getByRole('button', { name: 'Not now' }).click()
+    await page.evaluate(() => localStorage.removeItem('boathouse.offerOff'))
 
     accounts = []
     await newOwnerTab(page, `${base}/c`)

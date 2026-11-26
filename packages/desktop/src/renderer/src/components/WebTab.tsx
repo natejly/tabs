@@ -9,7 +9,7 @@ import { HAND_MIME, attachPage, registerWebView } from '../lib/pageAttach'
 import { pageContextOf } from '../lib/pageContext'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
-import { browserWho, lastWebBot, openWebTab, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openWebTab, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
@@ -93,7 +93,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [saved, setSaved] = useState<OwnerLoginInfo[]>([])
   const [keyOpen, setKeyOpen] = useState(false)
   const [form, setForm] = useState(false) // the page shows a sign-in form
-  const [offerOff, setOfferOff] = useState<string[]>([]) // hosts the owner said "Not now" to
+  const [offerOff, setOfferOff] = useState<string[]>(offersOff) // hosts the owner said "Not now" to (kept across tabs and restarts, lib/webTab.ts)
+  const dismiss = useCallback((h: string) => { dismissOffer(h); setOfferOff(offersOff()) }, [])
   const [importing, setImporting] = useState(false) // the full import sheet
   const keyRef = useRef<HTMLDivElement>(null)
   const closeKey = useCallback(() => setKeyOpen(false), [])
@@ -305,14 +306,15 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
   const google = googleSignIn(url)
-  const [gConnect, setGConnect] = useState(false) // the owner is signed in to Google on this page and no Google account is connected yet
+  const [gIn, setGIn] = useState<boolean | null>(null) // the owner's web session holds a Google sign-in (null: not asked / not a Google page)
+  const [gAccts, setGAccts] = useState(0) // connected Google accounts
   const onGoogle = isGooglePage(url)
   useEffect(() => {
-    if (!onGoogle || loading || driver) { setGConnect(false); return }
+    if (!(onGoogle || google) || loading || driver) { setGIn(null); return }
     let dead = false
-    void Promise.all([window.desktop.web?.googleSignedIn(), api.googleAccounts()]).then(([on, accts]) => { if (!dead) setGConnect(!!on && accts.length === 0) }).catch(() => {})
+    void Promise.all([window.desktop.web?.googleSignedIn(), api.googleAccounts().catch(() => [])]).then(([on, accts]) => { if (dead) return; setGIn(!!on); setGAccts(accts.length); if (on) { clearOffer('accounts.google.com'); setOfferOff(offersOff()) } }).catch(() => {})
     return () => { dead = true }
-  }, [onGoogle, loading, !!driver, url]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [onGoogle, !!google, loading, !!driver, url]) // eslint-disable-line react-hooks/exhaustive-deps
   const offerHost = (() => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } })()
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
@@ -342,17 +344,17 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
-      {(google ? google.rejected : form) && !driver && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
+      {(google ? google.rejected || gIn === false : form) && !driver && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
         <SignInOffer key={offerHost} host={offerHost} saved={saved} google={google} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
           onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Tabs' : 'Opened in your browser') })().catch(() => toast('Could not open Chrome')) }}
-          onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
+          onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => dismiss(offerHost)} />
       )}
-      {gConnect && !offerOff.includes('google-connect') && (
+      {onGoogle && gIn && !driver && !offerOff.includes('google-connect') && (
         <div className="web-offer" role="region" aria-label="Connect Google">
-          <div className="web-offer-copy"><span>Connect Google to Tabs?</span><span className="hint">Opens Google sign-in in your browser so your Bots can use Gmail, Calendar and Drive.</span></div>
+          <div className="web-offer-copy"><span>{gAccts ? 'Connect another Google account?' : 'Connect Google to Tabs?'}</span><span className="hint">Opens Google sign-in in your browser so your Bots can use Gmail, Calendar and Drive.</span></div>
           <div className="web-offer-act">
-            <Button size="sm" variant="primary" onClick={() => navigate('connect:google')}>Connect Google to Tabs</Button>
-            <Button size="sm" variant="ghost" onClick={() => setOfferOff((o) => [...o, 'google-connect'])}>Not now</Button>
+            <Button size="sm" variant="primary" onClick={() => navigate('connect:google')}>{gAccts ? 'Connect another Google account' : 'Connect Google to Tabs'}</Button>
+            <Button size="sm" variant="ghost" onClick={() => dismiss('google-connect')}>Not now</Button>
           </div>
         </div>
       )}

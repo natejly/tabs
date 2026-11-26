@@ -32,7 +32,7 @@ export function SignInOffer({ host, saved, google, guestId, onFill, onChrome, on
     if (r.cookies + r.passwords === 0) { setErr(google ? "Chrome isn't signed in to Google yet." : 'Chrome has no sign-in saved for this site.'); return }
     onBrought(google?.next)
   }
-  const lead = google ? (opened ? 'Finished signing in? Bring it here' : "Google doesn't allow sign-in inside apps. Sign in with Chrome, then we'll bring it here.") : saved.length ? `Fill your saved login for ${host}?` : `Bring your sign-in for ${host} from Chrome?`
+  const lead = google ? (opened ? 'Finished signing in? Bring it here' : !google.rejected ? 'Stuck at a passkey? Sign in with Chrome, then we\'ll bring it here.' : "Google doesn't allow sign-in inside apps. Sign in with Chrome, then we'll bring it here.") : saved.length ? `Fill your saved login for ${host}?` : `Bring your sign-in for ${host} from Chrome?`
   if (!google && !saved.length && !profile) return null
   const chrome = () => { onChrome(google!.chromeUrl); setOpened(true); setErr('') }
   return (
