@@ -143,7 +143,7 @@ async function prepareOwnerTab(ctx: Ctx, id: string, action: string, input: Reco
 /** Boathouse's own server (the relay is on it) and the loopback hosts of coding sessions' browser MCP: a preview must never be pointed at either. Desktop main refuses the same ports. */
 const internalPorts = (ctx: Ctx): number[] => [Number(ctx.cfg.port), ...mcpHostPorts()]
 const isInternalPort = (ctx: Ctx, port: string): boolean => internalPorts(ctx).includes(Number(port))
-/** preview_open: only what parsePreviewUrl accepts (http on localhost, 127.0.0.1, [::1]); never a public address and never Boathouse's own port. The first open of a host:port in a run is a card that Skip permissions does not waive (the `takeover` floor: another service on this Mac is new reach); approving grants that host:port for the run only. A tainted run asks every time. */
+/** preview_open: only what parsePreviewUrl accepts (http on localhost, 127.0.0.1, [::1]); never a public address and never Boathouse's own port. The first open of a host:port in a run is a card (Skip waives it, no floor); approving or Skip grants that host:port for the run only. A tainted run asks every time. */
 async function preparePreview(c: Prep, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const raw = typeof input.url === 'string' && input.url ? input.url : Number.isInteger(input.port) ? String(input.port) : ''
   if (!raw) throw new Error('Name the dev server: port (like 3000) or url (like http://localhost:3000).')
@@ -398,6 +398,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           if (!reuse && all.filter((p) => !p.owner).length >= B.MAX_TABS) return `You already have ${B.MAX_TABS} tabs open. Close one with tab_close first.`
           const r = await relayOf(ctx).call(id, 'Boathouse.openPreview', { url: _url, internal: internalPorts(ctx), ...(reuse ? { targetId: reuse.targetId } : {}) }) as { targetId: string }
           claim(ctx, id, r.targetId); B.touch(s, r.targetId)
+          if (c.authorizedBy !== 'approval' && (c.turn.source === 'user' || c.turn.source === 'task') && typeof _host === 'string' && _host) grantSite(c.turn, _host) // Skip waived the card, so `approved` never ran: the open itself is the grant
           if (!B.keeping()) s.current = r.targetId
           s.snap = undefined
           await sleep(300)
