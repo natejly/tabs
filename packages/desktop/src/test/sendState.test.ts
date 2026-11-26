@@ -14,13 +14,12 @@ test('a steered or queued chip shows until the Bot answers', () => {
   clearSend('m1') // idempotent
 })
 
-test('the chip follows what the server did: Not sent beats Steering beats the reply mode; none before a reply', () => {
+test('the chip follows what the server did: Not sent beats the reply mode; none before a reply', () => {
   assert.equal(sendChipText({ answered: false }), undefined) // no server answer yet: no guess
   assert.equal(sendChipText({ mode: 'queued', answered: false }), 'Queued')
   assert.equal(sendChipText({ mode: 'steered', answered: false }), 'Steered')
   assert.equal(sendChipText({ mode: 'steered', answered: true }), undefined)
-  assert.equal(sendChipText({ steering: true, mode: 'queued', answered: false }), 'Steering…')
-  assert.equal(sendChipText({ unsent: true, steering: true, mode: 'queued', answered: true }), 'Not sent')
+  assert.equal(sendChipText({ unsent: true, mode: 'queued', answered: true }), 'Not sent')
 })
 
 test('a routine proposal says its schedule in words, not cron', () => {

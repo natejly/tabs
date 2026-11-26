@@ -102,6 +102,10 @@ export function createWindow(): BrowserWindow {
   nativeTheme.on('updated', sync)
   win.on('closed', () => nativeTheme.off('updated', sync))
   win.once('ready-to-show', () => (process.env.BOATHOUSE_NO_FOCUS ? win.showInactive() : win.show()))
+  const fs = (on: boolean) => { if (!win.webContents.isDestroyed()) win.webContents.send('desktop:fullscreen', on) }
+  win.on('enter-full-screen', () => fs(true))
+  win.on('leave-full-screen', () => fs(false))
+  win.webContents.on('did-finish-load', () => { if (win.isFullScreen()) fs(true) }) // a reload keeps the window full screen
   secureWindow(win)
   return win
 }

@@ -12,10 +12,9 @@ export function clearSend(id: string): void { if (modes.delete(id)) emit() }
 /** The chip to show on a user bubble: only while no Bot reply follows it in the transcript. */
 export function pendingSendMode(mode: SendMode | undefined, answered: boolean): SendMode | undefined { return answered ? undefined : mode }
 
-/** The chip's words, from what the server did (its reply mode and the entry's flags), never a client guess. A Stop's "Not sent" wins; no chip until the server has answered. */
-export function sendChipText(o: { unsent?: boolean; steering?: boolean; mode?: SendMode; answered: boolean }): string | undefined {
+/** The chip's words, from what the server did (its reply mode and the entry's flags), never a client guess. A Stop's "Not sent" wins; no chip until the server has answered (nothing shows while steering is in progress). */
+export function sendChipText(o: { unsent?: boolean; mode?: SendMode; answered: boolean }): string | undefined {
   if (o.unsent) return 'Not sent'
-  if (o.steering) return 'Steering…'
   const m = pendingSendMode(o.mode, o.answered)
   return m === 'steered' ? 'Steered' : m === 'queued' ? 'Queued' : undefined
 }
