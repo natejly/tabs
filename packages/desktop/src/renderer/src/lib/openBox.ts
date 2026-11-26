@@ -165,6 +165,12 @@ export function groupJump(rows: { group: string }[], idx: number, dir: 1 | -1): 
 }
 
 
+/** A Bot's recent canvases and sessions, newest first, at most 5. */
+const recentOf = (src: BoxSource, now: number): BoxRow[] => [
+  ...src.files.filter((f) => f.item.type === 'canvas').map((f) => ({ at: f.updatedAt, r: { ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' } })),
+  ...(src.computer?.sessions ?? []).map((s) => ({ at: s.startedAt, r: sessionRow(s) })),
+].sort((a, b) => b.at - a.at).slice(0, 5).map((x) => x.r)
+
 /** A section of the New tab page: `tiles` (favicon tiles), `grid` (cards, two columns), `previews` (Library thumbnails) or `list`. */
 export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list' | 'previews'; rows: BoxRow[]; /** Shown instead of rows when there are none (the section is kept). */ empty?: string; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct } }
 export interface TabModel { sections: TabSection[]; all: BoxRow[] }
@@ -179,8 +185,13 @@ const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout
  * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions; left out when empty), Library (newest 8 as preview tiles, Show library), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
  * Typed: Go first, then Library, Open pages, Computer, History (bookmarks match there; the same rows as the Open box).
  */
-export function tabModel(query: string, src: BoxSource, now = Date.now()): TabModel {
+export function tabModel(query: string, input: BoxSource, now = Date.now()): TabModel {
   const q = query.trim()
+  const bot = input.botId
+  const mine = <T extends { botId: string }>(xs: T[]): T[] => xs.filter((x) => x.botId === bot)
+  // With a Bot, the page shows only that Bot's things: no owner browsing (history, bookmarks, Chrome recents, owner web tabs) and no other Bots' files, sessions or favorites. Go (address or search) stays so typing still works.
+  const src: BoxSource = !bot ? input : { ...input, sites: [], home: { bookmarks: [], recent: [] }, files: mine(input.files), pages: input.pages.filter((p) => p.kind === 'browser' && p.botId === bot),
+    stars: input.stars && { bots: [], files: mine(input.stars.files), sessions: mine(input.stars.sessions) }, computer: input.computer && { screens: mine(input.computer.screens), sessions: mine(input.computer.sessions) } }
   let sections: TabSection[]
   if (!q) {
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
@@ -192,7 +203,7 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
       { id: 'library', title: 'Library', layout: 'previews', rows: libRows, more: { label: 'Show library', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
-      { id: 'recent', title: 'Recent', layout: 'list', rows: src.home.recent.slice(0, 5).map((s, i) => siteRow(s, 'Recent', i)) },
+      { id: 'recent', title: 'Recent', layout: 'list', rows: bot ? recentOf(src, now) : src.home.recent.slice(0, 5).map((s, i) => siteRow(s, 'Recent', i)) },
     ]
   } else {
     const rows = boxModel(q, src).results
