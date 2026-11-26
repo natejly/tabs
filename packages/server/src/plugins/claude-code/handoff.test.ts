@@ -264,7 +264,7 @@ h('code start from: "continue this on codex" works through intent.ts; fork with 
   liveRec(x.ctx, x.src.id)!.ownerInputAt = Date.now() // the owner typed in it just now (co-input)
   assert.ok(ownerActive(liveRec(x.ctx, x.src.id)!))
   const p = await prepare(x, { action: 'start', from: x.src.id, prompt: 'continue this on codex' }) as Record<string, unknown>
-  assert.equal(p.engine, 'codex'); assert.equal(p._ownerActive, true); assert.equal(p._sensitive, 'takeover')
+  assert.equal(p.engine, 'codex'); assert.equal(p._ownerActive, true); assert.equal(p._sensitive, 'override')
   assert.match(String(codeTools.find((d) => d.name === 'code')!.summary(p, undefined as never)), /Continue coding session .* on Codex/)
   assert.match(await run(x, { action: 'start', from: x.src.id, engine: 'codex' }), /Not moved: the owner has typed in/)
   assert.equal(liveRec(x.ctx, x.src.id)?.live, true, 'refused without the card: nothing changed')

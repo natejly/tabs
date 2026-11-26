@@ -411,12 +411,11 @@ test('5: the gate gets what a Bot turn gives it: no taint flag, no extra rule, S
     assert.ok(!rec().tainted, 'scroll, a blank tab_new and tab_close carry nothing from a page')
     assert.equal((await x.call(c, { action: 'tabs_list' })).isError, false)
     assert.equal(rec().tainted, true, 'titles and addresses are page-derived')
-    // Skip permissions: the gate sees skip. (The session here is tainted and the page is not loopback, so the stricter coding-session rule cards it: see the strict-card tests.)
+    // Skip permissions waives the tainted session's navigate too (no taint exclusion).
     x.ctx.agents.update(x.bot.id, { skipPermissions: true })
-    const s = x.call(c, { action: 'navigate', url: 'http://1.1.1.1/' })
-    await waitFor(() => x.pending().length === 1)
+    const s = await x.call(c, { action: 'navigate', url: 'http://1.1.1.1/' })
+    assert.equal(s.isError, false, s.text); assert.equal(x.pending().length, 0)
     assert.equal(x.gated.at(-1)!.skip, true)
-    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); await s
   } finally { await x.done() }
 })
 
@@ -595,51 +594,34 @@ test('D: a Stop all while the card waits reads as stopped, not as the owner decl
 test('strict card (coding sessions are stricter than Bots): the origin predicate and the rule', () => {
   for (const u of ['http://localhost/', 'http://localhost:3000/x', 'http://127.0.0.1:4800/', 'http://127.5.6.7/', 'http://[::1]:8080/', 'http://app.localhost/']) assert.equal(isLoopbackOrigin(u), true, u)
   for (const u of ['https://example.com/', 'http://127.0.0.1.evil.com/', 'http://10.0.0.1/', 'http://8.8.8.8/', 'not a url', '', 'http://localhost.evil.com/']) assert.equal(isLoopbackOrigin(u), false, u)
+  // The owner's standing decision: Skip waives taint, so only a leaking URL is a strict card.
   const base = { leak: false, tainted: true, skipOn: true, action: 'click', url: 'https://example.com/' }
-  assert.equal(strictCard(base), true)
-  assert.equal(strictCard({ ...base, url: 'http://127.0.0.1:3000/' }), true, 'a loopback page that was not granted is not exempt')
-  for (const a of ['click', 'type', 'key', 'select', 'drag', 'dialog', 'evaluate', 'hover', 'scroll']) assert.equal(strictCard({ ...base, action: a, url: 'http://127.0.0.1:3000/', preview: true }), true, `${a} on a granted preview cards: the dev server may forward it to a real service`)
-  assert.equal(strictCard({ ...base, action: 'type', url: undefined, preview: true }), true, 'a preview act cards even with no address')
-  assert.equal(strictCard({ ...base, action: 'read_page', url: 'http://127.0.0.1:3000/', preview: true }), false, 'a read of a granted preview keeps its treatment')
-  assert.equal(strictCard({ ...base, action: 'evaluate', tainted: false }), false); assert.equal(strictCard({ ...base, action: 'evaluate', skipOn: false }), false)
-  assert.equal(strictCard({ ...base, tainted: false }), false); assert.equal(strictCard({ ...base, skipOn: false }), false)
-  for (const a of ['read_page', 'find', 'get_text', 'screenshot', 'tabs_list', 'console', 'status', 'wait_for']) assert.equal(strictCard({ ...base, action: a }), false, `${a} keeps its treatment`)
+  for (const a of ['click', 'type', 'key', 'evaluate', 'navigate', 'read_page']) for (const preview of [true, false]) assert.equal(strictCard({ ...base, action: a, preview }), false, `${a} tainted + Skip is waived`)
   assert.equal(strictCard({ ...base, tainted: false, skipOn: false, leak: true, url: 'http://127.0.0.1/' }), true, 'a leaking URL always cards')
 })
 
-test('strict card: tainted + Skip + a non-loopback navigate or click cards and Skip does not waive it; floors still apply', async () => {
+test('strict card: tainted + Skip is waived for a navigate and a click (no taint exclusion); floors still apply', async () => {
   const x = await rig()
   try {
     x.ctx.agents.update(x.bot.id, { skipPermissions: true })
     const c = await x.client(0)
-    // untainted + Skip: unchanged, an unallowed site is waived (a Bot's Skip does the same)
     const u = await x.call(c, { action: 'navigate', url: NEW })
     assert.equal(u.isError, false, u.text); assert.equal(x.pending().length, 0)
     assert.equal(x.gated.at(-1)!.skip, true); assert.equal(x.gated.at(-1)!.taint, false)
-    // the page read tainted the session: now a navigate to the internet cards, whatever Skip says
     assert.equal(liveRec(x.ctx, x.ids[0]!)!.tainted, true)
-    const n = x.call(c, { action: 'navigate', url: 'http://1.1.1.1/' })
-    await waitFor(() => x.pending().length === 1)
-    const g = x.gated.at(-1)!
-    assert.equal(g.skip, true); assert.equal(g.taint, true); assert.equal(g.force, true)
-    assert.match(JSON.stringify(x.ctx.gate.pendingCard(x.pending()[0]!.approvalId)), /Skip permissions do not cover pages on the internet/)
-    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await n, /declined/)
-    assert.ok(!x.log.some((l) => l.includes('1.1.1.1')))
-    // a click on a non-loopback page cards too
+    const n = await x.call(c, { action: 'navigate', url: 'http://1.1.1.1/' })
+    assert.equal(n.isError, false, n.text); assert.equal(x.pending().length, 0, 'a tainted navigate runs under Skip')
+    assert.equal(x.gated.at(-1)!.skip, true); assert.equal(x.gated.at(-1)!.taint, false)
     const snap = /snapshotId: (\S+)/.exec((await x.call(c, { action: 'read_page' })).text)![1]!
-    const k = x.call(c, { action: 'click', ref: 'e1', snapshotId: snap })
-    await waitFor(() => x.pending().length === 1)
-    assert.equal(x.gated.at(-1)!.taint, true)
-    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await k, /declined/)
-    // a floor cards everywhere (here the click is a payment): the kernel floor wins over the taint one
+    const k = await x.call(c, { action: 'click', ref: 'e1', snapshotId: snap })
+    assert.equal(k.isError, false, k.text); assert.equal(x.pending().length, 0)
+    // a floor still cards (here the click is a payment)
     x.setFacts({ text: 'Pay now', type: 'button' })
     const snap2 = /snapshotId: (\S+)/.exec((await x.call(c, { action: 'read_page' })).text)![1]!
     const f = x.call(c, { action: 'click', ref: 'e1', snapshotId: snap2 })
     await waitFor(() => x.pending().length === 1)
     assert.equal(x.gated.at(-1)!.floor, 'payment')
     x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await f, /declined/)
-    // reads of an open tab keep their treatment: no card
-    assert.equal((await x.call(c, { action: 'get_text' })).isError, false); assert.equal(x.pending().length, 0)
   } finally { await x.done() }
 })
 
@@ -770,7 +752,7 @@ test('B3: a session opens a preview with ONE card, then drives it without anothe
     const open = x.call(c1, { action: 'preview_open', port: 3000 })
     await waitFor(() => x.pending().length === 1)
     assert.match(JSON.stringify(x.ctx.gate.pendingCard(x.pending()[0]!.approvalId)), /localhost:3000/)
-    assert.equal(x.gated.at(-1)!.floor, 'takeover', 'a port is new reach: Skip permissions never waives its card')
+    assert.equal(x.gated.at(-1)!.floor, undefined, 'a port is not a Skip floor (Skip off here, so it asks)')
     allow(x)
     const r = await open
     assert.equal(r.isError, false, r.text)
@@ -856,7 +838,7 @@ test('Codex sessions get no previews yet (network off: a preview would be their 
   } finally { await x.done() }
 })
 
-test('B3: evaluate in a session: only on its preview tab (refused on a web tab), and a tainted session cards it, with Skip on or off', async () => {
+test('B3: evaluate in a session: only on its preview tab (refused on a web tab), and a tainted session cards it without Skip; Skip waives it', async () => {
   const x = await previewRig()
   try {
     const c = await x.client(0)
@@ -870,8 +852,8 @@ test('B3: evaluate in a session: only on its preview tab (refused on a web tab),
     for (const skip of [false, true]) {
       x.ctx.agents.update(x.bot.id, { skipPermissions: skip })
       const p = x.call(c, { action: 'evaluate', expression: '40+2' })
+      if (skip) { const r = await p; assert.equal(r.isError, false, r.text); assert.equal(x.pending().length, 0, 'Skip waives a tainted evaluate'); continue }
       await waitFor(() => x.pending().length === 1)
-      if (skip) { assert.equal(x.gated.at(-1)!.taint, true, 'strict: Skip does not waive it'); assert.equal(x.gated.at(-1)!.force, true) }
       allow(x)
       const r = await p
       assert.equal(r.isError, false, r.text)
@@ -879,38 +861,20 @@ test('B3: evaluate in a session: only on its preview tab (refused on a web tab),
   } finally { await x.done() }
 })
 
-test('B3: tainted + Skip: reads of a GRANTED preview run without a card but every act on it cards (a dev server can forward a POST to a real service); preview_open asks again too', async () => {
+test('B3: tainted + Skip: preview_open, acts and evaluate all run without a card (Skip waives taint and takeover)', async () => {
   const x = await previewRig()
   try {
     x.ctx.agents.update(x.bot.id, { skipPermissions: true })
     const c = await x.client(0)
-    const open = x.call(c, { action: 'preview_open', port: 3000 })
-    await waitFor(() => x.pending().length === 1)
-    assert.equal(x.gated.at(-1)!.floor, 'takeover', 'even with Skip on, the first open of a port asks')
-    allow(x); await open
+    const open = await x.call(c, { action: 'preview_open', port: 3000 })
+    assert.equal(open.isError, false, open.text); assert.equal(x.pending().length, 0)
     assert.equal(liveRec(x.ctx, x.ids[0]!)!.tainted, true)
-    const snap = /snapshotId: (\S+)/.exec((await x.call(c, { action: 'read_page' })).text)![1]!
-    const asked = gatedCount(x)
-    assert.equal((await x.call(c, { action: 'console' })).isError, false)
+    const rp = await x.call(c, { action: 'read_page' }); const snap = /snapshotId: (\S+)/.exec(rp.text)![1]!
+    assert.equal((await x.call(c, { action: 'click', ref: 'e1', snapshotId: snap })).isError, false)
+    assert.equal((await x.call(c, { action: 'evaluate', expression: '1' })).isError, false)
+    const again = await x.call(c, { action: 'preview_open', port: 11434 })
+    assert.equal(again.isError, false, again.text)
     assert.equal(x.pending().length, 0)
-    assert.equal(x.gated.length, asked, 'a read is exempt from the tainted-Skip rule, so Skip waives it: the gate was not even asked')
-    const click = x.call(c, { action: 'click', ref: 'e1', snapshotId: snap })
-    await waitFor(() => x.pending().length === 1)
-    assert.equal(x.gated.at(-1)!.taint, true, 'an act on a preview cards and Skip does not waive it')
-    allow(x); assert.equal((await click).isError, false)
-    const ev = x.call(c, { action: 'evaluate', expression: '1' })
-    await waitFor(() => x.pending().length === 1)
-    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await ev, /declined/)
-    // a tainted session asks for the port again, though it was granted this turn
-    const again = x.call(c, { action: 'preview_open', port: 3000 })
-    await waitFor(() => x.pending().length === 1)
-    assert.equal(x.gated.at(-1)!.floor, 'takeover'); assert.equal(x.gated.at(-1)!.taint, true)
-    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await again, /declined/)
-    // another port is a new ask
-    const other = x.call(c, { action: 'preview_open', port: 11434 })
-    await waitFor(() => x.pending().length === 1)
-    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); errs(await other, /declined/)
-    assert.equal(x.opened.length, 1, 'neither declined open ran')
   } finally { await x.done() }
 })
 

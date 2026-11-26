@@ -4,6 +4,8 @@ import { SURFACES, SURFACE_TITLES } from '@boathouse/protocol'
 import type { Entry, Initiator } from '@boathouse/protocol'
 import { Coll } from './db.js'
 import { rememberSecret } from './redact.js'
+import { createApp } from './http.js'
+import { Agents } from './agents.js'
 import { autoReview, decide } from './approvals.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import { HttpError, uid } from './util.js'
@@ -483,16 +485,66 @@ test('skip permissions: deletes, danger-list, Ask, tainted and strict calls run 
   }
 })
 
-test('a new chat clears skipPermissions', () => {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+test('skipPermissions only changes when the owner changes it: restart, new chat, Start fresh, switch chat and every other update keep it', () => {
+  const m = makeCtx(new FakeClaude([]))
   try {
+    const { ctx } = m
     const a = ctx.agents.ensureMain()
     ctx.agents.update(a.id, { skipPermissions: true })
-    assert.equal(ctx.agents.get(a.id)!.skipPermissions, true)
-    ctx.agents.fresh(a.id)
-    assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
+    const on = () => ctx.agents.get(a.id)!.skipPermissions
+    ctx.agents.fresh(a.id); assert.equal(on(), true, 'new chat')
+    ctx.agents.resetModes(a.id); assert.equal(on(), true, 'Start fresh')
+    ctx.agents.switchTo(a.id, 'other-session'); assert.equal(on(), true, 'switch chat')
+    for (const patch of [{ instructions: 'x' }, { name: 'N' }, { plugins: ctx.agents.get(a.id)!.plugins }, { approvalModes: { box_shell: 'needs-approval', computer: 'needs-approval' } }, { allowTools: [] }, { autoMode: true }, { model: '' }, { proactivity: ctx.agents.get(a.id)!.proactivity }, { markedUnread: true }] as Parameters<typeof ctx.agents.update>[1][]) {
+      ctx.agents.update(a.id, patch)
+      assert.equal(on(), true, JSON.stringify(Object.keys(patch)))
+    }
+    assert.equal(new Agents(ctx.db, ctx.hub, ctx.tx).get(a.id)!.skipPermissions, true, 'restart (a new Agents over the same db)')
+    ctx.agents.update(a.id, { skipPermissions: false })
+    assert.equal(on(), undefined, 'the owner turning it off still works')
   } finally {
-    cleanup()
+    m.cleanup()
+  }
+})
+
+test('PATCH /api/agents keeps skipPermissions for patches that omit it and audits the one that changes it', async () => {
+  const m = makeCtx(new FakeClaude([]))
+  try {
+    const { ctx } = m
+    const a = ctx.agents.ensureMain()
+    ctx.agents.update(a.id, { skipPermissions: true })
+    const app = createApp(ctx, 'tok')
+    const patch = (body: unknown) => app.request(`/api/agents/${a.id}`, { method: 'PATCH', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    assert.equal((await patch({ instructions: 'y' })).status, 200)
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, true)
+    assert.equal(ctx.audit.list({ kinds: ['agent_mode_change'] }).length, 0)
+    assert.equal((await patch({ skipPermissions: false })).status, 200)
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
+    const rows = ctx.audit.list({ kinds: ['agent_mode_change'] }).filter((e) => (e.data as { field?: string }).field === 'skipPermissions')
+    assert.deepEqual(rows.map((e) => [(e.data as { from?: unknown }).from, (e.data as { to?: unknown }).to]), [[true, null]])
+  } finally {
+    m.cleanup()
+  }
+})
+
+test('skip permissions waive a takeover (normal site), a taint-forced call on a woken (task) turn, and a per-surface needs-approval mode; blocked stays blocked', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    s.ctx.agents.update(s.agent.id, { skipPermissions: true, approvalModes: { box_shell: 'needs-approval', computer: 'needs-approval', browser: 'needs-approval', outbound: 'needs-approval' } })
+    const take = { action: 'take_owner_tab', tabId: 'o8', _site: 'yale.instructure.com', _sensitive: 'takeover', _granted: false }
+    for (const [name, input, o] of [
+      ['boathouse_browser', take, { surface: 'browser' }],
+      ['web_fetch', { url: 'https://example.com' }, { surface: 'outbound', source: 'task', taint: false, force: true }], // taint_forced_approval's shape on a wake turn
+      ['box_shell', { command: 'ls' }, { surface: 'box_shell' }],
+      ['computer', { action: 'click' }, { surface: 'computer' }],
+    ] as [string, Record<string, unknown>, Record<string, unknown>][]) assert.deepEqual(await callGate(s, name, input, o), { ok: true, authorizedBy: 'standing' }, name)
+    assert.equal(skipRows(s).length, 4)
+    s.ctx.agents.update(s.agent.id, { approvalModes: { browser: 'blocked' } })
+    const ctrl = new AbortController()
+    assert.equal((await callGate(s, 'boathouse_browser', take, { surface: 'browser' }, ctrl.signal)).ok, false)
+    assert.equal(skipRows(s).length, 4, 'a blocked surface is a deny, not a card Skip waives')
+  } finally {
+    s.cleanup()
   }
 })
 

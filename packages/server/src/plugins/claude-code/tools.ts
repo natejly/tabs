@@ -82,12 +82,12 @@ const shipSentence = (i: Record<string, unknown>): string => {
 const startApproved = new Set<string>()
 const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort, i.profile])
 
-/** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'takeover'` is the kernel Skip floor class (the Bot overriding the owner), so Skip permissions still raise the card. */
-const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'takeover' } as const
+/** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'override'` is the kernel Skip floor class (the Bot overriding the owner), so Skip permissions still raise the card. */
+const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'override' } as const
 /** A Bot asking to join a session it is not part of: one card in every mode (the owner's consent is the approved card, never a flag the model sets). */
 /** A finish Boathouse performs itself (the worker cannot push) whose push the start card did not authorise: one card in every mode. */
 const PUSH = { _push: true, _sensitive: 'send' } as const
-const JOIN = { _join: true, _sensitive: 'takeover' } as const
+const JOIN = { _join: true, _sensitive: 'override' } as const
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
 const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
 const ACTIONS = ['start', 'message', 'finish', 'stop', 'join', 'import'] as const
