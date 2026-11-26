@@ -20,6 +20,7 @@ import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { wakeBots } from './botwake.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { outputTail } from './outputtail.js'
 import { save, saveWith } from './save.js'
@@ -474,9 +475,13 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
     const kind = /^failed/.test(what) ? 'failed' : /^was interrupted/.test(what) ? 'was interrupted by a server restart' : 'ended'
     const note = `${engineLabel(s)} session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
     pushEnded(ctx, s, what)
-    if (originOf(s) === 'user' && kind === 'ended') return // the owner started it and watches its tab: a plain finish is not reported into the Bot's chat (a failure or restart still is)
+    if (originOf(s) === 'user' && kind === 'ended') { wakeBots(ctx, s, 'finished'); return } // the owner started it and watches its tab: a plain finish posts no notice into the Bot's chat (a failure or restart still does), and wakes only a Bot the owner handed it to
     const text = noticeText(ctx, s, what)
-    for (const b of new Set([s.agentId, ...(s.bots ?? [])])) { if (text) postInstead(ctx, b, text, note); else ctx.suggestions.addNotice(b, note) } // (no text: the result card said it all) // the home chat and every Bot the owner handed it to
+    const bots = new Set([s.agentId, ...(s.bots ?? [])]) // the home chat and every Bot the owner handed it to
+    if (text) for (const b of bots) postInstead(ctx, b, text) // (no text: the result card said it all)
+    // The delegating Bot then gets a wake turn to tell the owner (botwake.ts); a restart cut stays a notice (no model turn at boot). A Bot that was woken needs no heads-up on top.
+    const woken = kind === 'was interrupted by a server restart' ? [] : wakeBots(ctx, s, kind === 'failed' ? 'failed' : 'finished')
+    for (const b of bots) if (!woken.includes(b)) ctx.suggestions.addNotice(b, note)
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
 }
 
