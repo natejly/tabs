@@ -4,6 +4,7 @@ import { clean } from '../../inbox.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
 import { ntfyNotifier } from '../notify/push.js'
+import { wakeBots } from './botwake.js'
 import { ownerActive } from './ownership.js'
 import { originOf, sessions, type Rec } from './store.js'
 
@@ -69,6 +70,7 @@ export function noteChange(ctx: Ctx, s: Rec): void {
         if (wait > 0) { const h = setTimeout(fire, wait + 5); h.unref(); t2.timers.set(slot, h); return } // too soon after the last one of its kind: try again when the gap is over, if it still stands
         t2.base = want.key
         t2.sent.set(want.kind, Date.now())
+        if (want.kind === 'needs') wakeBots(ctx, cur, 'needs', want.ask) // the delegating Bot relays the question (botwake.ts); ends are woken from runner deliver
         announce(ctx, cur, want)
       } catch { /* a notification must never break a session */ }
     }
