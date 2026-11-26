@@ -1887,6 +1887,8 @@ export interface DesktopApi {
     /** Copy the Bot browser's cookies for the shared site back into the tab session. Returns how many. */
     take(agentId: string, url: string): Promise<number>
     /** The readable text of a Browser tab (by its webview's id), capped, read in main in an isolated world. Never cookies or form values. */
+    /** The owner's Browser session holds a Google sign-in (a boolean; never a cookie value). */
+    googleSignedIn(): Promise<boolean>
     pageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }>
     /** "Point at" (owner tabs): the element under a point (px from the webview's top-left), read in main in an isolated world and bounded. `commit` false = hover (tag and box), true = the pick. */
     pick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: { x: number; y: number; w: number; h: number } }; element?: { tag: string; role?: string; name?: string; selector: string; text: string; html: string; box: { x: number; y: number; w: number; h: number }; url: string; title: string } } | { ok: false }>

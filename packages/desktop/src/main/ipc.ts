@@ -29,7 +29,7 @@ import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
-import { webFavicon, webPageText, webPick, webPickWheel, webShare, webTake } from './web'
+import { ownerGoogleSignedIn, webFavicon, webPageText, webPick, webPickWheel, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { sealer } from './seal'
 import { nativeNote } from './notify'
@@ -230,6 +230,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
 
   handle('desktop:webShare', (agentId, url) => webShare(String(agentId), String(url)))
   handle('desktop:webTake', (agentId, url) => webTake(String(agentId), String(url)))
+  handle('desktop:webGoogleSignedIn', () => ownerGoogleSignedIn())
   handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
   handle('desktop:webPick', (guestId, x, y, commit) => webPick(Number(guestId), Number(x), Number(y), commit === true))
   handle('desktop:webPickWheel', (guestId, x, y, dx, dy) => webPickWheel(Number(guestId), Number(x), Number(y), Number(dx), Number(dy)))

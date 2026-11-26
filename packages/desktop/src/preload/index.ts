@@ -41,6 +41,7 @@ const api: DesktopApi = {
     favicon: (url, probe) => ipcRenderer.invoke('desktop:webFavicon', url, probe),
     share: (agentId, url) => ipcRenderer.invoke('desktop:webShare', agentId, url),
     take: (agentId, url) => ipcRenderer.invoke('desktop:webTake', agentId, url),
+    googleSignedIn: () => ipcRenderer.invoke('desktop:webGoogleSignedIn'),
     pageText: (guestId) => ipcRenderer.invoke('desktop:webPageText', guestId),
     pick: (guestId, x, y, commit) => ipcRenderer.invoke('desktop:webPick', guestId, x, y, commit),
     pickWheel: (guestId, x, y, dx, dy) => void ipcRenderer.invoke('desktop:webPickWheel', guestId, x, y, dx, dy),

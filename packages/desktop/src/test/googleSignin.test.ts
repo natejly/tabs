@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { googleSignIn } from '../shared/googleSignin'
+import { googleSignIn, isGooglePage } from '../shared/googleSignin'
 import { forSite } from '../main/chromeOwnerLogic'
 
 test('Google sign-in pages are detected; the rejected page is told apart', () => {
@@ -28,4 +28,13 @@ test('the import keeps Google sign-in cookies from the whole google.com family a
   const ck = (host: string) => ({ host, name: 'SID', value: '', path: '/', expires: 1, secure: true, httpOnly: true, sameSite: 'lax' }) as never
   const r = forSite('https://accounts.google.com/v3/signin/rejected', [ck('.google.com'), ck('accounts.google.com'), ck('mail.google.com'), ck('.youtube.com'), ck('.evilgoogle.com')], [])
   assert.deepEqual(r.cookies.map((c) => c.host), ['.google.com', 'accounts.google.com', 'mail.google.com']) // youtube.com is a different registrable domain: not brought
+})
+
+test('isGooglePage: google.com pages that are not sign-in pages', () => {
+  assert.equal(isGooglePage('https://mail.google.com/mail/u/0/'), true)
+  assert.equal(isGooglePage('https://myaccount.google.com/'), true)
+  assert.equal(isGooglePage('https://accounts.google.com/v3/signin/identifier'), false)
+  assert.equal(isGooglePage('https://evil-google.com/'), false)
+  assert.equal(isGooglePage('https://google.com.evil.net/'), false)
+  assert.equal(isGooglePage('http://mail.google.com/'), false)
 })
