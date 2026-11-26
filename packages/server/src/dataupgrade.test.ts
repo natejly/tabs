@@ -56,17 +56,17 @@ test('upgrade: chosen models survive; unlisted OpenAI ids move to the OpenAI def
   }
 })
 
-test('upgrade: Skip permissions resets on boot to Ask first; nobody gains Skip; Bot levels that are not Skip stay', async () => {
+test('upgrade: Skip permissions survives boot; nobody gains Skip; Bot levels that are not Skip stay', async () => {
   const o = oldDataRoot()
   const c = await boot(o.root)
   try {
-    for (const id of [o.main, o.skipBot]) { const a = c.agents.get(id)!; assert.equal(a.skipPermissions, undefined, `${id} skip cleared`); assert.equal(a.autonomy, 'careful', `${id} lands on Ask first, exactly what picking it by hand stores (5c06d9742)`) }
+    for (const id of [o.main, o.skipBot]) assert.equal(c.agents.get(id)!.skipPermissions, true, `${id} keeps Skip: only the owner turns it off`)
     assert.equal(c.agents.get(o.careful)!.autonomy, 'careful')
     assert.equal(c.agents.get(o.plainAct)!.autonomy, 'high')
     assert.equal(c.agents.get(o.plainAct)!.skipPermissions, undefined, 'a high level alone never becomes Skip')
-    assert.equal(c.agents.get(o.withSkipAndCareful)!.skipPermissions, undefined)
+    assert.equal(c.agents.get(o.withSkipAndCareful)!.skipPermissions, true)
     assert.equal(c.agents.get(o.withSkipAndCareful)!.autonomy, 'careful', 'the explicit level beside a Skip flag is kept')
-    assert.equal(c.agents.list().filter((a) => a.skipPermissions).length, 0)
+    assert.equal(c.agents.list().filter((a) => a.skipPermissions).length, 3)
   } finally { stop(c, o.root) }
 })
 

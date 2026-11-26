@@ -242,9 +242,9 @@ export function cursorQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: A
     if (rec.source !== 'user') throw new NeedsUnattendedModel(ATTENDED_ONLY)
     // A session that read untrusted content must always ask before a command; the hook gate is unproven, so it does not run here.
     if (rec.tainted) throw new ConfigError(TAINTED)
-    // enforcesAsk is false, so every mode raises one card first: an mcp__ name is not auto-approved by the policy, and the takeover class below keeps a Bot's Skip permissions from waiving it.
-    // `_sensitive: 'takeover'` is a Skip-permissions floor class: even a Bot on Skip gets this card.
-    if (!(await gate({ toolName: 'mcp__cursor__start_session', input: { message: START_CARD, _sensitive: 'takeover' } }, `cursor-start:${rec.id}:${randomUUID()}`, new AbortController().signal))) throw new ConfigError('The Cursor session was not allowed to start.')
+    // enforcesAsk is false, so every mode raises one card first: an mcp__ name is not auto-approved by the policy, and the override class below keeps a Bot's Skip permissions from waiving it.
+    // `_sensitive: 'override'` is a Skip-permissions floor class: even a Bot on Skip gets this card.
+    if (!(await gate({ toolName: 'mcp__cursor__start_session', input: { message: START_CARD, _sensitive: 'override' } }, `cursor-start:${rec.id}:${randomUUID()}`, new AbortController().signal))) throw new ConfigError('The Cursor session was not allowed to start.')
     if (closed) return
     hooks = await startHookServer(decide)
     const node = resolveNode()

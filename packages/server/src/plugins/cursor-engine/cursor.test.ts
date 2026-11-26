@@ -393,7 +393,7 @@ t('approvals: a force push shown to the gate follows the normal rules (it asks e
   assert.ok(!lines().some((l) => l.ran))
 })
 
-t('E under Skip permissions the start card is still asked (takeover floor), and refusing it ends the session', async (x) => {
+t('E under Skip permissions the start card is still asked (override floor), and refusing it ends the session', async (x) => {
   x.ctx.agents.update(x.agentId, { skipPermissions: true })
   const id = await x.start({ prompt: 'say hi' })
   await waitFor(() => x.get(id).waiting?.toolName === START, 20_000)
