@@ -137,6 +137,9 @@ interface Queued {
 }
 /** The owner turns running now, as triage sees them. */
 export interface TriageInput { agentId?: string; text: string; replyTo?: string; live: { messageId: string; text: string; replyEntryIds?: string[] }[] }
+/** A steered message is often a question the owner is waiting on; without this the model just folds it in silently. */
+const STEER_NOTE = '(The message(s) above arrived while you were working. If it asks a question, answer it directly in your next message before continuing the task.)'
+
 export interface TriageVerdict { verdict: 'steer' | 'parallel' | 'both'; target?: string; asked?: boolean; /** The new ask is long-running (research, multi-step, tool-heavy): its side turn hands it to a background worker. */ long?: boolean }
 /** A parallel owner turn: its own model session, same chat. */
 interface Side { messageId: string; text: string; sid: string; ac: AbortController; steers: Queued[]; startedAt: number; done: Promise<void> }
@@ -850,6 +853,7 @@ export class Loop {
       const att = await this.attachmentContent(agentForTurn(this.ctx, t.agent, t.tSessionId), q.attachments)
       out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(att?.native.filter((b) => b.type === 'image') ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text }) // a steered picture is seen now (history alone holds only its note)
     }
+    if (out.length) out.push({ type: 'text', text: STEER_NOTE })
     return out
   }
 

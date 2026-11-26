@@ -20,8 +20,8 @@ const pendingApprovals = (ctx: Ctx, id: string) => bodies(ctx, id).filter((b) =>
 const CLOCK = /^\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M \w+\]$/
 const lastUserRaw = (req: { messages: Msg[] }) => req.messages.at(-1)!.content as Block[]
 // steered messages carry a clock block; tests below compare the rest
-const lastUser = (req: { messages: Msg[] }) => lastUserRaw(req).filter((b) => !(b.type === 'text' && CLOCK.test((b as { text: string }).text)))
-const NOTE = (m: string) => `The owner didn't approve this. Instead they said: ${m}`
+const lastUser = (req: { messages: Msg[] }) => lastUserRaw(req).filter((b) => !(b.type === 'text' && (CLOCK.test((b as { text: string }).text) || /^\(The message\(s\) above arrived/.test((b as { text: string }).text))))
+const NOTE = (m: string) => `The owner didn't approve this. Instead they said: ${m}\n\nIf it asks a question, answer it directly in your next message before continuing.`
 
 /** A claude whose first `n` calls wait on the returned release. */
 function slowClaude(script: ConstructorParameters<typeof FakeClaude>[0], holdCall = 0) {
@@ -183,7 +183,7 @@ test('steer: a busy turn takes the message after the running tool finishes, neve
     assert.equal(blocks[0].type, 'tool_result')
     assert.ok(!blocks[0].is_error && /ran: ls/.test(blocks[0].content!)) // the tool completed normally
     assert.deepEqual(blocks[1], { type: 'text', text: 'use /tmp instead' })
-    assert.ok(lastUserRaw(claude.calls[1]).some((b) => b.type === 'text' && CLOCK.test((b as { text: string }).text))) // the steer is stamped
+    assert.ok(lastUserRaw(claude.calls[1]).some((b) => b.type === 'text' && (CLOCK.test((b as { text: string }).text) || /^\(The message\(s\) above arrived/.test((b as { text: string }).text)))) // the steer is stamped
     const after = ctx.tx.get('s1')!.body
     assert.ok(after.kind === 'user_message' && !after.steering)
   } finally {
