@@ -643,7 +643,7 @@ export class Approvals {
   private steerNote(agentId: string, session?: string): string {
     const ms = this.steersFor(agentId, session)
     ms.forEach((m) => this.told.add(m.id))
-    return `The owner didn't approve this. Instead they said: ${ms.map((m) => m.text).join('\n\n')}`
+    return `The owner didn't approve this. Instead they said: ${ms.map((m) => m.text).join('\n\n')}\n\nIf it asks a question, answer it directly in your next message before continuing.`
   }
 
   /** Server-side recheck for the inbox buttons: a crafted request must not approve a strict, forced or Touch ID card. */
