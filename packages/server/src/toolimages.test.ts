@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import type { Msg } from './claude.js'
-import { pruneImages, PAGE_KEEP, PAGE_STUB, SCREENSHOT_STUB } from './transcript.js'
+import { pruneImages, PAGE_KEEP, PAGE_STUB, SCREENSHOT_STUB, stubSuperseded, SUPERSEDED_STUB } from './transcript.js'
 import { surfaceOf } from './toolpipeline.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -196,4 +196,26 @@ test('loop: the taint that gates a click survives the screenshot trimming (it li
     ctx.approvals.resolve(ap.kind === 'approval' ? ap.approvalId : '', 'deny')
     await ctx.loop.idle(main.id)
   } finally { cleanup() }
+})
+
+test('stubSuperseded: the newest result per observation key stays whole, older ones are stubbed, pairing and other tools are untouched', () => {
+  const big = (t: string): Msg => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: t, content: 'X'.repeat(5000) }] })
+  const u = (id: string, name: string, input: Record<string, unknown>): Msg => ({ role: 'assistant', content: [{ type: 'tool_use', id, name, input }] })
+  const ms: Msg[] = [
+    owner('go'),
+    u('a', 'br', { action: 'get_text', tabId: 't1' }), big('a'),
+    u('b', 'br', { action: 'get_text', tabId: 't2' }), big('b'),
+    u('c', 'br', { action: 'get_text', tabId: 't1' }), big('c'),
+    u('d', 'other', { action: 'get_text', tabId: 't1' }), big('d'),
+    u('e', 'br', { action: 'click' }), big('e'),
+  ]
+  const key = (n: string, i: Record<string, unknown>) => (n === 'br' && i.action === 'get_text' ? `${i.action}:${i.tabId}` : undefined)
+  const out = stubSuperseded(ms, key)
+  const body = (i: number) => JSON.stringify(out[i])
+  assert.ok(body(2).includes(SUPERSEDED_STUB) && body(2).includes('"tool_use_id":"a"'), 'older t1 stubbed, id kept')
+  for (const i of [4, 6, 8, 10]) assert.ok(!body(i).includes(SUPERSEDED_STUB), `msg ${i} whole`)
+  assert.equal(out[1], ms[1]) // assistant messages are the same objects
+  assert.ok(JSON.stringify(out).length < JSON.stringify(ms).length - 4000)
+  assert.equal(stubSuperseded(out, key), out, 'idempotent')
+  assert.equal(stubSuperseded(ms, () => undefined), ms)
 })
