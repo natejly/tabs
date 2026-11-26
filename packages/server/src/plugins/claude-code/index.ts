@@ -11,6 +11,7 @@ import { outsideMcp } from './outside.js'
 import { prune, startCheckpoints } from './checkpoint.js'
 import { startRewind } from './rewind.js'
 import { codeRoutes } from './routes.js'
+import { stoppedByOwner } from './botwake.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
@@ -35,7 +36,7 @@ export const ORCHESTRATE = 'Several independent coding tasks: one code start eac
 const GUIDE = [
   'Coding sessions are run by you with the code tool (start, message, finish, stop) and code_status; the owner never starts one by hand.',
   'Take everything from what the owner said: the repo (names in the repo list), the engine, model and effort words, the follow-up. Write a clear, self-contained brief: the worker sees nothing else from this chat. If the tool says the repo or session is unclear, ask in plain words. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
-  'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message (you are not woken): do not promise to report back, do not poll, and do not retell the result unless asked. Follow-ups go to the running session with message; do not stop or restart it to deliver them.',
+  'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message, and you are woken when it finishes, fails, is stopped by the owner or waits on the owner: then tell the owner in plain words (on a question, relay it and wait for their answer); do not poll, and do not retell the owner\'s result card. Follow-ups go to the running session with message; do not stop or restart it to deliver them.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
   'You do not merge. Never claim a push, pull request or merge happened unless code_status says so.',
 ].join(' ')
@@ -91,7 +92,7 @@ const plugin: PluginManifest = {
     'claude-code.session': {
       parse: parseCard,
       actions: {
-        stop: { run: act((ctx, w) => stop(ctx, sid(w)), 'Stopped') },
+        stop: { run: act(async (ctx, w) => { await stop(ctx, sid(w)); stoppedByOwner(ctx, sid(w)) }, 'Stopped') },
         steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
         approve: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('allow-once', 'Approved') },
         deny: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('deny', 'Denied') },

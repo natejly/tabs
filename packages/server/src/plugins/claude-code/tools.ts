@@ -215,7 +215,7 @@ async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> 
   const seed = { engine, ...(prof ? { profile: prof.id } : {}), ...(opt(i.model) ?? it.model ? { model: opt(i.model) ?? it.model } : {}), ...(opt(i.prompt) ? { prompt: opt(i.prompt) } : {}) }
   try {
     const s = isFork ? await fork(c.ctx, src.id, seed, by) : await continueOn(c.ctx, src.id, seed, by)
-    return `${isFork ? 'Forked' : 'Continued'} "${src.title}" as session ${s.id} on ${CODE_ENGINE_LABELS[engine]} in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${isFork ? 'The original keeps running. ' : 'The old session ended; its worktree and branch were kept. '}${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll.`
+    return `${isFork ? 'Forked' : 'Continued'} "${src.title}" as session ${s.id} on ${CODE_ENGINE_LABELS[engine]} in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${isFork ? 'The original keeps running. ' : 'The old session ended; its worktree and branch were kept. '}${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll.`
   } catch (e) { return `Not ${isFork ? 'forked' : 'moved'}: ${errMsg(e)}` }
 }
 
@@ -355,7 +355,7 @@ export const codeTools: ToolDef[] = [
       if (scratchAsked(c.ctx, i)) {
         const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: SCRATCH_REPO, scratch: true, prompt, title: brief.title, model: brief.model, effort: brief.effort, engine, profile: brief.profile, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
         if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-        return `Started session ${s.id} (${s.state}) in ${s.cwd}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Tabs's buttons never push from it (an agent's own push asks the owner); only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
+        return `Started session ${s.id} (${s.state}) in ${s.cwd}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Tabs's buttons never push from it (an agent's own push asks the owner); only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.`
       }
       const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
       if ('ask' in r) return `Not started: ${r.ask}`
@@ -374,7 +374,7 @@ export const codeTools: ToolDef[] = [
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use code_status only when the owner asks.`
+      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.`
     },
   },
   {

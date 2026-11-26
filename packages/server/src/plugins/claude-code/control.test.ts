@@ -257,8 +257,11 @@ t('join: before approval a Bot learns only titles and states; a Bot-started sess
 
 t('participants hear when the worker ends: the home chat and every handed-to Bot get the notice', async (x) => {
   const s = put(x, { title: 'Ends', bots: [x.agentId, x.other], state: 'idle', live: false, phase: 'ready' })
+  const woken: string[] = []
+  x.ctx.loop.sendPrompt = (async (r: { agentId: string }) => void woken.push(r.agentId)) as never
   deliver(x.ctx, s, 'finished its turn')
   for (const id of [x.agentId, x.other]) assert.match(notices(x, id).join('\n'), /finished "Ends"/)
+  assert.deepEqual(woken.sort(), [x.agentId, x.other].sort(), 'each participant Bot is woken once')
 })
 
 // ---- review probes of #1078, kept as tests ----
