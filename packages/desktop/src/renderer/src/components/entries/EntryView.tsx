@@ -232,13 +232,13 @@ function UserText({ text }: { text: string }) {
   )
 }
 
-/** "Steering…" / "Steered" / "Queued" / "Not sent" under a message sent while the Bot was working, until the Bot's next reply shows it was taken up. */
-function SendChip({ entry, steering, unsent }: { entry: Entry; steering?: boolean; unsent?: boolean }) {
+/** "Steered" / "Queued" / "Not sent" under a message sent while the Bot was working, until the Bot's next reply shows it was taken up. */
+function SendChip({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   const { entries } = useContext(ChatEntries)
   const mode = useSendMode(entry.entryId)
   const i = entries.findIndex((e) => e.entryId === entry.entryId)
   const answered = i >= 0 && entries.slice(i + 1).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming)
-  const t = sendChipText({ unsent, steering, mode, answered }) // what the server did (reply mode, entry flags), never a client guess
+  const t = sendChipText({ unsent, mode, answered }) // what the server did (reply mode, entry flags), never a client guess
   return t ? <div className="steer-chip hint" role="status">{t}</div> : null
 }
 
@@ -294,7 +294,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
               </div>
             )}
             {b.text && <UserText text={answerText(b.text)} />}
-            <SendChip entry={entry} steering={b.steering} unsent={b.unsent} />
+            <SendChip entry={entry} unsent={b.unsent} />
           </div>
           <ReactionPills entry={entry} reactions={b.reactions} />
           <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />
