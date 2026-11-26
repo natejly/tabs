@@ -28,6 +28,7 @@ import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
 import { dropJobFiles, interrupt, resume, resumeNow, steer, stop } from './runner.js'
+import { stoppedByOwner } from './botwake.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
@@ -199,6 +200,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     get(c.req.param('id'))
     await stop(ctx, c.req.param('id'))
+    stoppedByOwner(ctx, c.req.param('id'))
     return c.json({ ok: true })
   })
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
