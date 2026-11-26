@@ -4,7 +4,7 @@ import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
-import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, zoomedLevel } from './webGuard'
+import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, zoomedLevel } from './webGuard'
 import { permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { isPreviewOrigin } from '../shared/previewUrl'
@@ -146,6 +146,9 @@ export async function ownerLoginCount(site: string): Promise<number> {
   for (const c of jar) c.value = ''
   return n
 }
+
+/** Whether the owner's Browser session (never a Bot's) is signed in to Google. */
+export const ownerGoogleSignedIn = async (): Promise<boolean> => googleSignedIn(await webSession().cookies.get({}))
 
 /** The Bot browser's current cookies for the shared site come back into the tab session: that site only, never anything else. */
 export async function webTake(agentId: string, url: string): Promise<number> {
