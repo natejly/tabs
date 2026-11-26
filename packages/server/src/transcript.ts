@@ -254,6 +254,31 @@ export function pruneImages(msgs: Msg[], keep = 2, isDocTool?: (toolName: string
   })
 }
 
+/**
+ * A tool that reports the current state of something (`ToolDef.observation`: a page, a file) makes its older results stale once a
+ * newer one for the same key exists. Replace the older ones with a short note; the newest per key stays whole. Pure and idempotent
+ * (a stub is never re-stubbed), tool_use/tool_result pairing is untouched, errors are neither stubbed nor count as newer.
+ */
+export const SUPERSEDED_STUB = '[older result omitted: a newer one for the same target follows. Call the tool again if you need it.]'
+export function stubSuperseded(msgs: Msg[], keyOf: (toolName: string, input: Record<string, unknown>) => string | undefined): Msg[] {
+  const uses = new Map<string, string>() // tool_use id -> observation key
+  const seen: { id: string; key: string }[] = []
+  for (const m of msgs) {
+    if (!Array.isArray(m.content)) continue
+    for (const b of m.content) {
+      if (b.type === 'tool_use') { const k = keyOf(b.name, (b.input ?? {}) as Record<string, unknown>); if (k !== undefined) uses.set(b.id, `${b.name}\0${k}`) }
+      else if (b.type === 'tool_result' && !b.is_error && b.content !== SUPERSEDED_STUB && uses.has(b.tool_use_id)) seen.push({ id: b.tool_use_id, key: uses.get(b.tool_use_id)! })
+    }
+  }
+  const newest = new Map(seen.map((x) => [x.key, x.id]))
+  const stale = new Set(seen.filter((x) => newest.get(x.key) !== x.id).map((x) => x.id))
+  if (!stale.size) return msgs
+  return msgs.map((m) => {
+    if (!Array.isArray(m.content) || !m.content.some((b) => b.type === 'tool_result' && stale.has(b.tool_use_id))) return m
+    return { ...m, content: m.content.map((b) => (b.type === 'tool_result' && stale.has(b.tool_use_id) ? { ...b, content: SUPERSEDED_STUB } : b)) } as Msg
+  })
+}
+
 export class Messages {
   constructor(private db: DB) {}
   append(sessionId: string, msg: Msg): void {

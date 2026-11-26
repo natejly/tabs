@@ -177,11 +177,14 @@ async function landing(ctx: Ctx, s: B.Session, targetId: string, action: string,
 
 const WALL: Record<string, string> = { captcha: 'This page shows a bot check. Do not try to solve it: call handoff (reason captcha).', login: 'This page has a sign-in form. Do not type credentials: call handoff (reason login) so the owner can sign in or share their own login.' }
 
-async function pageSummary(ctx: Ctx, s: B.Session, targetId: string, site: string, max: number): Promise<string> {
+/** Title, url and a wall note; the page text only when `max` > 0 (from `from`), with a note on how to read on. navigate sends none: read_page or get_text give content on demand. */
+async function pageSummary(ctx: Ctx, s: B.Session, targetId: string, site: string, max: number, from = 0): Promise<string> {
   const t = (await B.pages(s)).find((p) => p.targetId === targetId)
   const wall = await B.wallOf(s, targetId)
-  const text = cap(await B.pageText(s, targetId), max)
-  return guard(ctx, site, `${t?.title ?? ''}\n${t?.url ?? ''}\n${text}${text.length >= max ? '\n[text cut]' : ''}${wall ? `\n${WALL[wall]}` : ''}`)
+  const all = max > 0 ? await B.pageText(s, targetId) : ''
+  const text = all.slice(from, from + max)
+  const more = from + max < all.length ? `\n[text cut at ${from + max} of ${all.length} characters; call get_text with offset ${from + max} for more]` : ''
+  return guard(ctx, site, `${t?.title ?? ''}\n${t?.url ?? ''}${max > 0 ? `\n${text}${more}` : '\nLoaded. Call read_page for its elements or get_text for its text.'}${wall ? `\n${WALL[wall]}` : ''}`)
 }
 
 /** The tab a call acts on: the one it names, else the Bot's current one. Opening and listing tabs touch no existing tab. */
@@ -230,7 +233,7 @@ export const browserTool: ToolDef = {
   name: NAME,
   description:
     "Your own browser, inside the owner's Tabs app (not Chrome): every page is a tab they can watch in the Stage and take over. Your tabs start signed out; a site is signed in only if the owner shared it with you or handed you their tab. " +
-    'navigate returns the title and page text. read_page lists interactive elements as [ref] role "name" plus a snapshotId; click and type need that snapshotId and a ref, and a stale snapshotId is refused (read_page again; it goes stale after the page changes). find searches elements by text. get_text returns the page text. type replaces text unless append, and is never echoed back. screenshot attaches an image. ' +
+    'navigate returns just the title and address. read_page lists interactive elements as [ref] role "name" plus a snapshotId; click and type need that snapshotId and a ref, and a stale snapshotId is refused (read_page again; it goes stale after the page changes). find searches elements by text. get_text returns the page text (first 6000 characters; offset reads on). type replaces text unless append, and is never echoed back. screenshot attaches an image. ' +
     `Tabs: your own tabs and the owner's open tabs are listed in your context each turn (id, title, host; * marks your active tab). tabs_list shows yours with full addresses. tab_new opens a tab (at url if given; you keep at most ${B.MAX_TABS}, the least recently used closes), tab_switch makes one active, tab_close closes one; name a tab with tabId, default is the active tab. ` +
     "Hand-off: when the owner says 'take over my <site> tab', call take_owner_tab with that tab's id (like o12) from the owner's tabs in your context; the owner approves once, then it is their real tab, with their sign-in and what they typed, and you work in it like your own, but only on that site (use tab_new for any other site). When you are done, or the owner says take it back, call give_tab (tabId = that tab): you stop driving it and it stays theirs. give_tab on one of your own tabs opens that page as a new tab for the owner (it loads fresh; nothing is copied) and closes yours, after the owner approves. A bank or money site is never handed over. " +
     'More: hover (ref), select (ref; text = option value or label of a native select), drag (ref onto toRef; mouse events only), upload (ref of a file input; text = one of your library files; always asks, only in your own tabs), wait_for (text, query for an element, or url fragment; amount = seconds, max 15), status (url, title, loading, open dialog, size, who holds the tab), dialog (accept true or false; text answers a prompt; a leave-page prompt is the owner\'s), console (messages and failed loads since your last call), resize (text: fill, phone, tablet, desktop or WIDTHxHEIGHT) and appearance (text: light, dark or system); the last four are not for a tab handed to you. A page dialog blocks every other call until dialog clears it. ' +
@@ -246,7 +249,7 @@ export const browserTool: ToolDef = {
     text: S('For type: the text to enter. Also: option for select, library file for upload, size for resize, mode for appearance, prompt answer for dialog, words to wait for in wait_for'),
     accept: { type: 'boolean', description: 'For dialog: true accepts, false dismisses' },
     append: { type: 'boolean', description: 'For type: add instead of replace' },
-    offset: { type: 'integer', minimum: 0, description: 'For read_page and find: skip this many elements' },
+    offset: { type: 'integer', minimum: 0, description: 'For read_page and find: skip this many elements. For get_text: start at this character' },
     keys: S('For key: a key such as "Enter", "Tab" or "ctrl+a"'),
     direction: { type: 'string', enum: DIRS, description: 'For scroll' },
     amount: { type: 'number', description: 'For scroll: screens (default 1). For wait_for: seconds (default 10, max 15)' },
@@ -257,6 +260,8 @@ export const browserTool: ToolDef = {
   },
   required: ['action'],
   strictLast: true,
+  // older views of the same tab leave the model's history once a newer one arrives
+  observation: (i) => (i.action === 'screenshot' || i.action === 'read_page' || i.action === 'get_text' ? `${i.action}:${String(i.tabId ?? '')}` : undefined),
   noDeadline: true, // handoff waits for the owner
   surface: (i) => (READ_ONLY.has(i.action as string) ? undefined : 'browser'),
   prepare: (input, c) => prepareBrowser(c, input),
@@ -466,7 +471,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           const wall = await B.wallOf(s, t.targetId)
           return guard(ctx, site, `${snap.text}${wall ? `\n${WALL[wall]}` : ''}`)
         }
-        case 'get_text': return await pageSummary(ctx, s, t.targetId, site, 30_000)
+        case 'get_text': return await pageSummary(ctx, s, t.targetId, site, B.GET_TEXT, typeof args.offset === 'number' ? args.offset : 0)
         case 'screenshot': {
           const data = await B.screenshot(s, t.targetId)
           c.attach?.([{ mediaType: 'image/jpeg', dataBase64: data }])
