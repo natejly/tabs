@@ -50,7 +50,7 @@ test('a message sent while the Bot works says Steered, and a further Enter is no
   await box(page).fill('steer: actually do something else')
   await box(page).press('Enter')
   const bubble = page.locator('.row-user', { hasText: 'steer: actually do something else' })
-  await expect(bubble.locator('.steer-chip')).toHaveText(/Steered|Queued|Steering/, { timeout: 10_000 })
+  await expect(bubble.locator('.steer-chip')).toHaveText(/Steered|Queued/, { timeout: 10_000 })
   // Before: the second Enter returned early while the first send waited on the server's triage, and the text stayed in the box.
   await box(page).fill('second message')
   await box(page).press('Enter')
