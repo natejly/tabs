@@ -465,6 +465,18 @@ t('Bot Skip permissions off: Bash after a cd outside the worktree goes through t
   await asks(x, "cd /tmp/x && find . -name '*.png' | xargs stat")
 })
 
+t('CC relay reads the Bot\'s CURRENT Skip: a session that asked before Skip was on is waived after, compound cd command included; a woken (task) session counts as the owner\'s', async (x) => {
+  const cmd = `cd ${os.homedir()}/.claude/worktrees/survey-map-app-for-70fa; ls packages/server/src/providers packages/server/src/tools`
+  await asks(x, cmd) // Skip off: a card
+  skipOn(x)
+  assert.equal((await x.ask('Bash', { command: cmd, description: 'List providers, tools, pages' })).behavior, 'allow')
+  x.rec.source = 'task' as never // a session the Bot started from a woken turn
+  assert.equal((await x.ask('Bash', { command: cmd })).behavior, 'allow')
+  assert.deepEqual(x.audit().slice(-2).map((a) => [a.decidedBy, a.reason]), [['rule', 'skip permissions'], ['rule', 'skip permissions']])
+  x.rec.source = 'routine' as never // unattended work still asks
+  await asks(x, cmd)
+})
+
 t('Bot Skip permissions needs an attended owner session', async (x) => {
   skipOn(x)
   await asks(x, 'touch /tmp/outside.txt')

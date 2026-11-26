@@ -210,7 +210,7 @@ test('new Bots and new chats default to Auto; existing Bots are untouched', () =
     assert.equal(ctx.agents.get(a.id)!.autoMode, false) // explicit Normal is stored, not deleted (audit P11)
     assert.equal(ctx.agents.fresh(a.id).autoMode, false) // New chat keeps the owner's Normal
     assert.equal(ctx.agents.fresh(ctx.agents.create({ name: 'C' }).id).autoMode, true)
-    assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, true) // Skip is the owner's setting: a new chat does not clear it
     assert.equal(ctx.agents.get(old.id)!.autoMode, false)
   } finally { cleanup() }
 })
@@ -228,7 +228,7 @@ test('an Auto ask on an auto-review surface is a card; the old reviewer is never
   }
 })
 
-test('mode truth: picking Act or Skip then New chat gives back the Auto the Bot had; a restart leaves Skip as Ask first', () => {
+test('mode truth: picking Act or Skip then New chat gives back the Auto the Bot had; Skip survives a restart and a new chat', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const a = ctx.agents.create({ name: 'A' })
@@ -240,13 +240,16 @@ test('mode truth: picking Act or Skip then New chat gives back the Auto the Bot 
     // an explicit Normal (autoMode false, no per-chat pick) still survives New chat
     const n = ctx.agents.create({ name: 'N', autoMode: false })
     assert.equal(ctx.agents.fresh(n.id).autoMode, false)
-    // Skip, then a restart: the same state as picking Ask first by hand
+    // Skip, then a restart and a new chat: still Skip until the owner changes it
     const s = ctx.agents.create({ name: 'S' })
     ctx.agents.update(s.id, skipPatch())
+    const before = ctx.agents.get(s.id)!, kept = [before.skipPermissions, before.autonomy, before.autoMode]
     const after = new Agents(ctx.db, ctx.hub, ctx.tx).get(s.id)!
-    assert.deepEqual([after.skipPermissions, after.autonomy, after.autoMode], [undefined, 'careful', false])
-    assert.equal(chatStep(after, 'high'), 'ask')
-    assert.equal(ctx.agents.fresh(s.id).autoMode, true) // and the next new chat is Auto again
+    assert.deepEqual([after.skipPermissions, after.autonomy, after.autoMode], kept)
+    assert.equal(after.skipPermissions, true)
+    assert.equal(ctx.agents.fresh(s.id).skipPermissions, true)
+    ctx.agents.update(s.id, chatStepPatch('ask')) // the owner's own pick turns it off
+    assert.equal(chatStep(ctx.agents.get(s.id)!, 'high'), 'ask')
   } finally { cleanup() }
 })
 

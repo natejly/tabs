@@ -609,7 +609,7 @@ flowchart LR
 
 **Bots.** A Bot is a row in the `agents` collection: name, instructions (persona), `model`, `plugins`, `skills`, `approvalModes`, `planMode`, `skipPermissions`, `allowTools`, `proactivity` (`packages/protocol/src/index.ts`). The model is `settings.modelFor(agent)`.
 
-**The loop.** `loop.ts` `runConversation` runs one conversation: build the prompt from the persona and plugin `context` blocks, stream from the model, run tool calls, repeat until the model stops. Each tool call passes `toolpipeline.ts` (`gateDecision`, taint tracking, audit, undo record). In plan mode (`planMode`) only tools marked `readOnly` run; others return `PLAN_REFUSAL` (`loop.ts:1839`). Composer modes (Normal, Plan, Skip) set `planMode` and `skipPermissions`. Skip permissions resets on restart.
+**The loop.** `loop.ts` `runConversation` runs one conversation: build the prompt from the persona and plugin `context` blocks, stream from the model, run tool calls, repeat until the model stops. Each tool call passes `toolpipeline.ts` (`gateDecision`, taint tracking, audit, undo record). In plan mode (`planMode`) only tools marked `readOnly` run; others return `PLAN_REFUSAL` (`loop.ts:1839`). Composer modes (Normal, Plan, Skip) set `planMode` and `skipPermissions`. Skip permissions stays on until the owner turns it off (a PATCH, audited as agent_mode_change).
 
 **Approvals.** A gated call creates a card in `approvals` and waits. The card reaches clients over SSE. The owner approves or declines. `autoReview` (`approvals.ts`) can decide with `lowModel`; Auto mode (`automode.ts` `classify`) is one review on `lowModel`. A reply from the owner mid-turn steers the turn (`approvals.steer`).
 

@@ -284,13 +284,13 @@ test('the blank-tab rule still holds: a new action on a blank tab does nothing a
 
 test('every new action is a known action', () => { for (const a of ['hover', 'select', 'drag', 'upload', 'wait_for', 'dialog', 'console', 'status', 'resize', 'appearance']) assert.ok(ACTIONS.includes(a as never), a) })
 
-test('an upload is a Skip-permissions floor: the kernel keeps asking for it', async () => {
+test('an upload carries the takeover class but is no Skip floor: Skip waives it', async () => {
   const { skipFloor } = await import('../../feel.js')
   const { c, ctx } = setup()
   createFile(ctx, bot, 'a.txt', 'x', 'owner')
   const p = await prepareBrowser(c, { action: 'upload', ...ref, text: 'a.txt' })
-  assert.equal(skipFloor('boathouse_browser', p), 'takeover')
-  assert.equal(skipFloor('boathouse_browser', await prepareBrowser(c, { action: 'hover', ...ref })), undefined, 'control: a hover is waived by Skip')
+  assert.equal(p._sensitive, 'takeover'); assert.equal(skipFloor('boathouse_browser', p), undefined)
+  assert.equal(skipFloor('boathouse_browser', await prepareBrowser(c, { action: 'hover', ...ref })), undefined, 'control: a hover too')
 })
 
 test('upload on a blank tab is refused at prepare (no card for nothing), and a call that did not carry the floor never uploads', async () => {

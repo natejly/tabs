@@ -109,7 +109,7 @@ test('RT1c: with no owner input in the last 10 minutes a Bot stops its own sessi
 test('RT1d: run itself refuses a stop after owner input unless the loop says a card was approved', opts, () => world(async (w) => {
   const { s } = await startDirect(w.ctx, w.id, 'b-1d')
   await ownerSend(w.ctx, s!.id, 'hello', false)
-  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code().run({ action: 'stop', session: s!.id, _sensitive: 'takeover', _ownerActive: true }, tcOf(w.ctx, w.id, { authorizedBy })), /Not stopped/)
+  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code().run({ action: 'stop', session: s!.id, _sensitive: 'override', _ownerActive: true }, tcOf(w.ctx, w.id, { authorizedBy })), /Not stopped/)
   assert.equal(sessions(w.ctx).get(s!.id)!.live, true)
   assert.match(await code().run({ action: 'stop', session: s!.id }, tcOf(w.ctx, w.id, { authorizedBy: 'approval' })), /Stopped/)
 }))
