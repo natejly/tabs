@@ -97,7 +97,7 @@ function AddMemory({ botId, onAdded, onError }: { botId: string; onAdded(): void
     try { await api.remember(botId, t, shared); const f = afterMemoryAdd(); setText(f.text); setShared(f.shared); onAdded() } catch (e) { onError(e) } finally { setBusy(false) }
   }
   return (
-    <form className="stack gap" data-setting="memory.add" onSubmit={(e) => { e.preventDefault(); void add() }}>
+    <form className="stack gap" onSubmit={(e) => { e.preventDefault(); void add() }}>
       <div className="row gap">
         <input className="input grow" aria-label="Add a memory" placeholder="Add a memory" maxLength={MEMORY_MAX} value={text} onChange={(e) => setText(e.target.value)} />
         <Button type="submit" size="sm" disabled={!text.trim()} loading={busy}>Add</Button>
