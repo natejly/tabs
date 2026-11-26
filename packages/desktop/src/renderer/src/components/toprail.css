@@ -6,6 +6,7 @@
 .top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2) - 1px)); }
 .top-rail button, .top-rail input, .top-rail [role='tab'], .top-rail .bs-tab, .top-rail .bs-list { -webkit-app-region: no-drag; } /* a tab drags as a tab (reorder, hand off), never as the window */
 .tr-chat { max-width: clamp(136px, 16vw, 276px); /* a very long Bot name truncates (full name in the tooltip) instead of widening the pill's column and squeezing the tabs; a % max-width on the pill would not count in the auto column's size */ min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
+.native-fs .tr-chat .chat-id { display: none; } /* macOS full screen: no traffic lights, no pill (Details stays on its shortcut and the Layout menu) */
 .tr-chat.left { justify-content: flex-start; }
 .tr-chat:has(.tr-pages) { max-width: calc(clamp(136px, 16vw, 276px) + 68px); } /* the "N pages" chip gets its own room, or it runs over the first panel icon */
 .tr-chat .chat-id { flex: 0 1 auto; min-width: 0; }
