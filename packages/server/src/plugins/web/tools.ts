@@ -215,6 +215,7 @@ export const webFetchTool: ToolDef = {
   properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character of a long page; a cut page says which offset to ask for next' } },
   required: ['url'],
   outboundWhenTainted: true,
+  observation: (i) => `${String(i.url ?? '')}|${String(i.page ?? i.pages ?? '')}|${String(i.offset ?? '')}`,
   taintGate: (i, c) => !(c && trustedUrl(String(i.url ?? ''), getSites(c.ctx))) && fetchNeedsAsk(String(i.url ?? ''), { seen: c?.turn.seen }), // a trusted host never asks; see fetchNeedsAsk for the ceiling
   prepare: async (i) => ({ ...i, url: cleanUrl(String(i.url ?? '')) }), // the card and audit show what is fetched
   rememberLabel: (i) => { const s = siteOfUrl(String(i.url ?? '')); return s ? `Always allow ${s}` : undefined },
