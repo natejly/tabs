@@ -43,7 +43,7 @@ import { buildPresentation } from './present.js'
 import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
 import { stopNotices } from './stopNotice.js'
-import { forgetMemo, dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { forgetMemo, dangerHit, skipFloor, skipSource, errorNudge, GIVEUP_CONTINUES, FAIL_LIMIT, RECOVER_NUDGES, endsOnRecoverable, recoverNudge, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
 
@@ -1219,7 +1219,7 @@ export class Loop {
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone(), new Date(), loadMemo(ctx.db, t.mSessionId)?.updatedAt) },
           ...(recalled ? [{ type: 'text' as const, text: recalled.text }] : []),
-          ...(source === 'user' && (ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions ? [{ type: 'text' as const, text: SKIP_LINE }] : []), // same condition the gate uses for skip
+          ...(skipSource(source) && (ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions ? [{ type: 'text' as const, text: SKIP_LINE }] : []), // same condition the gate uses for skip
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
@@ -1917,7 +1917,7 @@ export class Loop {
         const macHost = onMacSurface(ctx, snap.owner.get(u.name), gateSurface)
         const macLevel = macHost ? ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined)?.localToolPermission : undefined
         if (macLevel === 'never') return finish('error', MAC_NEVER, true)
-        const skipOn = source === 'user' && !o.child && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions
+        const skipOn = skipSource(source) && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions
         const macAsk = macHost && macLevel === 'ask' && source === 'user' && !o.child && !skipOn // no Skip: the plan/decide shortcuts would send 'standing', so they raise the card instead
         // A tainted turn asks (prompt injection) unless the Bot's Skip is on: Skip waives taint, only the floors (send, payment, force-push, vault, takeover) still ask. A screen click is not classified; it follows the surface mode.
         const gd = gateDecision({ decide: ctx.settings.decideFor(ctx.agents.get(t.agent.id) ?? t.agent), hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
@@ -1953,7 +1953,7 @@ export class Loop {
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
             ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
-            skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
+            skip: skipSource(source) && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input), tabKey: def.tabKey?.(input),
             grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,

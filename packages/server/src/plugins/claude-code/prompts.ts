@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { engineLabel, type Autonomy, type CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, mergeHit, ownerTexts, repoDeleteHit, skipFloor } from '../../gateapi.js'
+import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, mergeHit, ownerTexts, repoDeleteHit, skipFloor, skipSource } from '../../gateapi.js'
 import { FORGE_VALUE_FLAGS } from '../../destructive.js'
 import { cap, HttpError, uid } from '../../util.js'
 import { redactSecrets } from '../../redact.js'
@@ -155,7 +155,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (toolName === 'ExitPlanMode') return false // a plan is only ever accepted by the owner: ask() and approveSkipped share this one eligibility
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
-  if (rec.source !== 'user' || !skipOn(ctx, rec) || dangerous(toolName, input) || outsideSandbox(input)) return false
+  if (!skipSource(rec.source) || !skipOn(ctx, rec) || dangerous(toolName, input) || outsideSandbox(input)) return false
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */

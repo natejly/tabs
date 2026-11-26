@@ -121,7 +121,7 @@ t('stop after recent owner input: the stop card class (destructive, never waived
   assert.equal(!!code.destructive!(forged), false)
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'I am here' })).status, 200) // the owner types
   const p = await x.prepare(x.agentId, { action: 'stop', session: s.id })
-  assert.deepEqual([p._ownerActive, p._sensitive], [true, 'takeover'], 'the Skip floor rides on _sensitive')
+  assert.deepEqual([p._ownerActive, p._sensitive], [true, 'override'], 'the Skip floor rides on _sensitive')
   assert.equal(code.destructive!(p), true)
   assert.equal(code.taintGate!(p), false)
   assert.match(code.summary!(p, undefined as never), /Stop coding session .* in the last 10 minutes/)
@@ -231,7 +231,7 @@ t('join: a Bot asking to join gets the join card class; the model cannot forge i
   assert.match(String(forged), /Not sent/, 'a non-participant cannot even message it')
   assert.deepEqual((await x.prepare(x.other, { action: 'join', session: s.id, _join: false }))._join, true, 'the class comes from prepare, not the model')
   const p = await x.prepare(x.other, { action: 'join', session: 'Owner task' })
-  assert.deepEqual([p._join, p._sensitive, p.session], [true, 'takeover', s.id])
+  assert.deepEqual([p._join, p._sensitive, p.session], [true, 'override', s.id])
   assert.equal(code.destructive!(p), true)
   assert.match(code.summary!(p, undefined as never), /Let Other take part in coding session/)
   for (const f of [{ decide: true, tainted: false }, { decide: true, tainted: true }, { decide: false, tainted: false }]) {
@@ -300,7 +300,7 @@ t('M2 probe: while the owner is typing and the turn is busy a Bot message queues
   assert.equal(x.fakes[0]!.pushed.length, n, 'nothing was pushed into the running turn')
   assert.ok(events(x.ctx, s.id, 0, 500).some((e) => e.kind === 'note' && e.text === 'Bot (queued): bot overrides' && e.from === 'bot'))
   const pf = await x.prepare(x.agentId, { action: 'finish', session: s.id })
-  assert.deepEqual([pf._ownerActive, pf._sensitive, code.destructive!(pf)], [true, 'takeover', true])
+  assert.deepEqual([pf._ownerActive, pf._sensitive, code.destructive!(pf)], [true, 'override', true])
   assert.match(code.summary!(pf, undefined as never), /Finish coding session .* while the owner is typing/)
   for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'finish', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy } as never), /Not finished: .*approval card/)
   assert.match(await code.run({ action: 'finish', session: s.id }, { ...(x.tc(x.agentId) as object), authorizedBy: 'approval' } as never), /Queued for|Sent to/)
