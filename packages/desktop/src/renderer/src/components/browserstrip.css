@@ -28,9 +28,9 @@
 .bs-under.needs { background: var(--warn); }
 .bs-ud { position: absolute; right: 8px; top: 12px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--info); transition: opacity var(--dur-hover) var(--ease); }
 .bs-tab:hover .bs-ud, .bs-tab.on .bs-ud { opacity: 0; }
-.bs-menu { width: 220px; box-sizing: border-box; padding: var(--s-1); border-radius: var(--radius-md); background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); display: flex; flex-direction: column; }
+.bs-menu { width: 220px; box-sizing: border-box; max-height: calc(100vh - 80px); overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); border-radius: var(--radius-lg); background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); display: flex; flex-direction: column; }
 .bs-menu-head { padding: var(--s-2) var(--s-3) var(--s-1); font-size: var(--t-12); font-weight: 600; color: var(--text-3); }
-.bs-menu-item { height: 36px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 500; display: flex; align-items: center; gap: var(--s-3); text-align: left; cursor: pointer; }
+.bs-menu-item { height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--t-13); font-weight: 500; display: flex; align-items: center; gap: var(--s-3); text-align: left; cursor: pointer; }
 .bs-menu-item:hover, .bs-menu-item:focus-visible { background: var(--glass-fill-hover); }
 .bs-menu-sep { height: 1px; margin: var(--s-1) 0; background: var(--border); }
 
