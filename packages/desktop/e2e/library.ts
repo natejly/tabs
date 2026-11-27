@@ -8,15 +8,15 @@ export async function openLibraryTab(page: Page, bot: string): Promise<Locator> 
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeVisible()
   await page.getByRole('button', { name: 'Library', exact: true }).click()
-  const files = page.locator('.ftree').first()
-  await expect(files).toBeVisible()
-  return files
+  const grid = page.getByRole('region', { name: 'Library files' }).locator('.lib-grid').first()
+  await expect(grid).toBeVisible()
+  return grid
 }
 
-/** Open a file from the Bot's Library tab (a click on its row). The file opens as a workbench tab pane (a group named "<Bot> file", since the viewer left the Bot panel); returns that pane. */
+/** Open a file from the Bot's Library tab (double-click its card). The file opens as a workbench tab pane (a group named "<Bot> file", since the viewer left the Bot panel); returns that pane. */
 export async function openLibraryFile(page: Page, bot: string, name: string): Promise<Locator> {
   const files = await openLibraryTab(page, bot)
-  await files.locator('.ftree-main', { has: page.locator('.item-title', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).click() // the exact name: a substring match also opens okapi-notes.md for notes.md
+  await files.locator('.lib-card', { has: page.locator('.lib-card-name', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).getByRole('button').first().dblclick() // single click is Quick Look; the exact name: a substring match also opens okapi-notes.md for notes.md
   // A viewer in a Stage tab has no name in its header (the tab has it); earlier tabs' panes stay mounted but parked (.kept): pick the live one.
   const pane = page.getByRole('group', { name: new RegExp(`^${bot} (file|tile)$`) }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last()
   await expect(pane.locator('.viewer-head')).toBeVisible()
