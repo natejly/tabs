@@ -1,23 +1,20 @@
+import { openLibraryTab } from '../library'
 import { expect, test } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 import { viewerMenu } from '../viewerMenu'
 import { openSettingsPage } from '../settingsNav'
 
 test('files: the Library has one search that filters the grid, and a file opens full screen', async ({ page }) => {
-  await page.getByRole('button', { name: 'Library', exact: true }).click()
-  await expect(page.locator('h1.page-title', { hasText: 'Files' })).toHaveCount(0)
-  await expect(page.getByText('Mine · Bots')).toHaveCount(0)
-  await expect(page.getByText('Choose a file')).toHaveCount(0)
-  await expect(page.getByText('All kinds')).toHaveCount(0)
+  await openLibraryTab(page, 'Bot 01')
+  const lp = page.getByRole('region', { name: 'Library files' })
+  await expect(lp.getByText('Mine · Bots')).toHaveCount(0)
+  await expect(lp.getByText('All kinds')).toHaveCount(0)
   await expect(page.getByText('Auto-save long replies')).toHaveCount(0)
-  const search = page.getByRole('searchbox', { name: 'Search library' })
+  const search = lp.getByRole('searchbox', { name: 'Search library' })
   await expect(search).toBeVisible()
-  const bb = await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: 'All files' }).boundingBox()
-  const sb = await search.boundingBox()
-  expect(sb && bb && sb.y < bb.y && sb.x < 400 && bb.x < 400).toBe(true) // the search sits above the Bot list, in the rail
-  const cards = page.getByRole('main', { name: 'Library' }).locator('.lib-card')
+  const cards = lp.locator('.lib-card')
   await search.fill('zzz-no-such-file')
-  await expect(page.getByRole('main', { name: 'Library' }).getByText('No matches')).toBeVisible()
+  await expect(lp.getByText('No matches')).toBeVisible()
   await search.fill('')
   await expect(cards.filter({ hasText: 'notes.md' }).first()).toBeVisible()
 

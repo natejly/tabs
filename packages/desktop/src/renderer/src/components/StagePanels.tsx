@@ -188,7 +188,7 @@ function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem):
           {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
         </section>
       )}
-      <LibraryPane agent={agent} folders={<BotFiles agent={agent} viewOnly onView={onView} {...fo} />} />
+      <LibraryPane agent={agent} folders={<BotFiles agent={agent} viewOnly hideTrash onView={onView} {...fo} />} />
     </>
   )
 }

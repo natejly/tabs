@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, deleteBotsItCreates } from '../fixtures'
+import { openLibraryTab } from '../library'
 
 // One "about this Bot" place (Details: status, then settings), one Library (the tab), and old threads that look like old chats.
 const here = dirname(fileURLToPath(import.meta.url))
@@ -82,4 +83,55 @@ test('Details shows status and settings; pill and every Library entry land on th
   await old.getByRole('tab').click()
   await expect(page.locator('.stage-item[data-kind="history"]:not(.kept)').getByTestId('old-thread-banner')).toHaveText('Old thread · read only')
   await shot('old-thread')
+})
+
+// The Library tab carries what the deleted Library page had: search, categories, a thumbnail grid, Quick Look, delete with Undo, and an all-Bots view.
+test('Library tab: search, grid, Quick Look on Space, delete and Undo, This Bot / All Bots', async ({ page, env }, info) => {
+  mkdirSync(SHOTS, { recursive: true })
+  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${n}-${info.project.name}.png` })
+  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const post = async (path: string, body: unknown) => { const r = await fetch(env.url + path, { method: 'POST', headers: h, body: JSON.stringify(body) }); expect(r.ok).toBe(true); return r.json() as Promise<any> }
+  const shelf = await post('/api/agents', { name: 'Shelf' })
+  const other = await post('/api/agents', { name: 'Other Shelf' })
+  const files: [string, string][] = [['venues.csv', 'Venue,Capacity\nLakehouse,40\nMill Hall,60\n'], ['plan.md', '# Offsite plan\n\nBook the lakehouse.\n'], ['page.html', '<h1>Hello</h1>'], ['notes.txt', 'remember the tent\n']]
+  for (const [name, text] of files) await post('/api/files', { agentId: shelf.id, name, text })
+  await post('/api/files', { agentId: other.id, name: 'elsewhere.md', text: '# Elsewhere' })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  const lib = await openLibraryTab(page, 'Shelf')
+  const cards = lib.locator('.lib-card')
+  await expect(cards).toHaveCount(4)
+  await expect(lib.getByRole('group', { name: 'Category' })).toBeVisible()
+  await page.waitForTimeout(1500) // the tiles' entrance and thumbnails settle
+  await shot('library-tab-grid')
+
+  await lib.getByRole('searchbox', { name: 'Search library' }).fill('venues')
+  await expect(cards).toHaveCount(1)
+  await lib.getByRole('searchbox', { name: 'Search library' }).fill('zzzz')
+  await expect(lib.getByText('No matches')).toBeVisible()
+  await lib.getByRole('searchbox', { name: 'Search library' }).fill('')
+  await expect(cards).toHaveCount(4)
+
+  // Space opens Quick Look on the focused tile, Esc closes it.
+  await cards.filter({ hasText: 'plan.md' }).locator('[data-lib-key]').focus()
+  await page.keyboard.press('Space')
+  const ql = page.getByRole('dialog', { name: /Quick Look/ })
+  await expect(ql).toBeVisible()
+  await shot('library-tab-quicklook')
+  await page.keyboard.press('Escape')
+  await expect(ql).toHaveCount(0)
+
+  // Delete trashes the focused file (Undo is in the toast); the Trash view lists it.
+  await cards.filter({ hasText: 'notes.txt' }).locator('[data-lib-key]').focus()
+  await page.keyboard.press('Delete')
+  await expect(cards).toHaveCount(3)
+  await page.locator('[data-sileo-button]', { hasText: 'Undo' }).last().click()
+  await expect(cards).toHaveCount(4)
+
+  // All Bots adds the other Bot's files, labelled with its name.
+  await lib.getByRole('button', { name: 'All Bots' }).click()
+  await expect(cards.filter({ hasText: 'elsewhere.md' })).toHaveCount(1)
+  await shot('library-tab-all-bots')
+  await lib.getByRole('button', { name: 'This Bot' }).click()
+  await expect(cards.filter({ hasText: 'elsewhere.md' })).toHaveCount(0)
 })

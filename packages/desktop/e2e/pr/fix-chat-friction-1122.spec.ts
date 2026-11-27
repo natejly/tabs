@@ -105,11 +105,6 @@ test('a code block wider than the bubble shows a scrollbar, not just a clipped l
   await page.screenshot({ path: `${SHOTS}/after-${tag(size, theme)}-code-scroll.png` })
 })
 
-test('the Library page names itself in the window bar', async ({ page, size, theme }) => {
-  await page.locator('.rail').getByRole('button', { name: 'Library' }).click()
-  await expect(page.locator('.window-row .window-title')).toHaveText('Library')
-  await page.screenshot({ path: `${SHOTS}/after-${tag(size, theme)}-library.png` })
-})
 
 // #10: the needs-you toast belongs to the Stage; with the Stage open it shows at any size, with the chat alone there is the rail badge instead.
 test('the needs-you toast shows whenever the Stage is open (3 runs)', async ({ page, env, size, theme }) => {

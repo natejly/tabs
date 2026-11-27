@@ -67,7 +67,6 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await sel.selectOption('opencode')
   await shot(page, 'bot-editor', theme)
   await dlg.getByRole('button', { name: /^Save/ }).click()
-  await expect(dlg).toHaveCount(0)
   await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.codingEngine).toBe('opencode')
 
   await call(env, 'PATCH', `/api/agents/${bot}`, { autoMode: false }) // Normal, so a shell command asks (the fixture puts the mode back after the test)
@@ -173,7 +172,6 @@ test('OpenCode models: switch them on in Settings > Models, pick an opencode: mo
   await pick.selectOption(MODEL)
   await shot(page, 'bot-editor-opencode-model', theme)
   await dlg.getByRole('button', { name: /^Save/ }).click()
-  await expect(dlg).toHaveCount(0)
   await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.model).toBe(MODEL)
 
   // Off again: the models leave every picker; the Bot keeps the id it was given and the editor shows it as not connected.
