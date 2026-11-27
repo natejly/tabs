@@ -145,6 +145,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     {
       agentId,
       getSince: () => maxUpdatedSeq(entriesRef.current),
+      onResync: () => load(true),
       onMessage: (m) => {
         if (m.channel === 'toolinput') { if (m.data.agentId === agentId && m.data.sessionId === sessionId) setLive((l) => liveReduce(l, { t: 'input', ev: m.data })); return }
         if (m.channel !== 'entry' || m.data.agentId !== agentId) return
