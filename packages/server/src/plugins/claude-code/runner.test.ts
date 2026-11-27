@@ -1471,6 +1471,16 @@ test('no push for an owner-opened session turn', () => pushed((pushes) => {
   } finally { r.cleanup() }
 }))
 
+t('a finished SDK turn keeps its job idle (the pump touch after the result must not clear idleAt)', [[init(), say('hi'), done()]], async (x) => {
+  const id = await x.start({ title: 'IdleJob' })
+  await waitFor(() => x.get(id).state === 'idle')
+  const k = taskOf(x, id)!
+  assert.equal(k.status, 'running')
+  assert.notEqual(k.idleAt, undefined, 'idleAt survives the trailing pump touch')
+  x.ctx.tasks.recover()
+  assert.equal(taskOf(x, id)!.status, 'done', 'a restart between turns closes it as done, not failed')
+})
+
 t('a restart with a running session: one notice and no model turn, even through Tasks.recover (any backend, any taint)', [[]], async (x) => {
   const sent: { text: string }[] = []
   x.ctx.loop.sendPrompt = (async (r: { text: string }) => void sent.push(r)) as never
