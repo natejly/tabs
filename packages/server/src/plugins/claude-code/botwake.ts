@@ -15,7 +15,7 @@ const SUMMARY_MAX = 600
 const sent = new CtxWeakMap<Map<string, string>>()
 
 /** Who delegated it: the Bot that started it plus every Bot the owner handed it to. An owner-started session has none until a Bot joins. */
-const botsOf = (s: Rec): string[] => (originOf(s) === 'agent' ? [...new Set([s.agentId, ...(s.bots ?? [])])] : s.bots ?? [])
+const botsOf = (s: Rec): string[] => (s.delegatedBy ? [] : originOf(s) === 'agent' ? [...new Set([s.agentId, ...(s.bots ?? [])])] : s.bots ?? [])
 
 const flat = (x: string, n: number): string => { const t = x.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t }
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import type { CodeLineageItem, CodeLineageRes } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
@@ -79,20 +80,22 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
     const all = sessions(ctx).list()
     const byId = new Map(all.map((x) => [x.id, x]))
     const seen = new Set<string>([s.id])
-    const items: { id?: string; agentId?: string; title: string; relation: string; state?: string }[] = []
+    const items: CodeLineageItem[] = []
     const add = (id: string | undefined, relation: string, title?: string) => {
       if (!id || seen.has(id)) return
       seen.add(id)
       const x = byId.get(id)
-      items.push({ id, agentId: x?.agentId, title: x?.title ?? title ?? 'Coding session', relation, state: x?.state })
+      items.push({ id, agentId: x?.agentId, title: x?.title ?? title ?? 'Coding session', relation, state: x?.state, ...(relation === 'Delegated by' || relation === 'Helper' ? { engine: x?.engine ?? 'claude-code', ...(relation === 'Helper' ? { phase: x?.phase, live: !!x?.live } : {}) } : {}) })
     }
     add(s.parent?.sessionId, 'Started by')
+    add(s.delegatedBy, 'Delegated by', 'Coding session')
     add(s.continuedFrom?.sessionId, 'Continued from', s.continuedFrom?.title)
     add(s.forkedFrom?.sessionId, 'Forked from', s.forkedFrom?.title)
     add(s.continuedOn?.sessionId, 'Continued on', s.continuedOn?.title)
     if (s.importedFrom) items.push({ title: `Imported from ${s.importedFrom.engine}`, relation: 'Imported' })
     for (const x of all) if (x.parent?.sessionId === s.id) add(x.id, 'Started')
+    for (const x of all) if (x.delegatedBy === s.id && !x.discardedAt) add(x.id, 'Helper')
     for (const x of all) if (x.forkedFrom?.sessionId === s.id || x.continuedFrom?.sessionId === s.id) add(x.id, x.forkedFrom?.sessionId === s.id ? 'Forked' : 'Continued')
-    return c.json({ items })
+    return c.json({ items } satisfies CodeLineageRes)
   })
 }

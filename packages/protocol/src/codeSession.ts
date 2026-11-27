@@ -5,6 +5,12 @@ export const codeBotsOf = (s: Pick<CodeSession, 'agentId'> & { bots?: string[] }
 /** POST /api/claude-code/sessions/:id/bots { botId }: the owner (or a paired phone) hands the session to a Bot, no card. DELETE /sessions/:id/bots/:botId removes one. Both answer the participant list. */
 export interface CodeBotsReq { botId: string }
 export type CodeBotsRes = { bots: string[] }
+/** PATCH /api/claude-code/sessions/:id { title }: the owner renames a session (one line, 1 to 200 characters). */
+export interface CodeRenameReq { title: string }
+export type CodeRenameRes = { title: string }
+/** One row of GET /api/claude-code/sessions/:id/lineage (owner only). `Delegated by` names the parent of a helper; `Helper` is each child of a session that delegated (engine, phase and live say how it is going). */
+export interface CodeLineageItem { id?: string; agentId?: string; title: string; relation: string; state?: string; engine?: CodeEngineId; phase?: string; live?: boolean }
+export type CodeLineageRes = { items: CodeLineageItem[] }
 
 /** `code_status` blocks until one (`any`) or every (`all`) listed session reaches needs_you, ready, failed or done, or a capped timeout. */
 export type CodeStatusWait = 'any' | 'all'
