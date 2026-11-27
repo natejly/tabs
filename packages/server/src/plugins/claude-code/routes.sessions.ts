@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeBotsRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@boathouse/protocol'
+import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -27,7 +27,8 @@ import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
-import { dropJobFiles, interrupt, resume, resumeNow, steer, stop } from './runner.js'
+import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, steer, stop } from './runner.js'
+import { save } from './save.js'
 import { stoppedByOwner } from './botwake.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
@@ -67,7 +68,7 @@ const Steer = z.object({
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional() })
 const BotBody = z.object({ botId: z.string().min(1).max(100) })
-const Send = z.object({ text: z.string().max(4000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
+const Send = z.object({ text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -138,8 +139,17 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
     const owner = ((c as unknown as { get(k: string): unknown }).get('principal') as { kind?: string } | undefined)?.kind === 'owner'
+    const queued = owner ? queuedCount(ctx, s.id) : undefined // held by the server (queued behind the turn, or while it starts); not stored, not in the list
     const pages = c.req.query('pages') === '1' && owner && s.live ? await sessionPages(ctx, s.id) : [] // only the coding tab's own read asks (a browser lookup per fetch would slow every other caller); owner only: page titles and addresses are not for a paired device
-    return c.json(pages.length ? { ...pub(s), pages } : pub(s))
+    return c.json({ ...pub(s), ...(pages.length ? { pages } : {}), ...(queued !== undefined ? { queued } : {}) })
+  })
+  app.patch('/api/claude-code/sessions/:id', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, z.object({ title: z.string().transform((t) => t.replace(/\s+/g, ' ').trim()).pipe(z.string().min(1).max(200)) }))
+    const s = liveRec(ctx, c.req.param('id')) ?? get(c.req.param('id')) // the live record is the one the runner keeps writing
+    s.title = b.title
+    save(ctx, s, true) // the chat card follows (syncCard)
+    return c.json({ title: s.title } satisfies CodeRenameRes)
   })
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -235,6 +245,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json(await buildReport(sessions(ctx).list(), (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
   })
   app.delete('/api/claude-code/sessions/:id', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // the iOS app never calls this route
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
     if (s.scratch) throw new HttpError(409, 'A scratch session holds a folder. Delete it with "Delete scratch folder" (the owner confirms).') // never leaves a folder behind, and a phone cannot remove one

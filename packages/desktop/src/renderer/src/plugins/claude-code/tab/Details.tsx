@@ -1,17 +1,21 @@
-import type { CodeSession } from '@boathouse/protocol'
+import { codeBotsOf, engineLabel, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { emit } from '../../../lib/bus'
 import { itemFor, openItem } from '../../../lib/stage'
-import { Button, MenuTrigger, type MenuEntry } from '../../../ui'
+import { Button, MenuTrigger, Select, type MenuEntry } from '../../../ui'
+import { useApp } from '../../../context'
+import { codeApi } from '../api'
+import { tabApi } from './api'
+import { handChoices, splitLineage } from './orchestration'
 import { previewLabel } from '../../../../../shared/previewUrl'
 import { usePoll } from '../../coding/hooks'
 import { gitPr, gitPush, gitState } from './gitCommands'
 import { CommitSheet, final } from './CommitSheet'
 import { ConfirmRun } from './ConfirmRun'
 import { wantShell } from './sessionLog'
-import { openSession } from './Handoff'
+import { forkAndOpen, openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
 import './details.css'
 
@@ -54,6 +58,20 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
   const [more, setMore] = useState(false)
   const [confirm, setConfirm] = useState<string | null>(null)
   const d = det.data
+  const { agents } = useApp()
+  const [bots, setBots] = useState<string[] | null>(null) // the server's answer to the last change, until the session is read again
+  useEffect(() => setBots(null), [s.bots?.join(','), s.agentId]) // eslint-disable-line react-hooks/exhaustive-deps -- a fresh read of the session is the truth
+  const shared = bots ?? codeBotsOf(s)
+  const nameOf = (b: string) => agents.find((a) => a.id === b)?.name ?? b
+  const choices = handChoices(agents, shared)
+  const [forkBusy, setForkBusy] = useState(false)
+  const [forkErr, setForkErr] = useState<string | null>(null)
+  const forkIt = async () => { setForkBusy(true); setForkErr(null); try { await forkAndOpen(s) } catch (e) { setForkErr(errText(e)) } finally { setForkBusy(false) } }
+  const shareWith = async (what: 'add' | 'remove', b: string) => {
+    setBusy(`bot-${b}`); setNote(null)
+    try { setBots((await (what === 'add' ? tabApi.addBot(id, b) : tabApi.removeBot(id, b))).bots); emit('code:update', { sessionId: id }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(null) }
+  }
+  const stopHelper = async (hid: string) => { setBusy(`stop-${hid}`); setNote(null); try { await codeApi.stop(hid) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(null); void lineage.reload() } }
   const desk = typeof window !== 'undefined' ? window.desktop : undefined
 
   const act = async (what: string, fn: () => Promise<string>) => {
@@ -79,7 +97,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
   const list = ports.data ?? []
   const shown = more ? list : list.slice(0, SERVER_PAGE)
   const hidden = list.length - shown.length
-  const items = lineage.data ?? []
+  const { helpers, rest: items } = splitLineage(lineage.data ?? [])
   const lineageMenu: MenuEntry[] = items.map((x) => ({ label: x.title, desc: x.relation, disabled: !x.id, onSelect: () => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) } }))
   const scriptList = scripts.data?.scripts ?? []
   const scriptMenu: MenuEntry[] = scriptList.map((x) => ({ label: x.name, icon: 'play', desc: x.command.slice(0, 60), onSelect: () => { void scripts.reload().then(() => setConfirm(x.name)) } }))
@@ -103,6 +121,8 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
             <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
               {typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
             </div>
+            <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title="A new worktree from where this session is now. This one keeps running." onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">Fork session</span></Button>
+            {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
             {devMode && (scriptList.length
               ? (
                 <div className="dp-split" data-testid="dp-scripts">
@@ -160,6 +180,36 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
                 <Icon name={hidden > 0 ? 'chevronDown' : 'chevronUp'} /><span className="dp-label">{hidden > 0 ? `Show ${Math.min(hidden, SERVER_PAGE)} more` : 'Show less'}</span>
               </Button>
             )}
+          </Section>
+        )}
+
+        <Section label="shared" title="Shared with">
+          <ul className="dp-chips" data-testid="dp-shared">
+            {shared.map((b) => (
+              <li key={b} className="dp-chip" data-testid="dp-bot">
+                <span className="truncate">{nameOf(b)}</span>{b === s.agentId && <span className="dp-count" data-testid="dp-home">home</span>}
+                <Button variant="ghost" size="sm" icon="x" className="dp-chip-x" aria-label={`Remove ${nameOf(b)}`} title={b === s.agentId && shared.length > 1 ? 'Remove. Another Bot becomes the home.' : 'Remove'} disabled={busy === `bot-${b}`} onClick={() => void shareWith('remove', b)} />
+              </li>
+            ))}
+            {!shared.length && <li className="dp-empty">No Bot has joined.</li>}
+          </ul>
+          {choices.length > 0 && <div className="dp-pick" data-testid="dp-hand"><Select label="Hand to…" value="" options={[{ value: '', label: 'Hand to…' }, ...choices]} onChange={(v) => { if (v) void shareWith('add', v) }} /></div>}
+          {!showVc && note && <p className={`dp-note${note.ok ? '' : ' bad'}`} role="status">{note.text}</p>}
+        </Section>
+
+        {helpers.length > 0 && (
+          <Section label="helpers" title="Helpers">
+            <ul className="dp-helpers" data-testid="dp-helpers">
+              {helpers.map((x) => (
+                <li key={x.id ?? x.title} className="dp-split" data-testid="dp-helper">
+                  <Button variant="ghost" className="dp-row" disabled={!x.id} title="Open beside" onClick={() => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title, true) }}>
+                    <span className={`cs-dot ${x.live ? 'running' : 'ended'}`} data-testid="dp-helper-dot" aria-label={x.live ? 'Working' : 'Not running'} />
+                    <span className="dp-label truncate">{x.title}</span><span className="dp-count">{[x.engine && engineLabel({ engine: x.engine }), x.phase].filter(Boolean).join(' · ')}</span>
+                  </Button>
+                  {x.live && x.id && <Button variant="ghost" className="dp-chev" icon="stop" aria-label={`Stop ${x.title}`} title="Stop" disabled={busy === `stop-${x.id}`} onClick={() => void stopHelper(x.id!)} />}
+                </li>
+              ))}
+            </ul>
           </Section>
         )}
 

@@ -871,13 +871,13 @@ t('browser: an agent that does not advertise HTTP MCP gets no server, its sessio
   assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')), 'our handler never ran')
 }, { FAKE_ACP_NOHTTP: '1' })
 
-t('browser: with no live host (browser off for the Bot) there is no server and the call is the normal card', async (x) => {
+t('browser: with the browser off for the Bot the host serves only the orchestration tools, and a browser call is the normal card', async (x) => {
   const br = browser(x)
   x.ctx.agents.update(x.agentId, { plugins: (x.ctx.agents.get(x.agentId)!.plugins ?? []).filter((p) => p !== B.ID) })
   const id = await x.start({ prompt: `BROWSE: ${NEW}` })
   await x.approve(id, false)
   await idle(x, id)
-  assert.deepEqual(given(), [])
+  assert.deepEqual(given().map((m) => m.name), ['boathouse']) // the session's own orchestration host (delegate.ts); no browser tool behind it
   assert.deepEqual(answers(), ['ro'])
   assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
 })
