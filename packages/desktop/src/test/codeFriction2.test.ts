@@ -42,10 +42,10 @@ const owner = (seq: number, text: string, queued = false, first = false) => ev(s
 const result = (seq: number, o: object = {}) => ev(seq, { kind: 'result', costUsd: 0.31, turns: 1, durationMs: 1, subtype: 'success', ...o })
 const status = (seq: number, state: string) => ev(seq, { kind: 'status', state })
 
-test('a failed or stopped turn is not a "Turn finished" divider', () => {
+test('a failed or stopped turn has a quiet note, a finished one has none', () => {
   const r = buildRows([result(1, { subtype: 'error_during_execution', failed: true }), owner(2, 'next'), result(3, { subtype: 'error_during_execution', stopped: true }), owner(4, 'again'), result(5)])
-  const turns = r.filter((x) => x.kind === 'turn') // back-to-back results collapse into one divider, so each is split by a message
-  assert.deepEqual(turns.map((x) => x.kind === 'turn' && x.text), ['Turn failed · $0.31', 'Turn stopped · $0.31', 'Turn finished · $0.31'])
+  const turns = r.filter((x) => x.kind === 'turn') // back-to-back results collapse into one row, so each is split by a message
+  assert.deepEqual(turns.map((x) => x.kind === 'turn' && x.text), ['Failed', 'Stopped', ''])
   assert.deepEqual(turns.map((x) => x.kind === 'turn' && !!x.failed), [true, false, false])
 })
 

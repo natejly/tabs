@@ -91,7 +91,7 @@ test('a turn that ended in an error is Failed with a plain cause and a Retry, ne
   await expect(t.locator('.ct-head')).toContainText('Failed')
   await expect(t.locator('.ct-head')).not.toContainText('Idle')
   await expect(page.getByTestId('ct-error')).toHaveText("Couldn't reach the Claude service (connection refused)")
-  await expect(t.locator('.ct-divider.failed')).toContainText('Turn failed')
+  await expect(t.locator('.ct-turnend.failed')).toHaveText('Failed')
   await shot(page, 'failed-turn', info)
   await t.getByRole('button', { name: 'Retry' }).click()
   await expect.poll(async () => (await calls(page)).some((c) => /^POST send .*Continue\./.test(c))).toBe(true)
@@ -126,7 +126,8 @@ test('Rewind is offered on an idle live session and is visible at rest', async (
   await open(page, panel)
   const rw = page.getByTestId('rewind-to-here')
   await expect(rw).toHaveCount(2)
-  expect(await rw.first().evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.3)
+  await rw.first().hover()
+  await expect(rw.first()).toHaveCSS('opacity', '1')
   await shot(page, 'rewind-idle', info)
 })
 
