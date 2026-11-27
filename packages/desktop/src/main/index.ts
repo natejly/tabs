@@ -73,7 +73,6 @@ const e2e = process.env.BOATHOUSE_E2E === '1'
 // Smoke and e2e set this so the window never becomes the key window.
 applyActivationPolicy(app, process.env, process.platform)
 // Re-assert after ready and whenever a window appears (overlay/quick-entry/helpers): anything that transforms the process to a UIElement drops the menu bar name and Cmd+Tab entry.
-void app.whenReady().then(() => applyActivationPolicy(app, process.env, process.platform))
 app.on('browser-window-created', () => setTimeout(() => applyActivationPolicy(app, process.env, process.platform), 0)) // deferred: the transform happens after the window is created
 
 let mainWindow: BrowserWindow | null = null
@@ -210,6 +209,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
 
   installCrashReporting()
   void app.whenReady().then(() => {
+    applyActivationPolicy(app, process.env, process.platform)
     lockDownSession()
     installPreviewGuard(() => appOrigins(serverUrl()))
     installWebGuard(() => [serverUrl()])
