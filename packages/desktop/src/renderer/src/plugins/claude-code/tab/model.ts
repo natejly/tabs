@@ -122,9 +122,9 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
       case 'result': {
         shown = false
         const h = e.steered ? undefined : held.shift(); if (h) { h.queued = false; started = true } // the turn it waited behind ended, so it has started (a steer's cut-short turn did not end the queue)
-        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: `Turn ${e.failed ? 'failed' : e.stopped ? 'stopped' : e.steered ? 'cut short' : 'finished'} · $${e.costUsd.toFixed(2)}`, ...(e.failed ? { failed: true } : {}) }
+        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : e.steered ? 'Cut short' : '', ...(e.failed ? { failed: true } : {}) }
         const prev = rows.at(-1)
-        if (prev?.kind === 'turn') { if (e.stopped || e.failed) rows[rows.length - 1] = row; break } // two results with nothing between (Stop sends a second, zeroed one): one divider, the one that says why
+        if (prev?.kind === 'turn') { if (e.stopped || e.failed) rows[rows.length - 1] = row; break } // two results with nothing between (Stop sends a second, zeroed one): one row, the one that says why
         rows.push(row)
         break
       }

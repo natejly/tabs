@@ -18,6 +18,15 @@ import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 const WINDOW = 300
 
 type RowsProps = { items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; none?: string; lastSeq?: number } }
+/** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
+function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsProps['rw'] }) {
+  const pt = rw && pointFor(row.seq, rw.points)
+  const none = !pt && rw?.none && row.seq === rw.lastSeq ? rw.none : undefined
+  if (!row.text && !pt && !none) return null
+  return <div className={`ct-turnend${row.failed ? ' failed' : ''}`}>{row.text && <span className="ct-turnend-note">{row.text}</span>}
+    {pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-to-here" aria-label="Rewind files to here" title="Rewind files to here" onClick={() => rw!.onRewind(pt.turn)} />
+      : none ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-none" aria-label="No rewind here" title={none} disabled /> : null}</div>
+}
 /** Items to markup: messages as before, work as lines, groups, the live row, folds and subagent cards. */
 function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone } = p
@@ -37,7 +46,7 @@ function Rows(p: RowsProps) {
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
-          : b.kind === 'turn' ? <div key={b.seq} className={`ct-divider${b.failed ? ' failed' : ''}`} role="separator"><span>{visible(b.text)}</span>{(() => { const pt = p.rw && pointFor(b.seq, p.rw.points); return pt ? <Button variant="secondary" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-to-here" title="Put the files back to how they were here" onClick={() => p.rw!.onRewind(pt.turn)}>Rewind to here</Button> : p.rw?.none && b.seq === p.rw.lastSeq ? <span className="ct-rewind-none" data-testid="rewind-none" title={p.rw.none}>No rewind here</span> : null })()}</div>
+          : b.kind === 'turn' ? <TurnEnd key={b.seq} row={b} rw={p.rw} />
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>
           : null
       }
@@ -45,7 +54,7 @@ function Rows(p: RowsProps) {
   })}</>
 }
 
-/** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, hairline turn dividers. Only the latest rows are drawn; "Show earlier" adds more. */
+/** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
 export function Transcript({ events, botName, session, waitingPlan, onPlanDone, sessionId }: { events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** For the thumbnails of files sent with a message. */ sessionId?: string ; }) {
   const rows = useMemo(() => buildRows(events, { engine: session.engine }), [events, session.engine])
   const [limit, setLimit] = useState(WINDOW)
