@@ -103,7 +103,7 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
   // Connection state changes when apps connect, so it sits after the cache breakpoint.
   const connection =
     (extras.notEnabled?.length ? `Not connected: ${extras.notEnabled.join(', ')}` : '') +
-    (extras.needsConnect?.length ? `${extras.notEnabled?.length ? '\n\n' : ''}Enabled but not connected yet (its tools are missing; if the owner asks for it, tell them and give the link):\n${extras.needsConnect.map((n) => `- ${n}`).join('\n')}` : '')
+    (extras.needsConnect?.length ? `${extras.notEnabled?.length ? '\n\n' : ''}Enabled but not connected yet (its tools are missing; if the owner asks for it, call suggest {kind: integration, pluginId} to show them a Connect card, then say one short line: no links or setup steps):\n${extras.needsConnect.map((n) => `- ${n}`).join('\n')}` : '')
   return [
     ...head,
     ...(connection ? [{ type: 'text' as const, text: connection }] : []),

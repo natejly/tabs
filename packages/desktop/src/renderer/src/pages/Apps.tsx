@@ -22,7 +22,7 @@ import { PluginAdmin } from './SettingsPlugins'
 
 type Open = { type: 'app'; id: string; connect?: boolean; account?: string } | { type: 'skill'; name: string } | null
 
-function Card({ icon, title, desc, pill, tone, sub, badge, onClick, footer }: { sub?: string; badge?: string | null; icon: ReactNode; title: string; desc: string; pill: string; tone: string; onClick(): void; footer?: ReactNode }) {
+export function Card({ icon, title, desc, pill, tone, sub, badge, onClick, footer }: { sub?: string; badge?: string | null; icon: ReactNode; title: string; desc: string; pill: string; tone: string; onClick(): void; footer?: ReactNode }) {
   const card = (
     <button type="button" className="card interactive app-card" onClick={onClick}>
       <span className="row gap">{icon}<span className="grow stack app-card-text"><strong className="truncate">{title}</strong><span className="hint app-desc">{desc}</span></span></span>
