@@ -65,7 +65,7 @@ export type StageAction =
   /** Put `id` in a split beside `with` (default: the focused item, else the one viewed before). `side` is where `id` goes; `focus` is the side that keeps focus (default `id`). */
   | { t: 'split'; id: string; with?: string; side?: 'left' | 'right'; focus?: string; /** Do not show a hidden Stage (restoring a Bot's split on a Bot switch). */ quiet?: boolean }
   | { t: 'swap' }
-  /** Move an owner's web page to another Bot's tab set. The Bot it leaves keeps its other tabs; a split holding it ends. */
+  /** Re-file an owner web page under another Bot (its hand-off origin). Web pages show in every chat, so the strip no longer offers it; a split holding it ends. */
   | { t: 'move'; id: string; botId: string }
   | { t: 'half'; half: number }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'hint' | 'dirty' | 'item'>> }
