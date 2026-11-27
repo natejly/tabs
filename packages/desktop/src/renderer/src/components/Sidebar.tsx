@@ -30,9 +30,9 @@ import { appKey } from '../lib/inEditor'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
-const FOOT: { view: View; label: string; icon: 'library' | 'settings' }[] = [
+const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
-  { view: 'settings', label: 'Settings', icon: 'settings' },
+  { view: 'settings', label: 'Settings', icon: 'gear' },
 ]
 
 type TileProps = {
@@ -494,9 +494,6 @@ export function Sidebar() {
       </div>
       )}
       <div className="rail-nav">
-        {wide
-          ? <Tip label="New Bot" side="right"><Button variant="ghost" data-nav-item="" data-id="new-bot" className="rail-row rail-row-nav" aria-label="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={20} />New Bot</Button></Tip>
-          : <Tile id="new-bot" label="New Bot" tip="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={20} /></Tile>}
         {navBtn(FOOT[0]!)}
         {wide
           ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="open" className="rail-row rail-row-nav" aria-label="Search" onClick={() => emit('omnibox')}><DuoIcon name="search" size={20} />Search</button></Tip>

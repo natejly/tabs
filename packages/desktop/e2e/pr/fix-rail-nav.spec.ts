@@ -14,7 +14,7 @@ test.afterEach(async ({ env }) => {
 
 test('rail names: Library and Search, never Files or More', async ({ page }) => {
   const labels = await page.locator('.rail-nav button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
-  expect(labels).toEqual(['New Bot', 'Library', 'Search', 'Settings'])
+  expect(labels).toEqual(['Library', 'Search', 'Settings'])
   await expect(page.locator('.rail').getByRole('button', { name: 'Files', exact: true })).toHaveCount(0)
   await expect(page.locator('.rail').getByRole('button', { name: 'More', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Library', exact: true }).click()

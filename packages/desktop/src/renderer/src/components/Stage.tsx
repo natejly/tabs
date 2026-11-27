@@ -118,7 +118,7 @@ export function ChatStage() {
   useEffect(() => {
     if (!strip || !drawer) return
     // One capture listener set: a press outside folds it. Pages are separate processes and swallow the press, but taking focus into a <webview> blurs this window with the webview as activeElement (the signal WebTab's popovers use), so that counts too. Menus and dialogs (any open layer) and the portaled bits of the chat are not "outside".
-    const keep = '.cs-chat-in, .top-rail .tr-chat, .sel-bar, .bw-pop, .stage-toast, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .toast'
+    const keep = '.cs-chat-in, .top-rail .tr-chat, .top-rail .tr-bot, .sel-bar, .bw-pop, .stage-toast, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .toast'
     const touch = (e: Event) => {
       const el = e.target as Element | null
       if (e.type === 'pointerdown' && !D.current.expanded && !modalOpen() && !el?.closest?.(keep)) setDrawer(false)

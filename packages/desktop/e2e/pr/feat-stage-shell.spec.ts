@@ -21,7 +21,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   const rail = page.locator('.top-rail')
   await expect(rail).toBeVisible()
   expect((await rail.boundingBox())!.height).toBe(40)
-  await expect(rail.locator('.stage-open')).toHaveCount(1) // "+ Open" is the one New tab control, right after the last tab (no separate +)
+  await expect(rail.getByRole('button', { name: 'New tab', exact: true })).toHaveCount(0) // no + button: ⌘T and the palette open a New tab
   await expect(rail.locator('.bs-new')).toHaveCount(0)
   await setLayout(page, 'split') // chat only -> split: the Stage shows beside the chat
   await expect(stage).toHaveAttribute('data-stage', 'on')
