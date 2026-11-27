@@ -15,7 +15,9 @@ final class ThemeSyncTests: XCTestCase {
         XCTAssertEqual(ThemeSync.local(accent: nil), "default")
     }
     func testCatalogMatchesDesktopThemes() {
-        XCTAssertEqual(ThemeCatalog.themes.map(\.id), ["dark", "light"])
+        XCTAssertEqual(ThemeCatalog.themes.map(\.id), ["dark", "light", "midnight"]) // midnight added in #1234
+        XCTAssertEqual(ThemeCatalog.theme("midnight")?.dark, true)
+        XCTAssertEqual(ThemeSync.local(theme: "midnight"), "midnight")
         XCTAssertEqual(ThemeCatalog.theme("dark")?.bg, 0x171717)
         XCTAssertEqual(ThemeCatalog.theme("light")?.bg, 0xffffff)
         XCTAssertEqual(ThemeCatalog.accent("pink")?.dark, 0xffaad1)
