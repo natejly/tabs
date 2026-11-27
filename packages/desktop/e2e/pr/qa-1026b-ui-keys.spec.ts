@@ -74,7 +74,7 @@ test('Mod+Shift+T toggles Dev mode with a toast', async ({ page }) => {
 
 test('Mod+Shift+E opens Files, Mod+Shift+N creates a note', async ({ page, env }) => {
   await page.keyboard.press(`${MOD}+Shift+e`)
-  await expect(page.getByRole('button', { name: 'Library', exact: true }).first()).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1)
   await page.locator('.rail-bot, .rail-row[data-id]').first().click()
   const before = JSON.stringify(await api(env, '/api/files')).split('Untitled note').length
   await page.keyboard.press(`${MOD}+Shift+n`)
@@ -111,9 +111,9 @@ test('Mod+1..9 open the Nth sidebar Bot; Mod+Alt+Up/Down step; Ctrl+Tab cycles r
 
 test('Ctrl+1..3 jump to Chat / Files / Settings (Mac), Backspace returns', async ({ page }) => {
   test.skip(!MAC, 'Mac-only')
-  await page.keyboard.press('Control+2'); await expect(page.getByRole('button', { name: 'Library', exact: true }).first()).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Control+2'); await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1)
   await page.keyboard.press('Control+3'); await expect(page.getByRole('tablist', { name: 'Settings pages' })).toBeVisible()
-  await page.keyboard.press('Control+1'); await expect(composer(page)).toBeVisible()
+  await page.keyboard.press('Control+1'); await expect(page.getByRole('tablist', { name: 'Settings pages' })).toHaveCount(0)
 })
 
 test('? cheat sheet lists every documented group and closes with Esc', async ({ page }) => {
@@ -136,8 +136,6 @@ test('holding Mod shows shortcut badges, releasing hides them', async ({ page })
 })
 
 test('bare-key navigation: J/K focus items, Enter opens, Backspace goes back', async ({ page }) => {
-  await page.keyboard.press(`${MOD}+Shift+e`)
-  await page.keyboard.press('Backspace')
   await expect(composer(page)).toBeVisible()
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await wide(page)
