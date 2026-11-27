@@ -8,7 +8,31 @@ import { providersChanged } from '../../components/ModelSelect'
 import { Button, Skeleton, Switch } from '../../ui'
 import { OPENCODE_INSTALL_URL, openCodeBadge } from './state'
 
-/** The coding engine default and what Boathouse can see of the OpenCode CLI. Boathouse never signs you in to OpenCode and never reads its login: it asks OpenCode which providers it can use. */
+/** Which CLI runs a Bot's coding sessions by default (Models > Coding agents). The only place the default is set. */
+export function CodingEngine() {
+  const [st, setSt] = useState<OpenCodeStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  useEffect(() => { api.opencodeStatus().then(setSt).catch((e) => { if (!(e instanceof ApiError && e.status === 403)) setNote(errText(e)) }) }, [])
+  const pick = async (e: CodeEngineId) => { setBusy(true); setNote(null); try { setSt(await api.setCodingEngine(e)) } catch (x) { setNote(errText(x)) } finally { setBusy(false) } }
+  return (
+    <div className="card" role="group" aria-label="Coding engine">
+      <SettingRow label="Coding engine" setting="models.coding-engine" desc="Which CLI runs your Bots' coding sessions. A Bot can pick its own in its settings.">
+        {(id) => (
+          <>
+            <select id={id} value={st?.defaultEngine ?? 'claude-code'} disabled={!st || busy} onChange={(e) => void pick(e.target.value as CodeEngineId)}>
+              {CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}
+            </select>
+            {st && ENGINES_THAT_DECIDE.includes(st.defaultEngine) && <span className="badge" data-chip="agent-decides">{AGENT_DECIDES_CHIP}</span>}
+          </>
+        )}
+      </SettingRow>
+      {note && <div className="error-text" role="alert">{note}</div>}
+    </div>
+  )
+}
+
+/** What Boathouse can see of the OpenCode CLI. Boathouse never signs you in to OpenCode and never reads its login: it asks OpenCode which providers it can use. */
 export function OpenCodeSettings() {
   const [st, setSt] = useState<OpenCodeStatus | null>(null)
   const [busy, setBusy] = useState(false)
@@ -23,18 +47,6 @@ export function OpenCodeSettings() {
   const badge = st ? openCodeBadge(st) : null
   return (
     <>
-      <div className="card" role="group" aria-label="Coding engine">
-        <SettingRow label="Coding engine" setting="models.coding-engine" desc="Which CLI runs your Bots' coding sessions. A Bot can pick its own in its settings.">
-          {(id) => (
-            <>
-              <select id={id} value={st?.defaultEngine ?? 'claude-code'} disabled={!st || busy} onChange={(e) => void run(() => api.setCodingEngine(e.target.value as CodeEngineId), (s) => s)}>
-                {CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}
-              </select>
-              {st && ENGINES_THAT_DECIDE.includes(st.defaultEngine) && <span className="badge" data-chip="agent-decides">{AGENT_DECIDES_CHIP}</span>}
-            </>
-          )}
-        </SettingRow>
-      </div>
       <div className="card" role="group" aria-label="OpenCode" data-setting="models.opencode">
         <div className="row gap">
           <strong className="grow">OpenCode</strong>

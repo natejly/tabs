@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
 import { Button, Skeleton } from '../../ui'
+import { useDevMode } from '../../lib/devMode'
 import { cursorApi } from './api'
 
 const badge = (s: CursorStatus): { text: string; cls: string } => (s.state === 'ready' ? { text: 'Ready', cls: 'ok' } : s.state === 'not_installed' ? { text: 'Not installed', cls: '' } : s.state === 'signed_out' ? { text: 'Not signed in', cls: '' } : { text: 'Problem', cls: 'bad' })
@@ -40,6 +41,7 @@ export function CursorCard() {
   const [st, setSt] = useState<CursorStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const dev = useDevMode()
   const [hidden, setHidden] = useState(false) // owner-only route: anyone else sees nothing, not an error
   const check = useCallback(async (fresh: boolean) => {
     setBusy(true); setNote(null)
@@ -51,12 +53,12 @@ export function CursorCard() {
   const b = st ? badge(st) : null
   return (
     <div className="card stack gap-2" role="group" aria-label="Cursor" data-setting="models.cursor">
-      <div className="row gap"><strong className="grow">Cursor</strong><span className="badge" title="Not yet confirmed against a live Cursor session.">Preview</span>{st && <span className="badge" title="Tabs asks before each command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it.">{AGENT_DECIDES_CHIP}</span>}{b && <span className={`badge ${b.cls}`.trim()}>{b.text}</span>}</div>
-      <p className="hint">Runs coding sessions with your own Cursor sign-in, through Cursor's SDK. Tabs asks before each command and edit through a hook and starts every session with a card, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking; Tabs stops the session if it notices. Cursor's own sandbox is requested but cannot be confirmed. Only runs chats you are in, and not sessions that read outside content. Pick it as a coding engine above, in a Bot's settings, or say "use Cursor for this".</p>
+      <div className="row gap"><strong className="grow">Cursor</strong><span className="badge" title="Not yet confirmed against a live Cursor session.">Preview</span>{st && <span className="badge" title={dev ? "Tabs asks before each command and edit through a hook, but cannot prove from Cursor's SDK that every path goes through it." : "Tabs asks before each command and edit but cannot prove every one is caught."}>{AGENT_DECIDES_CHIP}</span>}{b && <span className={`badge ${b.cls}`.trim()}>{b.text}</span>}</div>
+      <p className="hint">{dev ? "Runs coding sessions with your own Cursor sign-in, through Cursor's SDK. Tabs asks before each command and edit through a hook and starts every session with a card, but cannot prove from Cursor's SDK that every path goes through it, so a command or edit could still run without asking; Tabs stops the session if it notices. Cursor's own sandbox is requested but cannot be confirmed. Only runs chats you are in, and not sessions that read outside content. Pick it as a coding engine above, in a Bot's settings, or say \"use Cursor for this\"." : "Runs coding sessions with your own Cursor sign-in. Tabs asks before each command and edit, but Cursor does not let it prove every one is caught, so keep an eye on it."}</p>
       {!st && !note && <Skeleton lines={1} />}
       {st && st.state !== 'ready' && st.state !== 'signed_out' && st.hint && <p className="hint" role="alert">{st.hint}</p>}
       {st?.state === 'signed_out' && <><p className="hint">{st.hint}</p><SignIn onDone={() => void check(true)} /></>}
-      {st?.state === 'ready' && <p className="hint">{st.version ? `Cursor SDK ${st.version} · ` : ''}signed in{st.email ? ` as ${st.email}` : ''}.{st.models.length ? ` Models: ${st.models.map((m) => m.label).slice(0, 6).join(', ')}.` : ''}</p>}
+      {st?.state === 'ready' && <p className="hint">{st.version ? `${dev ? 'Cursor SDK' : 'Cursor'} ${st.version} · ` : ''}signed in{st.email ? ` as ${st.email}` : ''}.{st.models.length ? ` Models: ${st.models.map((m) => m.label).slice(0, 6).join(', ')}.` : ''}</p>}
       {st && <div className="row gap"><Button disabled={busy} loading={busy} onClick={() => void check(true)} size="sm">Check again</Button>{st.state === 'ready' && <Button disabled={busy} onClick={() => void signOut()} size="sm">Sign out</Button>}</div>}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>

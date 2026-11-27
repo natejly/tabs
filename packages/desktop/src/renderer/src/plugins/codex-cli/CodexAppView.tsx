@@ -1,8 +1,10 @@
-import { CODE_ENGINE_LABELS, type CodeSession, type CodexLogin, type CodexStatus } from '@boathouse/protocol'
+import { SETTINGS_PATHS, CODE_ENGINE_LABELS, type CodeSession, type CodexLogin, type CodexStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { ExtLink } from '../../components/ExtLink'
-import { Button, Skeleton, Switch } from '../../ui'
+import { Button, Skeleton } from '../../ui'
+import { useApp } from '../../context'
+import { emit } from '../../lib/bus'
 import { ReposSettings } from '../claude-code/ReposSettings'
 import { usePoll } from '../coding/hooks'
 import { codexApi } from './api'
@@ -61,6 +63,7 @@ function Sessions() {
 
 /** The Codex app's page: CLI status and sign-in, what Codex runs with, its sessions, and the repos and permissions it shares with Claude Code. */
 export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean }; onChanged(): void }) {
+  const { devMode } = useApp()
   const [st, setSt] = useState<CodexStatus | null>(null)
   const [defaultEngine, setDefault] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -70,7 +73,6 @@ export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean };
     try { const [c, d] = await Promise.all([codexApi.status(fresh), api.opencodeStatus()]); setSt(c); setDefault(d.defaultEngine) } catch (e) { setNote(errText(e)) } finally { setBusy(false) }
   }, [])
   useEffect(() => { void load() }, [load])
-  const makeDefault = async (on: boolean) => { setBusy(true); try { setDefault((await api.setCodingEngine(on ? 'codex' : 'claude-code')).defaultEngine) } catch (e) { setNote(errText(e)) } finally { setBusy(false) } }
   if (!plugin.enabledGlobally) return null
   const b = st ? badge(st) : null
   const ready = st?.state === 'ready'
@@ -91,13 +93,13 @@ export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean };
       {ready && (
         <section className="card stack gap-2" aria-label="Codex defaults">
           <strong>Defaults</strong>
-          <div className="row gap"><span className="grow">Use Codex for new coding sessions <span className="hint">(a Bot can pick its own engine in its settings; today the default is {defaultEngine ? CODE_ENGINE_LABELS[defaultEngine as keyof typeof CODE_ENGINE_LABELS] ?? defaultEngine : '…'})</span></span><Switch label="Use Codex for new coding sessions" checked={defaultEngine === 'codex'} disabled={busy || defaultEngine === null} onChange={(v) => void makeDefault(v)} /></div>
+          <div className="row gap"><span className="hint grow">The default coding engine is {defaultEngine ? CODE_ENGINE_LABELS[defaultEngine as keyof typeof CODE_ENGINE_LABELS] ?? defaultEngine : '…'}. A Bot can pick its own in its settings.</span><Button variant="ghost" size="sm" onClick={() => emit('navigate', 'settings:models')}>Change in {SETTINGS_PATHS.codingAgents}</Button></div>
           <p className="hint">Model: {st!.models.length ? `${st!.models.find((m) => m.isDefault)?.label ?? st!.models[0]!.label} unless the session or Bot names another Codex model. Codex offers ${st!.models.map((m) => m.label).slice(0, 6).join(', ')}.` : "Codex's own default."}</p>
-          <p className="hint">Approvals: Codex asks before every command (except its short list of read-only ones) and every file change, and runs in a workspace-only sandbox without network. Skip permissions and the Coding permission list below apply as for Claude Code.</p>
+          <p className="hint">Approvals: Codex asks before every command (except its short list of read-only ones) and every file change, and runs in a workspace-only sandbox without network. Skip permissions apply as for Claude Code.</p>
         </section>
       )}
       <Sessions />
-      <ReposSettings />
+      {devMode && <ReposSettings />}
     </div>
   )
 }

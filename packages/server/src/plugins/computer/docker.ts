@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import path from 'node:path'
 import type { BoxState } from '@boathouse/protocol'
@@ -139,8 +140,8 @@ function namedCli(bin: string, missing: string): DockerFn {
   })
 }
 
-export const dockerCli = namedCli('docker', 'Docker is not installed. Open Settings › General › Setup to set up Bot computers.')
-export const containerCli = namedCli('container', 'Apple containers are not installed. Open Settings › General › Setup to set up Bot computers.')
+export const dockerCli = namedCli('docker', `Docker is not installed. Open ${SETTINGS_PATHS.botComputerSetup} to set up Bot computers.`)
+export const containerCli = namedCli('container', `Apple containers are not installed. Open ${SETTINGS_PATHS.botComputerSetup} to set up Bot computers.`)
 
 /** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
 export const HARDENING_FLAGS = [

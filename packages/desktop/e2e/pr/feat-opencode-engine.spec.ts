@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { startFakeOpenAI, writeFakeConfig, type FakeOpenAI } from '../../../server/src/plugins/opencode/fakeopenai'
 import { expect, OPENCODE_BIN, OPENCODE_HOME, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openCodingAgents, openSettingsPage } from '../settingsNav'
 import { openStagePanel, showChat } from '../stage'
 
 // REAL OpenCode (its own isolated HOME and XDG dirs, never the owner's config, auth or sessions) against a local fake OpenAI server: no model provider is ever called.
@@ -44,14 +44,15 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
 
   // Settings > Models: the default engine and the OpenCode status (installed, version, signed in).
   await openSettingsPage(page, 'models')
+  await openCodingAgents(page)
   const row = page.locator('[data-setting="models.opencode"]')
   await expect(row).toBeVisible()
   await expect(row.getByText('Ready')).toBeVisible({ timeout: 30_000 })
   await expect(row).toContainText(/OpenCode \d+\.\d+\.\d+/)
   await expect(page.locator('[data-setting="models.coding-engine"] select')).toHaveValue('claude-code')
-  // API keys and ChatGPT plan first (#1191), then the plugin cards: Claude plan, Engine accounts, Coding engine in its own card, OpenCode.
+  // API keys and ChatGPT plan first (#1191), then the plugin cards: Claude plan and OpenCode, then (under Coding agents) Coding engine and Engine accounts.
   const order = await page.locator('.provider-routes > .card').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
-  expect(order.slice(0, 6)).toEqual(['API keys', 'ChatGPT plan', 'Claude plan', 'Engine accounts', 'Coding engine', 'OpenCode'])
+  expect(order.slice(0, 6)).toEqual(['API keys', 'ChatGPT plan', 'Claude plan', 'OpenCode', 'Coding engine', 'Engine accounts'])
   await row.scrollIntoViewIfNeeded()
   await shot(page, 'settings-models', theme)
 
@@ -144,6 +145,7 @@ test('OpenCode models: switch them on in Settings > Models, pick an opencode: mo
 
   // Settings > Models: the card shows the switch, off. While it is off no picker offers an OpenCode model (only usable models are listed).
   await openSettingsPage(page, 'models')
+  await openCodingAgents(page)
   const card = page.locator('[data-setting="models.opencode"]')
   await expect(card.getByText('Ready')).toBeVisible({ timeout: 30_000 })
   const sw = card.getByRole('switch', { name: 'Use OpenCode models for Bots' })
@@ -177,6 +179,7 @@ test('OpenCode models: switch them on in Settings > Models, pick an opencode: mo
 
   // Off again: the models leave every picker; the Bot keeps the id it was given and the editor shows it as not connected.
   await openSettingsPage(page, 'models')
+  await openCodingAgents(page)
   await card.getByRole('switch', { name: 'Use OpenCode models for Bots' }).click()
   await expect(card.getByRole('switch', { name: 'Use OpenCode models for Bots' })).not.toBeChecked({ timeout: 30_000 })
   await expect.poll(async () => (await modelOptions('Main model')).filter((v) => v.startsWith('opencode:')), { timeout: 20_000 }).toEqual([])

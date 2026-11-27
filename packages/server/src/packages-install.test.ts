@@ -121,7 +121,7 @@ test('global switch: on makes it usable, off removes guide and skills from the p
   const row = (await t.json<AppRow[]>('GET', '/api/apps')).find((x) => x.id === ID)!
   assert.equal(row.enabledGlobally, false)
   assert.equal(row.state, 'needs_connection')
-  assert.equal(row.hint, 'Turned off in Settings › Connections.')
+  assert.equal(row.hint, 'Turned off in Settings > Engines & Macs > Built-in features (Dev mode).')
   // back on, then per-Bot off reverses the fan-out
   await t.call('PUT', `/api/plugins/${encodeURIComponent(ID)}/enabled`, { enabled: true })
   assert.match(await system(t), /prefer the summarize-papers skill/)
@@ -258,7 +258,7 @@ test('package-owned skills and MCP servers refuse removal outside the package', 
   await installGood(t)
   const r = await t.call('DELETE', '/api/skills/summarize-papers')
   assert.equal(r.status, 400)
-  assert.match(((await r.json()) as { error: string }).error, /Settings > Plugins/)
+  assert.match(((await r.json()) as { error: string }).error, /Built-in features/)
   const d = await t.call('POST', '/api/apps/mcp:acme-research-papers/disconnect')
   assert.equal(d.status, 400)
   assert.ok(servers(t.ctx).get('acme-research-papers'))
