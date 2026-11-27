@@ -52,4 +52,4 @@
 .ss:not([data-empty]) .ss-group, .ss:not([data-empty]) .ss-top { color: var(--text-2); }
 /* Wide windows: the list and composer widen a step instead of floating as a narrow column in a big pane. */
 @media (min-width: 1900px) { .ss > :not(.ss-hero), .ss-hero { max-width: 800px; } }
-.ss-helper { padding-left: var(--s-4); } /* a helper sits under its parent, indented */
+.ss .ss-tile.ss-helper:not(#x) { padding-left: calc(var(--s-3) + var(--s-5)); } /* a helper sits under its parent, indented: .pane-tile's own padding out-specified the plain .ss-helper rule, so it never moved */

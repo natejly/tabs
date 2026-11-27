@@ -636,7 +636,7 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .byline { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin-bottom: var(--s-1); }
 .assistant { overflow-wrap: anywhere; font-size: var(--fs-3); line-height: var(--lh-4); }
 .assistant.held { opacity: 0.6; }
-.msg-tag { color: var(--text-3); font-size: var(--fs-1); margin-bottom: var(--s-1); }
+.msg-tag { display: flex; align-items: center; gap: var(--s-1); color: var(--text-3); font-size: var(--fs-1); margin-bottom: var(--s-1); }
 .meta-row { color: var(--text-3); font-size: var(--fs-0); margin-bottom: var(--s-1); }
 .sysline { text-align: center; color: var(--text-3); font-size: var(--fs-1); }
 button.sysline { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, SURFACE_TITLES, TOOL_SURFACES, approvalTitle, chatScopeHint, grantHint, scrubSecrets, stepPhrase, stripInjected, toolLabel } from './index.js'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, SURFACE_TITLES, TOOL_SURFACES, approvalTitle, chatScopeHint, grantHint, mcpToolLabel, scrubSecrets, stepPhrase, stripInjected, toolLabel } from './index.js'
 
 test('approvalTitle: every gated tool gets a specific title with the Bot name, no raw ids', () => {
   for (const [tool, surface] of Object.entries(TOOL_SURFACES)) {
@@ -114,4 +114,16 @@ test('the two Always labels are the owner-facing words on every surface', () => 
 test('browser surface title names the Tabs browser, not Chrome', () => {
   assert.ok(!/chrome/i.test(SURFACE_TITLES.browser), SURFACE_TITLES.browser)
   assert.equal(approvalTitle({ title: 'Act in your Chrome' }, 'Wren'), 'Act in your Chrome') // old stored card still readable
+})
+
+test('mcpToolLabel: Tabs session tools in plain verbs, other MCP tools as "<words> (<server>)", non-MCP names untouched', () => {
+  const want: Record<string, string> = { delegate_task: 'Start a helper', task_status: 'Check helpers', task_send: 'Message a helper', task_cancel: 'Stop a helper', list_engines: 'List coding engines' }
+  for (const [tool, label] of Object.entries(want)) assert.equal(mcpToolLabel(`mcp__boathouse__${tool}`), label)
+  assert.equal(mcpToolLabel('mcp__boathouse__boathouse_browser'), 'Use the browser')
+  assert.equal(mcpToolLabel('mcp__github__create_issue'), 'Create issue (github)')
+  assert.equal(mcpToolLabel('mcp__my-server__list_things'), 'List things (my server)')
+  assert.equal(mcpToolLabel('delegate_task'), undefined)
+  assert.equal(mcpToolLabel('Bash'), undefined)
+  assert.equal(toolLabel('mcp__boathouse__delegate_task', {}), 'Start a helper')
+  assert.ok(!/mcp/i.test(toolLabel('mcp__github__create_issue', {})))
 })

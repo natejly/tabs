@@ -438,3 +438,8 @@ test('detailOf: worktree tools and other flat inputs read as words, not JSON', (
   assert.equal(detailOf('mcp__x__y', { a: 'b', n: 2 }), 'a: b\nn: 2')
   assert.equal(detailOf('mcp__x__y', { a: { b: 1 } }), '{"a":{"b":1}}')
 })
+
+test('the Skip note for a session tool reads as words, not the tool id', () => {
+  assert.equal(deterministicIntent('mcp__boathouse__delegate_task', { task: 'x' }), 'Start a helper')
+  assert.equal(deterministicIntent('mcp__github__create_issue', { title: 't' }), 'Create issue (github)')
+})
