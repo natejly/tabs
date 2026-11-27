@@ -26,3 +26,8 @@
 /* Reset erases the computer: outlined, not the loudest button */
 .ui-btn.secondary.btn-danger-outline { background: transparent; color: var(--bad); border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
 .ui-btn.secondary.btn-danger-outline:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+
+/* The Library tab's grid pane: the quick-look scrim is absolute inside it. */
+.lib-pane { position: relative; }
+.lib-pane-bar { align-items: center; flex-wrap: wrap; }
+.lib-folders-tree { margin-top: var(--s-4); }

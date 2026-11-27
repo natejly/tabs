@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openLibraryTab } from '../library'
 
 const SHOT = process.env.SHOT_PREFIX ?? 'after'
 const CSV = 'Venue,Capacity,Price\nLakehouse,40,"1,200"\nMill Hall,60,900\n"Barn, The",25,450\n'
@@ -9,9 +10,8 @@ test('CSV in the side pane renders as a table, with a View source toggle', async
   const bot = await (await fetch(env.url + '/api/agents', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Csv Bot' }) })).json() as { id: string }
   const r = await fetch(env.url + '/api/files', { method: 'POST', headers: h, body: JSON.stringify({ agentId: bot.id, name: 'venues.csv', text: CSV }) })
   expect(r.ok).toBe(true)
-  await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
-  await page.locator('.lib-rail .lib-row', { hasText: 'Csv Bot' }).click()
-  await page.locator('.lib-card-main', { hasText: 'venues' }).first().click()
+  const grid = await openLibraryTab(page, 'Csv Bot')
+  await grid.locator('.lib-card-main', { hasText: 'venues' }).first().click()
   await page.getByRole('dialog', { name: /Quick Look/ }).getByRole('button', { name: 'Open beside chat' }).click()
   const pane = page.getByRole('group', { name: /^Csv Bot (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file opens as a workbench tab pane (the Bot panel is gone)
   await expect(pane.locator('table.csv-table')).toBeVisible()
