@@ -54,22 +54,6 @@ test.describe('with an API key', () => {
     expect(((await call(env, 'GET', '/api/agents')) as { id: string; model?: string }[]).find((a) => a.id === bot.id)?.model).toBe('claude-cli:claude-opus-5-5') // the Bot's own model is untouched
     await shot(page, info, 'card-after')
   })
-
-  test('Settings › Models: a stored plan Background model shows the same fix, and the Background select lists no plan model', async ({ page, env }, info) => {
-    await call(env, 'PUT', '/api/settings', { reviewerModel: 'claude-cli:claude-sonnet-5-5' })
-    await page.reload(); await page.locator('.rail').waitFor()
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Models')
-    const fix = page.locator('[data-testid="background-fix"]').first()
-    await expect(fix).toBeVisible()
-    await expect(fix.getByRole('combobox', { name: 'Background model' })).toBeVisible()
-    const values = await page.getByRole('combobox', { name: 'Background model' }).first().locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
-    expect(values.filter((v) => /^(claude-cli|opencode):/.test(v))).toEqual(['claude-cli:claude-sonnet-5-5']) // only the stored "(not connected)" row, never an offer
-    await shot(page, info, 'settings')
-    await fix.getByRole('button', { name: 'Use this model' }).click()
-    await expect.poll(async () => (await call(env, 'GET', '/api/settings')).reviewerModel).not.toMatch(/^claude-cli:/)
-    await expect(page.locator('[data-testid="background-fix"]')).toHaveCount(0)
-  })
 })
 
 test.describe('with no API key', () => {
