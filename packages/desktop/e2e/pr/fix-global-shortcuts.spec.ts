@@ -55,9 +55,9 @@ test('⌘B and the app\'s shortcuts work with an owner web page focused; the pag
 
   // ⌘B: toggle the sidebar from the page (the owner's call over the page's bold)
   await expect(html).not.toHaveAttribute('data-rail-hidden', /.*/)
-  await press(id, { code: '\\', mods: ['meta'] })
+  await press(id, { code: 'b', mods: ['meta'] })
   await expect(html).toHaveAttribute('data-rail-hidden', /.*/)
-  await press(id, { code: '\\', mods: ['meta'] })
+  await press(id, { code: 'b', mods: ['meta'] })
   await expect(html).not.toHaveAttribute('data-rail-hidden', /.*/)
   // ⌘\ hides and shows it too
   await press(id, { code: '\\', mods: ['meta'] })
@@ -136,9 +136,9 @@ test('⌘B works from a Bot\'s browser tab and from a canvas iframe', async ({ p
   const bid = await guest(`${base}/bot`)
   await expect.poll(() => env.app.evaluate(({ webContents }, i) => webContents.fromId(i)!.executeJavaScript('window.__k !== undefined'), bid)).toBe(true)
   await expect(html).not.toHaveAttribute('data-rail-hidden', /.*/)
-  await press(bid, { code: '\\', mods: ['meta'] })
+  await press(bid, { code: 'b', mods: ['meta'] })
   await expect(html).toHaveAttribute('data-rail-hidden', /.*/)
-  await press(bid, { code: '\\', mods: ['meta'] })
+  await press(bid, { code: 'b', mods: ['meta'] })
   await expect(html).not.toHaveAttribute('data-rail-hidden', /.*/)
   await press(bid, { code: 'k', mods: ['meta'] })
   await expect(page.locator('.palette')).toBeVisible()

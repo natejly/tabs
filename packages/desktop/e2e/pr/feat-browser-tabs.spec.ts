@@ -325,7 +325,7 @@ test('focus stays in the Open box and the hand-off sheet; Open never runs under 
   // a file with a long name makes a wide tab: the strip gives way, Open keeps its place
   await box.getByRole('combobox').fill('extra-2')
   await box.getByRole('option').filter({ hasText: 'extra-2.md' }).click()
-  const layoutBtn = page.locator('.top-rail .tr-layout'), open = page.locator('.top-rail .stage-open')
+  const layoutBtn = page.locator('.top-rail .tr-right'), open = page.locator('.top-rail .stage-open')
   const a = (await layoutBtn.boundingBox())!, b = (await open.boundingBox())!
   expect(b.x + b.width).toBeLessThanOrEqual(a.x + 0.5) // Open sits after the last tab and never runs under the controls on the right
   expect(b.width).toBeGreaterThanOrEqual(28)

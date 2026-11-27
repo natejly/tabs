@@ -38,7 +38,7 @@ test('Details shows status and settings; pill and every Library entry land on th
   await shot('details-top')
 
   // Pill menu "Bot settings": no dialog; Details opens (once) scrolled to the settings, on the chosen section.
-  await page.getByTestId('chat-menu-chevron').first().click()
+  await page.getByTestId('chat-identity').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Details' })).toHaveCount(1)
@@ -69,7 +69,7 @@ test('Details shows status and settings; pill and every Library entry land on th
   db.close()
   await page.reload()
   await expect(page.locator('.cs-chat')).toBeAttached()
-  await page.getByTestId('chat-menu-chevron').first().click()
+  await page.getByTestId('chat-identity').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: /Past threads/ }).click()
   await page.getByRole('menuitemcheckbox', { name: /Planning the offsite/ }).click()
   const old = page.locator('.bs-tab[data-kind="history"]')
