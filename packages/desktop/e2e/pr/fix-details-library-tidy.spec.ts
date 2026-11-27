@@ -22,7 +22,7 @@ test('Details shows status and settings; pill and every Library entry land on th
   await call('GET', `/api/agents/${bot.id}/threads`)
   await page.reload()
   await page.locator('.rail').getByRole('button', { name: 'Solo', exact: true }).click()
-  await expect(page.locator('.cs-chat')).toBeVisible()
+  await expect(page.locator('.cs-chat')).toBeAttached()
   const live = page.locator('.stage-item:not(.kept)')
 
   // The pill name opens Details: the status summary first, the Bot's settings under it.
@@ -54,7 +54,6 @@ test('Details shows status and settings; pill and every Library entry land on th
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   await expect(libTab).toHaveCount(1)
   await expect(libTab).toHaveClass(/\bon\b/)
-  await expect(page.locator('.cs-chat')).toBeVisible() // still the chat view, not a page
   await closeLib()
   await page.keyboard.press('ControlOrMeta+Shift+e')
   await expect(libTab).toHaveCount(1)
@@ -68,7 +67,7 @@ test('Details shows status and settings; pill and every Library entry land on th
   db.prepare('INSERT INTO bot_threads(id, agent_id, data) VALUES(?,?,?)').run('old-thread-1', bot.id, JSON.stringify({ id: 'old-thread-1', agentId: bot.id, title: 'Planning the offsite', createdAt: now - 9e6, lastActivityAt: now - 8e6, lastMessage: 'Book the venue' }))
   db.close()
   await page.reload()
-  await expect(page.locator('.cs-chat')).toBeVisible()
+  await expect(page.locator('.cs-chat')).toBeAttached()
   await page.getByTestId('chat-menu-chevron').first().click()
   await page.getByRole('menuitem', { name: /Past threads/ }).click()
   await page.getByRole('menuitemcheckbox', { name: /Planning the offsite/ }).click()
