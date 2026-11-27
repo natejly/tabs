@@ -54,7 +54,7 @@ mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift)
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
 run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
-for (const bin of ['boathouse-sck', 'boathouse-ptt', 'boathouse-render', 'boathouse-notch', 'boathouse-wake.app', 'boathouse-stt.app', 'boathouse-act.app', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
+for (const bin of ['boathouse-sck', 'boathouse-render', 'boathouse-notch', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
   const src = resolve(root, 'packages/desktop/resources/native', bin)
   if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
 }

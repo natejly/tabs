@@ -294,18 +294,17 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await shot('backup')
 })
 
-test('journey 7: settings apps tab, plugins section, dev gates voice engines', async ({ page }, info) => {
+test('journey 7: settings apps tab, plugins section, dev gates the engines page', async ({ page }, info) => {
   const shot = shooter(page, 'settings-apps', info)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Advanced') // the Dev mode switch is on Advanced
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
-  // Dev mode off: model, autonomy, notifications. The tour and voice engines are Dev-only.
+  // Dev mode off: model, autonomy, notifications. The tour is gone.
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(1) // visible without Dev mode since #284
-  await page.getByRole('tab', { name: 'Voice & shortcuts', exact: true }).click()
+  await page.getByRole('tab', { name: 'Shortcuts', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
-  await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
-  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible() // hands-free is always on: no switch (918c421f)
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveCount(0)
   await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0) // the tour was replaced by the setup wizard (#286)
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
@@ -314,7 +313,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await expect(page.getByRole('region', { name: 'Built-in features' })).toHaveCount(0) // the built-in plugin cards are Dev mode, on Engines & Macs
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
   await shot('apps-tab')
-  // Dev mode on: Built-in features, the Voice engines, the Background model on Advanced, and the catalog all on Engines & Macs
+  // Dev mode on: Built-in features, the Background model on Advanced, and the catalog all on Engines & Macs
   await openSettingsPage(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
   await openSettingsPage(page, 'Advanced') // the Dev mode switch lives on Advanced
@@ -330,13 +329,10 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await shot('plugin-settings')
   await page.locator('.back').first().click()
   await expect(plugins).toBeVisible()
-  await expect(page.getByLabel('Dictation')).toBeVisible() // the Voice engines block
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await openSettingsPage(page, 'Models')
   await expect(page.getByLabel('Background model')).toBeVisible()
-  await shot('models-voice')
-    await openSettingsPage(page, 'voice')
-  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible()
+  await shot('models-background')
   await openSettingsPage(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
   await openSettingsPage(page, 'Advanced') // Dev mode off again: the switch is on Advanced

@@ -78,7 +78,7 @@ test('U3: "Reconnecting…" appears after the server drops and clears when it is
   const banner = page.getByText('Reconnecting…')
   await expect(banner).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('.app[data-offline]')).toHaveCount(1)
-  const child = spawnServer(serverDir, { PORT: port, BOATHOUSE_DATA_ROOT: join(env.root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: env.fakeScript, BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' }, { detached: true })
+  const child = spawnServer(serverDir, { PORT: port, BOATHOUSE_DATA_ROOT: join(env.root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: env.fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' }, { detached: true })
   child.unref()
   process.on('exit', () => { try { process.kill(-child.pid!) } catch { /* gone */ } }) // the fixture only knows the first server; later specs in this worker keep using the new one
   await expect(banner).toHaveCount(0, { timeout: 40_000 })

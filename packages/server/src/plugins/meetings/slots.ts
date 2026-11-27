@@ -1,12 +1,12 @@
 import type { CaptureProviderId, CaptureProviderInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { transcriberFor } from '../voice/index.js'
-import { getOpenAiKey } from '../voice/key.js'
+import { transcriberFor } from '../transcription/index.js'
+import { getOpenAiKey } from '../transcription/key.js'
 import type { Transcriber } from '../../slots.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /**
- * THE ONE server-side adapter for capability slots. `transcriber` goes through ctx.slots (the voice plugin provides
+ * THE ONE server-side adapter for capability slots. `transcriber` goes through ctx.slots (the transcription plugin provides
  * `openai`); `audio-capture` runs in the client, so its providers are declared here and resolved by captureSetup()
  * (the spec's "most specific wins" rule would tie sck and device on a Mac, so the order below is explicit).
  */

@@ -135,42 +135,6 @@ test('Option+Up/Down steps through messages from an empty composer only', async 
 })
 
 
-test.describe('dictation (mocked audio)', () => {
-  test.beforeEach(async ({ page, env }) => {
-    await call(env, 'POST', '/api/agents', { name: 'Dictation Bot' }) // the seed gives Bot 03 a long title, so "Bot 03" never matched a Bot
-    await page.reload(); await page.locator('.rail').waitFor() // a Bot made over the API reaches the box only after a refresh
-    await page.evaluate(() => { (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio = true })
-    await openBot(page, 'Dictation Bot')
-    await composer(page).fill('keep me')
-  })
-  test.afterEach(async ({ page }) => {
-    await page.keyboard.press('Escape') // end any recording left behind
-    await page.evaluate(() => { delete (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio })
-  })
-  const bar = (page: Page) => page.locator('.ptt-bar[aria-label="Recording"]')
-
-  test('Mod+D shows the bar, Esc cancels and keeps the text', async ({ page }) => {
-    await composer(page).click()
-    await page.keyboard.press(`${MOD}+d`)
-    await expect(bar(page)).toContainText('Esc to cancel')
-    await page.keyboard.press('Escape')
-    await expect(bar(page)).toHaveCount(0)
-    await expect(composer(page)).toHaveValue('keep me')
-  })
-
-  test('the bar shows only in the recording Bot\'s composer, and Esc still ends it after focus left the composer', async ({ page }) => {
-    await composer(page).fill('')
-    await composer(page).click()
-    await page.keyboard.press(`${MOD}+d`)
-    await expect(bar(page)).toHaveCount(1)
-    await page.keyboard.press('ArrowLeft') // empty composer: focus moves to the rail while recording
-    await expect.poll(() => focusIn(page, '.rail')).toBe(true)
-    await expect(bar(page)).toHaveCount(1)
-    await page.keyboard.press('Escape') // window-level handler: the mic must not stay open
-    await expect(bar(page)).toHaveCount(0)
-  })
-})
-
 test.describe('bubble colors', () => {
   test('owner bubble text is readable on its fill; bot reply text reads on its paper', async ({ page, env }) => {
     await call(env, 'POST', '/api/agents', { name: 'Bubble Bot' }) // the seed gives Bot 04 a unicode title

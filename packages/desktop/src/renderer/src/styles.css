@@ -909,24 +909,10 @@ button.sysline:hover { color: var(--text-2); }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
 .composer { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
 .composer.dragging { border-color: var(--text-2); border-style: dashed; background: var(--surface-hover); }
-/* flex-end on purpose (owner decision): plus, mic and send stay on the bottom edge as the field grows; do not change back to center */
+/* flex-end on purpose (owner decision): plus and send stay on the bottom edge as the field grows; do not change back to center */
 .composer-row { display: flex; gap: var(--s-1); align-items: flex-end; min-width: 0; }
-.voice-mic { position: relative; }
-.voice-mic.on { color: var(--st-working); }
-.voice-mic.on svg { fill: currentColor; }
 .help-line { margin: var(--s-3) auto; max-width: var(--col-w); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .help-line p { margin: 0; }
-.boat-live { position: absolute; width: 12px; height: 4px; left: 10px; bottom: 5px; border-radius: 40% 40% 2px 2px; background: currentColor; pointer-events: none; animation: boat-rock 0.7s ease-in-out infinite; }
-@keyframes boat-rock { 50% { transform: translateY(1px) rotate(-8deg); } }
-.ptt-bar { display: flex; align-items: center; gap: 8px; padding: 2px 2px 8px; color: var(--st-working); font-size: var(--fs-1); }
-.ptt-boat { display: flex; align-items: flex-end; gap: 4px; height: 16px; }
-.ptt-boat i { display: block; width: 3px; height: 8px; border-radius: var(--radius-sm); background: currentColor; transform-origin: bottom; animation: boat-bar 0.8s ease-in-out infinite; }
-.ptt-boat i:nth-child(2) { height: 12px; animation-delay: .1s; }
-.ptt-boat i:nth-child(3) { height: 16px; animation-delay: .2s; }
-.ptt-boat i:nth-child(4) { height: 11px; animation-delay: .15s; }
-.ptt-boat i:nth-child(5) { height: 7px; animation-delay: .05s; }
-@keyframes boat-bar { 50% { transform: scaleY(0.4); } }
-.wake-arm { padding: 0 2px 4px; }
 .composer textarea, .composer textarea:hover:not(:disabled) { width: auto; flex: 1; min-width: 0; resize: none; border: 0; background: transparent; box-shadow: none; height: auto; min-height: 32px; max-height: 180px; field-sizing: content; padding: 4px var(--s-2); font-size: var(--fs-3); line-height: var(--lh-3); }
 .composer .btn.icon.send, .composer .ui-btn.icon.send { border-radius: var(--radius-full); flex: none; }
 /* Narrow chat column (side pane dragged wide): the fixed controls take ~290px, so the text area gets its own full-width line above them and the placeholder never wraps. */
@@ -1754,7 +1740,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .om-preview { margin: 0; padding: var(--s-3) var(--s-4); color: var(--text-2); font-size: var(--fs-2); white-space: pre-wrap; overflow-wrap: anywhere; border-bottom: 1px solid var(--border); }
 .outbox-mail > .error-text { padding: 0 var(--s-4) var(--s-3); }
 .btn.armed, .ui-btn.armed { border-color: var(--warn); }
-/* ---- voice: quick entry ---- */
+/* ---- quick entry ---- */
 html:has(.quick), body:has(.quick) { background: transparent; }
 .quick { padding: var(--s-4); -webkit-app-region: drag; }
 .quick-card { display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: var(--radius-bubble); background: color-mix(in srgb, var(--surface) 92%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.12); overflow: hidden; }
@@ -2182,78 +2168,6 @@ button.reaction-pill { cursor: pointer; }
   .tile-close:hover { transform: none; }
 }
 
-/* floating voice panel (#/voice) */
-.vover { height: 100vh; display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; }
-.vover-dock { -webkit-app-region: no-drag; position: absolute; z-index: 4; top: calc(52px + var(--s-3)); right: var(--s-3); width: 320px; height: auto; max-height: calc(100% - 52px - var(--s-6)); }
-.vover-set { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); border-bottom: 1px solid var(--border); }
-.vover-set .field { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-2); }
-.vover-set input[type='range'] { width: 100%; accent-color: var(--text); }
-.vover-top { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); }
-.vover-mode { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); font-size: var(--fs-2); overflow: hidden; }
-.vover-wave { display: flex; align-items: flex-end; gap: 2px; width: 22px; height: 14px; flex: none; }
-.vover-wave i { flex: 1; height: 100%; border-radius: 1px; background: var(--text-3); transform: scaleY(0.2); transform-origin: center bottom; }
-.vover-wave[data-source='user'] i { background: var(--accent); }
-.vover-wave[data-source='agent'] i { background: var(--ok); }
-.vover-actions { display: flex; align-items: center; gap: var(--s-2); }
-.vover-actions .btn, .vover-actions .ui-btn { -webkit-app-region: no-drag; }
-.vover .btn.icon, .vover .ui-btn.icon { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; transform: none; border-radius: var(--radius-full); }
-.vover .btn[aria-pressed='true'], .vover .ui-btn[aria-pressed='true'] { background: var(--surface-hover); color: var(--bad); }
-.vover .end-call { background: var(--bad); border-color: var(--bad); color: var(--accent-fg); }
-.vover-log { flex: none; min-height: 0; max-height: calc(4 * (var(--lh-3) + 2 * var(--s-2)) + 3 * var(--s-2) + var(--s-3)); overflow: auto; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); }
-.vover-user { display: flex; justify-content: flex-end; }
-.vover-bot { display: flex; justify-content: flex-start; }
-.vover-bot .bubble { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm); padding: var(--s-2) var(--s-4); max-width: 82%; }
-.vover-status { margin: 0; text-align: center; }
-
-/* Voice call screen (Voice-Call mockup). Covers the chat; --bot comes from the talking Bot (set inline on .call). Chrome is fast and still: the only motion is the character, the ring following the mic, the level bars and the thinking dots. */
-.call { position: absolute; inset: 0; z-index: 6; display: flex; gap: var(--s-2); padding: var(--s-2); background: var(--bg); -webkit-app-region: no-drag; }
-.call-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
-.call-head { height: 64px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 var(--s-6); border-bottom: 1px solid var(--border); }
-.call-who { display: flex; flex-direction: column; gap: 0; min-width: 0; margin-right: auto; }
-.call-who b { font-size: 16px; font-weight: 600; line-height: 1.2; }
-.call-who span { font-size: var(--fs-1); color: var(--text-3); line-height: 1.2; }
-.call-clock { font-size: 14px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.call-live { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); font-size: var(--fs-1); color: var(--text-3); }
-.call-live i { width: 8px; height: 8px; border-radius: 4px; background: var(--ok); display: block; }
-.call-live[data-tone='warn'] i { background: var(--warn); }
-.call-live[data-tone='off'] i { background: var(--text-3); }
-.call-body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
-.call-art { flex: none; position: relative; display: flex; align-items: center; justify-content: center; }
-.call-ring { position: absolute; border-radius: 50%; box-sizing: border-box; border: 3px solid var(--bot, var(--accent)); opacity: 0; will-change: transform, opacity; }
-.call-ring2 { border-width: 1px; box-shadow: none; }
-.call-art[data-stage='speaking'] .call-ring:not(.call-ring2) { opacity: 0.5; border-width: 2px; border-color: var(--ok); box-shadow: none; }
-.call-state { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 92px; margin-top: 28px; } /* the speaking rings scale past the art box and struck through the label */
-.call-label { font-size: 12px; font-weight: 500; color: var(--text-3); }
-.call-meter { height: 34px; display: flex; align-items: center; justify-content: center; }
-.call-bars { display: flex; align-items: center; gap: 4px; height: 34px; }
-.call-bars i { width: 4px; height: 28px; border-radius: var(--radius-full); background: var(--bot, var(--accent)); transform: scaleY(0.14); will-change: transform; }
-.call-bars[data-stage='speaking'] i { background: var(--ok); }
-.call-dots { display: flex; gap: 8px; }
-.call-dots i { width: 10px; height: 10px; border-radius: 5px; background: var(--bot, var(--accent)); display: block; animation: call-dots 1.2s ease-in-out infinite; }
-.call-dots i:nth-child(2) { animation-delay: 0.2s; }
-.call-dots i:nth-child(3) { animation-delay: 0.4s; }
-@keyframes call-dots { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
-.call-muted { display: flex; align-items: center; gap: 8px; font-size: var(--fs-3); font-weight: 600; color: var(--text); }
-.call-caption { min-height: 24px; max-width: 720px; text-align: center; font-size: 19px; line-height: 1.4; color: var(--text); }
-.call-controls { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 var(--s-6) 28px; }
-.call-btn { height: 52px; padding: 0 20px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-.call-btn:hover:not(:disabled) { background: var(--surface-hover); }
-.call-btn:disabled { opacity: 0.4; cursor: default; }
-.call-btn:focus-visible { outline: 2px solid var(--bot-strong-d, var(--text-2)); outline-offset: 2px; }
-.call-btn[data-on='true'][aria-pressed] { border-color: var(--bot, var(--accent)); background: var(--bot-tint, var(--accent-soft)); }
-.call-btn.small { height: 36px; padding: 0 16px; border-radius: 12px; font-size: 13px; font-weight: 500; }
-.call-controls .call-btn[aria-pressed='true']:first-child { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 20%, transparent); }
-.call-btn.call-end { border: 0; padding: 0 24px; font-size: 15px; background: var(--bot, var(--accent)); color: var(--bot-contrast, var(--accent-fg)); }
-.call-btn.call-end:hover { filter: brightness(1.08); background: var(--bot, var(--accent)); }
-.call-settings { position: absolute; top: 64px; right: var(--s-6); z-index: 2; width: 300px; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); }
-.call-settings .field { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-2); }
-.call-settings input[type='range'] { width: 100%; accent-color: var(--text); }
-.call-drawer { width: 368px; flex: none; display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--border); }
-.call-drawer-head { height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 20px; border-bottom: 1px solid var(--border); font-size: 15px; }
-.call-drawer .vover-log { flex: 1; max-height: none; padding: 20px; justify-content: flex-end; }
-.call-drawer .vover-status { align-self: flex-start; text-align: left; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-.call-drawer-note { flex: none; margin: 0; padding: 12px 20px 16px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.5; color: var(--text-3); }
-@media (prefers-reduced-motion: reduce) { .call-dots i { animation: none; opacity: 0.6; } .call-ring { will-change: auto; } }
 
 
 /* routines: one card per routine; title + switch on top, muted lines, 2-line prompt preview, footer actions */
