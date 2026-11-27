@@ -9,17 +9,12 @@ const lum = (rgb: string) => { const m = rgb.match(/[\d.]+/g)!.map(Number); retu
 const css = (page: Page, sel: string, props: string[]) => page.locator(sel).first().evaluate((e, ps) => { const c = getComputedStyle(e) as any; return Object.fromEntries(ps.map((p) => [p, c[p]])) }, props)
 const shot = async (page: Page, name: string, theme: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/after-${name}-${theme}.png` }) }
 
-test('md-size dialogs follow the theme (the markdown-paper selector no longer whitens them) and the Bot editor is flat and sentence case', async ({ page, theme }) => {
+test('the Bot settings (inline in Details) are flat and sentence case', async ({ page, theme }) => {
   await page.locator('.rail-bot').nth(1).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   await page.locator('#bot-editor').waitFor(); await page.waitForTimeout(500)
-  const d = await css(page, '.ui-dialog:has(#bot-editor)', ['backgroundColor'])
-  const root = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--overlay-bg').trim())
-  const want = await page.evaluate((c) => { const p = document.createElement('i'); p.style.background = c; document.body.append(p); const v = getComputedStyle(p).backgroundColor; p.remove(); return v }, root)
-  expect(d.backgroundColor, 'dialog uses the theme overlay colour').toBe(want)
-  expect(lum(d.backgroundColor) > 128, 'light only in the light theme').toBe(theme === 'light')
+  await page.locator('#bot-editor').scrollIntoViewIfNeeded()
   for (const sel of ['.ed .field > label', '.ed-more > summary', '.ed-label']) expect(await css(page, sel, ['textTransform', 'letterSpacing', 'fontWeight', 'fontSize']), sel).toEqual({ textTransform: 'none', letterSpacing: 'normal', fontWeight: '500', fontSize: '12px' })
-  expect(await css(page, '.ui-dialog:has(#bot-editor) .ui-dialog-head > h2', ['fontWeight', 'fontSize', 'letterSpacing'])).toEqual({ fontWeight: '600', fontSize: '17px', letterSpacing: 'normal' }) // the dialog title scale (#1193, fix-r5-verify)
   expect(await css(page, '.ed-card', ['borderTopLeftRadius', 'rowGap'])).toEqual({ borderTopLeftRadius: '16px', rowGap: '12px' })
   expect(await css(page, '.ed-card-name', ['fontWeight', 'fontSize'])).toEqual({ fontWeight: '600', fontSize: '17px' }) // --t-17 (editor-fidelity.css, #1193 type scale)
   expect(await css(page, '.ed .crew-mood', ['fontSize', 'paddingLeft'])).toEqual({ fontSize: '13px', paddingLeft: '16px' })

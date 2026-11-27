@@ -1,3 +1,4 @@
+import { openLibraryTab } from '../library'
 import { expect, test } from '../fixtures'
 import { openBotEditor } from '../settingsNav'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -13,10 +14,8 @@ const api = (env: Env) => async (method: string, path: string, body?: unknown): 
 const bots = async (env: Env) => (await api(env)('GET', '/api/agents') as { id: string; name: string }[])
 const shot = async (page: import('@playwright/test').Page, name: string, theme: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` }) } }
 
-test('Library: New folder keeps its dialog and text on a bad name; a long name truncates; New note opens beside the grid with the caret in it', async ({ page, env, theme }) => {
-  await page.getByRole('button', { name: 'Library', exact: true }).click()
-  const nav = page.getByRole('navigation', { name: 'Library' })
-  await nav.locator('.lib-row', { has: page.locator('span.truncate', { hasText: /^Bot 01$/ }) }).click()
+test('Library: New folder keeps its dialog and text on a bad name; a long name truncates; New note opens as a tab', async ({ page, env, theme }) => {
+  await openLibraryTab(page, 'Bot 01')
   await page.getByRole('button', { name: 'New folder' }).first().click()
   const dlg = page.getByRole('dialog', { name: 'New folder' })
   const input = dlg.getByLabel('New folder name')
@@ -44,10 +43,8 @@ test('Library: New folder keeps its dialog and text on a bad name; a long name t
   await expect(page.locator('.lib-folder', { hasText: 'r4 outer/r4 inner' })).toBeVisible() // nested path made
 
   await page.getByRole('button', { name: 'New note' }).first().click()
-  const pane = page.getByRole('complementary', { name: 'New note' })
-  await expect(pane).toBeVisible()
-  await expect(page.getByRole('main', { name: 'Library' })).toBeVisible() // the Library stays
-  await expect.poll(() => page.evaluate(() => { const a = document.activeElement; return !!a?.closest('.lib-note') && (a.tagName === 'TEXTAREA' || (a as HTMLElement).isContentEditable) })).toBe(true) // typing goes into the note, not the chat
+  await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible() // the note opens as its own tab, in Edit mode
+  await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1) // the Library stays
   await shot(page, 'r4-new-note', theme)
 })
 
@@ -88,7 +85,7 @@ test('Routines: a one-off can have its time edited, and Edit from the detail put
   await page.reload() // the list loads on start: do not race the event stream
   await page.locator('.rail').waitFor()
   await openBotEditor(page, bot1!.id, 'Routines')
-  await page.getByRole('button', { name: 'R4 once thing', exact: true }).click()
+  await page.getByRole('button', { name: 'R4 once thing', exact: true }).first().click() // Details lists it too
   const detail = page.getByRole('dialog', { name: 'R4 once thing' })
   await expect(detail.getByRole('button', { name: 'Delete' })).not.toBeFocused() // never opens on the red button
   await expect(detail.getByRole('button', { name: 'Run now' })).toBeFocused()
@@ -107,7 +104,7 @@ test('Routines: a one-off can have its time edited, and Edit from the detail put
 test('Add routine: Save says why it is disabled and an over-long prompt reads in plain words', async ({ page, env, theme }) => {
   const [bot1] = (await bots(env)).filter((b) => b.name === 'Bot 01')
   await openBotEditor(page, bot1!.id, 'Routines')
-  await page.getByRole('button', { name: 'Add routine' }).click()
+  await page.getByTestId('bot-settings').getByRole('button', { name: 'Add routine' }).click()
   const dlg = page.getByRole('dialog', { name: 'Add routine' })
   await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled()
   await expect(dlg).toContainText('Add a name to save.')

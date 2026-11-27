@@ -29,7 +29,7 @@ test('Settings > Autonomy: no "Needs you" roll-up and a Bot\'s standing permissi
   // The roll-up on Settings is gone: a Bot's standing permissions are edited in its Bot editor (General, under More).
   await page.locator(`.rail-bot[data-id="${bot.id}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const editor = page.getByRole('dialog')
+  const editor = page.getByTestId('bot-settings')
   await editor.getByText('More', { exact: true }).click() // the section is closed for an existing Bot; click waits for the editor to render (a count() check raced it)
   await editor.getByRole('button', { name: 'Remove box_write_file' }).click()
   await expect(editor.getByText('Nothing yet.').first()).toBeVisible()

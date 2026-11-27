@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { openLibraryTab } from '../library'
 import { expect, test } from '../fixtures'
 
 const SHOTS = process.env.CANVAS_SHOTS
@@ -89,9 +90,8 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   await expect(frame).toBeVisible()
 
   // Expanded: opened from the Library (double-click) it is the same surface beside the Bot's chat, no inner header
-  await page.getByRole('button', { name: 'Library', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { has: page.locator('span.truncate', { hasText: /^Kite$/ }) }).click()
-  await page.getByRole('main', { name: 'Library' }).locator('.lib-card', { hasText: /Venue shortlist/ }).getByRole('button').first().dblclick()
+  const grid = await openLibraryTab(page, 'Kite')
+  await grid.locator('.lib-card', { hasText: /Venue shortlist/ }).getByRole('button').first().dblclick()
   const full = page.getByRole('group', { name: /^Kite (canvas|tile)$/ })
   await expect(full.locator('iframe.viewer-frame')).toBeVisible()
   await expect(full.locator('.viewer-body').locator('.viewer-head, .canvas-card-head')).toHaveCount(0)

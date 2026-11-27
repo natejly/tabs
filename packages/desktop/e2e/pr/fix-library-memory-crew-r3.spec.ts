@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { openLibraryTab } from '../library'
 
 const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/library-fix-shots'
 mkdirSync(SHOTS, { recursive: true })
@@ -12,23 +13,15 @@ async function api(env: Env, method: string, path: string, body?: unknown) {
 }
 const botId = async (env: Env) => ((await api(env, 'GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === BOT)!.id
 
-async function openLibrary(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: 'Library', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { has: page.locator('span.truncate', { hasText: new RegExp(`^${BOT}$`) }) }).click()
-}
+const openLibrary = (page: import('@playwright/test').Page) => openLibraryTab(page, BOT)
 
-test('Library: New note opens an editable markdown file; New folder shows an empty folder; the + menu offers all three', async ({ page, env }, info) => {
+test('Library: New note opens an editable markdown file; New folder shows an empty folder; ', async ({ page, env }, info) => {
   const id = await botId(env)
   await openLibrary(page)
-  const main = page.getByRole('main', { name: 'Library' })
+  const main = page.getByRole('region', { name: 'Library files' })
   await expect(main.getByRole('button', { name: 'New note' })).toBeVisible()
   await expect(main.getByRole('button', { name: 'New folder' })).toBeVisible()
   await expect(main.getByRole('button', { name: 'Upload' })).toBeVisible()
-
-  // the rail "+" is a menu with the same three
-  await page.getByRole('button', { name: `Add to ${BOT}'s library` }).click()
-  await expect(page.getByRole('menuitem')).toHaveText(['New note', 'New folder', 'Upload'])
-  await page.keyboard.press('Escape')
 
   // New folder: an empty folder has no file, so it gets its own tile
   await main.getByRole('button', { name: 'New folder' }).click()
@@ -48,8 +41,8 @@ test('Library: New note opens an editable markdown file; New folder shows an emp
   await expect(page.locator('.viewer .viewer-title, .viewer-head').first()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/after-${info.project.name}-library-note.png` })
   // a second one does not collide (opening the first moved us to the chat)
-  await openLibrary(page)
-  await page.getByRole('main', { name: 'Library' }).getByRole('button', { name: 'New note' }).click()
+  await page.getByRole('button', { name: 'Library', exact: true }).click() // the sidebar entry, from the note's tab
+  await page.getByRole('region', { name: 'Library files' }).getByRole('button', { name: 'New note' }).click()
   await expect(async () => {
     const tree = await api(env, 'GET', `/api/files/tree?agentId=${id}`)
     expect(tree.files.map((f: { path?: string; name: string }) => f.path ?? f.name)).toContain('Untitled note 2.md')
@@ -67,7 +60,7 @@ test('memory: long text clamps with Show more, dates are local, and a memory can
   await page.locator('.rail.wide').waitFor()
   await page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 01$/ }) }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByTestId('bot-settings')
   await dlg.getByRole('tab', { name: 'Memory' }).click()
   const row = dlg.locator('.memory-row', { hasText: 'xxxxxxxx' }).first()
   await expect(row).toBeVisible()
