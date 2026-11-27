@@ -16,6 +16,10 @@ export type HandoffEnd = { kind: 'handback'; note?: string } | { kind: 'cancel' 
  */
 export class Control {
   now = () => Date.now()
+  /** Idle expiry for an owner hold that has no live viewer socket; unset = never (a browser tab take-over has no timeout). Tests set it. */
+  constructor(public idleMs?: number, public onLapse?: (id: string) => void) {}
+  private touched = new Map<string, number>()
+  private pins = new Map<string, number>()
   private on = new Set<string>()
   private ended = new Map<string, number>()
   private took = new Map<string, { at: number; seq: number }>()
@@ -34,6 +38,7 @@ export class Control {
     this.ended.delete(id)
     this.notes.delete(id)
     this.took.set(id, { at: this.now(), seq: ++this.seq })
+    this.touched.set(id, this.now())
     this.bump(id)
   }
 
@@ -50,8 +55,22 @@ export class Control {
     return true
   }
 
+  /** Owner input or a frame request: the hold is alive. */
+  touch(id: string): void { if (this.on.has(id)) this.touched.set(id, this.now()) }
+  /** A live viewer socket holds the screen open (it has its own idle close); returns the release. */
+  pin(id: string): () => void {
+    this.pins.set(id, (this.pins.get(id) ?? 0) + 1)
+    return () => { this.pins.set(id, (this.pins.get(id) ?? 1) - 1); this.touch(id) }
+  }
+  /** A phone that died in control (plain HTTP, no socket to close) would block the Bot until a restart: let go like a hand-back. Checked lazily. */
+  private lapse(id: string): void {
+    if (!this.idleMs || !this.on.has(id) || this.pins.get(id) || this.now() - (this.touched.get(id) ?? 0) < this.idleMs) return
+    this.stop(id)
+    this.onLapse?.(id)
+  }
+
   /** The owner's input reaches the box (the RFB filter asks this). */
-  active(id: string): boolean { return this.on.has(id) }
+  active(id: string): boolean { this.lapse(id); return this.on.has(id) }
   /** Bumps on take and on handback, so a screenshot that overlaps either is dropped. */
   epoch(id: string): number { return this.epochs.get(id) ?? 0 }
   handoffPending(id: string): boolean { return this.held.has(id) }
@@ -64,6 +83,7 @@ export class Control {
 
   /** The Bot must not act. */
   blocksBot(id: string): boolean {
+    this.lapse(id)
     const e = this.ended.get(id)
     return this.on.has(id) || this.held.has(id) || (e !== undefined && this.now() - e < HANDBACK_GRACE_MS)
   }
@@ -121,4 +141,6 @@ export class Control {
 }
 
 const per = new CtxWeakMap<Control>()
-export const controlFor = (ctx: Ctx): Control => per.get(ctx) ?? per.set(ctx, new Control()).get(ctx)!
+/** A few minutes: longer than a phone owner pausing to read a page, short enough that a dead phone does not strand the Bot. */
+export const OWNER_IDLE_MS = 5 * 60_000
+export const controlFor = (ctx: Ctx): Control => per.get(ctx) ?? per.set(ctx, new Control(OWNER_IDLE_MS, (id) => ctx.audit.log('display_control', id, { agentId: id, on: false, reason: 'idle' }))).get(ctx)!

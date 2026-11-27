@@ -7,7 +7,7 @@ import { WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { agentPartition } from '../shared/previewUrl'
 import { agentPreviews, appOrigins, isAppPort, PREVIEW_BLOCKED } from './previewGuard'
-import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie, type PageLog } from './botRelayShim'
+import { BotShim, relayRetryMs, fromCdpCookie, toCdpCookie, type BotWc, type CdpCookie, type PageLog } from './botRelayShim'
 import type { IpcHandle } from './ipc'
 import { join } from 'node:path'
 import { dataRoot } from './paths'
@@ -182,7 +182,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
   void (async () => {
     try { await deps.ready } catch { return }
     for (let attempt = 0; !lifecycle.isQuitting; attempt++) {
-      const opened = await new Promise<boolean>((done) => {
+      const closed = await new Promise<{ up: boolean; code: number }>((done) => {
         let up = false
         const ws = new WebSocket(`${serverUrl().replace(/^http/, 'ws')}/api/boathouse-browser/relay`, [`bearer.${serverToken()}`], { maxPayload: 1 << 20 })
         const send = (m: RelayReply) => { try { ws.send(JSON.stringify(m)) } catch { /* closing */ } }
@@ -194,11 +194,13 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
           (login(r) ?? shim.handle(r)).then((result) => send({ id: r.id, ok: true, result: r.method === 'Boathouse.ownerTabs' ? scopeOwnerTabs(result, r.agentId, ownerOf) : result }), (e: unknown) => send({ id: r.id, ok: false, error: String((e as Error)?.message ?? e).slice(0, 300) }))
         })
         ws.on('error', () => {})
-        ws.on('unexpected-response', () => done(false))
-        ws.on('close', () => { if (sendEv === send) sendEv = null; shim.revokeAllGrants('relay-closed'); if (up) { try { deps.getWindow()?.webContents.send('botweb:relay-closed') } catch { /* the window is closing */ } } done(up) }) // presence in the renderer ends with the socket
+        ws.on('unexpected-response', () => done({ up: false, code: 0 }))
+        ws.on('close', (code) => { if (sendEv === send) sendEv = null; shim.revokeAllGrants('relay-closed'); if (up) { try { deps.getWindow()?.webContents.send('botweb:relay-closed') } catch { /* the window is closing */ } } done({ up, code }) }) // presence in the renderer ends with the socket
       })
-      await sleep(opened ? 500 : Math.min(15_000, 1000 * 2 ** Math.min(attempt, 4)))
-      if (opened) attempt = 0
+      const wait = relayRetryMs(closed.code, closed.up, attempt)
+      if (wait === null) { console.warn('[botRelay] another desktop took over this server; not reconnecting until the app restarts'); return }
+      await sleep(wait)
+      if (closed.up) attempt = 0
     }
   })()
 }
