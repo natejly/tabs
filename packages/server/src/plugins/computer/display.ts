@@ -127,6 +127,7 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     const b = inputBody.parse(await c.req.json())
     const ctl = controlFor(ctx)
     if (!ctl.active(id)) throw new HttpError(409, 'Take control before typing or tapping')
+    ctl.touch(id)
     const d = sandboxFor(ctx, id).display
     if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
     // The phone must not inject keystrokes into a password field. The check is here, not only on the Bot's tool.
@@ -166,6 +167,7 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
         try {
           for (let i = 0; i < n; i++) {
             const s = await d.screenshot(id, { maxWidth: gap === FRAME_SLOW_MS ? 480 : 800 })
+            controlFor(ctx).touch(id)
             controller.enqueue(new Uint8Array(frameChunk(Buffer.from(s.jpegBase64, 'base64'))))
             if (i + 1 < n) await new Promise<void>((r) => { timer = setTimeout(r, gap) })
           }
@@ -225,6 +227,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Pro
   set.add(ws)
   ctx.audit.log('display_view', id, { agentId: id, open: true })
   const control = controlFor(ctx)
+  const unpin = control.pin(id)
   const filter = new RfbClientFilter(() => canType && control.active(id))
   const sb = sandboxFor(ctx, id)
   let stream: DisplayStream | undefined
@@ -242,6 +245,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Pro
   ws.once('close', () => {
     clearTimeout(idle)
     clearInterval(ping)
+    unpin()
     stream?.close()
     set.delete(ws)
     ctx.audit.log('display_view', id, { agentId: id, open: false })

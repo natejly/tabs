@@ -438,3 +438,10 @@ test('releaseAll revokes the grants at once even when a tab never answers the vi
   const r = await Promise.race([t.shim.handle({ agentId: A, method: 'Boathouse.releaseAll' }), new Promise((res) => setTimeout(() => res('hung'), 1000))])
   assert.deepEqual(r, { released: 2 }); assert.equal(revoked, true)
 })
+
+test('relay redial: stops on 4000 (replaced by another desktop), otherwise backs off', async () => {
+  const { relayRetryMs } = await import('./botRelayShim')
+  assert.equal(relayRetryMs(4000, true, 0), null)
+  assert.equal(relayRetryMs(1006, true, 3), 500)
+  assert.equal(relayRetryMs(0, false, 9), 15_000)
+})
