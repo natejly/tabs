@@ -42,9 +42,10 @@ test('every theme emits every token var', () => {
   }
 })
 
-test('html gets the base as data-theme and the exact id; only light and dark exist', () => {
+test('html gets the base as data-theme and the exact id; Midnight is a dark base', () => {
   assert.deepEqual(themeAttrs('dark'), { theme: 'dark', id: 'dark' })
   assert.deepEqual(themeAttrs('light'), { theme: 'light', id: 'light' })
+  assert.deepEqual(themeAttrs('midnight'), { theme: 'dark', id: 'midnight' }) // data-theme stays dark so every dark rule applies
   assert.deepEqual(themeAttrs('nord' as never), { theme: 'dark', id: 'dark' }) // a stale value paints dark
 })
 
@@ -53,4 +54,17 @@ test('frame and selected-row tints: neutral graphite dark, unchanged light', () 
   assert.equal(themeVars(light)['--glass-rail-bg'], '#f6f5f2')
   assert.equal(themeVars(dark)['--accent-soft'], 'rgba(255, 255, 255, 0.07)')
   assert.equal(themeVars(light)['--accent-soft'], 'rgba(0, 0, 0, 0.07)')
+})
+
+test('Midnight: dark base, its own frame and Stage steps, tokens painted over the static dark ones', () => {
+  const m = themeById('midnight')
+  assert.equal(m.base, 'dark')
+  const v = themeVars(m)
+  assert.equal(v['--bg'], m.t.bg)
+  assert.equal(v['--glass-rail-bg'], '#000000')
+  assert.equal(v['--bg-sunk'], '#000000')
+  assert.equal(v['--stage-bg'], '#0f0f0f')
+  assert.equal(v['--stage-surface'], '#181818')
+  assert.ok(!('--bg-sunk' in themeVars(light)) && !('--stage-bg' in themeVars(light)), 'light keeps the stylesheet values')
+  assert.equal(themeVars(dark)['--stage-bg'], '#202020', 'default dark keeps its Stage greys')
 })
