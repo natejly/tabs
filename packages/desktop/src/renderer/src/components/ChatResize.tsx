@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
-import { BOX_KEY, SIDE_KEY, pillTop, windowRect, clampBox, clampSide, parseSide, defaultBox, parseBox, resizeBox, type Bounds, type ChatBox, type Edges } from '../lib/dockChat'
+import { BOX_KEY, SIDE_KEY, windowRect, clampBox, clampSide, parseSide, defaultBox, parseBox, resizeBox, type Bounds, type ChatBox, type Edges } from '../lib/dockChat'
 
 const GAP = 12 // px kept free between the floating chat and the Stage's edges
-const DOCK = 68 // the dock's width plus a gap: the chat sits to its left (--fd-offset in stage.css)
 
 /** Size and gap of the full-view floating chat inside its offsetParent (the Stage body): clamped to it, remembered in localStorage, resized from `handles`. */
 export function useChatBox(win: RefObject<HTMLElement | null>, layout: number) {
@@ -11,7 +10,7 @@ export function useChatBox(win: RefObject<HTMLElement | null>, layout: number) {
   useEffect(() => {
     const p = win.current?.offsetParent
     if (!p) return
-    const read = () => setBounds({ w: Math.max(0, p.clientWidth - DOCK - GAP), h: Math.max(0, p.clientHeight - 2 * GAP) })
+    const read = () => setBounds({ w: Math.max(0, p.clientWidth - 2 * GAP), h: Math.max(0, p.clientHeight - 2 * GAP) })
     const ro = new ResizeObserver(read); ro.observe(p); read()
     return () => ro.disconnect()
   }, [win, layout]) // the offsetParent changes when full view starts or the chat docks (the window turns absolute / static): measure the new one, not the old
@@ -31,10 +30,9 @@ export function useChatBox(win: RefObject<HTMLElement | null>, layout: number) {
     onDoubleClick() { setRaw(null); save(null) }, // back to the default size
   })
   const stageH = bounds ? bounds.h + 2 * GAP : null
-  const rect = stageH === null ? null : windowRect(stageH) // anchored at the Stage's right and bottom: only the width is the user's; the tab sits at the window's vertical middle
+  const rect = stageH === null ? null : windowRect(stageH) // anchored at the Stage's right and bottom: only the width is the user's
   const style: CSSProperties | undefined = box && rect ? { width: box.w, height: rect.height } : undefined
-  const pill: CSSProperties | undefined = rect ? { top: pillTop(rect), translate: 'none' } : undefined
-  return { style, pill, grab }
+  return { style, grab }
 }
 
 /** Width of the expanded sidebar (the Stage body is `body` wide): remembered, resized from its left edge. */
@@ -53,5 +51,5 @@ export function useSideWidth(body: number) {
     },
     onDoubleClick() { setRaw(null); try { localStorage.removeItem(SIDE_KEY) } catch { /* private mode */ } },
   }
-  return { w, grab, raw, set: setRaw }
+  return { w, grab }
 }

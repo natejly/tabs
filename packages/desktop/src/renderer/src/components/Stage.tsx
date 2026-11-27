@@ -5,24 +5,23 @@ import { Avatar, Button, modalOpen } from '../ui'
 import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
-import { emit, on } from '../lib/bus'
+import { emit, on, requestCodeComposer } from '../lib/bus'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { toastedAsks } from '../lib/askToast'
-import { clampHalf, clampRatio, cycleLayout, frontCount, getLastFull, itemOf, setLastFull, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
-import { loadLayouts, putLayout, sameLayout, saveLayouts, type BotLayout } from '../lib/botLayout'
+import { clampHalf, clampRatio, cycleLayout, frontCount, itemOf, openPanel, setLayout, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
 import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
-import { EXPAND_KEY, HOVER_GRACE_MS, foldsOnLeave, parseExpanded, type OpenBy } from '../lib/dockChat'
+import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
 import { BS_MIME, useStripTabs } from './BrowserStrip'
 import { TopRail } from './TopRail'
-import { FullPill } from './FullPill'
 import { useChatBox, useSideWidth } from './ChatResize'
 import { Icon } from './icons'
 import { useChatLinks } from './useChatLinks'
@@ -34,8 +33,8 @@ import './stage.css'
 
 const CrewView = lazy(() => import('./CrewView').then((m) => ({ default: m.CrewView })))
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
-/** Below this width (a 900px window) the chat and the Stage take turns. */
-export const NARROW = 840
+/** A window narrower than this (a 900px window): the chat and the Stage take turns, and there is no Split. Measured on the window, not the chat area, so a layout change (the sidebar or the chat coming and going) can never flip it. */
+export const NARROW = 960
 /** Each side keeps this much when the divider is dragged. */
 const SIDE_MIN = 360
 /** A split pane never gets narrower (or, stacked, shorter) than this. */
@@ -63,17 +62,19 @@ export function ChatStage() {
   const st = useStage()
   const [root, w] = useSize<HTMLDivElement>()
   const close = useCloseItem()
-  const narrow = w > 0 && w < NARROW
+  const [winW, setWinW] = useState(() => (typeof innerWidth === 'number' ? innerWidth : NARROW))
+  useEffect(() => { const f = () => setWinW(innerWidth); addEventListener('resize', f); return () => removeEventListener('resize', f) }, [])
+  const narrow = winW < NARROW
   const N = useRef(narrow); N.current = narrow
-  // Focus page (browse mode): the Stage fills the window, the chat is a tab on the right edge (the selected Bot), and a drawer opens the chat beside it. (At 900px the Stage already has the whole window.)
+  // Full: the Stage fills the window and the chat opens as a window from the Bot name in the rail. (In a narrow window the Stage already has the window and the name goes back to Chat only.)
   const strip = st.shown && st.full && !narrow
   const [drawer, setDrawer] = useState(false)
   const [expanded, setExpanded] = useState(() => { try { return parseExpanded(localStorage.getItem(EXPAND_KEY)) } catch { return false } }) // Expanded: the chat is a docked right sidebar of the Stage; it ignores Esc and outside presses until collapsed to the small window
   const winRef = useRef<HTMLDivElement>(null)
   const box = useChatBox(winRef, strip ? (expanded ? 2 : 1) : 0)
   const side = useSideWidth(w)
-  const setExpand = (on: boolean) => { setExpanded(on); openBy.current = 'click'; setDrawer(true); try { localStorage.setItem(EXPAND_KEY, on ? '1' : '0') } catch { /* private mode */ } }
-  const flip = () => { if (D.current.expanded) setExpand(false); else setDrawer((d) => !d) } // ⌘J, ⌘⌥B and the Chat tab: open or fold the window; expanded, collapse to the window
+  const setExpand = (on: boolean) => { setExpanded(on); setDrawer(true); try { localStorage.setItem(EXPAND_KEY, on ? '1' : '0') } catch { /* private mode */ } }
+  const flip = () => { if (D.current.expanded) setExpand(false); else setDrawer((d) => !d) } // the Bot name in Full: open or fold the window; expanded, collapse to the window
   useChatLinks()
   const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
@@ -83,17 +84,15 @@ export function ChatStage() {
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
   const [dragTab, setDragTab] = useState(false) // a tab chip is being dragged: the Stage shows where it would split
   const D = useRef({ strip, drawer, expanded }); D.current = { strip, drawer, expanded }
-  const openBy = useRef<OpenBy>('click'); if (!drawer) openBy.current = 'click' // how the chat was opened: a hover-opened one folds when the pointer leaves
-  const applied = useRef({ skipStrip: false }) // a Bot's saved layout was just put in place: its own chat state stands
-  useEffect(() => { if (applied.current.skipStrip) { applied.current.skipStrip = false; return } setDrawer(strip && D.current.expanded) }, [strip]) // an expanded chat is open whenever full view is
-  // The pill morphs into the chat window and back (FLIP on clip-path: paint only, no layout per frame): the window's clip runs from the pill's box to its own, with a little overshoot opening and none closing; the contents rise 5px after 60ms. The composer takes focus when the morph ends (a dialog up keeps focus where it is). Reduced motion: a plain 100ms fade.
+  useEffect(() => { setDrawer(strip && D.current.expanded) }, [strip]) // an expanded chat is open whenever Full is
+  // The Bot name morphs into the chat window and back (FLIP on clip-path: paint only, no layout per frame): the window's clip runs from the pill's box to its own, with a little overshoot opening and none closing; the contents rise 5px after 60ms. The composer takes focus when the morph ends (a dialog up keeps focus where it is). Reduced motion: a plain 100ms fade.
   const wasOpen = useRef(false), morphs = useRef<Animation[]>([])
   useLayoutEffect(() => {
-    // Leaving full view: the close morph runs with fill: 'forwards' (clip-path to the dock tile, children at opacity 0), and that fill outlives the strip. Drop it, or the docked chat comes back clipped and blank.
+    // Leaving full view: the close morph runs with fill: 'forwards' (clip-path to the Bot name, children at opacity 0), and that fill outlives the strip. Drop it, or the docked chat comes back clipped and blank.
     if (!strip) { morphs.current.forEach((x) => x.cancel()); morphs.current = []; wasOpen.current = false; return }
     const was = wasOpen.current; wasOpen.current = strip && drawer
     if (was === drawer) return
-    const win = document.querySelector<HTMLElement>('.cs-chat.strip .cs-chat-in'), pill = document.querySelector<HTMLElement>('.fd-tile')
+    const win = document.querySelector<HTMLElement>('.cs-chat.strip .cs-chat-in'), pill = document.querySelector<HTMLElement>('.top-rail .chat-id')
     if (!win || !pill) return
     morphs.current.forEach((a) => a.cancel()); morphs.current = []
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -115,34 +114,20 @@ export function ChatStage() {
     }
     if (drawer) main.finished.then(() => { if (D.current.drawer && !modalOpen()) emit('focus-composer') }).catch(() => {})
   }, [strip, drawer])
-  // Esc, a press outside, or ⌘J fold the open chat (unless expanded).
+  // Esc, a press outside, or the Bot name fold the open chat (unless expanded).
   useEffect(() => {
     if (!strip || !drawer) return
     // One capture listener set: a press outside folds it. Pages are separate processes and swallow the press, but taking focus into a <webview> blurs this window with the webview as activeElement (the signal WebTab's popovers use), so that counts too. Menus and dialogs (any open layer) and the portaled bits of the chat are not "outside".
-    const keep = '.cs-chat-in, .fd, .sel-bar, .bw-pop, .stage-toast, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .toast'
+    const keep = '.cs-chat-in, .top-rail .tr-chat, .sel-bar, .bw-pop, .stage-toast, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .toast'
     const touch = (e: Event) => {
       const el = e.target as Element | null
-      if (e.type === 'pointerdown' && el?.closest?.('.cs-chat-in')) openBy.current = 'click' // pressing in the chat keeps it open
       if (e.type === 'pointerdown' && !D.current.expanded && !modalOpen() && !el?.closest?.(keep)) setDrawer(false)
     }
     const evs = ['pointerdown', 'keydown', 'wheel'] as const
     evs.forEach((n) => document.addEventListener(n, touch, true))
     const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'WEBVIEW' && !D.current.expanded && !modalOpen()) setDrawer(false) }, 0)
     window.addEventListener('blur', blur)
-    // A hover-opened chat folds shortly after the pointer leaves the tab and the chat (a menu or popover of the chat counts as inside; a page, being a separate process, sends pointerout with no target).
-    let grace: ReturnType<typeof setTimeout> | undefined
-    const inside = (n: EventTarget | null) => !!(n as Element | null)?.closest?.(keep)
-    const arm = () => { if (grace === undefined) grace = setTimeout(() => { grace = undefined; if (foldsOnLeave(openBy.current, D.current.expanded) && !modalOpen()) setDrawer(false) }, HOVER_GRACE_MS) }
-    const disarm = () => { clearTimeout(grace); grace = undefined }
-    const over = (e: Event) => { if (inside(e.target)) disarm() }
-    const out = (e: Event) => { if (inside(e.target) && !inside((e as PointerEvent).relatedTarget) && foldsOnLeave(openBy.current, D.current.expanded)) { disarm(); arm() } }
-    // The page is another process: the pointer going onto it may reach this document as nothing at all. So a hover-opened chat also checks :hover on a short timer (the browser clears it when the pointer leaves this document), and a pointer leaving the document folds it too.
-    const hoverSel = keep.split(', ').map((k) => `${k}:hover`).join(', ')
-    const poll = setInterval(() => { if (!foldsOnLeave(openBy.current, D.current.expanded)) return disarm(); if (document.querySelector(hoverSel)) disarm(); else arm() }, 100)
-    const gone = () => { if (foldsOnLeave(openBy.current, D.current.expanded)) arm() }
-    document.documentElement.addEventListener('mouseleave', gone)
-    document.addEventListener('pointerover', over, true); document.addEventListener('pointerout', out, true)
-    return () => { clearTimeout(grace); clearInterval(poll); document.documentElement.removeEventListener('mouseleave', gone); document.removeEventListener('pointerover', over, true); document.removeEventListener('pointerout', out, true); window.removeEventListener('blur', blur); evs.forEach((n) => document.removeEventListener(n, touch, true)) }
+    return () => { window.removeEventListener('blur', blur); evs.forEach((n) => document.removeEventListener(n, touch, true)) }
   }, [strip, drawer])
 
   const shownAt = useRef(0)
@@ -167,49 +152,32 @@ export function ChatStage() {
   }, [st.shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const L = useRef(lit_); L.current = lit_ // the tab lit in the strip: what ⌘W closes (a followed Bot page lights its Bot's tab)
   // Something of another Bot put in front on purpose (a file from the Open box, a link): that Bot's chat comes with it, so it is not left hidden.
+  // Anything else that lands on another Bot's item (a close falling through to the next most recent one) never switches Bots: this Bot's own tab comes forward, or with none left the Stage hides (Chat only).
+  const fronts = useRef(frontCount())
   useEffect(() => {
+    const n = frontCount(), onPurpose = n !== fronts.current
+    fronts.current = n
     const i = st.current ? itemOf(S.current, st.current) : undefined
-    if (i && S.current.shown && !visibleFor(i, bots) && i.botId !== owner) select(i.botId)
+    if (!i || !S.current.shown || visibleFor(i, bots)) return
+    if (onPurpose) { if (i.botId !== owner) select(i.botId); return }
+    const own = pickActive(S.current.items, bots, null, owner ?? '')
+    if (own) stageDispatch({ t: 'focus', id: own }); else setLayout('hidden')
   }, [st.current]) // eslint-disable-line react-hooks/exhaustive-deps
   // Switching Bots with the Stage open: what each Bot (or crew) last had in front comes back, else your page, else its first page. A hidden Stage stays hidden.
-  const restoring = useRef(false) // a Bot switch put its own item back in front
   const seenOwner = useRef<string | null>(null) // the owner whose front item `st.current` is: right after a switch it is still the previous Bot's
   useEffect(() => { if (owner && seenOwner.current === owner && st.current && mine(st.current)) rememberActive(owner, st.current) }, [owner, st.current, bots]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (owner && seenOwner.current === owner) rememberSplit(owner, st.split && st.split.every(mine) ? st.split : null) }, [owner, st.split, st.items, bots]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Each Bot (or crew) keeps its own layout (lib/botLayout.ts): saved a moment after a change and when the window goes, put back in one step on a switch and at start.
-  const LV = useRef<BotLayout>(); LV.current = { shown: st.shown, full: st.shown ? st.full : getLastFull(), ratio: st.ratio, half: st.half, drawer: strip && drawer, expanded, side: side.raw }
-  const known = useRef<ReadonlySet<string>>(new Set()); known.current = new Set([...agents.map((a) => a.id), ...crews.crews.map((c) => c.id)])
-  const layoutOwner = useRef<string | null>(null), saveTimer = useRef<ReturnType<typeof setTimeout>>()
-  const writeLayout = useCallback(() => {
-    clearTimeout(saveTimer.current)
-    const o = layoutOwner.current, l = LV.current, m = loadLayouts()
-    if (o && l && !sameLayout(m[o], l)) saveLayouts(putLayout(m, o, l, known.current))
-  }, [])
-  useEffect(() => { clearTimeout(saveTimer.current); saveTimer.current = setTimeout(writeLayout, 250) }, [owner, st.shown, st.full, st.ratio, st.half, strip, drawer, expanded, side.raw, writeLayout])
-  useEffect(() => { window.addEventListener('pagehide', writeLayout); window.addEventListener('beforeunload', writeLayout); return () => { window.removeEventListener('pagehide', writeLayout); window.removeEventListener('beforeunload', writeLayout); writeLayout() } }, [writeLayout])
+  // Each Bot has its own tabs, active tab and split (the window layout is one for all Bots, and a switch never changes it): the ones on show are the previous Bot's, so end that split before the focus below swaps tabs into it.
   useEffect(() => {
     if (!owner) return
-    const first = layoutOwner.current === null
-    if (!first && layoutOwner.current !== owner) writeLayout() // the Bot just left: its layout as it was on screen
-    layoutOwner.current = owner
-    const onPurpose = (!first || frontCount() > 0) && S.current.shown && !!S.current.current && itemOf(S.current, S.current.current)?.botId === owner // something of this Bot was put in front: it stays on show
     const vis = (id: string) => { const i = itemOf(S.current, id); return !!i && visibleFor(i, bots) }
-    // Each Bot has its own tabs, active tab and split: the one on show is the previous Bot's (saved above), so end it before the focus below swaps tabs into it.
     if (S.current.split && !S.current.split.every(vis)) stageDispatch({ t: 'unsplit' })
     const want = pickActive(S.current.items, bots, S.current.current, owner)
     seenOwner.current = owner
-    if (want && want !== S.current.current) { restoring.current = true; stageDispatch({ t: 'focus', id: want, quiet: true }) }
+    if (want && want !== S.current.current) stageDispatch({ t: 'focus', id: want, quiet: true })
     else if (want) rememberActive(owner, want)
     const sp = splitOf(owner)
     if (sp && !S.current.split && sp.every(vis)) stageDispatch({ t: 'split', id: sp[0], with: sp[1], side: 'left', focus: want ?? sp[0], quiet: true })
-    const l = loadLayouts()[owner]
-    if (!l) return // never saved: the layout on screen stays
-    const now = stageGet(), shown = onPurpose ? true : l.shown && !!want, full = onPurpose ? now.full : l.full
-    const toStrip = shown && full && !N.current
-    applied.current.skipStrip = toStrip !== D.current.strip
-    setLastFull(l.full)
-    stageDispatch({ t: 'layout', shown, full, ratio: l.ratio, half: l.half })
-    setExpanded(l.expanded); setDrawer(toStrip && l.drawer); side.set(l.side)
   }, [owner]) // eslint-disable-line react-hooks/exhaustive-deps
   const stageW = Math.round(Math.min(Math.max(clampRatio(st.ratio) * w, SIDE_MIN), Math.max(SIDE_MIN, w - SIDE_MIN)))
 
@@ -219,22 +187,30 @@ export function ChatStage() {
     if (known.size) stageDispatch({ t: 'keep', keep: (i) => i.kind === 'web' || known.has(i.botId) })
   }, [agents, crews.crews, st.items])
 
-  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘⇧B cycles the layout, ⌘⌥B flips chat and tabs in full view, ⌘[ ⌘] step through items, Ctrl+Tab goes to the most recent one, Esc leaves a split, ⌘W (close-focus) closes the current item.
+  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘⌥1/2/3 pick Chat only, Split or Full and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧] and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
+  const codeOn = useDesktopPlugins().enabled.includes('coding')
+  const X = useRef({ owner: ownerBot, bots, codeOn, crew: !!selectedCrew }); X.current = { owner: ownerBot, bots, codeOn, crew: !!selectedCrew }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = S.current
-      if ((MAC ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'Backslash' && s.shown) { e.preventDefault(); e.stopImmediatePropagation(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
-      if (e.key.toLowerCase() === 'j' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && D.current.strip) { // browse mode: ⌘J brings the chat over the page and back (⌘. is Stop in every mode)
-        e.preventDefault(); e.stopImmediatePropagation(); flip()
-        return
-      }
-      if ((MAC ? e.metaKey : e.ctrlKey) && e.code === 'KeyB' && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
-        if (e.shiftKey && !e.altKey) { e.preventDefault(); e.stopImmediatePropagation(); cycleLayout(N.current); return } // ⌘⇧B: split, full, hidden
-        if (e.altKey && !e.shiftKey && D.current.strip) { e.preventDefault(); e.stopImmediatePropagation(); flip(); return } // ⌘⌥B: chat or tabs, in full view
-        if (e.altKey && !e.shiftKey && N.current && S.current.shown) { e.preventDefault(); e.stopImmediatePropagation(); stageDispatch({ t: 'hide' }); return } // ...and in a narrow window the chat is the other view
+      const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey)
+      const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
+      if (mod && e.altKey && !e.shiftKey && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) { eat(); setLayout(e.code === 'Digit1' ? 'hidden' : e.code === 'Digit2' ? 'split' : 'full'); return } // ⌘⌥1/2/3: Chat only, Split, Full
+      if (mod && e.shiftKey && !e.altKey) {
+        if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
+        if ((e.code === 'KeyB') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
+        if (e.code === 'KeyT') { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
+        if (e.code === 'KeyI') { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(o.id, 'Details'); return }
+        if (e.code === 'KeyC' && X.current.codeOn && X.current.owner?.kind === 'bot' && !X.current.crew) { eat(); if (!e.repeat) requestCodeComposer(X.current.owner.id); return }
+        if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
+          eat()
+          const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, e.code === 'BracketLeft' ? -1 : 1) : undefined
+          if (to) stageDispatch({ t: 'focus', id: to })
+          return
+        }
       }
       if (e.key === 'Escape' && D.current.drawer && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) { e.preventDefault(); if (!D.current.expanded) setDrawer(false); return }
-      // Esc goes to the innermost thing first: a menu or dialog (or any overlay marked data-esc-owner, which closes itself), the drawer (above), then full screen. Never while a field has focus (a typed Open box, a panel's text, a terminal: the CLI needs Esc); a page keeps Esc itself.
+      // Esc goes to the innermost thing first: a menu or dialog (or any overlay marked data-esc-owner, which closes itself), the drawer (above), then Full. Never while a field has focus (a typed Open box, a panel's text, a terminal: the CLI needs Esc); a page keeps Esc itself.
       if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown || !s.current || !s.split.includes(s.current)) return
@@ -243,20 +219,14 @@ export function ChatStage() {
         e.preventDefault(); withMotion(() => stageDispatch({ t: 'unsplit' }))
         return
       }
-      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && T.current.length > 1) { // Ctrl+Tab and Ctrl+Shift+Tab step through the tab strip
-        const to = stepTab(T.current.map((t) => t.id), F.current, e.shiftKey ? -1 : 1)
-        if (to) { e.preventDefault(); e.stopImmediatePropagation(); stageDispatch({ t: 'focus', id: to }); return }
+      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
+        eat()
+        const to = s.shown ? stepTab(T.current.map((t) => t.id), F.current, e.shiftKey ? -1 : 1) : undefined
+        if (to) stageDispatch({ t: 'focus', id: to })
       }
-      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && s.items.length > 1) { // with a single item, Ctrl+Tab keeps cycling recent Bots (KeyNav)
-        e.preventDefault(); e.stopImmediatePropagation(); stageDispatch({ t: 'recent' })
-        return
-      }
-      if (!(MAC ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || (e.code !== 'BracketLeft' && e.code !== 'BracketRight')) return
-      if ((e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) return
-      e.preventDefault(); stageDispatch({ t: 'step', dir: e.code === 'BracketLeft' ? -1 : 1 })
     }
     window.addEventListener('keydown', onKey, true)
-    const offClose = on('close-focus', () => { const s = S.current; if (!s.shown) return; const to = L.current ?? F.current; if (!to) stageDispatch({ t: 'hide' }); else close(to) }) // nothing left to close: ⌘W hides the Stage
+    const offClose = on('close-focus', () => { const s = S.current; if (!s.shown) return; const to = L.current ?? F.current; if (!to) setLayout('hidden'); else close(to) }) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
     // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
     // A request older than the last time the owner showed the Stage is stale (a delayed emit must not hide a Stage that was just reopened).
     const offFocus = on('focus-composer', (d) => {
@@ -342,11 +312,11 @@ export function ChatStage() {
     ? <Suspense fallback={null}><CrewView key={selectedCrew.id} bare /></Suspense>
     : selected ? <Chat key={selected.id} bare /> : null
   const chatHidden = narrow && on_
-  // The Chat tab (full view and a narrow window): the chat comes over the Stage as a drawer, or, in a narrow window, back as the view.
-  const onChatTab = () => { if (N.current) stageDispatch({ t: 'hide' }); else flip() }
+  // The Bot name in Full: the chat comes over the Stage as a window, or, in a narrow window, back as the view (Chat only).
+  const onChat = () => { if (N.current) setLayout('hidden'); else flip() }
   return (
     <div className="chat-stage" ref={root} data-side={left ? 'left' : 'right'} data-stage={on_ ? 'on' : 'off'} data-narrow={narrow || undefined} data-full={strip || undefined}>
-      <TopRail stageW={stageW} left={left} narrow={narrow} strip={strip} drawer={drawer} onChatTab={onChatTab} />
+      <TopRail stageW={stageW} left={left} narrow={narrow} strip={strip} onChat={onChat} />
       <div className="cs-body">
         <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label="Chat" style={strip && expanded ? { width: side.w } : undefined}>
           <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined}>
@@ -364,7 +334,6 @@ export function ChatStage() {
               <div className="stage-empty"><p className="hint">Nothing open yet.</p><Button variant="ghost" icon="plus" onClick={() => emit('new-tab')}>New tab ({MAC ? '⌘' : 'Ctrl+'}T)</Button></div>
             )}
           </div>
-          {strip && !expanded && <FullPill style={box.pill} open={drawer} onOpen={(by) => { openBy.current = by; setDrawer(true) }} onClick={() => { if (!drawer) setDrawer(true); else if (openBy.current === 'hover') openBy.current = 'click'; else setDrawer(false) }} />}
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         {dragTab && on_ && ids.length > 0 && <SplitDrop target={body} stacked={stacked && ids.length === 2} />}

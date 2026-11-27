@@ -79,7 +79,7 @@ export const COMMANDS: Command[] = [
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
-  { name: 'dev', description: 'Toggle Dev mode (⌘⇧T)', run: () => emit('toggle-dev') },
+  { name: 'dev', description: 'Toggle Dev mode (⌘⌥⇧D)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
   ...pluginCommands,
 ]

@@ -87,7 +87,7 @@ test('memory: long text clamps with Show more, dates are local, and a memory can
 })
 
 test('crew settings: Members and Add Bot come first, and the empty crew chat has no starter grid', async ({ page, env }, info) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   const ids = ((await api(env, 'GET', '/api/agents')) as { id: string; name: string }[]).filter((a) => /^Bot 0[1-3]$/.test(a.name)).map((a) => a.id)
   const crew = await api(env, 'POST', '/api/crews', { name: 'Rowers R3', memberIds: ids.slice(0, 2) })

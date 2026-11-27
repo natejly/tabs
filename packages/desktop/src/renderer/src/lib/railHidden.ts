@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** The sidebar hidden entirely (⌘\\), per window, remembered across restarts. ⌘B toggles icons <-> hidden (nextRailStep). */
+/** The sidebar hidden entirely (⌘\\), per window, remembered across restarts. */
 export const RAIL_HIDDEN_KEY = 'boathouse.railHidden'
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export function loadRailHidden(st?: Store): boolean {
@@ -25,26 +25,8 @@ export function setRailHidden(v: boolean, animate = false): void {
   el.toggleAttribute('data-rail-hidden', v)
   subs.forEach((f) => f())
 }
-/** ⌘B: the step after `hidden`. */
-export const nextRailStep = (hidden: boolean): 'icons' | 'hidden' => hidden ? 'icons' : 'hidden'
-/** Stage full view (set on <html> by Shell, chat view only): the sidebar is hidden without touching the saved state. The toggle then peeks it back until full view ends. */
-const fullOn = (): boolean => document.documentElement.hasAttribute('data-stage-full')
-export function setStageFull(on: boolean): void {
-  const el = document.documentElement
-  if (on === fullOn()) return
-  pulseRailAnim()
-  el.toggleAttribute('data-stage-full', on)
-  el.removeAttribute('data-rail-peek')
-  subs.forEach((f) => f())
-}
-export function toggleRail(animate = false): void {
-  if (!fullOn()) return setRailHidden(!railHidden(), animate)
-  pulseRailAnim()
-  document.documentElement.toggleAttribute('data-rail-peek')
-  subs.forEach((f) => f())
-}
-/** What is on screen: hidden by choice, or by full view unless peeked. */
-export const railShown = (): boolean => { const el = document.documentElement; return el.hasAttribute('data-stage-full') ? el.hasAttribute('data-rail-peek') : !railHidden() }
+export function toggleRail(animate = false): void { setRailHidden(!railHidden(), animate) }
+export const railShown = (): boolean => !railHidden()
 
 /** Apply the saved state to <html> before first paint (CSS keys off data-rail-hidden / data-mac). */
 export function initRail(): void {

@@ -18,7 +18,7 @@ test('a raw provider error is a friendly sentence with Dev mode off and raw with
   const open = async () => {
     await page.reload()
     await page.locator('.rail').waitFor()
-    await page.keyboard.press('ControlOrMeta+n')
+    await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill('Bot 01')
     await page.keyboard.press('Enter')
     return page.locator('.error-entry')

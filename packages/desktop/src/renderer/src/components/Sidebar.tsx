@@ -12,7 +12,6 @@ import { rowState, rowWords, type RowState } from '../lib/rowStatus'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
 import { dropOn, nudge, pin, railBubble, railModel, railMood, rowZone, unlistedBots, unpin, type DropTarget, type Zone } from '../lib/rail'
-import { nextRailStep, railHidden, setRailHidden } from '../lib/railHidden'
 import { RAIL_AV, RAIL_FOLDER_AV } from '../lib/railBots'
 import { CALLS } from '../lib/bean'
 import './rail-bots.css'
@@ -405,19 +404,11 @@ export function Sidebar() {
   const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
   useLayoutEffect(() => { document.documentElement.style.setProperty('--rail-live-w', `${rail.size}px`) }, [rail.size]) // the window row's top rail starts where the main panel does
   const wide = rail.size >= RAIL_SNAP
-  // ⌘B: icons <-> hidden. The wide rail is reached by dragging the rail edge (or the divider past RAIL_SNAP), never by ⌘B.
-  const railRef = useRef(rail)
-  railRef.current = rail
-  useEffect(() => on('toggle-sidebar', () => {
-    const r = railRef.current, step = nextRailStep(railHidden())
-    if (step === 'hidden') setRailHidden(true)
-    else { setRailHidden(false); r.set(r.min) }
-  }), [])
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
   const hiddenHead = (cls: string) => <button className={cls} aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((o) => !o)}>Hidden ({unlisted.length})</button>
-  const kbd = /Mac/.test(navigator.platform) ? '⌘N' : 'Ctrl+N'
+  const kbd = /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
   // Main Bot stays out of the layout (the server rejects it there) and renders with the other ungrouped Bots.
   const recentIds = home ? [home.id, ...model.recent] : model.recent
   // ⌘1-9 open Bots in the order the rail renders them; badges come from data-shortcut={slot(id)}.
@@ -508,7 +499,7 @@ export function Sidebar() {
           : <Tile id="new-bot" label="New Bot" tip="New Bot" onClick={() => setEditor({})}><Icon name="plus" size={20} /></Tile>}
         {navBtn(FOOT[0]!)}
         {wide
-          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="new" className="rail-row rail-row-nav" aria-label="Search" onClick={() => emit('omnibox')}><DuoIcon name="search" size={20} />Search</button></Tip>
+          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="open" className="rail-row rail-row-nav" aria-label="Search" onClick={() => emit('omnibox')}><DuoIcon name="search" size={20} />Search</button></Tip>
           : <Tile id="more" shortcut="new" label="Search" tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
         {navBtn(FOOT[1]!)}
         <PluginPanels slot="rail-nav" />

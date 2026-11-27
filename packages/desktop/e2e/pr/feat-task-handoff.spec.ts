@@ -46,7 +46,7 @@ const freshBot = async (env: Env, name: string) => {
   return bot
 }
 const open = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
 }
 const say = async (page: Page, text: string) => { const box = page.getByRole('textbox', { name: 'Message' }); await box.fill(text); await box.press('Enter') }

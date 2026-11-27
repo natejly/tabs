@@ -42,7 +42,7 @@ test('no pins; the Bot name opens Details as a closable tab, once; the chevron o
   const tag = `${size.width < 1000 ? 900 : 1600}-${theme}`
   await boot(page)
   await stageOn(page)
-  await expect(rail(page).locator('[data-pin], .tr-pin:not(.tr-chat-tab)')).toHaveCount(0) // no pinned icons at all
+  await expect(rail(page).locator('[data-pin], .tr-pin')).toHaveCount(0) // no pinned icons at all
   await expect(detailsTab(page)).toHaveCount(0)
   await name(page).click()
   await expect(detailsTab(page)).toHaveCount(1)
@@ -96,10 +96,9 @@ test('Full layout: the Chat tab is first in the strip and the pill opens Details
   await stageOn(page)
   if (size.width > 1000) await setLayout(page, 'full')
   await expect(rail(page)).toHaveAttribute('data-layout', 'full')
-  const chat = rail(page).getByTestId('chat-tab')
+  const chat = rail(page).getByTestId('chat-identity')
   await expect(chat).toHaveCount(1)
-  const first = await rail(page).locator('.tr-tabs > *').first().getAttribute('data-testid')
-  expect(first).toBe('chat-tab') // the first tab
+  await expect(rail(page).getByTestId('chat-tab')).toHaveCount(0) // no Chat tab: the Bot name opens the chat
   await name(page).click()
   await expect(detailsTab(page)).toHaveClass(/\bon\b/)
   await chat.click() // the chat is one click away

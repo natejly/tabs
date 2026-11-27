@@ -17,7 +17,7 @@ test('voice: hands-free toggle and push-to-talk with mocked audio', async ({ pag
   })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Hands-free voice')
   await expect(page.getByRole('option', { name: /Hands-free voice/ }).first()).toBeVisible() // two rows match: the command and its Bot-voice entry
   await page.keyboard.press('Escape')

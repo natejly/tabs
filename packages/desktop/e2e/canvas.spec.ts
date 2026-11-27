@@ -30,7 +30,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   const name = 'Canvas E2E'
   const agent = await call('POST', '/api/agents', { name })
   const open = async () => {
-    await page.keyboard.press('ControlOrMeta+n')
+    await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill(name)
     await page.keyboard.press('Enter')
     await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // since #828 a Main chat is already open after a reload: wait for this Bot's own composer, not any composer

@@ -17,7 +17,7 @@ const rect = (page: Page, sel: string) => page.locator(sel).last().evaluate((el)
 test('plan lives in the dock only; expanding it keeps the last line and the status line visible; status line is bigger', async ({ page, theme }, info) => {
   test.skip(!['large-dark', 'small-light'].includes(info.project.name), 'large-dark and small-light only')
   const shot = async (name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}-${theme}.png` }) } }
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) {
     await box.fill('plan cleanup'); await box.press('Enter')

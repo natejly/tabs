@@ -32,7 +32,7 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   // nothing offers a new thread: not the Stage, not the chat menu, not the ⌘N box
   await expect(page.getByRole('button', { name: /new thread/i })).toHaveCount(0)
   await page.mouse.move(1, 1)
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   const box = page.getByRole('dialog', { name: 'Open anything' })
   await expect(box).toBeVisible()
   await expect(box.getByText(/new thread/i)).toHaveCount(0)

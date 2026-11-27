@@ -58,7 +58,7 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
   await expect(rail.locator('.bs-tab')).toHaveCount(2)
   await shot('split-tabs')
   if (vp.width < 1000) { // a narrow window is always the full view: the Chat tab is the way back to the chat
-    await rail.getByTestId('chat-tab').click()
+    await rail.getByTestId('chat-identity').click()
     await expect(page.locator('.cs-chat')).toBeVisible()
     return
   }
@@ -220,7 +220,7 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
     await expect(stage).toHaveAttribute('data-stage', 'on')
     await expect(page.locator('.cs-chat')).toBeHidden()
     await expect(stage).toHaveAttribute('data-full', 'true') // the sidebar has stepped aside: before that the window still counts as narrow and the key would hide the Stage
-    await press(page, `${MOD}+Alt+b`) // the chat is the other view: Full hides the sidebar, so 900px is no longer narrow and the chat comes as the drawer
+    await page.locator('.top-rail [data-testid="chat-identity"]').click() // the chat is the other view: Full hides the sidebar, so 900px is no longer narrow and the chat comes as the drawer
     await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
     return
   }
@@ -232,12 +232,12 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   await expect(rail.locator('.chat-id')).toBeVisible() // the chat leads the tabs
   expect(Math.round((await page.locator('.cs-chat').boundingBox())!.width)).toBe(0)
   await shot('full')
-  await press(page, `${MOD}+Alt+b`) // chat over the tabs
+  await page.locator('.top-rail [data-testid="chat-identity"]').click() // chat over the tabs
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await shot('full-chat')
-  await press(page, `${MOD}+Alt+b`)
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await rail.getByTestId('chat-tab').click() // the Chat tab does the same
+  await rail.getByTestId('chat-identity').click() // the Chat tab does the same
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await press(page, 'Escape')
   await press(page, `${MOD}+i`) // ⌘I hides, and brings back full (the last layout)
@@ -252,7 +252,7 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   await setLayout(page, 'full')
   await expectLayout(page, 'full')
   await expect(rail.getByRole('button', { name: /^Layout: Full/ })).toHaveCount(1) // one layout control in Full too, no separate ⤢
-  await rail.locator('.tr-close').click()
+  await page.keyboard.press(`${MOD}+i`)
   await expectLayout(page, 'hidden')
 })
 
@@ -364,11 +364,11 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await shot('fullscreen-details')
   // ⌘J slides the chat in as a drawer; Esc closes the drawer first, the next Esc leaves full
   await page.locator('body').click({ position: { x: 600, y: 600 } })
-  await page.keyboard.press(`${MOD}+j`)
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
-  await page.keyboard.press(`${MOD}+j`) // ⌘J folds it again (the window's corner button is Pin open)
+  await page.locator('.top-rail [data-testid="chat-identity"]').click() // ⌘J folds it again (the window's corner button is Pin open)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await page.keyboard.press(`${MOD}+j`)
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await page.locator('.cs-chat-in').click({ position: { x: 300, y: 300 } })
   await page.keyboard.press('Escape')
