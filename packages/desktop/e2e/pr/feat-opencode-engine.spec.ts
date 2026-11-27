@@ -58,7 +58,7 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   // The Bot's own engine, from its editor.
   await page.locator(`.rail-bot[data-id="${bot}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByTestId('bot-settings')
   await dlg.getByText('More', { exact: true }).click()
   const sel = dlg.getByRole('combobox', { name: 'Coding engine' })
   await expect(sel).toHaveValue('')
@@ -67,7 +67,6 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await sel.selectOption('opencode')
   await shot(page, 'bot-editor', theme)
   await dlg.getByRole('button', { name: /^Save/ }).click()
-  await expect(dlg).toHaveCount(0)
   await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.codingEngine).toBe('opencode')
 
   await call(env, 'PATCH', `/api/agents/${bot}`, { autoMode: false }) // Normal, so a shell command asks (the fixture puts the mode back after the test)
@@ -116,6 +115,7 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await shot(page, 'computer-sessions', theme)
 
   // A second session: the command is denied and never runs.
+  await showChat(page) // 900px: the Computer panel has the window, and the start card to approve is in the chat
   await send('oc-run-deny')
   await started('OpenCode deny')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'OpenCode deny')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
@@ -166,14 +166,13 @@ test('OpenCode models: switch them on in Settings > Models, pick an opencode: mo
   // The Bot's own model, from its editor's Model select.
   await page.locator(`.rail-bot[data-id="${bot}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByTestId('bot-settings')
   await dlg.getByText('More', { exact: true }).click()
   const pick = dlg.getByRole('combobox', { name: 'Model', exact: true })
   await expect(pick.locator(`option[value="${MODEL}"]`)).toHaveCount(1)
   await pick.selectOption(MODEL)
   await shot(page, 'bot-editor-opencode-model', theme)
   await dlg.getByRole('button', { name: /^Save/ }).click()
-  await expect(dlg).toHaveCount(0)
   await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.model).toBe(MODEL)
 
   // Off again: the models leave every picker; the Bot keeps the id it was given and the editor shows it as not connected.

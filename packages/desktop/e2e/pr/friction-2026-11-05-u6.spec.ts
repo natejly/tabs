@@ -51,7 +51,7 @@ test('palette: Go to Files sits above the Files app row, by "files" or "library"
   const texts = (await row.allInnerTexts()).map((t) => t.trim())
   expect(texts.some((t) => t.startsWith('Go to Files')), `rows: ${JSON.stringify(texts)}`).toBe(true)
   await go.click()
-  await expect(page.locator('.files-page')).toBeVisible()
+  await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1)
   await page.keyboard.press('ControlOrMeta+k')
   await input.fill('library')
   await expect(go).toBeVisible()
@@ -59,7 +59,7 @@ test('palette: Go to Files sits above the Files app row, by "files" or "library"
   await expect(row.first()).toContainText('Go to Files') // nothing outranks it, so plain Enter is safe
   await page.waitForTimeout(500) // let the keyword and hybrid passes settle before Enter
   await page.keyboard.press('Enter')
-  await expect(page.locator('.files-page')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Library files' })).toBeVisible()
 })
 
 test('empty states: a Bot with no files says No files yet on the Files page', async ({ page, env, boot }) => {
@@ -68,9 +68,7 @@ test('empty states: a Bot with no files says No files yet on the Files page', as
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('files')
   await page.locator('.palette-list li[role=option]', { hasText: 'Go to Files' }).click()
-  await expect(page.locator('.files-page')).toBeVisible()
-  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { has: page.locator('span.truncate', { hasText: new RegExp(`^${bot.name}$`) }) }).click()
-  await expect(page.getByRole('main', { name: 'Library' }).getByText('No files yet')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Library files' }).getByText('No files yet', { exact: true })).toBeVisible()
 })
 
 for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {

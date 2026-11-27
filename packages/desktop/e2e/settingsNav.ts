@@ -44,7 +44,7 @@ export async function openBotSettings(page: Page, tab: 'routines' | 'memory' | '
   if (!(await page.locator('.settings-page').first().isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('searchbox', { name: 'Search settings' }).fill(q)
   await page.getByRole('option').filter({ hasText: 'On each Bot' }).first().click() // Dev mode adds rows on Agent tuning that can rank first
-  await page.getByRole('dialog').getByRole('tab').first().waitFor()
+  await page.getByTestId('bot-settings').getByRole('tab').first().waitFor()
 }
 
 /** Settings > Models with the Usage view open (the 'See usage' button; Usage is no longer a page of its own). */

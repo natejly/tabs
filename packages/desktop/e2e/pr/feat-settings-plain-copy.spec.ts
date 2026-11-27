@@ -65,7 +65,7 @@ test.use({ keys: false })
     await page.locator('.rail.wide').waitFor()
     await page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 13$/ }) }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-    const dlg = page.getByRole('dialog')
+    const dlg = page.getByTestId('bot-settings')
     const more = dlg.locator('details', { has: page.locator('summary', { hasText: /^More$/ }) }) // the Model field sits under the editor's More
     if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open))) await more.locator('summary').click()
     await expectEmptyPicker(dlg, 'Model', page)

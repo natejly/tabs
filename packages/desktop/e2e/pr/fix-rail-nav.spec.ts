@@ -18,7 +18,7 @@ test('rail names: Library and Search, never Files or More', async ({ page }) => 
   await expect(page.locator('.rail').getByRole('button', { name: 'Files', exact: true })).toHaveCount(0)
   await expect(page.locator('.rail').getByRole('button', { name: 'More', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Library', exact: true }).click()
-  await expect(page.getByRole('main', { name: 'Library' })).toBeVisible()
+  await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1) // the Library is a tab, not a page
 })
 
 test('active rail tile: a soft Bot-tinted square, no ring, glow or bar', async ({ page }) => {
@@ -39,8 +39,8 @@ test('the chat name pill and the ⋯ button open real menus', async ({ page }) =
   await expect(menu.getByRole('menuitem', { name: 'Start fresh' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Bot settings' })).toBeVisible()
   await menu.getByRole('menuitem', { name: 'Bot settings' }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0) // Bot settings are the Details tab now
+  await expect(page.getByTestId('bot-settings')).toBeVisible()
   await pill.click() // the pill is the only menu now (no ⋯ in the chat)
   for (const n of ['Start fresh', 'Bot settings']) await expect(page.getByRole('menu').first().getByRole('menuitem', { name: n })).toBeVisible()
   await expect(page.getByRole('menu').first().getByRole('menuitem', { name: 'Details' })).toHaveCount(0) // the name opens it as a tab
