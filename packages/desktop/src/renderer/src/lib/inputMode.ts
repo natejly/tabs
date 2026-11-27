@@ -1,5 +1,5 @@
 /**
- * Marks <html data-input="key|pointer"> with how the owner last acted. Keyboard-opened surfaces (⌘N, menus opened with
+ * Marks <html data-input="key|pointer"> with how the owner last acted. Keyboard-opened surfaces (⌘K, menus opened with
  * Enter, shortcuts) skip their entrance in motion.css; pointer-opened ones play it. Capture phase, so it is set before
  * the handler that opens the surface runs.
  */

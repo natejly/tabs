@@ -15,7 +15,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
   return { status: r.status, j: (await r.json().catch(() => ({}))) as any }
 }
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   if (await page.locator('.ui-scrim').count()) { await page.keyboard.press('Escape'); if (await page.locator('.ui-scrim').count()) await page.locator('.ui-scrim').click({ position: { x: 5, y: 5 } }) } // a narrow window's overlay from the last view

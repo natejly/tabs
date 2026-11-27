@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 // The Inbox row and the resolved line name the Bot's own computer, never the raw gate title "Run a command on Boathouse's computer".
 async function say(page: Page, text: string, bot?: string) {
-  if (bot) { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter') }
+  if (bot) { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter') }
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')

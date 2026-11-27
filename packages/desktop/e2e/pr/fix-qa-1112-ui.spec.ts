@@ -9,7 +9,7 @@ export default function Canvas() {
 }
 `
 const open = async (page: import('@playwright/test').Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await page.locator(`.composer textarea[placeholder^="Message ${name}"]`).waitFor() // a Main chat (#828) is already open: wait for this Bot's own composer

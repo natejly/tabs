@@ -24,7 +24,7 @@ test.afterEach(async ({ page, env }) => {
 })
 
 async function ask(page: Page, text: string, name: string) {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')

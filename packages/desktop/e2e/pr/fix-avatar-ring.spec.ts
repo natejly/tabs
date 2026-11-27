@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 
 test('crew rail tile: no tinted ring, grey avatar fills the tile', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   const tile = page.locator('.rail-folder').first()
   await expect(tile).toBeVisible()

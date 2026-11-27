@@ -15,7 +15,7 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 /** Open a Bot's chat through the palette (the rail re-renders while Bots load, so a tile click detaches). */
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
 }
 

@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures'
 
 test('plain chat is not a voice turn and gains no speak control', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea')

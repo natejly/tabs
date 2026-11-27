@@ -83,7 +83,7 @@
  * transform/opacity only, via the individual `scale`/`translate` properties so they compose with the presses above.
  * html[data-input] (lib/inputMode.ts) is how the owner last acted: keyboard-opened surfaces never animate. */
 
-/* 1. Keyboard-opened surfaces and keyboard navigation (⌘N, ⌘, shortcuts, Enter on a button): instant. */
+/* 1. Keyboard-opened surfaces and keyboard navigation (⌘K, ⌘, shortcuts, Enter on a button): instant. */
 html[data-input='key'] :is(.chat, .page, .modal-backdrop, .palette) { animation: none !important; }
 
 /* 2. Pointer-opened popovers scale out of their trigger. Entry only (they unmount on close); a transition, so a quick re-open retargets. */

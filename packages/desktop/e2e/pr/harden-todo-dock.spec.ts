@@ -16,7 +16,7 @@ test.beforeEach(async ({ env }) => {
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 test('Done hides on time when the plan card changes again inside the window', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) {
     await box.fill('harden dock'); await box.press('Enter')

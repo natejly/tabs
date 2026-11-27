@@ -15,7 +15,7 @@ const setDev = async (page: Page, on: boolean) => {
   await page.locator('.rail').waitFor()
 }
 const palette = async (page: Page, q: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(q)
 }
 const halted = async (env: { url: string; token: string }) =>

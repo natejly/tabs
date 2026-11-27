@@ -47,7 +47,7 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 const bot = () => `Bot ${String(nextBot++ % 24 + 1).padStart(2, '0')}`
 async function ask(page: Page, text: string, name = bot()) {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   // a message typed in the first moments after switching Bots can be dropped by the composer's draft reset: resend until it shows

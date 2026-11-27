@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 
 test('crew chat: sender name above the first bubble of a run, avatar only on that first bubble', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only; the fixture resets Dev mode per test
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only; the fixture resets Dev mode per test
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.locator('.rail-folder').first().click()
   await expect(page.getByRole('region', { name: /^Crew/ })).toBeVisible()

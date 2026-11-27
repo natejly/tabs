@@ -6,7 +6,7 @@
 .top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2) - 1px)); }
 .top-rail button, .top-rail input, .top-rail [role='tab'], .top-rail .bs-tab, .top-rail .bs-list { -webkit-app-region: no-drag; } /* a tab drags as a tab (reorder, hand off), never as the window */
 .tr-chat { max-width: clamp(136px, 16vw, 276px); /* a very long Bot name truncates (full name in the tooltip) instead of widening the pill's column and squeezing the tabs; a % max-width on the pill would not count in the auto column's size */ min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
-.native-fs .tr-chat .chat-id { display: none; } /* macOS full screen: no traffic lights, no pill (Details stays on its shortcut and the Layout menu) */
+.native-fs .top-rail:not([data-layout='full']) .tr-chat .chat-id { display: none; } /* macOS full screen: no traffic lights, no pill (Details stays on ⌘⇧I and the Layout menu); in Full the pill is the way to the chat, so it stays */
 .tr-chat.left { justify-content: flex-start; }
 .tr-chat:has(.tr-pages) { max-width: calc(clamp(136px, 16vw, 276px) + 68px); } /* the "N pages" chip gets its own room, or it runs over the first panel icon */
 .tr-chat .chat-id { flex: 0 1 auto; min-width: 0; }
@@ -53,7 +53,7 @@
 .tr-tabs > .tr-pin { margin: 0; }
 .top-rail .bs-group { min-width: min-content; } /* a split group never squeezes under its chips' 128px minimums (they overflowed it and covered the next chip) */
 .top-rail .bs-tab { flex: 0 1 160px; width: 160px; min-width: 128px; /* a title stays readable (cut at the end) and the strip scrolls rather than shrinking chips to a bare icon */ max-width: 160px; /* one width for every chip, active or not: they shrink together as tabs are added */ /* the full name while there is room; as the strip runs out it truncates, then is the favicon alone */ height: 28px; margin: 0; border-radius: var(--radius-md); overflow: hidden; }
-.top-rail:not([data-layout='hidden']) .tr-right { min-width: 136px; justify-content: flex-end; } /* room for More, layout and close even when the page is not a web page: the strip never gets wider or narrower when the front tab changes */
+.top-rail:not([data-layout='hidden']) .tr-right { min-width: 94px; justify-content: flex-end; } /* room for More and layout even when the page is not a web page: the strip never gets wider or narrower when the front tab changes */
 .top-rail .bs-body { padding: 0 var(--s-2); gap: var(--s-2); font-size: 13px; }
 .bs-path { color: var(--text-3); }
 .top-rail .bs-more svg { transform: rotate(90deg); }
@@ -85,6 +85,3 @@
 /* The pill's chevron: opens its menu (the name opens Details). Sits against the pill, same height. */
 .top-rail .ui-btn.chat-id-chev { width: 20px; height: 28px; padding: 0; margin-left: -4px; flex: none; color: var(--text-3); -webkit-app-region: no-drag; }
 .top-rail .ui-btn.chat-id-chev:hover { color: var(--text); }
-/* The Chat tab (Full and a narrow window): first in the strip, an icon tab like the page tabs. */
-.tr-tabs > .ui-btn.tr-chat-tab { width: 32px; padding: 0; color: var(--text-3); }
-.tr-tabs > .ui-btn.tr-chat-tab.on { color: var(--text); }

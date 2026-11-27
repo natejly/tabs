@@ -23,7 +23,7 @@ test('hover-opened chat folds when the pointer leaves it onto the page', async (
   { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') }
   await gotoUrl(page, base)
   await toggleFull(page)
-  const pill = page.getByTestId('full-pill'), win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
+  const pill = page.page.locator('.top-rail [data-testid="chat-identity"]'), win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
   await expect(pill).toBeVisible()
   await page.mouse.move(0, 0)
   { const b = (await pill.boundingBox())!, cx = b.x + b.width / 2, cy = b.y + b.height / 2; await page.mouse.move(cx - 200, cy, { steps: 8 }); await page.mouse.move(cx, cy, { steps: 8 }) }
