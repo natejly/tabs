@@ -190,7 +190,7 @@ function learnSub(ctx: Ctx, a: Account, token: string): void {
 }
 
 /** Inbox id of an account's reconnect nudge: one per account, so a repeat can never notify twice. */
-const invalidId = (id: string): string => `google-invalid:${id}`
+export const invalidId = (id: string): string => `google-invalid:${id}`
 
 /** Owner nudge once per account (inbox row + phone push); skipped while the row exists, retracted by `saveAccount`. Tap-through is `boathouse://connect/google` (inbox actions are https-only). */
 function notifyInvalid(ctx: Ctx, agentId: string, a: Account): void {

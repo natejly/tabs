@@ -192,4 +192,22 @@ const Notice: FC<WidgetProps> = ({ data, state, act }) => {
 
 ;(Notice as { alwaysEnabled?: boolean }).alwaysEnabled = true // its links work after it settles; its calling actions are hidden then
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'core.choice': Choice, 'core.confirm': Confirm, 'core.plan': Plan, 'core.questions': Questions, 'core.notice': Notice }
+/** The one Connect card (a Bot needs an app that is not connected): name, what is missing, one button. Connected: no button. */
+export const ConnectCard: FC<WidgetProps> = ({ data, state, act }) => {
+  const navigate = useAppOptional()?.navigate
+  const name = String(data?.name ?? 'This app')
+  const connected = data?.connected === true
+  const go = async () => {
+    if (data?.enable && !(await act('enable'))) return // turns the app on for this Bot first
+    navigate?.(`connect:${String(data?.pluginId ?? '')}`)
+  }
+  return (
+    <Card>
+      <Row><strong className="wg-title">{connected ? `${name} is connected` : `Connect ${name}`}</strong></Row>
+      {!connected && <Row><Meta>{String(data?.hint || `${name} needs connecting before a Bot can use it.`)}</Meta></Row>}
+      {!connected && state === 'active' && <Actions><ActionButton primary label={data?.enable ? 'Turn on and connect' : 'Connect'} onClick={() => void go()} /></Actions>}
+    </Card>
+  )
+}
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'core.connect': ConnectCard, 'core.choice': Choice, 'core.confirm': Confirm, 'core.plan': Plan, 'core.questions': Questions, 'core.notice': Notice }
