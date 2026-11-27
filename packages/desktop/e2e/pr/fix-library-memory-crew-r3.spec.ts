@@ -41,7 +41,7 @@ test('Library: New note opens an editable markdown file; New folder shows an emp
   await expect(page.locator('.viewer .viewer-title, .viewer-head').first()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/after-${info.project.name}-library-note.png` })
   // a second one does not collide (opening the first moved us to the chat)
-  await openLibrary(page)
+  await page.getByRole('button', { name: 'Library', exact: true }).click() // the sidebar entry, from the note's tab
   await page.getByRole('region', { name: 'Library files' }).getByRole('button', { name: 'New note' }).click()
   await expect(async () => {
     const tree = await api(env, 'GET', `/api/files/tree?agentId=${id}`)
