@@ -48,7 +48,7 @@ if (args.includes('--output-format') && arg('--output-format') === 'json') {
   let prompt = ''
   process.stdin.on('data', (d) => (prompt += d))
   process.stdin.on('end', () => {
-    log({ ev: 'review', prompt, hasMcp: args.includes('--mcp-config') })
+    log({ ev: 'review', pid: process.pid, prompt, hasMcp: args.includes('--mcp-config') })
     const r = script.review ?? {}
     if (r.ignoreTerm) process.on('SIGTERM', () => {})
     if (r.hang || r.ignoreTerm) { log({ ev: 'review-hang' }); setInterval(() => {}, 1000); return }

@@ -39,7 +39,7 @@ export function createOverlay(deps: { getMain: () => BrowserWindow | null; showM
       webPreferences: webPreferences(),
     })
     w.setAlwaysOnTop(true, 'screen-saver')
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }) // without skip, Electron turns the whole app into a UIElement (no menu bar name, no Cmd+Tab)
     w.setContentProtection(protectionFor(getOverlay())) // opt-in only; default is visible to screen sharing
     secureWindow(w, '#/overlay')
     w.on('show', () => send('meetings:overlay:visible', true))
