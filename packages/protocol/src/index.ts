@@ -176,7 +176,7 @@ export interface Settings {
   voiceAckMs: number
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: 'dark' | 'light'
+  theme: ThemeId
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
