@@ -1,10 +1,10 @@
 import type { BotExchange, Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { uid } from '../../util.js'
+import { errMsg, uid } from '../../util.js'
 import { mainThread } from '../botthreads/threads.js'
 import { presentMessage } from './present.js'
-import { conciergeRefusal, confirmRoute, exchanges, refusal, saveExchange } from './exchange.js'
+import { conciergeRefusal, confirmRoute, exchanges, patchExchange, refusal, saveExchange } from './exchange.js'
 
 /** A Bot or crew by id or exact name (case-insensitive). Errors list the valid names. */
 export function resolveRecipient(ctx: Ctx, selfId: string, name: string): { id: string; name: string; crew?: Crew } {
@@ -44,7 +44,7 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   const messageId = uid()
   const ex: BotExchange = {
     id: uid(), ...(to.crew ? {} : { toEntryId: messageId }), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
-    status: 'delivered', at: Date.now(), fromChat: chat, ...(chat === t.tAgentId && ctx.agents.get(chat) ? { fromSession: t.tSessionId } : {}), fromEntryId: c.toolEntryId, ...(c.turn.tainted || c.turn.chatPrior ? { taint: true } : {}),
+    status: 'thinking', at: Date.now(), fromChat: chat, ...(chat === t.tAgentId && ctx.agents.get(chat) ? { fromSession: t.tSessionId } : {}), fromEntryId: c.toolEntryId, ...(c.turn.tainted || c.turn.chatPrior ? { taint: true } : {}),
   }
   const no = refusal(ctx, t.agent.id, to.id, hop) ?? conciergeRefusal(c, to.name)
   if (no) {
@@ -65,11 +65,17 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   const delegate = c.trusted?.delegate as { messageId?: string } | undefined // only the router (runOwnerTool) sets it; the model cannot
   const target = to.crew ? undefined : ctx.agents.get(to.id)
   const main = target && mainThread(ctx, target)?.id // another Bot's message goes to the Main chat, queued behind its run; the open thread is the owner's
-  await ctx.loop.sendPrompt({
-    agentId: to.id, messageId, text, initiator: 'agent', ...(main ? { sessionId: main } : {}),
-    from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}), ...(delegate?.messageId ? { delegated: { messageId: delegate.messageId } } : {}) },
-    ...(c.turn.tainted || c.turn.chatPrior ? { inheritSources: [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])].length ? [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])] : ['bot-message'] } : {}),
-  })
+  try {
+    await ctx.loop.sendPrompt({
+      agentId: to.id, messageId, text, initiator: 'agent', ...(main ? { sessionId: main } : {}),
+      from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}), ...(delegate?.messageId ? { delegated: { messageId: delegate.messageId } } : {}) },
+      ...(c.turn.tainted || c.turn.chatPrior ? { inheritSources: [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])].length ? [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])] : ['bot-message'] } : {}),
+    })
+  } catch (e) {
+    patchExchange(ctx, ex.id, { status: 'failed', note: errMsg(e) })
+    throw new Error(`message_bot failed because ${to.name} could not take the message: ${errMsg(e)}`)
+  }
+  if (exchanges(ctx).get(ex.id)?.status === 'thinking') patchExchange(ctx, ex.id, { status: 'delivered' }) // the reply may already have landed
   if (!to.crew) { ctx.agents.update(to.id, { markedUnread: true }); ctx.agents.touch(to.id) } // the rail's dot
   if (delegate && !to.crew) return waitReply(ctx, ex.id, to.name, c.signal)
   return `Delivered to ${to.name}.${replyMode === 'chat' ? ` ${to.name}'s reply will appear in this chat as ${to.name}'s own message; you do not need to repeat it.` : replyMode ? ` Its reply will arrive in your chat as a new message from ${to.name}.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`

@@ -1,4 +1,4 @@
-import { SSE_CHANNELS, SSE_PING, SSE_STALL_MS } from '@boathouse/protocol'
+import { SSE_CHANNELS, SSE_PING, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, getConnection } from './api'
 import { backoffMs, buildEventsUrl, decodeFrame, type SseMessage } from './lib/sse'
@@ -25,6 +25,8 @@ interface Options {
   onMessage: (m: SseMessage) => void
   /** Called on every (re)connect so callers can refetch state they may have missed. */
   onOpen?: () => void
+  /** The server's replay hit its cap, so rows after `since` were dropped: refetch history instead of trusting the stream. */
+  onResync?: () => void
 }
 
 /** EventSource with a one-shot ticket, manual reconnect (so `since` is refreshed each time) and backoff. */
@@ -67,6 +69,7 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
         }
         connecting = false
         es.addEventListener(SSE_PING, arm)
+        es.addEventListener(SSE_RESYNC, () => { arm(); ref.current.onResync?.() })
         for (const channel of SSE_CHANNELS) {
           es.addEventListener(channel, (ev) => {
             arm()

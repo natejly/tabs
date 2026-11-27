@@ -286,3 +286,29 @@ test('the Bot roster marks a Bot whose model refuses background turns, and only 
   assert.match(line(b.id), /can't be asked or messaged/)
   assert.doesNotMatch(line(c.id), /can't be asked/)
 }, 3, [1]))
+
+test('message_bot: not marked delivered until the recipient accepts; a failed send fails the exchange and the sender is told', run(async (s) => {
+  const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
+  const real = s.ctx.loop.sendPrompt.bind(s.ctx.loop)
+  const during: string[] = []
+  let boom = true
+  s.ctx.loop.sendPrompt = (async (req: Parameters<typeof real>[0]) => {
+    if (req.agentId === b.id && req.from) {
+      during.push(exchanges(s.ctx).get(req.from.exchangeId)!.status)
+      if (boom) throw new Error('Bot is gone')
+    }
+    return real(req)
+  }) as typeof real
+  s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'ping' } } }, { text: 'It failed.' })
+  await s.owner(a.id, 'tell Ben')
+  await s.idleAll()
+  assert.notEqual(during[0], 'delivered') // not claimed before the send
+  assert.equal(ex(s)[0]!.status, 'failed')
+  const result = s.log(a.id).find((e) => e.body.kind === 'tool_call' && e.body.name === 'message_bot')!.body
+  assert.match(result.kind === 'tool_call' && result.output || '', /message_bot failed.*Bot is gone/s)
+  boom = false
+  s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'ping again' } } }, { text: 'Sent.' }).say(b.id, { text: 'ok' })
+  await s.owner(a.id, 'tell Ben again')
+  await s.idleAll()
+  assert.equal(ex(s).find((x) => x.text === 'ping again')!.status, 'replied') // success path still ends in the normal states
+}))
