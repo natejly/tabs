@@ -1397,7 +1397,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings .settings-page .set-search input[type='search'] { flex: 1; min-width: 0; min-height: 0; height: 24px; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; outline: none; color: var(--text); font-size: var(--t-13); }
 .set-search-list { position: absolute; z-index: 5; top: calc(100% + var(--s-1)); left: 0; right: 0; display: flex; flex-direction: column; padding: var(--s-1); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop, 0 8px 24px #0004); }
 .set-search-list button { display: flex; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-size: var(--t-13); text-align: left; cursor: pointer; }
-.set-search-list button:hover { background: var(--surface-hover); }
+.set-search-list button:hover, .set-search-list button[aria-selected='true'] { background: var(--surface-hover); }
 .set-search-gone { display: flex; align-items: center; gap: var(--s-3); min-height: 32px; padding: 0 var(--s-3); font-size: var(--t-13); color: var(--text-2); }
 .set-search-none { padding: var(--s-2) var(--s-3); }
 /* Hit targets of at least 24px for the small controls, without changing how they look; checkbox corners on the 4px step. */

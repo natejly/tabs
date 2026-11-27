@@ -51,8 +51,9 @@ test('General holds get started, look and feel, the menu bar and the browser; ti
   await tab(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // Get started sits at the top of General (#961)
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible() // Appearance is the Look and feel card here
-  await expect(page.getByRole('combobox', { name: 'Timezone' })).toHaveCount(0)
-  await expect(page.getByRole('switch', { name: 'Dev mode' })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible() // Timezone, Unfinished work and Dev mode are on General
+  await expect(page.getByRole('combobox', { name: 'Unfinished work' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toHaveCount(0)
   for (const n of ['Notifications', 'Check-ins', 'Quick checks', 'Save long replies as files', 'Let other apps start routines', 'Commands on this Mac']) {
     await expect(page.locator('.settings-page').getByLabel(n, { exact: true }), n).toHaveCount(0) // not the Notifications nav tab
@@ -60,10 +61,9 @@ test('General holds get started, look and feel, the menu bar and the browser; ti
   await expect(page.getByRole('button', { name: 'Stop all' })).toHaveCount(0)
   await expect(page.locator('section[aria-label="Logins"]')).toHaveCount(0) // Shared with Bots, in Browser
   await tab(page, 'Advanced')
-  await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
-  await expect(page.getByRole('combobox', { name: 'Unfinished work' })).toBeVisible()
-  await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Run setup again' })).toHaveCount(0) // moved to General
+  await expect(page.getByRole('combobox', { name: 'Timezone' })).toHaveCount(0)
+  await expect(page.getByRole('switch', { name: 'Dev mode' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toHaveCount(0)
 })
 
 test('Connections holds one Phone alerts card; check-ins are on the Bot; the meeting cards and Run now are Dev mode', async ({ page }) => {

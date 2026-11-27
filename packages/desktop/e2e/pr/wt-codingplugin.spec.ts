@@ -33,7 +33,7 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
   await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)

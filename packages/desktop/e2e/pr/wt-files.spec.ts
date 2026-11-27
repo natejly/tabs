@@ -38,7 +38,7 @@ test('files: the Library has one search that filters the grid, and a file opens 
 
 test('settings has no long-replies switch: saving long replies as files is always on', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced') // the switch lived under Files and backup on Advanced; removed (delete files in the Library instead)
+  await openSettingsPage(page, 'General') // the switch lived under Files and backup on Advanced; removed (delete files in the Library instead)
   await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible() // the page is up
   await expect(page.getByRole('switch', { name: 'Save long replies as files' })).toHaveCount(0)
 })

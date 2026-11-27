@@ -1,5 +1,5 @@
 import {
-  ACCENTS, themeById, type Settings as SettingsT,
+  ACCENTS, SETTINGS_PAGE_LABELS, themeById, type Settings as SettingsT,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { api, errText } from '../api'
@@ -21,6 +21,7 @@ import { NotifySetup } from '../components/apps/NotifySetup'
 import { ContextPage } from './SettingsContext'
 import { SystemPromptView } from '../components/SystemPromptView'
 import { Placed } from '../components/PluginSurfaces'
+import { CodingAgents } from '../components/CodingAgents'
 import { Apps } from './Apps'
 import { DevCaps, Usage } from './Usage'
 import { Spending } from './SettingsSpending'
@@ -37,17 +38,11 @@ import { MemoryTuning } from '../plugins/memory/SettingsMemory'
 const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: Record<string, SettingsBlock> }>('../plugins/*/settings.tsx', { eager: true })).flatMap((m) => Object.values(m.settingsPages))
 
 /** Core owns the page list, labels and order; plugins only add blocks to a page. */
-const CORE_PAGES: Record<SettingsPage, { label: string; icon: IconName }> = {
-  general: { label: 'General', icon: 'settings' },
-  models: { label: 'Models', icon: 'sparkle' },
-  safety: { label: 'Safety', icon: 'lock' },
-  connections: { label: 'Connections', icon: 'apps' },
-  shortcuts: { label: 'Shortcuts', icon: 'key' },
-  advanced: { label: 'Advanced', icon: 'tool' },
-  'advanced/tuning': { label: 'Agent tuning', icon: 'activity' },
-  'advanced/engines': { label: 'Engines & Macs', icon: 'terminal' },
-  'advanced/server': { label: 'Server & logs', icon: 'globe' },
+const ICONS: Record<SettingsPage, IconName> = {
+  general: 'settings', models: 'sparkle', safety: 'lock', connections: 'apps', shortcuts: 'key', advanced: 'tool',
+  'advanced/tuning': 'activity', 'advanced/engines': 'terminal', 'advanced/server': 'globe',
 }
+const CORE_PAGES = Object.fromEntries(SETTINGS_PAGES.map((id) => [id, { label: SETTINGS_PAGE_LABELS[id], icon: ICONS[id] }])) as Record<SettingsPage, { label: string; icon: IconName }>
 
 // nav.ts SETTINGS_PAGES owns tab order.
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = SETTINGS_PAGES.map((id) => ({ id, ...CORE_PAGES[id] }))
@@ -61,7 +56,7 @@ const NAV_MAX = () => 320
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { patchSettings, devMode, setDevMode, page, setPage, setView, setEditor } = useApp()
+  const { patchSettings, devMode, setDevMode, page, setPage, setView } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -98,7 +93,7 @@ export function Settings() {
     e.preventDefault()
   }
   const tab = (p: (typeof PAGES)[number]) => (
-    <button key={p.id} role="tab" aria-label={p.label} aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
+    <button key={p.id} role="tab" id={`set-tab-${p.id}`} aria-controls="set-panel" aria-label={p.label} aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
       <Icon name={p.icon} size={15} />
       <span className="grow">{p.label}</span>
     </button>
@@ -120,7 +115,8 @@ export function Settings() {
       </div>
       </div>
       <div className="settings-body">
-        <div className="settings-page">
+        <div className="settings-page" id="set-panel" role="tabpanel" aria-labelledby={`set-tab-${cur}`}>
+          <h1 className="sr-only">{CORE_PAGES[cur].label}</h1>
           <SettingsSearch />
           <select className="set-select" aria-label="Settings page" value={cur} onChange={(e) => setPage(e.target.value as SettingsPage)}>
             {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
@@ -131,32 +127,32 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <GetStarted />
-            <Sec title="Bots"><Button variant="primary" icon="plus" onClick={() => setEditor({})}>New Bot</Button></Sec>
             <Appearance save={save} />
             <Placed title="Menu bar pill" place="notch" />
             <Placed title="Browser" place="browser" setting="general.browser" />
             <AppViewBlock id="boathouse-browser" bare />
+            <Sec title="Time and work"><TimezoneSection save={save} /><ResumeSetting /></Sec>
+            <Sec title="Dev mode">
+              <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
+            </Sec>
             </>
           )}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
-            : <><ModelDefaults save={save} /><ProvidersSec /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
+            : <><ModelDefaults save={save} /><ProvidersSec /><CodingAgents /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
           {cur === 'safety' && <SafetyPage save={save} />}
           {cur === 'connections' && (
             <>
-            {!appOpen && <><NotifySetup onChanged={() => {}} lead={<PhoneAlertsSwitch save={save} />} />{blocks}</>}
             <Apps view="connections" onDetail={setAppOpen} />
+            {!appOpen && <>{blocks}<NotifySetup onChanged={() => {}} lead={<PhoneAlertsSwitch save={save} />} /></>}
             </>
           )}
           {cur === 'shortcuts' && <ShortcutsPage />}
           {cur === 'advanced' && (
             <>
-            <Sec title="Time and models"><TimezoneSection save={save} /><ModelsAdvanced save={save} /></Sec>
-            <Sec title="Work"><ResumeSetting /><Webhooks save={save} /><DashboardStyle save={save} /></Sec>
+            <Sec title="Models"><ModelsAdvanced save={save} /></Sec>
+            <Sec title="Work"><Webhooks save={save} /><DashboardStyle save={save} /></Sec>
             {blocks}
-            <Sec title="Setup">
-              <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
-            </Sec>
             </>
           )}
           {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><LimitsPage save={save} /><ApprovalTuning save={save} /><DevCaps /><MemoryTuning /></>}

@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { AnyProviderId, ClaudePlanStatus, CustomProvider, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
 import { PROVIDER_IDS } from '@boathouse/protocol'
 import { apiKey } from '../config.js'
@@ -87,7 +88,7 @@ export const setCliProvider = (fn: typeof cliProvider): void => { cliProvider = 
 let openCodeProvider: ((ctx: Ctx) => Promise<ProviderInfo>) | undefined
 export const setOpenCodeProvider = (fn: typeof openCodeProvider): void => { openCodeProvider = fn }
 const CLI_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
-const CLI_WHY = { off: 'Turn on Claude plan in Settings → Bots & Models → Providers', not_installed: 'Install the claude CLI', signed_out: 'Go to Settings → Bots & Models → Providers → Sign in with Claude', expired: 'Claude sign-in expired: go to Settings → Bots & Models → Providers → Sign in with Claude' }
+const CLI_WHY = { off: `Turn on Claude plan in ${SETTINGS_PATHS.claudePlan}`, not_installed: 'Install the claude CLI', signed_out: `Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude`, expired: `Claude sign-in expired: go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude` }
 /** Filled by the ChatGPT plugin when it loads. Empty until then. */
 let planModels: (ctx: Ctx) => Promise<ModelInfo[]> = async () => []
 export const setPlanModels = (fn: (ctx: Ctx) => Promise<ModelInfo[]>): void => { planModels = fn }

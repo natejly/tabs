@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -56,7 +57,7 @@ export function HealthPage({ save }: { save: Save }) {
             {stat('Failed pushes', s.failedPushes)}
             {stat('Reconnects since start', s.reconnects, false)}
             <SettingRow label="Server up for"><span className="badge">{formatUptime(s.uptimeMs)}</span></SettingRow>
-            {s.googleInvalid?.map((e) => <p key={e} className="hint">Google needs a sign-in for {e}. Reconnect it in Apps → Google Workspace.</p>)}
+            {s.googleInvalid?.map((e) => <p key={e} className="hint">Google needs a sign-in for {e}. Reconnect it in {SETTINGS_PATHS.google}.</p>)}
             {s.stuckJobs.map((j) => <p key={j.id} className="hint">Stuck {j.kind}: {j.title} (since {new Date(j.since).toLocaleString()})</p>)}
           </>
         )}

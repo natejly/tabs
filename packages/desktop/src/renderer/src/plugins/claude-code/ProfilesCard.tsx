@@ -75,6 +75,7 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
     if (!(await askConfirm({ title: `Remove the ${p.name} account?`, body: `This deletes its folder and its sign-in on this Mac. Sessions that ran under it can't be resumed.`, confirmLabel: 'Remove', danger: true }))) return
     try { await profilesApi.remove(p.id); reload() } catch (e) { setErr(errText(e)) }
   }
+  const needsHint = !!st && st.state !== 'signed_in' && st.state !== 'signed_out' && !!st.hint
   return (
     <li className="stack gap-2" aria-label={`${CODE_ENGINE_LABELS[engine]} account ${p.name}`}>
       <div className="row gap">
@@ -87,11 +88,12 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
         {p.default && <span className="hint">{devMode ? "CLI's own sign-in" : 'Your main sign-in'}</span>}
         <span className={`badge ${b.cls}`.trim()} title={devMode ? st?.hint : undefined}>{b.text}</span>
         <Button size="sm" disabled={busy} onClick={() => void check()}>Check</Button>
+        {needsHint && !(devMode || showHint) && <Button size="sm" onClick={() => setShowHint(true)}>Set up</Button>}
         {!p.default && editing === null && <><Button size="sm" onClick={() => setEditing(p.name)}>Rename</Button><Button size="sm" onClick={() => void remove()}>Remove</Button></>}
       </div>
-      {st && st.state !== 'signed_in' && st.state !== 'signed_out' && st.hint && (devMode || showHint
-        ? <p className="hint" role="alert">{st.hint}</p>
-        : <div className="row gap"><span className="hint grow">{st.state === 'not_installed' ? 'This engine is not set up on this Mac yet.' : 'Something is wrong with this account.'}</span><Button size="sm" onClick={() => setShowHint(true)}>Set up</Button></div>)}
+      {needsHint && (devMode || showHint
+        ? <p className="hint" role="alert">{st!.hint}</p>
+        : <p className="hint">{st!.state === 'not_installed' ? 'This engine is not set up on this Mac yet.' : 'Something is wrong with this account.'}</p>)}
       {!p.default && st?.state !== 'signed_in' && st?.state !== 'not_installed' && <SignIn engine={engine} p={p} onDone={() => void check()} />}
       {err && <p className="error-text" role="alert">{err}</p>}
     </li>

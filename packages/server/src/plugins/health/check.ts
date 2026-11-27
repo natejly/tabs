@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { NEEDS_UNATTENDED_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { proactivityOf } from '../../agents.js'
@@ -39,18 +40,18 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
     const rows = accounts(ctx).list()
     if (!rows.length) {
       const go = { label: 'Connect Google', navigate: 'connect:google' }
-      out.push({ id: 'gmail', title: 'Gmail is not connected', summary: 'Fix: open Settings › Connections and sign in to Google.', go, setup: true })
-      out.push({ id: 'calendar', title: 'Calendar is not connected', summary: 'Fix: open Settings › Connections and sign in to Google.', go, setup: true })
+      out.push({ id: 'gmail', title: 'Gmail is not connected', summary: `Fix: open ${SETTINGS_PATHS.google} and sign in to Google.`, go, setup: true })
+      out.push({ id: 'calendar', title: 'Calendar is not connected', summary: `Fix: open ${SETTINGS_PATHS.google} and sign in to Google.`, go, setup: true })
     } else for (const a of rows) {
       if (a.invalid) {
         if (ctx.inbox.get(invalidId(a.id))) continue // the sign-in-again card is already open in chat
-        out.push({ id: `google:${a.id}`, title: `Google sign-in for ${a.email} expired`, summary: 'Fix: open Settings › Connections and sign in to that account again.', go: { label: 'Sign in again', navigate: `connect:google:${encodeURIComponent(a.id)}` } })
+        out.push({ id: `google:${a.id}`, title: `Google sign-in for ${a.email} expired`, summary: `Fix: open ${SETTINGS_PATHS.google} and sign in to that account again.`, go: { label: 'Sign in again', navigate: `connect:google:${encodeURIComponent(a.id)}` } })
         continue
       }
       const p = permsOf(a)
-      if (p.gmail === 'off') out.push({ id: `gmail:${a.id}`, title: `Gmail is off for ${a.email}`, summary: 'Fix: turn Gmail on for this account in Settings › Connections.', go: { label: 'Open Google', navigate: 'connect:google' } })
-      if (p.calendar === 'off') out.push({ id: `calendar:${a.id}`, title: `Calendar is off for ${a.email}`, summary: 'Fix: turn Calendar on for this account in Settings › Connections.' })
-      if (needsGrant(a) && p.gmail !== 'off' && p.calendar !== 'off') out.push({ id: `grant:${a.id}`, title: `Google access for ${a.email} is about to break`, summary: 'Some scopes are not granted yet. Fix: grant access in Settings › Connections.', go: { label: 'Grant access', navigate: `connect:google:${encodeURIComponent(a.id)}` } })
+      if (p.gmail === 'off') out.push({ id: `gmail:${a.id}`, title: `Gmail is off for ${a.email}`, summary: `Fix: turn Gmail on for this account in ${SETTINGS_PATHS.google}.`, go: { label: 'Open Google', navigate: 'connect:google' } })
+      if (p.calendar === 'off') out.push({ id: `calendar:${a.id}`, title: `Calendar is off for ${a.email}`, summary: `Fix: turn Calendar on for this account in ${SETTINGS_PATHS.google}.` })
+      if (needsGrant(a) && p.gmail !== 'off' && p.calendar !== 'off') out.push({ id: `grant:${a.id}`, title: `Google access for ${a.email} is about to break`, summary: `Some scopes are not granted yet. Fix: grant access in ${SETTINGS_PATHS.google}.`, go: { label: 'Grant access', navigate: `connect:google:${encodeURIComponent(a.id)}` } })
     }
   }
   if (!bins.claude && codingUsed(ctx)) out.push({ id: 'claude', title: 'Claude CLI is missing', summary: 'Fix: install the claude CLI, or set its path in Settings.', go: { label: 'Open Claude Code', navigate: 'connect:claude-code' }, setup: true })
@@ -63,7 +64,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.`, go: { label: 'Open Settings', navigate: 'settings:general' } })
   out.push(...tampered(ctx))
   // Quiet background failures that keep happening; one per scope, and the message is a part so a different failure re-alerts.
-  for (const r of repeatedErrors()) out.push({ id: `repeat:${r.scope}`, parts: [r.msg], title: `${r.scope} keeps failing`, summary: `"${r.msg.slice(0, 160)}" happened ${r.count} times in the last 24 hours. Fix: see Settings › General.`, go: { label: 'Open Settings', navigate: 'settings:general' } })
+  for (const r of repeatedErrors()) out.push({ id: `repeat:${r.scope}`, parts: [r.msg], title: `${r.scope} keeps failing`, summary: `"${r.msg.slice(0, 160)}" happened ${r.count} times in the last 24 hours. Fix: see ${SETTINGS_PATHS.recentErrors}.`, go: { label: 'Open errors', navigate: 'settings:advanced/server' } })
   const jobs = unattendedJobs(ctx)
   if (jobs.length) {
     const names = jobs.slice(0, 3).map((j) => j.label).join(', ') + (jobs.length > 3 ? ', ...' : '')
@@ -74,7 +75,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   if (stopped.length) {
     const names = stopped.slice(0, 3).map((r) => r.name).join(', ') + (stopped.length > 3 ? ', ...' : '')
     // First: the inbox summary is capped, and this is the one with a button.
-    out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in Settings > Bots.`, go: { label: 'Open routines', navigate: 'settings:bots' } })
+    out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in ${SETTINGS_PATHS.stopAll}.`, go: { label: 'Open Safety', navigate: 'settings:safety' } })
   }
   return out
 }
@@ -93,7 +94,7 @@ function tampered(ctx: Ctx): Finding[] {
   const out: Finding[] = []
   for (const m of ctx.plugins.list()) {
     if (ctx.plugins.status(m).state !== 'needs_review') continue // packages: files off their sha256; MCP servers: tool list changed
-    out.push({ id: `review:${m.id}`, title: `${m.name} changed since you approved it`, summary: 'It is switched off until you review it. Fix: open Settings › Connections and review the changes, or remove it.', go: { label: 'Open Connections', navigate: 'settings:connections' } })
+    out.push({ id: `review:${m.id}`, title: `${m.name} changed since you approved it`, summary: `It is switched off until you review it. Fix: open ${SETTINGS_PATHS.apps} and review the changes, or remove it.`, go: { label: 'Open Connections', navigate: 'settings:connections' } })
   }
   ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)) // re-pins so a changed folder shows as such
   const seen = flagged.get(ctx) ?? new Set<string>()
@@ -102,7 +103,7 @@ function tampered(ctx: Ctx): Finding[] {
   for (const s of ctx.skills.list().filter((x) => x.status === 'changed')) {
     now.add(s.name)
     if (!seen.has(s.name)) ctx.audit.log('skill_integrity_failed', undefined, { name: s.name })
-    out.push({ id: `skill:${s.name}`, title: `Skill ${s.name} changed since you approved it`, summary: 'It is not used until you review it. Fix: open Settings > Skills and review the changes, or remove it.', go: { label: 'Open Connections', navigate: 'settings:connections' } })
+    out.push({ id: `skill:${s.name}`, title: `Skill ${s.name} changed since you approved it`, summary: `It is not used until you review it. Fix: open ${SETTINGS_PATHS.skills} and review the changes, or remove it.`, go: { label: 'Open Connections', navigate: 'settings:connections' } })
   }
   flagged.set(ctx, now)
   return out

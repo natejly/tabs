@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -162,7 +163,7 @@ export const desktopTool: ToolDef = {
   irreversible: sensitive,
   destructive: (i) => !!i._sensitive,
   when: (ctx, agent) => enabled(ctx) && ctx.plugins.idsFor(agent).includes('mac') && process.platform === 'darwin',
-  whenNot: 'Native Mac control is off (Settings › Computer, Dev mode) or the Mac plugin is not on for this Bot',
+  whenNot: 'Native Mac control is off (' + SETTINGS_PATHS.engines + ') or the Mac plugin is not on for this Bot',
   summary: label,
   detail: label,
   present: async (_ctx, i) => ({ title: 'Use your Mac?', fields: [{ label: 'Action', value: label(i) }] }),
