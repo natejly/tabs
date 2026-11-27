@@ -19,6 +19,7 @@ export const label = (i: Record<string, unknown>): string => {
     case 'give_tab': return i._allowed === true ? 'Hand the tab back to you' : `Open ${String(i._site ?? 'this page')} for you`
     case 'tab_close': return 'Close a tab'
     case 'tab_switch': return 'Switch tabs'
+    case 'request_login': return `Ask to use your ${String(i.site ?? '')} login`.replace('  ', ' ')
     case 'handoff': return `Hand over to the owner${i.reason ? ` (${String(i.reason)})` : ''}`
     case 'scroll': return `Scroll ${String(i.direction ?? 'down')}${at}`
     case 'hover': return `Hover over${at || ' an element'}`
