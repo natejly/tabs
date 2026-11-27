@@ -10,10 +10,10 @@ const mem = new Map<string, string>()
 test('strip: pages, files and canvases; yours plus this Bot; a followed browser item hides behind its Bot pages', () => {
   const items = [it('w1', 'web', 'a'), it('p1', 'botweb', 'a'), it('p2', 'botweb', 'b'), it('f', 'file', 'a'), it('br', 'browser', 'a'), it('br2', 'browser', 'b'), it('c', 'canvas', 'a')]
   assert.deepEqual(stripTabs(items, new Set(['a'])).map((i) => i.id), ['w1', 'p1', 'f', 'c'])
-  assert.deepEqual(stripTabs(items, new Set(['b'])).map((i) => i.id), ['w1', 'p2'], 'your web pages show in every chat; the Bot pages are its own')
+  assert.deepEqual(stripTabs(items, new Set(['b'])).map((i) => i.id), ['p2'], 'a web page belongs to the Bot it was opened in')
   assert.deepEqual(stripTabs(items, new Set(['a']), (id) => id === 'br').map((i) => i.id), ['w1', 'p1', 'f', 'br', 'c'])
   assert.deepEqual(stripTabs(items, new Set(['a', 'b'])).map((i) => i.id), ['w1', 'p1', 'p2', 'f', 'c'])
-  assert.equal(visibleFor(it('x', 'web', 'z'), new Set(['a'])), true, 'your page opened from another Bot')
+  assert.equal(visibleFor(it('x', 'web', 'z'), new Set(['a'])), false, 'a page opened in another Bot is not shown')
   assert.equal(visibleFor(it('x', 'web', 'a'), new Set(['a'])), true)
   assert.equal(visibleFor(it('x', 'file', 'z'), new Set(['a'])), false)
   const tabs = stripTabs(items, new Set(['a']))
@@ -34,7 +34,7 @@ test('switching Bots: the owner keeps its own front item; none falls back, then 
   assert.equal(pickActive(items, new Set(['b']), 'p1', 'b'), 'f2', 'A page of Bot a is not in front for b: its remembered file is')
   assert.equal(pickActive(items, new Set(['b']), 'w1', 'b'), 'f2', 'another Bot\'s page in front does not hide what this Bot last had')
   resetBrowserTabs()
-  assert.equal(pickActive(items, new Set(['b']), 'w1', 'b'), 'w1', 'nothing remembered: your web page stays in front across Bots')
+  assert.equal(pickActive(items, new Set(['b']), 'w1', 'b'), 'p2', 'nothing remembered: another Bot\'s web page is not in front for b, its first page is')
   assert.equal(pickActive(items, new Set(['b']), 'p2', 'b'), 'p2', 'an item of this Bot already in front stays (a toast just opened it)')
   assert.equal(pickActive(items, new Set(['a']), 'f2', 'a'), 'w1')
   assert.equal(pickActive([it('p1', 'botweb', 'a')], new Set(['b']), 'p1', 'b'), undefined)
@@ -97,11 +97,12 @@ test('planTabDrop and nudgeTab: reorder, swap inside a group, leave the group', 
   assert.equal(nudgeTab(ids, ['b', 'c'], 'b', -1), null, 'leaving a group is a drag')
 })
 
-test('owner tabs are shared across Bots, Bot tabs are not; owner first, hover line says whose', () => {
+test('owner tabs are per Bot: switching swaps them; owner first, hover line says whose', () => {
   const items = [it('w1', 'web', 'a'), it('w2', 'web', 'b'), it('p1', 'botweb', 'a'), it('p2', 'botweb', 'b'), it('d', 'pane', 'a'), it('d2', 'pane', 'b'), it('br', 'browser', 'b')]
   const a = groupTabs(stripTabs(items, new Set(['a']))).map((i) => i.id), b = groupTabs(stripTabs(items, new Set(['b']))).map((i) => i.id)
-  assert.deepEqual(a, ['w1', 'w2', 'd', 'p1'], 'both of your pages, the panel of a, then a\'s browser')
-  assert.deepEqual(b, ['w1', 'w2', 'd2', 'p2'], 'the same pages of yours; b\'s own panel and browser (its followed item hides behind p2)')
+  assert.deepEqual(a, ['w1', 'd', 'p1'], 'a\'s page, its panel, then a\'s browser')
+  assert.deepEqual(b, ['w2', 'd2', 'p2'], 'b\'s own page, panel and browser (its followed item hides behind p2)')
+  assert.deepEqual(stripTabs(items, new Set(['c'])), [], 'a Bot with no tabs has none of the others\'')
   assert.equal(ownerLine(it('w1', 'web', 'a')), 'In your browser')
   assert.equal(ownerLine(it('p1', 'botweb', 'a'), 'Schoolwork'), "In Schoolwork's browser")
   assert.equal(ownerLine(it('d', 'pane', 'a'), 'Schoolwork'), undefined)
