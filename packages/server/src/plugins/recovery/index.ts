@@ -32,7 +32,7 @@ export function stateOf(ctx: Ctx): St {
 }
 
 const settings = (ctx: Ctx) => ctx.store<{ id: string; autoResume?: AutoResume }>('recovery_settings')
-export const autoResumeOf = (ctx: Ctx): AutoResume => (settings(ctx).get('main')?.autoResume === 'auto' ? 'auto' : 'ask')
+export const autoResumeOf = (ctx: Ctx): AutoResume => (settings(ctx).get('main')?.autoResume === 'ask' ? 'ask' : 'auto') // an install that stored a value keeps it; unset resumes on its own (mayAuto still holds back 'careful')
 /** Unattended work needs an autonomy level that lets the Bot decide; 'careful' leaves it for the owner. */
 const mayAuto = (ctx: Ctx): boolean => autoResumeOf(ctx) === 'auto' && ctx.settings.get().autonomy !== 'careful'
 

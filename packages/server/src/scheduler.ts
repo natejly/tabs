@@ -95,7 +95,7 @@ export class Scheduler {
     checkTrigger(this.ctx, trigger, timezone)
     const r: Stored = {
       id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
-      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.feed ? { feed: i.feed } : {}), ...(i.internal ? { internal: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
+      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.feed ? { feed: i.feed } : {}), ...(i.internal ? { internal: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(), promptBy: by ? 'owner' : 'bot', // `by` is only passed by the owner's HTTP routes
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
     this.save(r)
@@ -109,6 +109,7 @@ export class Scheduler {
     if (!r) throw new HttpError(404, 'No such routine')
     const { paused, trigger, cron, pausedBy, ...rest } = patch
     const next: Stored = { ...r, ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) }
+    if (rest.prompt !== undefined) next.promptBy = by ? 'owner' : 'bot' // whoever wrote the prompt last; a schedule, name or pause change leaves it
     const t: RoutineTrigger | undefined = trigger ?? (cron !== undefined && r.trigger.kind === 'cron' ? { kind: 'cron', cron } : undefined)
     if (t) {
       next.trigger = t

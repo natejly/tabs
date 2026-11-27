@@ -142,7 +142,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
       const base = ctx.msgs.load(sid).length // a follow-up shares the session: only this run's messages count
       ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
       try {
-        const text = await ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, outcome, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(tools !== undefined ? { tools } : {}) })
+        const text = await ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, outcome, effort: 'low', quiet: true, source: 'task', task: message.slice(0, 2000), taskAuthor: 'bot', ownerContext: c.turn.source === 'user', inheritSources, model, ...(tools !== undefined ? { tools } : {}) })
         if (!sig.aborted && configError(sid, base)) throw new ConfigError("No tools ran: the worker's tool list was empty or every call was rejected (config error). Nothing was changed. The owner can tap Retry.")
         return text
       } finally {
