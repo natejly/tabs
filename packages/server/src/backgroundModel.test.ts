@@ -94,3 +94,17 @@ test('no job resolves its own model: the removed settings and the FAST table are
   for (const f of ['plugins/activity/index.ts', 'plugins/steerack/ack.ts', 'plugins/memory/facts.ts', 'plugins/core/ctxindex.ts', 'plugins/optmem/optmem.ts', 'plugins/agents/botid.ts', 'plugins/crew/route.ts', 'plugins/meetings/assist.ts', 'plugins/meetings/model.ts', 'tools/task.ts', 'automode.ts', 'decisions.ts', 'approvals.ts', 'loop.ts'])
     assert.match(fs.readFileSync(path.join(root, f), 'utf8'), /lowModel\(/, f)
 })
+
+test('a Claude plan model is accepted as the Background model and reviews run on it', async () => {
+  const claude = new FakeClaude([], () => ({ ack: 'Got it' }))
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const a = ctx.agents.ensureMain()
+    ctx.settings.put({ reviewerModel: 'claude-cli:claude-haiku-5-5' }, 'owner')
+    assert.equal(ctx.settings.get().reviewerModel, 'claude-cli:claude-haiku-5-5')
+    assert.equal(ctx.settings.lowModel(a), 'claude-cli:claude-haiku-5-5')
+    ctx.agents.setStatus(a.id, 'working')
+    await ack(ctx, { agentId: a.id, sessionId: a.currentSessionId, since: 0, text: 'also add tests' })
+    assert.equal(claude.reviews.at(-1)!.model, 'claude-cli:claude-haiku-5-5')
+  } finally { cleanup() }
+})
