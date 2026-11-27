@@ -45,7 +45,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   const f = body.getByRole('combobox'); await f.fill(`${base}/one`); await f.press('Enter')
   await expect(rail.locator('.bs-tab[data-kind="web"].on')).toBeVisible()
   await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
-  await expect(rail.locator('.stage-open')).toHaveCount(1) // the one New tab control, after the last tab; no separate +
+  await expect(rail.locator('.stage-open')).toHaveCount(0) // no + button
   await expect(rail.locator('.bs-new')).toHaveCount(0)
   await expect(rail.locator('.sw-btn')).toHaveCount(0)
   await expect(page.locator('.wtb').getByRole('button', { name: 'Back' })).toBeVisible()
@@ -71,7 +71,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
 
   // Many tabs: the others shrink to chips; past that, a chevron lists them all
   for (let i = 2; i <= 16; i++) {
-    await page.locator('.top-rail .stage-open').click() // the + (Playwright's ⌘T goes to the page guest while it holds focus)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+t') // blur first: Playwright's ⌘T goes to the page guest while it holds focus
     const g = page.getByTestId('newtab').getByRole('combobox'); await g.fill(`${base}/page-${i}`); await g.press('Enter')
     await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
   }

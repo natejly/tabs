@@ -19,7 +19,6 @@
 .chat-stage[data-narrow] .stage { flex: 1; border-left: 0; }
 /* Hidden Stage: still full size and in the layout box of its slot, only invisible, so a kept page keeps painting (display:none would stop it). */
 .stage.off { position: absolute; top: 0; right: 0; bottom: 0; visibility: hidden; pointer-events: none; }
-.stage-open { border-radius: var(--radius-sm); }
 .stage-body { flex: 1; min-height: 0; position: relative; }
 .stage-item { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .stage-item.kept { visibility: hidden; pointer-events: none; } /* a parked page: mounted at full size, never display:none, so it keeps its state */
@@ -27,7 +26,6 @@
 .stage-item:is(:hover, :focus-within) > .stage-item-x { opacity: 1; }
 
 /* The switcher */
-.stage-open { flex: none; }
 
 /* The Open box */
 .ob { width: min(560px, calc(100vw - 32px)); }
@@ -157,8 +155,6 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 
 /* Radius scale: controls on the Stage are 8, never pills. */
 .stage .btn, .stage .btn.sm, .stage-panel .btn, .stage-panel .btn.sm, .top-rail .btn, .stage-toast .btn, .stage .ui-btn, .stage .ui-btn.sm, .stage-panel .ui-btn, .stage-panel .ui-btn.sm, .top-rail .ui-btn, .stage-toast .ui-btn { border-radius: var(--radius-sm); }
-.btn.stage-open, .ui-btn.stage-open { border-radius: var(--radius-sm); }
-
 /* A page's icon dragged over a Bot in the rail. */
 .rail [data-hand-over] { outline: 2px solid var(--text-2); outline-offset: 2px; }
 

@@ -78,7 +78,7 @@ const FAIL_WORDS: [RegExp, string][] = [
 const failReason = (d: string): string => FAIL_WORDS.find(([re]) => re.test(d))?.[1] ?? 'The page failed to load.'
 
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
-  const { agents, toast, settings, select, navigate } = useApp()
+  const { agents, toast, settings, select, navigate, selected } = useApp()
   const wv = useRef<Webview | null>(null)
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
@@ -104,10 +104,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [fail, setFail] = useState('')
   const [finding, setFinding] = useState<{ q: string; at: number; n: number } | null>(null)
   const bots = useMemo(() => agents.filter((a) => !a.archived && !a.hidden), [agents])
-  const [botId, setBotId] = useState(() => lastWebBot(bots.map((a) => a.id), tab.botId))
-  const bot = bots.find((a) => a.id === botId) ?? bots[0]
+  // The toolbar's Bot is the workspace's selected Bot, never the tab's opener (owner web tabs are shared across Bots). Only the hand-off sheet may aim at another Bot (its picker, or a page dropped on a Bot in the rail).
+  const [handTo, setHandTo] = useState<string | null>(null)
+  const bot = bots.find((a) => a.id === selected?.id) ?? bots.find((a) => a.id === lastWebBot(bots.map((x) => x.id), tab.botId)) ?? bots[0]
+  const sheetBot = bots.find((a) => a.id === handTo) ?? bot
   const name = bot?.name ?? 'Bot'
-  const pickBot = (id: string) => { setBotId(id); rememberWebBot(id) }
+  const pickBot = (id: string) => { setHandTo(id); rememberWebBot(id) }
   const handed = useHandedTabs()
   const guestId = (): number | null => { try { return ready.current && wv.current ? wv.current.getWebContentsId() : null } catch { return null } }
   const gid = guestId()
@@ -141,7 +143,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [lh, setLh] = useReducer(lockHintStep, { fs: false, lock: false })
   useEffect(() => window.desktop.web?.onPointerLock((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setLh('lock') }), [])
   useEffect(() => { if (!lh.lock) return; const t = setTimeout(() => setLh('lock-end'), LOCK_HINT_MS); return () => clearTimeout(t) }, [lh.lock])
-  const closeSheet = useCallback(() => setSheet(false), [])
+  const closeSheet = useCallback(() => { setSheet(false); setHandTo(null) }, [])
   useDismiss(pop, popRef, closePop)
   const closeMore = useCallback(() => setMore(false), [])
   const closePick = useCallback(() => setPickOpen(false), [])
@@ -333,7 +335,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar botId={tab.botId} url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar botId={tab.botId} url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
@@ -366,7 +368,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>
-      {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} unmove={() => { const g = guestId(); if (g !== null) void window.desktop.botweb?.takeBackTab(g) }} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
+      {sheet && sheetBot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={sheetBot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} unmove={() => { const g = guestId(); if (g !== null) void window.desktop.botweb?.takeBackTab(g) }} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
     </div>
   )
 }
