@@ -36,7 +36,7 @@ test('14. allProviders lists claude-cli gated, and API-key providers keep workin
     assert.equal(off.connected, false)
     assert.deepEqual(off.models, [])
     assert.deepEqual(off.unavailable!.map((u) => u.id), ['claude-cli:claude-opus-5-5', 'claude-cli:claude-sonnet-5-5', 'claude-cli:claude-haiku-5-5'])
-    assert.ok(off.unavailable!.every((u) => u.unavailable === 'Turn on Claude plan in Settings → Bots & Models → Providers'))
+    assert.ok(off.unavailable!.every((u) => u.unavailable === 'Turn on Claude plan in Settings > Models > Claude plan'))
     assert.equal(off.source, null)
 
     const a = await connect(m.ctx, 'anthropic', 'sk-ant-test-key-1234', models) // an API-key provider, untouched
@@ -48,7 +48,7 @@ test('14. allProviders lists claude-cli gated, and API-key providers keep workin
     const stop = claudePlan.start!(m.ctx)
     try {
       await claudeStatus(m.ctx, FAKE)
-      assert.ok((await providerInfo(m.ctx, 'claude-cli')).unavailable?.every((u) => u.unavailable === 'Turn on Claude plan in Settings → Bots & Models → Providers'), 'signed in but switched off: still gated')
+      assert.ok((await providerInfo(m.ctx, 'claude-cli')).unavailable?.every((u) => u.unavailable === 'Turn on Claude plan in Settings > Models > Claude plan'), 'signed in but switched off: still gated')
       setPlanConfig(m.ctx, { enabled: true })
       const on = await providerInfo(m.ctx, 'claude-cli')
       assert.equal(on.connected, true)
@@ -58,7 +58,7 @@ test('14. allProviders lists claude-cli gated, and API-key providers keep workin
     } finally { stop(); r.cleanup() }
 
     // signed out / not installed / expired give their own reason and no usable rows
-    for (const [auth, bin, why] of [[{ loggedIn: false, authMethod: 'none' }, FAKE, 'Go to Settings → Bots & Models → Providers → Sign in with Claude'], [{}, '/not/here/claude', 'Install the claude CLI']] as const) {
+    for (const [auth, bin, why] of [[{ loggedIn: false, authMethod: 'none' }, FAKE, 'Go to Settings > Models > Claude plan and choose Sign in with Claude'], [{}, '/not/here/claude', 'Install the claude CLI']] as const) {
       resetStatus()
       const r2 = rig({ auth, turns: [[]] })
       await claudeStatus(m.ctx, bin)

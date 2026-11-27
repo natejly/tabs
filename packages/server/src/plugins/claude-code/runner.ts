@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
@@ -60,7 +61,7 @@ export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: strin
 export const HALTED = 'Tabs is stopped. Resume in Settings.'
 export const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
 
-export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
+export const CLI_MISSING = `Claude Code CLI not found. Install it with \`curl -fsSL https://claude.ai/install.sh | bash\` (or \`npm i -g @anthropic-ai/claude-code\`), then run \`claude\` once to sign in, or set the CLI path in ${SETTINGS_PATHS.claudeCode}.`
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
 export const cliError = (e: unknown): string => (/Native CLI binary .* not found/s.test(errMsg(e)) ? CLI_MISSING : errMsg(e))
 
@@ -184,10 +185,10 @@ export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, a
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
 /** Hook-driven sessions never pump SDK messages, so the job's log only grows when we say so. waiting/idle = alive, not stalled. */
-function beat(ctx: Ctx, s: Rec): void {
+function beat(ctx: Ctx, s: Rec, say?: string): void {
   const idle = s.state === 'waiting' || s.state === 'idle'
   const waiting = s.state === 'waiting'
-  const line = s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
+  const line = say ?? s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
   try { ctx.tasks.touchHandle(`claude-code:${s.id}`, line, { idle, waiting }) } catch { /* not registered */ }
 }
 export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
@@ -345,7 +346,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     save(ctx, s)
   } else if (m.type === 'result') result(ctx, l, m)
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
-  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, l.base ?? s.step ?? 'working') } catch { /* not registered */ }
+  beat(ctx, s, l.base ?? s.step ?? 'working') // keeps idle/waiting: a bare touch after the result would clear idleAt
 }
 
 /** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id). Tokens only: no ctx.usage.record, because the billing source (login vs API key) is unknown here and a guessed price would feed the budget. */
@@ -784,7 +785,7 @@ function shut(l: Live): void {
 // ---- admission ----
 /** Below this free-memory percentage a start needs the owner's explicit confirmation. */
 export const LOW_MEMORY_PCT = 20
-const OFF = 'Claude Code is off. Turn it on from the Apps page'
+const OFF = `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}`
 /** E21: default global cap on live Claude Code sessions (Settings > Coding `maxSessions`). */
 export { MAX_SESSIONS } // declared in store.ts (the settings schema default needs it)
 /** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
@@ -804,7 +805,7 @@ export function repoShipsRules(dir: string): boolean {
 export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
   const cap = config(ctx).maxSessions ?? MAX_SESSIONS
-  if ([...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting').length >= cap) throw new HttpError(429, `${cap} sessions are already running (Settings > Coding > Max concurrent sessions). Stop one or wait for it to finish.`) // idle ones do not count
+  if ([...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting').length >= cap) throw new HttpError(429, `${cap} sessions are already running (${SETTINGS_PATHS.claudeCode} > Max concurrent sessions, Dev mode). Stop one or wait for it to finish.`) // idle ones do not count
   const level = mem.level()
   if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }

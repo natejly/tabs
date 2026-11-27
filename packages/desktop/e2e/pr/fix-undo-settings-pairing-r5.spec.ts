@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openCodingAgents, openSettingsPage } from '../settingsNav'
 import { openStagePanel } from '../stage'
 
 // Friction r5 #3 (delete and undo), #6 (Settings order), #7 (phone pairing), plus the add-provider form P3s.
@@ -77,9 +77,10 @@ test('custom provider: Remove always asks first; the form says why it is disable
   } finally { await api(env, 'DELETE', `/api/providers/custom/${made.id}?confirm=1`).catch(() => {}) }
 })
 
-test('Models: API keys come before the engine cards; Connections: phone alerts come before the apps grid', async ({ page, theme }) => {
+test('Models: API keys come before the engine cards; Connections: the apps grid comes before phone alerts', async ({ page, theme }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Models')
+  await openCodingAgents(page)
   const keys = page.getByRole('group', { name: 'API keys' })
   await expect(keys).toBeVisible()
   await expect(page.locator('[data-setting="models.engine-accounts"]')).toBeVisible()
@@ -92,7 +93,7 @@ test('Models: API keys come before the engine cards; Connections: phone alerts c
   const alerts = page.getByRole('region', { name: 'Phone alerts' })
   await expect(alerts).toBeVisible()
   const grid = page.locator('.settings-page').getByRole('heading', { name: /Skills|Apps|Connections/ }).first()
-  if (await grid.count()) expect((await alerts.boundingBox())!.y).toBeLessThan((await grid.boundingBox())!.y)
+  if (await grid.count()) expect((await grid.boundingBox())!.y).toBeLessThan((await alerts.boundingBox())!.y) // the apps grid leads; phone alerts come last
   await shot(page, 'connections-order', theme)
 })
 

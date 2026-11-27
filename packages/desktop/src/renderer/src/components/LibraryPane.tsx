@@ -139,15 +139,15 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
 
   return (
     <section className={`pane-section lib-pane${drop.over ? ' drop-over' : ''}`} aria-label="Library files" {...drop.handlers}>
-      <div className="row gap lib-pane-bar">
+      <div className="row gap lib-pane-bar"> {/* with one category the chips only repeat the total ("All 8", "Documents 8"), so they show from two up */}
         <input className="input grow" type="search" placeholder="Search library" aria-label="Search library" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="row gap" role="group" aria-label="Whose files">
           <button type="button" className="lib-chip" aria-pressed={!all} onClick={() => setAll(false)}>This Bot</button>
           <button type="button" className="lib-chip" aria-pressed={all} onClick={() => setAll(true)}>All Bots</button>
         </div>
       </div>
-      <div className="row gap lib-pane-bar">
-        {shown.length > 0 && !trash ? <div className="lib-chips grow" role="group" aria-label="Category">
+      <div className="row gap lib-pane-bar"> {/* with one category the chips only repeat the total ("All 8", "Documents 8"), so they show from two up */}
+        {shown.length > 1 && !trash ? <div className="lib-chips grow" role="group" aria-label="Category">
           {(['all', ...shown] as const).map((c) => (
             <button key={c} type="button" className="lib-chip" aria-pressed={cat === c} onClick={() => setCat(c)}>
               {c === 'all' ? 'All' : LIBRARY_CATEGORY_LABEL[c]}{counts && <span className="lib-count tnum"> {counts[c]}</span>}

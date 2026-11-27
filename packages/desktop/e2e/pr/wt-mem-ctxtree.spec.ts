@@ -3,7 +3,7 @@ import { openSettingsPage } from '../settingsNav'
 
 test('conversation tree toggle is on the Context page', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
   await openSettingsPage(page, 'Context')

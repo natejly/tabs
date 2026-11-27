@@ -18,11 +18,11 @@ test('plain mode lists the six pages in order', async ({ page }) => {
 test('General has no voice rows; Shortcuts has the quick entry shortcut and no voice rows', async ({ page }) => {
   await openSettingsPage(page, 'General')
   const s = page.locator('.settings-page')
-  await expect(s.getByLabel('Timezone')).toHaveCount(0) // Timezone moved to Advanced
+  await expect(s.getByLabel('Timezone')).toBeVisible() // Timezone is on General
   await expect(s.getByText('Wake word', { exact: true })).toHaveCount(0)
   await expect(s.locator('.set-row-label', { hasText: /^Voice$/ })).toHaveCount(0)
   await openSettingsPage(page, 'Advanced')
-  await expect(s.getByLabel('Timezone')).toBeVisible()
+  await expect(s.getByLabel('Timezone')).toHaveCount(0)
   await openSettingsPage(page, 'Shortcuts')
   await expect(s.getByRole('button', { name: /^Quick entry shortcut/ })).toBeVisible()
   await expect(s.getByRole('switch', { name: 'Wake word' })).toHaveCount(0)

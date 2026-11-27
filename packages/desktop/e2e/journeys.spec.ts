@@ -259,7 +259,7 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await shot('general')
   // Agent tuning (the old Limits page) only exists in Dev mode
   await expect(page.getByRole('tab', { name: 'Agent tuning' })).toHaveCount(0)
-  await openSettingsPage(page, 'Advanced') // the Dev mode switch is on Advanced
+  await openSettingsPage(page, 'General') // the Dev mode switch is on General
   await page.getByRole('switch', { name: 'Dev mode' }).click()
   await page.getByRole('tab', { name: 'General', exact: true }).click()
   await expect(page.getByLabel('Message bubbles')).toHaveCount(0) // removed: one fixed look (settings-registry REMOVED)
@@ -273,7 +273,7 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await cap.selectOption('5')
   await expect(cap).toHaveValue('5')
   await shot('limits-capped')
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'General')
   await page.getByRole('switch', { name: 'Dev mode' }).click().catch(() => {})
   // Google account permissions
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
@@ -297,7 +297,7 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
 test('journey 7: settings apps tab, plugins section, dev gates the engines page', async ({ page }, info) => {
   const shot = shooter(page, 'settings-apps', info)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced') // the Dev mode switch is on Advanced
+  await openSettingsPage(page, 'General') // the Dev mode switch is on General
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
   // Dev mode off: model, autonomy, notifications. The tour is gone.
@@ -316,7 +316,7 @@ test('journey 7: settings apps tab, plugins section, dev gates the engines page'
   // Dev mode on: Built-in features, the Background model on Advanced, and the catalog all on Engines & Macs
   await openSettingsPage(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
-  await openSettingsPage(page, 'Advanced') // the Dev mode switch lives on Advanced
+  await openSettingsPage(page, 'General') // the Dev mode switch lives on General
   await dev.click()
   await openSettingsPage(page, 'Engines & Macs')
   const plugins = page.getByRole('region', { name: 'Built-in features', exact: true })
@@ -335,7 +335,7 @@ test('journey 7: settings apps tab, plugins section, dev gates the engines page'
   await shot('models-background')
   await openSettingsPage(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
-  await openSettingsPage(page, 'Advanced') // Dev mode off again: the switch is on Advanced
+  await openSettingsPage(page, 'General') // Dev mode off again: the switch is on General
   await dev.click()
 })
 

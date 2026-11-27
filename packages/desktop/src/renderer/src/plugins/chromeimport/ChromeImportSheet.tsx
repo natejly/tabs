@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { OwnerCounts, OwnerProfile, OwnerWant } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { Icon } from '../../components/icons'
@@ -71,7 +72,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             <div className="cis-tiles">{tiles(res.counts, res.want).map((t) => <div key={t.l}><strong>{t.n}</strong><span>{t.l}</span></div>)}</div>
             <p className="cis-line" role="status">{doneLine(res.counts, res.want)}</p>
             {res.skipped > 0 && <p className="cis-note">{res.skipped.toLocaleString('en-US')} cookies could not be read.</p>}
-            <p className="cis-note">Remove it any time in Settings, Browser. Your Chrome profile is not touched.</p>
+            <p className="cis-note">Remove it any time in {SETTINGS_PATHS.browser}. Your Chrome profile is not touched.</p>
             <div className="cis-act">
               <button type="button" className={inline ? 'btn sm primary' : 'btn sm'} onClick={onClose}>{inline ? 'Continue' : 'Done'}</button>
               {!inline && res.want.bookmarks && <Button type="button" onClick={() => { onOpenFavorites?.(); onClose() }} variant="primary" size="sm">Open my favorites</Button>}

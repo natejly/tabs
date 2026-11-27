@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
@@ -196,7 +197,7 @@ async function deliver(ctx: Ctx, a: Tok, s: Rec, text: string): Promise<string> 
 }
 
 async function start(ctx: Ctx, a: Tok, args: Record<string, unknown>, t: ReturnType<typeof targetOf>, signal: AbortSignal, touched: { sessionId?: string }): Promise<string> {
-  if (a.scopes.start === 'off') throw new Error('This agent may not start sessions. The owner can allow it in Settings › Claude Code › Outside agents.')
+  if (a.scopes.start === 'off') throw new Error(`This agent may not start sessions. The owner can allow it in ${SETTINGS_PATHS.outsideAgents}.`)
   const words = need(args.repo, 'repo')
   const repo = config(ctx).repos.find((r) => r.id === words || r.label === words)
   if (!repo || !inRepos(a, repo.id)) throw new Error(`Unknown repo "${words}" for this agent (list_repos shows the ones it may use).`)
@@ -254,7 +255,7 @@ function noteDenial(ctx: Ctx, id: string): void {
   denied.delete(id)
   ctx.audit.log('outside_agent_paused', undefined, { id, name: a.name, reason: `${LIMITS.denials} denied starts in an hour` })
   const main = ctx.agents.list().find((x) => x.isMain)
-  if (main) postInstead(ctx, main.id, `${label(a)} asked to start ${LIMITS.denials} sessions you denied within an hour, so it may no longer start sessions. Turn it back on in Settings › Claude Code › Outside agents.`)
+  if (main) postInstead(ctx, main.id, `${label(a)} asked to start ${LIMITS.denials} sessions you denied within an hour, so it may no longer start sessions. Turn it back on in ${SETTINGS_PATHS.outsideAgents}.`)
 }
 
 async function run(ctx: Ctx, a: Tok, name: ToolName, args: Record<string, unknown>, signal: AbortSignal, touched: { sessionId?: string }): Promise<string> {
@@ -262,7 +263,7 @@ async function run(ctx: Ctx, a: Tok, name: ToolName, args: Record<string, unknow
   switch (name) {
     case 'list_repos': {
       const rs = config(ctx).repos.filter((r) => inRepos(a, r.id))
-      return rs.length ? rs.map((r) => `${r.id} · ${r.label} · ${r.path} · base ${r.base}`).join('\n') : 'No repos are open to this agent. The owner picks them in Settings.'
+      return rs.length ? rs.map((r) => `${r.id} · ${r.label} · ${r.path} · base ${r.base}`).join('\n') : 'No repos are open to this agent. The owner picks them in ' + SETTINGS_PATHS.outsideAgents + '.'
     }
     case 'list_sessions': return list(ctx, a)
     case 'session_status': {
@@ -276,7 +277,7 @@ async function run(ctx: Ctx, a: Tok, name: ToolName, args: Record<string, unknow
     }
     case 'start_session': return start(ctx, a, args, t, signal, touched)
     case 'send_message': {
-      if (!a.scopes.message) throw new Error('This agent may not message sessions. The owner can allow it in Settings.')
+      if (!a.scopes.message) throw new Error(`This agent may not message sessions. The owner can allow it in ${SETTINGS_PATHS.outsideAgents}.`)
       const s = pick(ctx, a, args.session)
       touched.sessionId = s.id
       const text = need(args.prompt, 'prompt')
@@ -286,7 +287,7 @@ async function run(ctx: Ctx, a: Tok, name: ToolName, args: Record<string, unknow
       return deliver(ctx, a, s, text)
     }
     case 'finish_session': {
-      if (!a.scopes.finish) throw new Error('This agent may not finish sessions. The owner can allow it in Settings.')
+      if (!a.scopes.finish) throw new Error(`This agent may not finish sessions. The owner can allow it in ${SETTINGS_PATHS.outsideAgents}.`)
       const s = pick(ctx, a, args.session)
       touched.sessionId = s.id
       ownerBusy(ctx, s, 'finish')
@@ -295,7 +296,7 @@ async function run(ctx: Ctx, a: Tok, name: ToolName, args: Record<string, unknow
       return `${out} Any push or pull request needs the owner's approval. Do not claim one until session_status says so.`
     }
     case 'stop_session': {
-      if (!a.scopes.stop) throw new Error('This agent may not stop sessions. The owner can allow it in Settings.')
+      if (!a.scopes.stop) throw new Error(`This agent may not stop sessions. The owner can allow it in ${SETTINGS_PATHS.outsideAgents}.`)
       const s = pick(ctx, a, args.session)
       touched.sessionId = s.id
       ownerBusy(ctx, s, 'stop')

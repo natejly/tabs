@@ -22,7 +22,7 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
     setCfg(next); setErr(null)
     req<Cfg>('PUT', '/api/proactive/config', next).then(setCfg).catch((e) => { setCfg(prev); setErr(e) })
   }
-  const run = () => { setRan('Checking…'); req<{ published: number }>('POST', '/api/proactive/sweep').then((r) => setRan(r.published ? `Added ${r.published} to your Inbox` : 'Nothing new')).catch((e) => { setRan(null); setErr(e) }) }
+  const run = () => { setRan('Checking…'); req<{ published: number }>('POST', '/api/proactive/sweep').then((r) => setRan(r.published ? `${r.published} new ${r.published === 1 ? 'item' : 'items'} found` : 'Nothing new')).catch((e) => { setRan(null); setErr(e) }) }
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />

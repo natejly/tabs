@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import os from 'node:os'
 import path from 'node:path'
 import type { Hono } from 'hono'
@@ -44,7 +45,7 @@ export function skillRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const name = c.req.param('name')
     const src = ctx.skills.get(name)?.source
-    if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
+    if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in ${SETTINGS_PATHS.builtIn} instead.`)
     ctx.skills.remove(name)
     for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
     return c.json({ ok: true })

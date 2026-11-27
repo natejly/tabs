@@ -27,7 +27,7 @@ async function stub(page: Page, st: St, statusCode = 200) {
 const puts = (page: Page) => page.evaluate(() => (window as unknown as { __puts: unknown[] }).__puts)
 async function openModels(page: Page, dev: boolean) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'General')
   const sw = page.getByRole('switch', { name: 'Dev mode' })
   if ((await sw.getAttribute('aria-checked')) !== String(dev)) await sw.click()
   await openSettingsPage(page, 'Models')

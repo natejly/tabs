@@ -36,6 +36,37 @@ test('every registry id is marked in the renderer exactly once, and nothing else
   for (const [t, re] of templates) assert.ok(SETTINGS_REGISTRY.some((x) => re.test(x.id)), `template ${t} matches no registry id`)
 })
 
+/** A row written as `<SettingRow setting="id" label="X"` (both on one line) must carry the registry's label, so search names what the page shows. */
+test('registry labels match the labels the rows render', () => {
+  const OK = new Set(['memory.corrections']) // a "Show" filter that switches between memories and corrections
+  const bad: string[] = []
+  for (const f of walk(R)) for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+    if (!/<(SettingRow|Field)\b/.test(line)) continue
+    const id = /\bsetting="([a-z0-9.$_{}-]+)"/.exec(line)?.[1], label = /\blabel="([^"]+)"/.exec(line)?.[1]
+    const e = id && settingsEntry(id)
+    if (e && label && e.label !== label && !OK.has(id)) bad.push(`${id}: registry "${e.label}", page "${label}"`)
+  }
+  assert.deepEqual(bad, [])
+})
+
+/** Files that only ever mount rows for known pages: a registry row tagged there must name one of them (a row moved without its registry entry fails here). */
+const FILE_PAGES: Record<string, string[]> = {
+  'pages/SettingsSafety.tsx': ['safety', 'advanced/tuning', 'general'], 'pages/Activity.tsx': ['safety'], 'pages/SettingsSpending.tsx': ['models'], 'pages/SettingsShortcuts.tsx': ['shortcuts'],
+  'pages/SettingsContext.tsx': ['advanced/tuning'], 'pages/SettingsAdvanced.tsx': ['models', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'], 'components/apps/NotifySetup.tsx': ['connections'],
+  'components/BotEditor.tsx': ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer'],
+}
+test('rows mounted in a single-page file are registered for that page', () => {
+  const bad: string[] = []
+  for (const [file, pages] of Object.entries(FILE_PAGES)) {
+    const lines = fs.readFileSync(path.join(R, file), 'utf8').split('\n').filter((l) => /\bsetting=|data-setting=|\bnum\(|\btag\(/.test(l))
+    for (const id of new Set(lines.flatMap((l) => [...l.matchAll(ID)].map((m) => m[1]!)))) {
+      const e = settingsEntry(id)
+      if (e && !pages.includes(e.section)) bad.push(`${file}: ${id} is registered on ${e.section}`)
+    }
+  }
+  assert.deepEqual(bad, [])
+})
+
 test('every rowShown() call names a registry row', () => {
   for (const f of walk(R)) for (const m of fs.readFileSync(f, 'utf8').matchAll(/rowShown\('([^']+)'/g)) assert.ok(settingsEntry(m[1]!), `${path.relative(R, f)}: ${m[1]}`)
 })
