@@ -74,7 +74,7 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await expect(head.getByRole('button', { name: /^(Expand|Restore|Close)$/ })).toHaveCount(0)
   await expect(head.getByRole('button', { name: 'More', exact: true })).toHaveCount(1)
 
-  // Full screen: the Chat tab (first in the strip) brings the chat up; the Bot pill's name opens Details and its menu is the chevron, right-click and ArrowDown.
+  // Full screen: the Chat tab (first in the strip) brings the chat up; the Bot pill's name opens Details and its menu is right-click and ArrowDown.
   const chatTab = rail.getByTestId('chat-identity')
   await expect(chatTab).toHaveCount(1)
   await expect(chatTab).toHaveAttribute('role', 'tab')
@@ -100,7 +100,7 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await pill.click({ button: 'right' })
   await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
-  await rail.getByTestId('chat-menu-chevron').click()
+  await rail.getByTestId('chat-identity').first().click({ button: 'right' })
   await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
   if (!narrow) {
@@ -170,7 +170,7 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
   for (let i = 0; i < 4 && seen.size < 3; i++) {
     const l = (await layout())!
     if (!seen.has(l)) { seen.add(l); await check(l) }
-    await expect(rail.locator('.tr-layout')).toHaveAttribute('data-layout-btn', l) // the icon follows the layout
+    await expect(rail.locator('.tr-layout')).toHaveCount(2); await expect(rail.locator(`.tr-layout[data-layout-btn="${l}"]`)).toHaveCount(0) // a button for each layout but this one
     // ⌘⇧B cycles split, full, chat only, from the app's own focus (a focused page would swallow it)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+Shift+B')
     await page.waitForTimeout(300)
@@ -212,7 +212,7 @@ test('preview and history items have their own tabs; no switcher in any layout',
   await boot()
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   const rail = page.locator('.top-rail')
-  await rail.getByTestId('chat-menu-chevron').click()
+  await rail.getByTestId('chat-identity').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: /^Past threads/ }).click()
   await page.getByRole('menuitemcheckbox', { name: /Planning the offsite/ }).click()
   const hist = rail.locator('.bs-tab[data-kind="history"]')

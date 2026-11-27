@@ -60,7 +60,9 @@ test('Opt-Up/Down jump between turns', () => {
 test('Cmd combos map; Ctrl is not Cmd on the Mac', () => {
   assert.equal(act('f', body, { metaKey: true }), null, '⌘F is find-in-page on a web tab, nothing here')
   assert.equal(act('l', body, { metaKey: true }), 'focus-composer')
-  assert.equal(act('b', body, { metaKey: true }), null, '⌘B is gone: ⌘\\ hides the sidebar')
+  assert.equal(act('b', body, { metaKey: true }), 'hide-rail', '⌘B hides the sidebar, ⌘\\ is its alias')
+  assert.equal(act('b', el('.cm-editor'), { metaKey: true }), null, 'bold wins inside a document editor')
+  assert.equal(act('b', body, { metaKey: true, shiftKey: true }), null, '⌘⇧B is the layout cycle, handled by the Stage')
   assert.equal(act('\\', body, { metaKey: true }), 'hide-rail')
   assert.equal(act('\\', el('.cm-editor'), { metaKey: true }), 'hide-rail', 'works while typing')
   assert.equal(act('\\', body, { metaKey: true, shiftKey: true }), null)

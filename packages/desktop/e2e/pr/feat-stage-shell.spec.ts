@@ -23,7 +23,6 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   expect((await rail.boundingBox())!.height).toBe(40)
   await expect(rail.locator('.stage-open')).toHaveCount(1) // "+ Open" is the one New tab control, right after the last tab (no separate +)
   await expect(rail.locator('.bs-new')).toHaveCount(0)
-  const layoutBtn = rail.getByRole('button', { name: /^Layout/ })
   await setLayout(page, 'split') // chat only -> split: the Stage shows beside the chat
   await expect(stage).toHaveAttribute('data-stage', 'on')
   await expect(page.getByTestId('newtab')).toBeVisible() // nothing else is open: the Stage shows a blank New tab
@@ -31,7 +30,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   // 900px: the Stage opens as Full, which hides the sidebar, so the window is no longer narrow and there is no layout toggle (Full has ⤢ and ×)
   await shot('empty')
   if (vp.width > 1000) await setLayout(page, 'full') // split -> full: the layout control stays, × closes it
-  await expect(layoutBtn).toHaveAttribute('data-layout-btn', 'full')
+  await expect(rail).toHaveAttribute('data-layout', 'full')
   await page.keyboard.press(`${MOD}+Shift+b`) // full -> chat only (⌘⇧B: unlike ×, it forgets Full, so the next show is split)
   await expect(stage).toHaveAttribute('data-stage', 'off')
 
@@ -221,7 +220,7 @@ test('the rail fits at the Stage minimum and at 900px, never scrolling', async (
   const f = await fits()
   expect(f.over, 'the rail does not scroll').toBeLessThanOrEqual(0)
   expect(f.kids, 'Open and the layout control sit inside the rail').toBe(true)
-  await expect(page.locator('.top-rail .tr-layout')).toBeVisible()
+  await expect(page.locator('.top-rail .tr-layout').first()).toBeVisible()
   await expect(page.locator('.top-rail [data-shortcut="details"]')).toBeVisible()
   if (vp.width > 1000) { // the Stage's share persists per Bot: hand it back, or a split in a later spec stacks in the narrow body
     const div = page.locator('.stage-divider').first(); await div.focus()

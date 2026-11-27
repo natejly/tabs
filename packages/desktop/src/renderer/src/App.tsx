@@ -45,7 +45,7 @@ function RailReveal({ hidden }: { hidden: boolean }) {
   const needs = hidden ? agents.filter((a) => a.status === 'waiting').length : 0
   const verb = hidden ? 'Show' : 'Hide'
   return (
-    <Tip label={`${verb} sidebar · ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}\\`} side="bottom">
+    <Tip label={`${verb} sidebar · ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}B`} side="bottom">
       <Button type="button" aria-label={needs ? `Show sidebar, ${needs} ${needs === 1 ? 'Bot needs' : 'Bots need'} you` : `${verb} sidebar`} onClick={() => toggleRail(true)} variant="ghost" className="rail-reveal icon">
         <Icon name="panel" />{needs > 0 && <span className="rail-reveal-dot" />}
       </Button>

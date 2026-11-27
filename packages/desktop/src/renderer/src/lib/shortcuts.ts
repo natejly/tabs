@@ -17,7 +17,7 @@ export function shortcutLabel(id: string): string | null {
 export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} New tab (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it · ${mac ? '⌘⇧T' : 'Ctrl+Shift+T'} reopen the last closed tab`
 
 /** The Settings > Voice & shortcuts line for hiding the sidebar. */
-export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar (also View menu, ⌘K > Toggle sidebar, and the button beside the window controls)`
+export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘B (or ⌘\\)' : 'Ctrl+B (or Ctrl+\\)'} hides or shows the sidebar (also View menu, ⌘K > Toggle sidebar, and the button beside the window controls)`
 
 /** The agent ⌘<digit> opens, in sidebar order. */
 export function agentForDigit(key: string, ids: string[]): string | undefined {
@@ -38,7 +38,7 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   ] },
   { group: 'Layout', rows: [
     ['Mod Opt 1', 'Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod Opt 2', 'Split: chat on one side, tabs on the other'], ['Mod Opt 3', 'Full: tabs fill the window; the chat opens from the Bot name'],
-    ['Mod Shift B', 'Cycle Split, Full and Chat only'], ['Mod I', 'Chat only, and back to the layout you had'], ['Mod \\', 'Hide or show the sidebar'],
+    ['Mod Shift B', 'Cycle Split, Full and Chat only'], ['Mod I', 'Chat only, and back to the layout you had'], ['Mod B / Mod \\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)'],
   ] },
   { group: 'Chat', rows: [
     ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same'], ['Esc', 'Leave the message box'],
