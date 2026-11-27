@@ -46,6 +46,7 @@ test('picking Midnight in Settings applies it, survives a reload, and picking Da
   await group.getByRole('radio', { name: 'Dark', exact: true }).click()
   await expect.poll(() => attrs(page)).toEqual({ theme: 'dark', id: 'dark' })
   expect(hex(await token(page, '--bg'))).toBe('#171717')
+  await expect.poll(async () => (await call(env, 'GET', '/api/settings')).theme, { message: 'Dark saved before the next pick' }).toBe('dark')
   await group.getByRole('radio', { name: 'Midnight' }).click()
   await expect.poll(() => attrs(page)).toEqual({ theme: 'dark', id: 'midnight' })
   expect(hex(await token(page, '--bg'))).toBe(m.t.bg)
