@@ -9,8 +9,9 @@ const PERF = process.env.CREW_PERF
 // The harness's light project does not apply the seeded theme on this machine (wt-iconround fails the same way), so both themes run in the dark project and switch the setting live.
 async function setTheme(page: Page, env: { url: string; token: string }, t: 'dark' | 'light') {
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-  await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: h, body: JSON.stringify({ ...(await (await fetch(`${env.url}/api/settings`, { headers: h })).json() as object), theme: t }) })
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(t)
+  const put = await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: h, body: JSON.stringify({ ...(await (await fetch(`${env.url}/api/settings`, { headers: h })).json() as object), theme: t }) })
+  expect(put.ok, `PUT settings theme=${t}: ${put.status}`).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme), { timeout: 20_000 }).toBe(t) // the renderer learns of it over the settings stream, slow on a busy machine
 }
 const THEMES = ['dark', 'light'] as const
 

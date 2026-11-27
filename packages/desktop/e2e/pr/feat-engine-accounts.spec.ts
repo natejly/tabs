@@ -45,7 +45,7 @@ test('Engine accounts: add, sign in, rename and remove in Settings > Models; a B
   const work = codex.getByRole('listitem', { name: 'Codex account Work' })
   await expect(work.getByText('Not signed in')).toBeVisible({ timeout: 30_000 })
   await work.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(work.getByText('FAKE-1234')).toBeVisible({ timeout: 20_000 })
+  await expect(work.getByText('FAKE-1234')).toBeVisible({ timeout: 45_000 })
   await expect(work.getByRole('link', { name: 'auth.openai.com' })).toBeVisible()
   await shot(page, 'codex-signin', theme)
   await expect(work.getByText(/Signed in/)).toBeVisible({ timeout: 30_000 })

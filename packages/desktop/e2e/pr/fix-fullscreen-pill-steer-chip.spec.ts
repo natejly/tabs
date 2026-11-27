@@ -24,6 +24,6 @@ test('no Steering… text while a message steers a running turn', async ({ page 
   await expect(page.locator('.typing-row')).toContainText(/Reading your calendar/, { timeout: 20_000 })
   await box.fill('steer: do something else'); await box.press('Enter')
   await expect(page.getByText('Steering…')).toHaveCount(0)
-  await expect(page.locator('.steer-chip')).toHaveText(/Steered|Queued/, { timeout: 10_000 })
+  await expect(page.locator('.steer-chip').last()).toHaveText(/Steered|Queued/, { timeout: 10_000 }) // the newest: an earlier spec's chip can still be in this shared Bot's chat
   await expect(page.getByText('Steering…')).toHaveCount(0)
 })

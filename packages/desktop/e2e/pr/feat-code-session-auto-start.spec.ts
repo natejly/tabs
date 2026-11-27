@@ -25,6 +25,7 @@ test('a Bot codes in a known repo: its own tab opens in front, no picker; an unk
     known: { match: 'zz-known', tool: 'code', input: { action: 'start', repo: 'known-repo', prompt: 'Add a farewell file', title: 'Add farewell', worktree: 'none' } },
     fresh: { match: 'zz-fresh', tool: 'code', input: { action: 'start', repo: fresh, prompt: 'Add notes', title: 'Add notes', worktree: 'none' } },
   }))
+  await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autoMode: false, skipPermissions: false }) // ask-first: an earlier spec on this shared Bot may have left Skip or Auto on, which never raises the Allow card
   await openBotChat(page, 'Throwaway')
   const send = async (t: string) => { await showChat(page); const b = page.locator('.composer textarea'); await b.fill(t); await b.press('Enter') }
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')

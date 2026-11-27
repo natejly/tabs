@@ -5,6 +5,7 @@ import { AppIcon } from '../apps/AppIcon'
 import { ConnectButton } from '../apps/ConnectButton'
 import { pillOf } from '../../lib/apps'
 import { Card } from '../../pages/Apps'
+import { Button } from '../../ui'
 import { connectableApps } from './appsList'
 
 /** Step 4: the same app cards as Apps, each with its state and its one Connect button. Nothing is required; "Do this later" moves on. */
@@ -26,8 +27,8 @@ export function ConnectApps({ onNext, onLater, onOpenApp }: { onNext(): void; on
         </div>
       )}
       <div className="setup-nav">
-        <button type="button" className="setup-quiet" onClick={onLater}>Do this later</button>
-        <button type="button" className="setup-primary" onClick={onNext}>{any ? 'Continue' : 'Continue without apps'}</button>
+        <Button variant="ghost" className="setup-quiet" onClick={onLater}>Do this later</Button>
+        <Button variant="primary" className="setup-primary" onClick={onNext}>{any ? 'Continue' : 'Continue without apps'}</Button>
       </div>
     </div>
   )

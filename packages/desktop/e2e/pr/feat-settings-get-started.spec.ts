@@ -20,7 +20,8 @@ test('Get started shows each row, opens the Chrome step, and Run setup again ope
   // No key and no import, so those two rows are to do; the fixture data root already holds extra Bots, so the Bot row is done.
   for (const name of ['Connect a model', 'Import from Chrome']) await expect(sec.getByRole('button', { name, exact: true })).toBeVisible()
   await expect(sec.getByRole('button', { name: 'Set up your Bot, done' })).toBeVisible()
-  await expect(sec.getByRole('img', { name: 'Done' })).toHaveCount(1)
+  await expect(sec.getByRole('button', { name: /^Connect your apps/ })).toBeVisible() // done or not depends on what the fixture machine has ready
+  await expect(sec.getByRole('img', { name: 'Done' })).toHaveCount(await sec.getByRole('button', { name: /, done$/ }).count()) // one check per done row, none on the two to do
   if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `settings-get-started-${theme}.png`) }) }
 
   await sec.getByRole('button', { name: 'Import from Chrome' }).click()
@@ -33,8 +34,9 @@ test('Get started shows each row, opens the Chrome step, and Run setup again ope
   await expect(dlg.getByLabel('Bot name')).toBeVisible()
   await dlg.getByRole('button', { name: 'Skip setup', exact: true }).click()
   await expect(dlg).toHaveCount(0)
+  await expect(page.locator('.settings-page')).toHaveCount(0) // finishing setup lands in the chat: wait for it to leave Settings, or the reopen below clicks a nav that is about to unmount
 
-  await openSettingsPage(page, 'General') // finishing setup lands in the chat
+  await openSettingsPage(page, 'General')
   await sec.getByRole('button', { name: 'Run setup again' }).click()
   await expect(dlg.getByText('Welcome to Tabs')).toBeVisible()
   await expect(dlg.getByText('Step 1 of 5')).toBeVisible()

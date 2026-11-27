@@ -37,6 +37,7 @@ test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place;
   await expect(page.locator('.stage-item[data-kind="web"]:not(.kept)')).toBeVisible()
   await dismissAddress(page) // a blank page asks where to go
   // ⇧↵ opens beside: the New tab stays with its text
+  await page.locator('body').click({ position: { x: 5, y: 5 } }) // the new page may have taken focus into its guest, where ⌘T never reaches the app
   await page.keyboard.press(`${MOD}+t`)
   await expect(tabs).toHaveCount(1)
   await field.fill('http://127.0.0.1:9/'); await field.press('Shift+Enter') // a local address nothing listens on: a page that starts on it, so no address overlay
@@ -52,7 +53,8 @@ test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place;
   await expect(tabs).toHaveCount(0)
 
   // ⌘L on a panel focuses the composer; it no longer opens a New tab (#1193)
-  await page.locator('.top-rail [data-testid="chat-identity"]').click()
+  await page.locator('body').click({ position: { x: 5, y: 5 } }) // focus off any page guest: its keys never reach the app
+  await page.keyboard.press(`${MOD}+Shift+i`) // Details (in a narrow window the Bot name opens the chat instead)
   await page.locator('.stage-item[data-kind="pane"]:not(.kept)').click({ position: { x: 60, y: 120 } })
   await page.keyboard.press(`${MOD}+l`)
   await expect(tabs).toHaveCount(0)

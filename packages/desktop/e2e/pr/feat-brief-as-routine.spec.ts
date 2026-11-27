@@ -11,7 +11,7 @@ test('the Daily brief routine is on the main Bot, not on other Bots, and has the
   const mine = await get<{ id: string; name: string; state: string; trigger: { cron?: string } }[]>(`/api/routines?agentId=${main.id}`)
   expect(mine.filter((r) => r.name === 'Daily brief')).toHaveLength(1)
   expect(mine[0]!.trigger.cron).toBe('0 8 * * *')
-  expect(await get<unknown[]>(`/api/routines?agentId=${env.throwaway}`)).toEqual([])
+  expect((await get<{ name: string }[]>(`/api/routines?agentId=${env.throwaway}`)).filter((r) => r.name === 'Daily brief')).toEqual([]) // no Daily brief on other Bots (earlier specs in the worker may have left routines of their own on the Throwaway)
   const all = await get<{ name: string; agentId: string }[]>('/api/routines')
   expect(all.filter((r) => r.name === 'Daily brief').map((r) => r.agentId)).toEqual([main.id])
 
