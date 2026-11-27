@@ -14,6 +14,7 @@ import { relayOf, relayUpgrades } from './relay.js'
 import { askPermission, PermissionBody } from './permission.js'
 import { tabContext } from './tabcontext.js'
 import { useLogin, OFFER_ACTION } from './loginoffer.js'
+import { answer, ASK_PREFIX, shareable, shareSite } from './loginask.js'
 import { pruneUploads, sweepUploads } from './upload.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
@@ -26,7 +27,7 @@ const boathouseBrowser: PluginManifest = {
   tools: [browserTool], hot: [], outbound: [],
   // The only way a Bot browses (the Chrome extension is gone). Page content is untrusted; the site allowlist and the `browser` approval surface are the gate.
   defaultEnabled: true, suggestable: false, listed: true,
-  guide: "boathouse_browser browses in your own tabs inside the app, with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). On a sign-in wall call handoff (reason login; the owner may share their own login with one click); do not type credentials.",
+  guide: "boathouse_browser browses in your own tabs inside the app, with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). When you need to be signed in somewhere, call request_login (site, why) to ask to use the owner's login. On a sign-in wall call handoff (reason login; the owner may share their own login with one click); do not type credentials.",
   untrusted: [NAME],
   status: ready,
   provides: [{ slot: 'browser', id: 'host', label: "Tabs browser (this Mac's Chrome, own profile)", impl: B.hostBrowser, status: ready }],
@@ -73,6 +74,7 @@ const boathouseBrowser: PluginManifest = {
   inbox: {
     async act(ctx, item, action) {
       const id = item.agentId
+      if (item.id.startsWith(ASK_PREFIX)) return answer(ctx, item.id, action.id)
       if (action.id === 'done') handBack(ctx, id)
       else if (action.id === OFFER_ACTION) await useLogin(ctx, id)
       else if (action.id === 'cancel') cancelHandoff(ctx, id)
@@ -112,6 +114,15 @@ const boathouseBrowser: PluginManifest = {
       pokeAll(ctx)
       return c.json({ ok: true })
     })
+    // The Bot's Details > Logins: the sites it may use your login on (no values), what you could share, and Share / Revoke. Owner only (the whole prefix).
+    app.get('/api/boathouse-browser/:id/logins', async (c) => c.json({ logins: await ctx.plugins.call('chromeimport', 'loginsOf', bot(c.req.param('id')).id) }))
+    app.get('/api/boathouse-browser/:id/login-sites', async (c) => c.json({ sites: await shareable(ctx, bot(c.req.param('id')).id) }))
+    app.post('/api/boathouse-browser/:id/logins', async (c) => {
+      const { site } = z.object({ site: z.string().min(1).max(253) }).parse(await c.req.json().catch(() => ({})))
+      await shareSite(ctx, bot(c.req.param('id')).id, site)
+      return c.json({ ok: true })
+    })
+    app.delete('/api/boathouse-browser/:id/logins/:site', async (c) => c.json({ status: await ctx.plugins.call('chromeimport', 'revokeSite', bot(c.req.param('id')).id, decodeURIComponent(c.req.param('site'))) }))
     app.post('/api/boathouse-browser/:id/show', async (c) => { const s = live(bot(c.req.param('id')).id); await B.bringToFront(s, (await B.tabOf(s)).targetId); return c.json({ ok: true }) })
     app.post('/api/boathouse-browser/:id/stop', (c) => c.json({ closed: B.browsersOf(ctx).close(bot(c.req.param('id')).id) }))
   },

@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type ChromeGrant, type ChromeImportResult, type ChromeLogin, type ChromeWebShare } from '@boathouse/protocol'
+import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type BotLogin, type ChromeGrant, type ChromeImportResult, type ChromeLogin, type ChromeWebShare } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
@@ -31,6 +31,12 @@ const SWEEP_MS = 60_000
 const NOT_IMPORTED = 'Nothing was imported.'
 const grants = (ctx: Ctx) => ctx.store<ChromeGrant>('chromeimport_grants')
 const forBot = (ctx: Ctx, agentId: string) => grants(ctx).list(agentId)
+/** "Always for this site": the owner's standing yes for this Bot and site, so the Bot's next request for it is granted without a card. A revoke (this plugin's only way a grant is taken back) ends it. Never any value. */
+interface Always { id: string; agentId: string; site: string; at: number }
+const alwaysOf = (ctx: Ctx) => ctx.store<Always>('chromeimport_always')
+const alwaysId = (agentId: string, site: string) => `${agentId}:${site}`
+export const isAlways = (ctx: Ctx, agentId: string, site: string): boolean => !!alwaysOf(ctx).get(alwaysId(agentId, site))
+export const setAlways = (ctx: Ctx, agentId: string, site: string): void => void alwaysOf(ctx).put({ id: alwaysId(agentId, site), agentId, site, at: Date.now() })
 
 const site = z.string().regex(SITE_RE).refine((s) => !isPublicSuffix(s))
 const body = z.object({ agentId: z.string().min(1).max(100), profile: z.string().max(40).optional(), sites: z.array(site).min(1).max(MAX_SITES), expiry: z.enum(['1d', '7d', '30d', 'cookies']).default('7d'), allowSensitive: z.array(site).max(MAX_SITES).optional() }) // a shared domain (github.io) is no site: matching it would reach every tenant
@@ -151,6 +157,7 @@ function loggedOut(ctx: Ctx, g: ChromeGrant): void {
 
 /** Remove these grants' cookies from the Bot's browser and forget them. With the browser down they wait (`revoking`) for its next start. */
 async function revoke(ctx: Ctx, agentId: string, list: ChromeGrant[]): Promise<'removed' | 'pending'> {
+  for (const g of list) alwaysOf(ctx).del(alwaysId(agentId, g.site))
   if (!list.length) return 'removed'
   dropWeb(ctx, agentId, list.map((g) => g.site)) // the sealed copy of a tab login goes first, browser up or not
   const ok = await withBrowser(ctx, agentId, (cdp) => removeSites(cdp, list.map((g) => g.site))).catch(() => null)
@@ -373,6 +380,21 @@ export async function shareChromeLogin(ctx: Ctx, agentId: string, site: string):
   const r = await doImport(ctx, { agentId, sites: [site], expiry: '7d' })
   if (!r.imported[site]) throw new Fail('no_login', `No login found for ${site} in Chrome.`)
 }
+export function loginsOf(ctx: Ctx, agentId: string): BotLogin[] {
+  const rows = forBot(ctx, agentId).filter((g) => g.status === 'active' && !lapsed(g)).map((g): BotLogin => ({ site: g.site, source: g.source ?? 'chrome', status: g.status, importedAt: g.importedAt, ...(g.expiresAt !== undefined ? { expiresAt: g.expiresAt } : {}), always: isAlways(ctx, agentId, g.site) }))
+  for (const a of alwaysOf(ctx).list(agentId)) if (!rows.some((r) => r.site === a.site)) rows.push({ site: a.site, source: 'always', status: 'idle', always: true })
+  return rows.sort((a, b) => a.site.localeCompare(b.site))
+}
+/** The owner's Revoke for one site: the Bot's copy goes and so does any Always. */
+export async function revokeSite(ctx: Ctx, agentId: string, site: string): Promise<'removed' | 'pending'> {
+  const status = await revoke(ctx, agentId, forBot(ctx, agentId).filter((g) => g.site === site))
+  alwaysOf(ctx).del(alwaysId(agentId, site))
+  ctx.audit.log('chrome_revoke', agentId, { agentId, site, status })
+  return status
+}
+/** Chrome's signed-in sites, name and cookie count only (the same list the Chrome import picker shows). [] when Chrome cannot be read. */
+export const chromeSites = (ctx: Ctx): Promise<{ site: string; cookies: number }[]> =>
+  Promise.resolve().then(() => logins(ctx).origins()).then((r) => r.origins.filter((o) => o.cookies > 0).map((o) => ({ site: o.site, cookies: o.cookies })), () => [])
 /** The sentence to show for whatever a share threw (a Fail, a LoginsError or anything else). */
 export const shareError = (e: unknown): string => (e instanceof Fail || e instanceof LoginsError ? e.message : CODES.failed!.message)
 
@@ -391,12 +413,17 @@ const chromeimport: PluginManifest = {
     if (name === 'hasLogin') return hasLogin(ctx, agentId!, site!)
     if (name === 'chromeHasLogin') return chromeHasLogin(ctx, agentId!) // one arg: the site
     if (name === 'shareChromeLogin') return shareChromeLogin(ctx, agentId!, site!).catch((e) => { throw new Error(shareError(e)) })
+    if (name === 'isAlways') return isAlways(ctx, agentId!, site!)
+    if (name === 'setAlways') return setAlways(ctx, agentId!, site!)
+    if (name === 'loginsOf') return loginsOf(ctx, agentId!)
+    if (name === 'revokeSite') return revokeSite(ctx, agentId!, site!)
+    if (name === 'chromeSites') return chromeSites(ctx)
     throw new Error(`unknown call ${name}`)
   },
   tools: [], hot: [], outbound: [],
   consumes: ['browser-logins', 'browser'],
   provides: [{ slot: 'browser-logins', id: 'chrome-macos', label: 'Chrome on macOS', description: "Reads the logins of sites you pick from Chrome on a Mac that runs the Tabs desktop app", platforms: ['darwin'], impl: chromeMacos }],
-  collections: ['chromeimport_grants', 'chromeimport_keys', 'chromeimport_websealed'],
+  collections: ['chromeimport_grants', 'chromeimport_keys', 'chromeimport_websealed', 'chromeimport_always'],
   routes,
   // A line naming the sites only; the sites are checked hostnames, never anything from a cookie.
   context(ctx, agent) {
@@ -425,6 +452,7 @@ const chromeimport: PluginManifest = {
     watched.get(ctx)?.get(agentId)?.()
     watched.get(ctx)?.delete(agentId)
     grants(ctx).delByAgent(agentId)
+    alwaysOf(ctx).delByAgent(agentId)
     dropAllWeb(ctx, agentId)
     drop(agentId)
     void wipe(ctx, agentId, { blob: false }) // key row gone; the blob goes with the box

@@ -12,7 +12,7 @@ import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
 import { serverToken, serverUrl } from './server'
-import type { ChromeCookie } from '@boathouse/protocol'
+import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
@@ -145,6 +145,16 @@ export async function ownerLoginCount(site: string): Promise<number> {
   const n = jar.length
   for (const c of jar) c.value = ''
   return n
+}
+
+/** The sites the owner's Browser tab session holds cookies for (registrable domain and a count, nothing else): Details > Logins' "Share a login" list. Values never leave this function. */
+export async function ownerLoginSites(): Promise<{ site: string; cookies: number }[]> {
+  const n = new Map<string, number>()
+  for (const c of await webSession().cookies.get({})) {
+    const host = String(c.domain ?? '').replace(/^\./, '').toLowerCase()
+    if (host) n.set(registrableDomain(host), (n.get(registrableDomain(host)) ?? 0) + 1)
+  }
+  return [...n].slice(0, 500).map(([site, cookies]) => ({ site, cookies }))
 }
 
 /** Whether the owner's Browser session (never a Bot's) is signed in to Google. */
