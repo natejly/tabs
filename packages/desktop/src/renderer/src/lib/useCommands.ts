@@ -13,7 +13,7 @@ import { useDesktopPlugins } from './useDesktopPlugins'
 import { BOT_TEMPLATES } from './templates'
 import { openAppNext } from './tour'
 import { shortcutLabel } from './shortcuts'
-import { openItem, stageDispatch, toggleStage } from './stage'
+import { openItem, setLayout, toggleStage, type Layout } from './stage'
 import type { OCommand } from './omnibox'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
@@ -21,7 +21,7 @@ const MOD = MAC ? '⌘' : 'Ctrl+'
 const keys = (id: string) => { const l = shortcutLabel(id); return l ? `${MOD}${l}` : undefined }
 
 /**
- * The app's commands (⌘N's `>` and the Open box / New tab's `>`): the list and what running one does. One registry for every box.
+ * The app's commands (⌘K's `>` and the Open box / New tab's `>`): the list and what running one does. One registry for every box.
  * `textQ` is what follows the `>` (some commands read it). Data (setup state, apps, plugin actions) loads each time `open` turns true.
  */
 export function useCommands(open: boolean, textQ: string): { commands: OCommand[]; run(c: OCommand): void } {
@@ -51,14 +51,16 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('start-task', 'Start a task', 'start-task', { always: true })
     if (selected) add('edit', `Edit ${selected.name}`, 'edit')
     if (pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally)) add('copy-ideas', 'Copy improvement ideas as prompt', 'copy-ideas')
-    add('go-files', 'Go to Files', 'library', { keywords: 'library', shortcut: keys('files') })
+    add('go-files', 'Go to Files', 'library', { keywords: 'library' })
     if (plugins.enabled.includes('voice')) add('voice', 'Hands-free voice', 'talk')
     add('browser', "Open the Bot's browser", 'browser', { keywords: 'web site chrome' })
     add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
     add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}\\` })
-    add('toggle-panel', 'Show or hide the panel', 'toggle-panel', { keywords: 'stage tabs side close open', shortcut: `${MOD}I` })
+    add('toggle-panel', 'Chat only (hide the tabs) and back', 'toggle-panel', { keywords: 'stage tabs side close open panel hide', shortcut: `${MOD}I` })
+    add('layout-chat', 'Layout: Chat only', 'layout:hidden', { keywords: 'stage tabs hide panel', shortcut: keys('chatonly') })
+    add('layout-split', 'Layout: Split', 'layout:split', { keywords: 'stage tabs panel', shortcut: keys('splitlayout') })
+    add('layout-full', 'Layout: Full', 'layout:full', { keywords: 'fullscreen expand stage tabs panel', shortcut: keys('fulllayout') })
     add('panel-side', 'Switch panel side', 'panel-side', { keywords: 'stage left right move swap layout' })
-    add('full-screen', 'Full screen panel', 'full-screen', { keywords: 'fullscreen expand stage tabs layout' })
     add('shortcuts', 'Keyboard shortcuts', 'shortcuts', { shortcut: '?' })
     for (const t of BOT_TEMPLATES) add(`tpl-${t.id}`, `Template: ${t.label}`, `template:${t.id}`, { create: true, keywords: 'template new bot' })
     for (const a of plug) add(`plug-${a.id}`, a.label, `plugin:${a.id}`)
@@ -101,7 +103,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd === 'browser') { if (anyBot) { openItem({ kind: 'browser', ref: anyBot.id, botId: anyBot.id, title: 'Browser' }); select(anyBot.id) } }
     else if (cmd === 'toggle-panel') toggleStage()
     else if (cmd === 'panel-side') void patchSettings({ stageSide: settings.stageSide === 'left' ? 'right' : 'left' }).catch(notifyError).finally(() => setTimeout(() => emit('focus-composer'), 60)) // the palette closes onto nothing: put focus back in the chat // same setter as Settings > Panel side; unset means right
-    else if (cmd === 'full-screen') stageDispatch({ t: 'full' }) // on shows the panel too; again goes back to split
+    else if (cmd.startsWith('layout:')) setLayout(cmd.slice(7) as Layout)
     else if (cmd === 'shortcuts') emit('cheatsheet')
     else if (cmd === 'toggle-rail') toggleRail(true)
     else if (cmd === 'talk') { if (anyBot) { select(anyBot.id); navigate('chat'); emit('talk:toggle', anyBot.id) } }

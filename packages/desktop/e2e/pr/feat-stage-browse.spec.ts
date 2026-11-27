@@ -87,14 +87,14 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   expect(st.width).toBeGreaterThan(cs.width - 60)
   await shot('focus-page')
   // ⌘J brings the chat over the page, again closes it
-  await page.keyboard.press(`${MOD}+j`)
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await page.waitForTimeout(400) // the slide has finished
   await shot('focus-drawer')
-  await page.keyboard.press(`${MOD}+j`)
+  await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await page.locator('.top-rail [data-testid="chat-tab"]').click() // the Chat tab opens it; Esc closes it
+  await page.locator('.top-rail [data-testid="chat-identity"]').click() // the Chat tab opens it; Esc closes it
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)

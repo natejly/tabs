@@ -20,7 +20,7 @@ async function surface(page: Page, name: string, sel: string, theme: string) {
 test('modal-like surfaces are opaque and share one scrim', async ({ page, theme }) => {
   const esc = () => page.keyboard.press('Escape')
   // palette
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await surface(page, 'palette', '.palette', theme)
   // New Bot editor (blocking dialog) + scrim
   await page.locator('.palette input').fill('New bot')
@@ -44,11 +44,11 @@ test('modal-like surfaces are opaque and share one scrim', async ({ page, theme 
   await surface(page, 'model-picker', '.mp-card', theme)
   await esc()
   // toast: sileo draws the surface as an SVG fill, so check the fill is opaque rather than a CSS background
-  await page.keyboard.press('ControlOrMeta+Shift+t')
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d')
   const pill = page.locator('[data-sileo-toast] [data-sileo-pill]').first()
   await expect(page.locator('[data-sileo-toast]').first()).toBeVisible()
   await page.waitForTimeout(700) // spring finishes
   if (dir) { mkdirSync(join(dir), { recursive: true }); await page.screenshot({ path: join(dir, `toast-${theme}.png`) }) }
   expect.soft(alpha(await pill.evaluate((e) => getComputedStyle(e).fill)), 'toast fill is opaque').toBe(1)
-  await page.keyboard.press('ControlOrMeta+Shift+t') // Dev mode back off
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // Dev mode back off
 })

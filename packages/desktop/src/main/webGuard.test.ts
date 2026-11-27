@@ -90,16 +90,22 @@ test('logins back into the tab: only that site is written, host-only cookies sta
 const press = (key: string, code: string, o: { meta?: boolean; control?: boolean; alt?: boolean; shift?: boolean; type?: string } = {}, mac = true, ownerTab = false) =>
   forwardsKey({ type: 'keyDown', key, code, shift: false, meta: false, control: false, alt: false, ...o }, mac, ownerTab)
 
-test('every app shortcut leaves a page for the app: ⌘B included, from the one list in shared/appChords.ts', () => {
+test('every app shortcut leaves a page for the app, from the one list in shared/appChords.ts', () => {
   for (const [id, chord] of Object.entries(APP_CHORDS)) {
     const p = chord.split('+'), k = p[p.length - 1]!
     const code = k === '[' ? 'BracketLeft' : k === ']' ? 'BracketRight' : k === '\\' ? 'Backslash' : /^[a-z]$/i.test(k) ? `Key${k.toUpperCase()}` : /^\d$/.test(k) ? `Digit${k}` : k
     const o = { shift: p.includes('Shift'), alt: p.includes('Alt'), ...(p[0] === 'Ctrl' ? { control: true } : { meta: true }) }
     assert.equal(press(k, code, o), true, `${id} ${chord}`)
   }
-  assert.equal(press('b', 'KeyB', { meta: true }), true, '⌘B toggles the sidebar even from a page (the owner\'s call over bold)')
-  assert.equal(press('b', 'KeyB', { control: true }, false), true, 'Ctrl+B off the Mac')
-  assert.equal(press('ß', 'KeyB', { meta: true, alt: true }), true, '⌘⌥B: Option changes e.key, the code decides')
+  assert.equal(press('b', 'KeyB', { meta: true }), false, '⌘B is bold in a page: the sidebar is ⌘\\ only')
+  assert.equal(press('ß', 'KeyB', { meta: true, alt: true }), false, '⌘⌥B is gone')
+  assert.equal(press('j', 'KeyJ', { meta: true }), false, '⌘J is gone')
+  // What the layout, tab and Details keys really send: Shift turns 1 into ! and [ into {, Option+Shift+D into a symbol.
+  for (const [key, code] of [['!', 'Digit1'], ['@', 'Digit2'], ['#', 'Digit3'], ['{', 'BracketLeft'], ['}', 'BracketRight'], ['T', 'KeyT'], ['I', 'KeyI'], ['C', 'KeyC'], ['E', 'KeyE'], ['B', 'KeyB']]) assert.equal(press(key!, code!, { meta: true, shift: true }), true, `⌘⇧${code}`)
+  assert.equal(press('Î', 'KeyD', { meta: true, shift: true, alt: true }), true, '⌘⌥⇧D Dev mode')
+  assert.equal(press('D', 'KeyD', { meta: true, shift: true }), false, '⌘⇧D is the coding tab\'s diff, not the app\'s')
+  assert.equal(press('Tab', 'Tab', { control: true, shift: true }), true, 'Ctrl+Shift+Tab')
+  assert.equal(press('[', 'BracketLeft', { meta: true }), false, '⌘[ is history back, not the app\'s')
   assert.equal(press('ArrowUp', 'ArrowUp', { meta: true, alt: true }), true, '⌘⌥↑ previous Bot')
   assert.equal(press('Tab', 'Tab', { control: true }), true, 'Ctrl+Tab recent Bots, on the Mac too')
   assert.equal(press('3', 'Digit3', { control: true }), true, 'Ctrl+3 section on the Mac')

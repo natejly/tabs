@@ -3,13 +3,13 @@ import { expect, type Locator, type Page } from '@playwright/test'
 /** A Bot's panels are all ordinary tabs (nothing is pinned): Details opens from the Bot pill's name, Library and Computer from the New tab; Context opens as an ordinary tab from the context ring (Dev mode). The shown panel item: */
 export const PANEL = '.stage-item[data-kind="pane"]:not(.kept)'
 
-/** Shows the Stage if hidden and the panel `name`: Details from the Bot pill's name, Library and Computer from the New tab, Context from the context ring. Returns its `.stage-panel` region. */
+/** Shows the Stage if hidden and the panel `name`: Details from ⌘⇧I, Library and Computer from the New tab, Context from the context ring. Returns its `.stage-panel` region. */
 export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 'Library' | 'Context' = 'Details'): Promise<Locator> {
   const panel = page.locator(PANEL).getByRole('region', { name, exact: true })
   if (await panel.isVisible().catch(() => false)) return panel
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   if (name === 'Context') { await showChat(page); await page.getByRole('button', { name: /^Context \d+% full/ }).click() } // the ring is in the composer: at 900px the chat has to be the view
-  else if (name === 'Details') await page.locator('.top-rail [data-testid="chat-identity"]').click()
+  else if (name === 'Details') await page.keyboard.press('ControlOrMeta+Shift+i') // ⌘⇧I (the pill's name opens the chat in Full and a narrow window)
   else if (name === 'Library') { await openNewTab(page); await page.getByTestId('ntp-more-library').click() } // Show library: the New tab becomes the Library tab
   else { await openNewTab(page); await page.getByTestId('newtab').getByRole('option', { name: /^Computer\b/ }).first().click() }
   await panel.waitFor()
@@ -49,8 +49,8 @@ export async function panelNames(page: Page): Promise<string[]> {
 /** At 900px the chat and the Stage take turns: the Bot pill brings the chat back when the Stage has the window (a no-op at larger sizes). */
 export async function showChat(page: Page): Promise<void> {
   if ((await page.locator('.chat-stage[data-narrow]').count()) === 0) return
-  // The Chat tab is the way back to the chat while the Stage has the window (the pill opens Details).
-  if (await page.locator('.cs-chat').isHidden()) await page.locator('.top-rail [data-testid="chat-tab"]').click()
+  // The Bot pill's name is the way back to the chat while the Stage has the window.
+  if (await page.locator('.cs-chat').isHidden()) await page.locator('.top-rail [data-testid="chat-identity"]').click()
 }
 
 /** The address is the omnibox: the web tab's toolbar pill, or the New tab page's field when that is what is showing. Type an address or a search, Enter. */
@@ -90,9 +90,9 @@ export async function openSessionTab(page: Page, id: string): Promise<void> {
 }
 
 export type StageLayout = 'split' | 'full' | 'hidden'
-const LAYOUT_ITEM: Record<StageLayout, RegExp> = { split: /^Split/, full: /^Full/, hidden: /^Hide panel/ }
+const LAYOUT_ITEM: Record<StageLayout, RegExp> = { split: /^Split/, full: /^Full/, hidden: /^Chat only/ }
 
-/** The rail's one layout control: its icon says which layout is on (data-layout-btn); the menu has Split, Full and Hide panel. */
+/** The rail's one layout control: its icon says which layout is on (data-layout-btn); the menu has Chat only, Split and Full. */
 export const layoutButton = (page: Page): Locator => page.locator('.top-rail .tr-layout')
 export async function currentLayout(page: Page): Promise<StageLayout> {
   return (await layoutButton(page).getAttribute('data-layout-btn')) as StageLayout

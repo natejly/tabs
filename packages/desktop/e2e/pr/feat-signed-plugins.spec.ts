@@ -9,7 +9,7 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 test('Settings › Engines & plugins shows "Allow unsigned plugins", off by default, and the choice persists', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.keyboard.press(`${MOD}+Shift+t`)
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`)
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await openSettingsPage(page, 'Engines & plugins')
   const sw = page.getByRole('switch', { name: 'Allow unsigned plugins' })
@@ -39,7 +39,7 @@ test('review dialog for a Claude Code plugin shows Unsigned, Claude Code and wha
     'hooks/hooks.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] } }), // an empty hooks file lists nothing since #905; a shell hook is listed, never run
   }
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.keyboard.press(`${MOD}+Shift+t`)
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`)
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await openSettingsPage(page, 'Engines & plugins')
   const dir = mkdtempSync(join(tmpdir(), 'cc-plugin-'))

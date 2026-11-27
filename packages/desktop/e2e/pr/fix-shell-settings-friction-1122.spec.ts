@@ -34,7 +34,7 @@ test('⌘I on a Bot with nothing open shows a New tab and ⌘K opens the Open bo
   await page.keyboard.press(`${MOD}+k`)
   await expect(page.locator('.palette input')).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.keyboard.press(`${MOD}+f`)
+  await page.keyboard.press(`${MOD}+k`)
   await expect(page.locator('.palette input')).toBeVisible()
   await page.keyboard.press('Escape')
 })

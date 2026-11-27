@@ -7,7 +7,7 @@ import { expect, test } from '../fixtures'
 const dir = process.env.DESIGN_SHOTS_DIR
 
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeVisible()
@@ -48,7 +48,7 @@ test('design-pass screenshots', async ({ page, env, theme, boot }) => {
   await screen('settings-general', async () => { await settingsTab(page, 'General') })
   await screen('settings-appearance', async () => { await settingsTab(page, 'Appearance') })
   await screen('settings-models', async () => { await settingsTab(page, 'Models') })
-  await screen('palette', async () => { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette-list').waitFor() })
+  await screen('palette', async () => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette-list').waitFor() })
   await screen('details', async () => { await openBot(page, 'Bot 01'); await page.keyboard.press('ControlOrMeta+i') })
   await screen('onboarding-1', async () => {
     await settingsTab(page, 'General')

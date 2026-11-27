@@ -50,9 +50,9 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
     }
   }
   // The owner opens this Bot's Browser page on the Stage (the "Open the Bot's browser" command), then the Bot starts using its browser.
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.locator('.bt')).toBeVisible()
   await run('bl go one')
   await expect(page.locator('[data-testid=omnibox] .ab-shown')).toContainText('127.0.0.1', { timeout: 20_000 })
@@ -119,9 +119,9 @@ test('with two tabs open the Browser page shows the one the Bot last acted on, n
     }
   }
   const outputs = async (): Promise<string[]> => ((await call('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; name?: string; output?: string } }[]).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser').map((e) => e.body.output ?? '')
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 06'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 06'); await page.keyboard.press('Enter')
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.locator('.bt')).toBeVisible()
   await run('bl tab a')
   await run('bl tab b')

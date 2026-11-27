@@ -162,9 +162,9 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 /* A page's icon dragged over a Bot in the rail. */
 .rail [data-hand-over] { outline: 2px solid var(--text-2); outline-offset: 2px; }
 
-/* Full view: the Stage fills the window. The chat is a dock of Bots on the Stage's right edge (FullDock) that opens the real chat as a window that grows from the dock tile (top-right of the tile down to the Stage's bottom, left to its width), resizable from its left edge (ChatResize). cs-chat is static so the window positions against .cs-body (the Stage's width). */
-.cs-chat.strip { --fd-w: 48px; --fd-offset: 68px; flex: none; width: 0; overflow: visible; position: static; }
-.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; right: 0; bottom: var(--s-4); height: 560px; max-height: calc(100% - 2 * var(--s-4)); width: 380px; max-width: calc(100% - var(--s-3)); overflow: hidden; background: var(--bg); border: 1px solid var(--border-strong); border-right: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 100% 0; visibility: hidden; transition: visibility 0s linear 160ms; } /* it stays up while the close morph runs (Stage.tsx morph()), then hides */
+/* Full: the Stage fills the window. The chat opens from the Bot name in the rail (its pill) as a window that grows from the name, anchored at the Stage's bottom-right, resizable from its left edge (ChatResize). cs-chat is static so the window positions against .cs-body (the Stage's width). */
+.cs-chat.strip { flex: none; width: 0; overflow: visible; position: static; }
+.cs-chat.strip .cs-chat-in { position: absolute; z-index: 30; right: var(--s-4); bottom: var(--s-4); height: 560px; max-height: calc(100% - 2 * var(--s-4)); width: 380px; max-width: calc(100% - 2 * var(--s-4)); overflow: hidden; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); transform-origin: 100% 0; visibility: hidden; transition: visibility 0s linear 160ms; } /* it stays up while the close morph runs (Stage.tsx morph()), then hides */
 .cs-chat.strip.drawer .cs-chat-in { visibility: visible; transition: none; }
 .cs-chat-in { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .fp-pin { position: absolute; z-index: 7; top: var(--s-2); right: var(--s-2); width: 28px; height: 28px; transform: none; }
@@ -177,18 +177,6 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .cs-chat.strip.expanded .cs-chat-in { position: static; flex: 1; width: auto; height: auto; max-height: none; max-width: none; border: 0; border-radius: 0; box-shadow: none; }
 .cs-chat.strip.expanded .cr-l { top: 0; bottom: 0; left: -3px; }
 
-/* The dock: a solid tab flush with the Stage's right edge, vertically centred, rounded on its inner side with concave joins to the edge (masked squares above and below). Surface colour, no glow. */
-.fd { position: absolute; z-index: 16; right: 0; top: 50%; translate: 0 -50%; width: var(--fd-w, 48px); height: 56px; display: flex; -webkit-app-region: no-drag; }
-.fd::before, .fd::after { content: ''; position: absolute; right: 0; width: 18px; height: 18px; background: var(--fd-bg, var(--surface)); pointer-events: auto; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M18 0A18 18 0 0 1 0 18H18Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M18 0A18 18 0 0 1 0 18H18Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
-.fd:hover, .fd:has(.fd-tile.on) { --fd-bg: var(--surface-hover); }
-.fd::before { top: -18px; }
-.fd::after { bottom: -18px; transform: scaleY(-1); }
-.ui-btn.fd-tile { position: relative; flex: 1; width: 100%; height: auto; min-height: 0; min-width: 0; flex-direction: column; padding: 0; border-radius: 18px 0 0 18px; background: var(--fd-bg, var(--surface)); font: inherit; }
-.fd .ui-btn.fd-tile:is(:hover, :active, .on):not(:disabled) { background: var(--fd-bg, var(--surface)); } /* beats the ghost hover/press fills: tile and joins always share --fd-bg */
-.fd-tile .ui-btn-label { display: contents; }
-.fd-face { position: relative; flex: none; display: inline-flex; }
-.fd-dot { position: absolute; right: -3px; bottom: -3px; box-sizing: content-box; border: 2px solid var(--fd-bg, var(--surface)); }
-.fd-count { position: absolute; right: -6px; top: -6px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; border: 2px solid var(--fd-bg, var(--surface)); background: var(--bot, var(--accent)); color: var(--bot-contrast, #fff); font-size: 11px; font-weight: 600; line-height: 14px; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .cs-chat.strip .cs-chat-in, .cs-chat.strip.drawer .cs-chat-in { transition: none; } }
 
 /* Needs you: a compact toast at the Stage's bottom-left. */

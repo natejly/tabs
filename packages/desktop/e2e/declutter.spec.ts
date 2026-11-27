@@ -32,7 +32,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
   const soft = async (what: string, fn: () => Promise<unknown>) => { try { await fn() } catch (e) { console.log(`skipped ${mode}/${what}: ${String(e).split('\n')[0]}`) } }
   const settle = () => page.waitForTimeout(500)
   const go = async (label: string) => {
-    await page.keyboard.press('ControlOrMeta+n')
+    await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill(label)
     await page.keyboard.press('Enter')
     await page.locator('.palette').waitFor({ state: 'detached' })

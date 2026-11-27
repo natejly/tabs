@@ -353,12 +353,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘T Open box, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  // Global shortcuts: ⌘T and ⌘N New tab, ⌘K open anything, ⌘, settings, ⌘. stop current run, ⌘⌥⇧D Dev mode (ctrl on non-mac).
   const advRef = useRef(devMode)
   advRef.current = devMode
   const setAdvRef = useRef(setDevMode)
   setAdvRef.current = setDevMode
-  // One path for the ⌘⇧T keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
+  // One path for the ⌘⌥⇧D keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
   const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => showToast(on ? 'Dev mode on' : 'Dev mode off')).catch(() => {}) }
   const toggleRef = useRef(toggleDevMode)
   toggleRef.current = toggleDevMode
@@ -371,14 +371,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!ready) return
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleDevMode(); return }
+      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
       // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
       if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus'); return }
       const k = appKey(e, mac)
       if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && /^[tnk]$/i.test(e.key))) return
-      if (e.key.toLowerCase() === 'n' || (e.key.toLowerCase() === 'k' && !inEditor(e))) { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘N and ⌘K (as ⌘F): open anything (components/Omnibox.tsx)
+      if (e.key.toLowerCase() === 'k' && !inEditor(e)) { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘K: open anything (components/Omnibox.tsx)
       else if (e.key.toLowerCase() === 'k') return // ⌘K is the link key inside an editor
-      else if (e.key.toLowerCase() === 't') { // ⌘T: the New tab
+      else if (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'n') { // ⌘T and ⌘N: the New tab
         e.preventDefault()
         if (e.repeat) return
         if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-tab'), 50) }

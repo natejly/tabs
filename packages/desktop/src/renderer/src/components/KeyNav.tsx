@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp, type View } from '../context'
 import { emit, on } from '../lib/bus'
+import { openPanel } from '../lib/stage'
 import { toggleRail } from '../lib/railHidden'
-import { cycleIndex, keyAction, listIndex, pushMru, msgStep, regionKey, sectionIndex, stepId } from '../lib/keynav'
+import { keyAction, listIndex, msgStep, regionKey, sectionIndex, stepId } from '../lib/keynav'
 import { itemIndex, orderRegions, stepRegion } from '../lib/regions'
 import { CHEAT_SHEET, cheatText } from '../lib/shortcuts'
 import { VIEWS } from '../lib/nav'
@@ -31,7 +32,7 @@ function navItems(chat: boolean): HTMLElement[] {
 }
 const shown = (el: Element | null): el is HTMLElement => !!el && (el as HTMLElement).offsetParent !== null
 const ITEM = '[data-nav-item]'
-/** Visible regions left to right: the rail, then the chat. (The Stage has its own keys: ⌘[ ⌘] and Ctrl+Tab.) */
+/** Visible regions left to right: the rail, then the chat. (The Stage has its own keys: ⌘⇧[ ⌘⇧] and Ctrl+Tab.) */
 function regions(): string[] {
   const box = (id: string, el: Element | null) => { const r = el && shown(el) ? el.getBoundingClientRect() : null; return r ? [{ id, x: r.left, y: r.top }] : [] }
   return orderRegions([...box('rail', document.querySelector('.rail')), ...box('chat', document.querySelector('.cs-chat'))])
@@ -50,16 +51,13 @@ function enter(id: string) {
 const navCur = new WeakMap<HTMLElement, string>()
 const fmt = (k: string, mac: boolean) => k.replace(/\bMod\b/g, mac ? '⌘' : 'Ctrl').replace(/\bOpt\b/g, mac ? '⌥' : 'Alt').replace(/\bShift\b/g, mac ? '⇧' : 'Shift').replace(/\bCtrl\b/g, mac ? '⌃' : 'Ctrl')
 
-/** Global keyboard navigation (see lib/keynav.ts for the key map): scrolling, J/K lists, sections, recent Bots, shortcuts sheet. */
+/** Global keyboard navigation (see lib/keynav.ts for the key map): scrolling, J/K lists, sections, shortcuts sheet. */
 export function KeyNav() {
   const app = useApp()
   const [sheet, setSheet] = useState(false)
   const st = useRef(app)
   st.current = app
-  const mru = useRef<string[]>([])
-  const cycle = useRef<{ ids: string[]; i: number } | null>(null)
   const views = useRef<{ cur: View; prev: View | null }>({ cur: app.view, prev: null })
-  useEffect(() => { if (app.selectedId) mru.current = pushMru(mru.current, app.selectedId) }, [app.selectedId])
   useEffect(() => { const v = views.current; if (v.cur !== app.view) { v.prev = v.cur; v.cur = app.view } }, [app.view])
   useEffect(() => on('cheatsheet', () => setSheet(true)), [])
   useEffect(() => {
@@ -131,7 +129,6 @@ export function KeyNav() {
         else return false
       }
       else if (a === 'cheatsheet') setSheet(true)
-      else if (a === 'search') { if ((e.target as HTMLElement | null)?.closest?.('.file-editor')) return false; emit('omnibox') }
       else if (a === 'focus-composer') {
         if ((document.activeElement as HTMLElement | null)?.matches?.('textarea[aria-label="Message"]')) (document.activeElement as HTMLElement).blur()
         else if (view !== 'chat') { setView('chat'); setTimeout(() => emit('focus-composer'), 60) }
@@ -143,9 +140,12 @@ export function KeyNav() {
         if (!card) return false
         card.focus(); card.scrollIntoView({ block: 'nearest' })
       }
-      else if (a === 'toggle-sidebar') emit('toggle-sidebar')
       else if (a === 'hide-rail') toggleRail()
-      else if (a === 'files') setView('library')
+      else if (a === 'files') { // ⌘⇧E: the Library tab (the page is the sidebar's Library tile)
+        const to = selectedId ?? agents.find((x) => x.isMain)?.id
+        if (!to) return false
+        setView('chat'); openPanel(to, 'Library')
+      }
       else if (a === 'new-note') {
         const bots = agents.filter((x) => x.kind === 'bot' && !x.archived)
         const to = bots.find((x) => x.id === selectedId) ?? bots.find((x) => x.isMain) ?? bots[0]
@@ -160,12 +160,6 @@ export function KeyNav() {
         if (!id) return false
         select(id)
       }
-      else if (a === 'mru-next' || a === 'mru-prev') {
-        const c = (cycle.current ??= { ids: mru.current.filter(known), i: 0 })
-        if (c.ids.length < 2) return false
-        c.i = cycleIndex(c.i, c.ids.length, a === 'mru-next' ? 1 : -1)
-        select(c.ids[c.i]!)
-      }
       return true
     }
     const onKey = (e: KeyboardEvent) => {
@@ -174,12 +168,8 @@ export function KeyNav() {
       const a = keyAction(e, mac, !!document.querySelector(MODAL))
       if (a && run(a, e)) e.preventDefault()
     }
-    const end = () => { cycle.current = null }
-    const up = (e: KeyboardEvent) => { if (e.key === 'Control') end() }
     window.addEventListener('keydown', onKey)
-    window.addEventListener('keyup', up)
-    window.addEventListener('blur', end)
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', up); window.removeEventListener('blur', end); clearTimeout(moveTimer) }
+    return () => { window.removeEventListener('keydown', onKey); clearTimeout(moveTimer) }
   }, [])
   if (!sheet) return null
   const mac = /Mac/.test(navigator.platform)

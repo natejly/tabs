@@ -19,7 +19,7 @@ test('an unknown-domain link in a Bot reply triggers no favicon fetch; a trusted
   const seen: { domain: string; status: number; cc: string | null }[] = []
   page.on('response', (r) => { const m = /\/api\/favicon\?domain=([^&]+)/.exec(r.url()); if (m) seen.push({ domain: decodeURIComponent(m[1]!), status: r.status(), cc: r.headers()['cache-control'] ?? null }) })
 
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea')

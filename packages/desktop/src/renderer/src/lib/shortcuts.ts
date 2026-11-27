@@ -14,10 +14,10 @@ export function shortcutLabel(id: string): string | null {
 }
 
 /** The Settings > Voice & shortcuts line for the thread keys. */
-export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} New tab (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it`
+export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} New tab (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it · ${mac ? '⌘⇧T' : 'Ctrl+Shift+T'} reopen the last closed tab`
 
 /** The Settings > Voice & shortcuts line for hiding the sidebar. */
-export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} and ⌘B both hide or show the sidebar (also View menu, ⌘N > Toggle sidebar, and the button beside the window controls)`
+export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar (also View menu, ⌘K > Toggle sidebar, and the button beside the window controls)`
 
 /** The agent ⌘<digit> opens, in sidebar order. */
 export function agentForDigit(key: string, ids: string[]): string | undefined {
@@ -27,17 +27,28 @@ export function agentForDigit(key: string, ids: string[]): string | undefined {
 /** Cheat sheet (the `?` modal): "Mod" is ⌘ on the Mac, Ctrl elsewhere; "Ctrl" is always Control. */
 export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   { group: 'Go to', rows: [
-    ['Mod 1-9', 'Open the Nth Bot in the sidebar'], ['Mod F / Mod K', 'Open anything (same as Mod N)'], ['Ctrl 1-3', 'Chat, Library, Settings'],
-    ['Mod Shift E', 'Library'], ['Mod ,', 'Settings'], ['Ctrl Tab / Ctrl Shift Tab', 'Recent Bots, back and forth'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'],
+    ['Mod 1-9', 'Open the Nth Bot in the sidebar'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'], ['Mod K', 'Open anything (a Bot, an old thread, file, canvas or local page). Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target'],
+    ['Mod Shift E', 'Library tab'], ['Mod Shift I', 'Details tab'], ['Mod ,', 'Settings'], ['Ctrl 1-3', 'Chat, Library, Settings (Mac only)'],
   ] },
-  { group: 'Create and act', rows: [
-    ['Mod T', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands'], ['Mod N', 'Open anything on the Stage: a Bot, an old thread, file, canvas or local page. Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target'], ['Mod W', 'Close the current item on the Stage (a file with unsaved changes asks), then hide the Stage. First closes an open menu, dialog, Quick Look or expanded viewer'], ['Mod [ / ]', 'Previous / next item on the Stage'], ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Ctrl Tab', 'Most recent item on the Stage'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same'], ['Esc', 'Leave the message box'], ['Mod Shift M', 'Cycle Ask first, Auto and Act on its own in the message box (Plan first is Mod Shift P; Skip permissions is picked from the mode menu). Shift Tab only moves focus'], ['Mod .', 'Stop the current run (in every mode, Focus page and coding sessions included)'], ['Mod J', 'Focus page: bring the chat over the page and back'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
+  { group: 'Tabs', rows: [
+    ['Mod T / Mod N', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands'], ['Mod Shift T', 'Reopen the last closed tab (this Bot, up to 10)'],
+    ['Mod W', 'Close the current tab (a file with unsaved changes asks). With no tabs left, the right pane hides: Chat only. First closes an open menu, dialog, Quick Look or expanded viewer'],
+    ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'],
+    ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod F', 'Find in page (web tabs only)'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session'],
+  ] },
+  { group: 'Layout', rows: [
+    ['Mod Shift 1', 'Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod Shift 2', 'Split: chat on one side, tabs on the other'], ['Mod Shift 3', 'Full: tabs fill the window; the chat opens from the Bot name'],
+    ['Mod Shift B', 'Cycle Split, Full and Chat only'], ['Mod I', 'Chat only, and back to the layout you had'], ['Mod \\', 'Hide or show the sidebar'],
+  ] },
+  { group: 'Chat', rows: [
+    ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same'], ['Esc', 'Leave the message box'],
+    ['Mod Shift M', 'Cycle Ask first, Auto and Act on its own in the message box (Plan first is Mod Shift P; Skip permissions is picked from the mode menu). Shift Tab only moves focus'], ['Mod .', 'Stop the current run (in every layout and in coding sessions)'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
   ] },
   { group: 'Coding session (the tab in front)', rows: [
     ['/', 'Focus the message box (nothing typed in)'], ['Mod Shift A', 'Focus the pending request (Mod Enter approves, Esc says not now)'], ['Mod Shift .', 'Stop the current turn (the session stays)'],
     ['Mod Opt Left / Mod Opt Right', 'Previous / next coding session tab'], ['Mod Shift D', 'Open the diff'], ['Mod Shift O', 'Open the files'], ['Mod Shift J', 'Open the terminal (Dev mode only)'],
   ] },
-  { group: 'Panels', rows: [['Mod B / Mod \\', 'Hide or show the sidebar (two chords for the same thing)'], ['Mod I', 'Show or hide the side panel (Details, pages, Computer, Library)'], ['Mod Shift T', 'Dev mode']] },
+  { group: 'Dev mode', rows: [['Mod Opt Shift D', 'Turn Dev mode on or off']] },
   { group: 'Read and scroll (nothing typed in)', rows: [
     ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
   ] },

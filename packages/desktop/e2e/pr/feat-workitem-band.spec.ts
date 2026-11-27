@@ -23,7 +23,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
   return r.json() as Promise<any>
 }
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await expect(page.locator('.palette').getByText(name, { exact: true }).first()).toBeVisible() // the new Bot may reach the app a beat after the API call
   await page.locator('.palette').getByText(name, { exact: true }).first().click() // by row, not Enter: the first row is not always the new Bot
