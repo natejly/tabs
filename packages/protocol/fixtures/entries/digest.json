@@ -1,0 +1,19 @@
+{
+  "seq": 16,
+  "updatedSeq": 16,
+  "entryId": "e-digest",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "digest",
+    "items": [
+      {
+        "entryId": "e-9",
+        "source": "routine",
+        "why": "Overnight check",
+        "preview": "Nothing urgent"
+      }
+    ]
+  },
+  "createdAt": 1760000000015
+}
