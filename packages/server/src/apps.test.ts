@@ -260,7 +260,7 @@ test('needsConnect: enabled needs_connection plugins get a connect note; ready a
   ctx.settings.put({ disabledPlugins: ['n2'] }, 'owner')
   const notes = ctx.plugins.needsConnect(bot)
   assert.equal(notes.length, 1)
-  assert.match(notes[0]!, /boathouse:\/\/connect\/n1/)
+  assert.match(notes[0]!, /^n1 \(n1\): Do it$/)
   cleanup()
 })
 
@@ -270,6 +270,21 @@ test('needsConnect: a hidden plugin that has tools (voice) is still named when i
   const { ctx, cleanup } = mk([], acct([], { id: 'h1', name: 'h1', ...nc, tools: [tool] }), acct([], { id: 'h2', name: 'h2', ...nc, tools: [] }))
   const notes = ctx.plugins.needsConnect({ ...ctx.agents.ensureMain(), plugins: ['h1', 'h2'] })
   assert.equal(notes.length, 1)
-  assert.match(notes[0]!, /connect\/h1/)
+  assert.match(notes[0]!, /h1 \(h1\)/)
+  cleanup()
+})
+
+test('needsConnect: a default-on app the owner never connected is available (name index only); once it was ready and lapses, or the owner chose it, it is enabled-not-connected', () => {
+  let ready = false
+  const flip = { defaultEnabled: true, status: () => (ready ? { state: 'ready' } : { state: 'needs_connection', hint: 'Sign in.' }) } as Partial<PluginManifest>
+  const { ctx, cleanup } = mk([], acct([], { id: 'd1', name: 'Dee', ...flip }), acct([], { id: 'c1', name: 'Chosen', status: () => ({ state: 'needs_connection', hint: 'Sign in.' }) }))
+  const bot = { ...ctx.agents.ensureMain(), plugins: ['d1', 'c1'] }
+  assert.deepEqual(ctx.plugins.needsConnect(bot).map((n) => n.slice(0, 7)), ['Chosen ']) // d1 was never connected: not listed as broken
+  assert.ok(ctx.plugins.notEnabled(bot).some((n) => n.startsWith('Dee (d1)'))) // listed in the name index of connectable things
+  ready = true
+  assert.equal(ctx.plugins.needsConnect(bot).length, 1) // stamps d1 as having been connected
+  ready = false
+  assert.equal(ctx.plugins.needsConnect(bot).length, 2) // now it lapsed: enabled but not connected
+  assert.ok(!ctx.plugins.notEnabled(bot).some((n) => n.startsWith('Dee (d1)')))
   cleanup()
 })
