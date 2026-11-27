@@ -15,7 +15,7 @@
 .stage-divider:focus-visible::after { opacity: 1; background: var(--info); } /* the only cue a keyboard user gets that the divider has focus */
 .stage { container: stage / inline-size; flex: none; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--stage-bg, var(--bg)); border-left: 1px solid var(--border); }
 /* Dark: the Stage is one step lighter than the chat panel, so its active tab reads against the rail; cards inside keep their step above it. */
-:root:not([data-theme='light']) .stage { --bg: var(--stage-bg); --surface: #282828; --surface-2: #2e2e2e; --surface-hover: #323232; }
+:root:not([data-theme='light']) .stage { --bg: var(--stage-bg); --surface: var(--stage-surface, #282828); --surface-2: var(--stage-surface-2, #2e2e2e); --surface-hover: var(--stage-surface-hover, #323232); }
 .chat-stage[data-narrow] .stage { flex: 1; border-left: 0; }
 /* Hidden Stage: still full size and in the layout box of its slot, only invisible, so a kept page keeps painting (display:none would stop it). */
 .stage.off { position: absolute; top: 0; right: 0; bottom: 0; visibility: hidden; pointer-events: none; }
