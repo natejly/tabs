@@ -246,30 +246,16 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .sr-only { position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip: rect(0 0 0 0); white-space: nowrap; border: 0 !important; } /* !important: row rules like .settings-page > .sec > :not(.sec-title) otherwise win and draw it */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
-.page.files-page { overflow: hidden; display: flex; flex-direction: column; padding: 0; }
-.page.files-page > .lib { max-width: none; flex: 1; min-height: 0; margin: 0; display: flex; }
-.lib-rail { width: 240px; flex: none; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border-right: 1px solid var(--border); overflow-y: auto; }
-.lib-rail > * { flex-shrink: 0; } /* the rail scrolls: with 20+ Bots its search input was squeezed to a 17px sliver */
-.lib-bots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.lib-row-wrap { display: flex; align-items: center; gap: var(--s-1); border-radius: var(--radius-lg); }
 .lib-row { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); cursor: pointer; color: var(--text); }
-.lib-row:hover, .lib-row-wrap:hover { background: var(--surface-hover); }
+.lib-row:hover { background: var(--surface-hover); }
 .lib-row[aria-current] { background: var(--surface-2); }
 .lib-row:focus-visible, .lib-chip:focus-visible, .lib-card-main:focus-visible { outline: 2px solid var(--text-2); outline-offset: -2px; }
-.lib-add { color: var(--text-3); }
-.lib-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lib-chips { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-3) var(--s-4) var(--s-2); }
 .lib-chip { all: unset; box-sizing: border-box; padding: var(--s-1) var(--s-3); border-radius: var(--radius-full); cursor: pointer; color: var(--text-3); font-size: var(--fs-3); }
 .lib-chip:hover { color: var(--text); }
 .lib-chip[aria-pressed='true'] { background: var(--surface-2); color: var(--text); }
 .lib-count { color: var(--text-3); }
-.lib-main { position: relative; }
-.lib-bar { flex: none; display: flex; align-items: flex-start; gap: var(--s-2); padding-right: var(--s-4); }
-.lib-bar .lib-chips { flex: 1; min-width: 0; }
-.lib-upload, .lib-new-note, .lib-new-folder { margin-top: var(--s-3); display: inline-flex; align-items: center; gap: var(--s-1); }
-.lib-row-wrap.drop-over { outline: 2px dashed var(--bot-strong, var(--accent)); outline-offset: -2px; background: var(--bot-tint, var(--accent-soft)); }
-/* Drop overlay: solid surface, no motion; the Bot's own color rings it. */
-.lib-drop { position: absolute; inset: var(--s-2); z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-3); border: 2px dashed var(--bot-strong, var(--accent)); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--bot, var(--accent)) 10%, var(--surface)); color: var(--text); font-size: var(--fs-4, 15px); font-weight: 600; pointer-events: none; }
+.lib-new-note, .lib-new-folder { margin-top: var(--s-3); display: inline-flex; align-items: center; gap: var(--s-1); }
 .lib-card[data-fresh] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .lib-bot-pick { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
 .lib-bot-pick .lib-row[aria-current] { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--bot-strong); }
@@ -278,7 +264,6 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .upload-list { list-style: none; margin: var(--s-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); }
 .upload-row { display: flex; flex-direction: column; gap: var(--s-1); }
 .upload-err { color: var(--bad); }
-.lib-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-2) var(--s-4) var(--s-6); }
 .lib-grid { list-style: none; margin: 0; padding: 0; column-width: 220px; column-gap: var(--s-3); }
 .lib-card { position: relative; break-inside: avoid; margin-bottom: var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); overflow: hidden; }
 .lib-card:hover { border-color: var(--border-strong); }
@@ -1370,7 +1355,6 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 /* dev gallery (#rowers) */
 .rower-grid { display: grid; grid-template-columns: repeat(4, 260px); gap: var(--s-4); padding: var(--s-4); }
 .rower-row { display: flex; gap: var(--s-4); align-items: center; }
-.lib-view { padding: 0; }
 
 /* slash-command popup */
 [data-ui-layer].slash-list { padding: 0; max-width: min(720px, calc(100vw - 2 * var(--s-4))); max-height: 260px; } /* as wide as the composer (Popover sameWidth), at most 720 */
@@ -2798,7 +2782,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 [data-ui-layer][aria-label='Permission mode'] { max-width: min(360px, calc(100vw - 32px)); } /* descriptions wrap instead of running to the window edge */
 
 /* Library and Settings have no top rail: name the page in the window row so the bar is not blank. */
-.window-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; font-size: var(--fs-2); font-weight: 600; color: var(--text-2); }
 
 /* Memory rows: long text wraps (never under the date and buttons) and clamps to three lines until expanded. */
 .memory-row { flex-wrap: wrap; align-items: flex-start; }
@@ -2818,5 +2801,3 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .crew-settings-form, .crew-settings-form > * { flex: none; }
 .lib-folders .lib-card-main, .lib-folders .lib-card-head { min-width: 0; max-width: 100%; } /* a long folder name truncates instead of growing the card */
 .lib-folder-err { margin: var(--s-2) 0 0; }
-.lib-note { width: min(560px, 46%); flex: none; min-width: 320px; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); } /* a new note opens beside the grid */
-.lib-note > .viewer { flex: 1; min-height: 0; }

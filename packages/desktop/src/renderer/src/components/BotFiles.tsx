@@ -25,7 +25,7 @@ const autoOpen = (t: { files: unknown[]; folders: string[] }) => new Set(t.files
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** The Bot's (or, with `section`, the crew's shared) files as a folder tree: upload (button or drop), drag to move, Reveal in Finder, Trash. Needs the Files plugin. */
-export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen, onOpenChange }: { /** Restored expanded folders, and a change callback (the pane remembers them). */ initialOpen?: string[]; onOpenChange?(o: string[]): void; agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean; /** View-only: hand the opened file to the parent, which shows it full-pane. */ onView?(item: PanelItem): void }) {
+export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen, onOpenChange, hideTrash }: { /** The host has its own Trash view (the Library tab). */ hideTrash?: boolean; /** Restored expanded folders, and a change callback (the pane remembers them). */ initialOpen?: string[]; onOpenChange?(o: string[]): void; agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean; /** View-only: hand the opened file to the parent, which shows it full-pane. */ onView?(item: PanelItem): void }) {
   const owner = (section ?? agent)!
   const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
@@ -174,7 +174,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
         {!viewOnly && canReveal() && !showTrash && <Tip label="Show the folder in Finder"><Button type="button" onClick={() => void reveal()} size="sm">Reveal in Finder</Button></Tip>}
         {!viewOnly && !showTrash && <Button type="button" onClick={() => setNaming('')} size="sm">New folder</Button>}
         {!viewOnly && !showTrash && <Button type="button" onClick={() => pick.current?.click()} size="sm">Upload</Button>}
-        <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>
+        {!hideTrash && <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>}
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
       </div>
       {dirMenu && <ContextMenu x={dirMenu.x} y={dirMenu.y} items={[{ label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => wantTrashDir(dirMenu.n) }]} onClose={() => setDirMenu(null)} />}
