@@ -334,8 +334,12 @@ function fallbackWorthy(e: unknown): boolean {
 }
 /** The Claude plan ran out under a turn nobody is watching: the one case a PlanStop may be answered by another model (attended chats stop and tell the owner). */
 const planLimitInBackground = (e: unknown, model: string, source: string): boolean => e instanceof PlanStop && e.code === 'plan_limit' && model.startsWith('claude-cli:') && !['user', 'task', 'triage'].includes(source)
-/** The owner's Background model (never the plan itself), else their fallback model. */
-const backgroundFallback = (s: Settings): string | undefined => (s.reviewerModel !== REVIEWER_MODEL && !attendedOnlyModel(s.reviewerModel) ? s.reviewerModel : s.fallbackModel)
+const onPlan = (m: string | undefined): boolean => !!m?.startsWith('claude-cli:')
+/** The owner's Background model, else their fallback model; never a plan model (the plan just ran out), so a plan Background model goes straight to the fallback model. */
+const backgroundFallback = (s: Settings): string | undefined => {
+  const pick = s.reviewerModel !== REVIEWER_MODEL && !attendedOnlyModel(s.reviewerModel) && !onPlan(s.reviewerModel) ? s.reviewerModel : s.fallbackModel
+  return onPlan(pick) ? undefined : pick
+}
 /** The fallback model for a failed request, or undefined when it should not be used: none set, same model, or it cannot do what the request needs (tools, images, PDFs, size). */
 function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefined {
   if (!fb || fb === req.model || normModel(fb) === normModel(req.model)) return undefined

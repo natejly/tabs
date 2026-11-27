@@ -526,6 +526,19 @@ test('review: one-shot structured output, no MCP, usage reported', async () => {
   } finally { r.cleanup() }
 })
 
+test('a helper review on the plan runs in its own process, never the chat session\'s CLI', async () => {
+  const r = rig({ turns: [[T('hello')]], review: { out: { ok: true } } })
+  try {
+    await r.client.stream(req(), handlers().h)
+    const chatPid = r.of('start')[0]!.pid
+    assert.deepEqual(await r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: { type: 'object' }, agentId: 'a1', sessionId: 's1', source: 'steer_ack' }), { ok: true })
+    assert.deepEqual(await r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: { type: 'object' }, agentId: 'a1', sessionId: 's1', source: 'bot-greeting' }), { ok: true })
+    const rp = r.of('review').map((e) => e.pid)
+    assert.equal(rp.length, 2)
+    assert.ok(rp.every((p) => p !== chatPid) && rp[0] !== rp[1])
+  } finally { r.cleanup() }
+})
+
 test('a CLI error result before any message is a retryable ProviderError, or a PlanStop when it names a limit', async () => {
   const r = rig({ turns: [[{ resultError: 'Something odd happened' }], [{ resultError: 'Claude usage limit reached' }]] })
   try {

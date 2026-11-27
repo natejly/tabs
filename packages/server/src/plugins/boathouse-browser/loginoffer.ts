@@ -33,6 +33,19 @@ export async function offerFor(ctx: Ctx, s: B.Session, agentId: string, url?: st
   return undefined
 }
 
+/** One site's login from where the owner has it, into this Bot's browser. main reads the tab's cookies and posts them to /api/chromeimport/web-share: grant, sealed copy and audit are that route's. Throws with the share's own words. */
+export async function doShare(ctx: Ctx, agentId: string, { site, from }: Offer): Promise<void> {
+  if (from === 'tab') await relayOf(ctx).call(agentId, 'Boathouse.shareLogin', { site })
+  else await ask(ctx, 'shareChromeLogin', agentId, site)
+}
+
+/** The Bot's tabs on this site load again, now signed in (waiting for each to finish, so the Bot's next read is not of a half-loaded page). `only` limits it to one tab. */
+export async function reloadSite(ctx: Ctx, agentId: string, site: string, only?: string): Promise<void> {
+  const s = B.browsersOf(ctx).sessions.get(agentId)
+  if (!s) return
+  for (const t of (await B.pages(s).catch(() => [])).filter((p) => (only ? p.targetId === only : !!p.url && !p.owner && !!siteOf(p.url) && registrableDomain(siteOf(p.url)!) === site))) if (t.url) await B.go(s, t.targetId, t.url).catch(() => {})
+}
+
 export const OFFER_ACTION = 'login'
 const where = (o: Offer) => (o.from === 'tab' ? 'in your Tabs browser' : 'in Chrome')
 
@@ -65,10 +78,7 @@ export async function useLogin(ctx: Ctx, agentId: string): Promise<void> {
   if (o.busy) throw new HttpError(409, 'Already sharing.')
   o.busy = true
   const { site, from } = o.offer
-  try {
-    if (from === 'tab') await relayOf(ctx).call(agentId, 'Boathouse.shareLogin', { site }) // main reads the tab's cookies and posts them to /api/chromeimport/web-share: grant, sealed copy and audit are that route's
-    else await ask(ctx, 'shareChromeLogin', agentId, site)
-  } catch (e) {
+  try { await doShare(ctx, agentId, o.offer) } catch (e) {
     const why = `Your login for ${site} was not shared. ${String((e as Error)?.message ?? '').slice(0, 160) || 'It did not work.'}`
     untrack(ctx, agentId) // one try: the card falls back to signing in by hand
     o.fail(why)
@@ -76,11 +86,7 @@ export async function useLogin(ctx: Ctx, agentId: string): Promise<void> {
     throw new HttpError(409, why)
   }
   ctx.audit.log('browser_login_offer', agentId, { agentId, site, from, outcome: 'shared' })
-  const s = B.browsersOf(ctx).sessions.get(agentId)
-  if (s) { // the Bot's tab loads again, now signed in: the same address, waiting for it to finish so the Bot's next read is not of a half-loaded page
-    const url = (await B.pages(s).catch(() => [])).find((t) => t.targetId === o.targetId)?.url
-    if (url) await B.go(s, o.targetId, url).catch(() => {})
-  }
+  await reloadSite(ctx, agentId, site, o.targetId) // the Bot's tab loads again, now signed in
   sharedOf(ctx).set(agentId, site)
   if (!handBack(ctx, agentId, `Shared their ${site} login.`)) sharedOf(ctx).delete(agentId) // a note lets the Bot act at once: the owner is not on the mouse, so no hand-back grace
 }
