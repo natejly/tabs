@@ -57,12 +57,11 @@
 .ct-tail { margin: 0 0 var(--s-1) 28px; padding: var(--s-1); font: var(--t-12)/var(--lh-1) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 256px; overflow: auto; color: var(--text-3); }
 .ct-group { min-width: 0; border-bottom: 1px solid var(--border); padding-bottom: var(--s-1); }
 .ct-group-rows { display: flex; flex-direction: column; padding-left: var(--s-3); }
-.ct-divider { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) 0; font-size: var(--t-12); color: var(--text-3); }
-.ct-divider::before, .ct-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-.ct-rewind.ui-btn, .ct-rewind { flex: none; color: var(--text-2); cursor: pointer; } /* a small secondary action, fully visible at rest, same on hover and focus: the divider stays quiet around it */
-.ct-divider:hover .ct-rewind.ui-btn, .ct-rewind.ui-btn:focus-visible { color: var(--text); }
-.ct-divider.failed { color: var(--bad); }
-.ct-divider.failed::before, .ct-divider.failed::after { background: var(--bad); opacity: 0.4; }
+.ct-turnend { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; font-size: var(--t-12); color: var(--text-3); }
+.ct-turnend.failed { color: var(--bad); }
+.ct-rewind.ui-btn { opacity: 0; color: var(--text-3); } /* hover or keyboard focus reveals it */
+.ct-turnend:hover .ct-rewind.ui-btn, .ct-turnend:focus-within .ct-rewind.ui-btn, .ct-rewind.ui-btn:focus-visible { opacity: 1; }
+.ct-rewind.ui-btn:disabled { cursor: help; }
 .ct-rewound { display: flex; flex-direction: column; gap: var(--s-2); opacity: 0.45; }
 .ct-rewound-label { margin: 0; font-size: var(--t-12); color: var(--text-3); padding: 0 var(--s-1); }
 
@@ -166,15 +165,12 @@
 .gx-pick { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .gx-path { min-width: 0; flex: 1; font-family: var(--mono, ui-monospace, monospace); font-size: var(--t-12); color: var(--text-2); }
 .gx-hint { margin: 0; font-size: var(--t-12); color: var(--text-3); overflow-wrap: anywhere; }
-/* Button primitive under the rewind link skin. */
-.ct-rewind.ui-btn { height: auto; padding: var(--s-1) var(--s-2); font-weight: inherit; font-size: var(--t-12); line-height: inherit; }
 /* Button primitive under the model chip skin (see timeline.css). */
 .ct-model.ui-btn { font-weight: inherit; white-space: nowrap; }
 .ct-model > .ui-btn-label { display: contents; }
 .ct-model.ui-btn:hover:not(:disabled), .ct-model.ui-btn[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model.ui-btn:disabled { background: none; }
 
-.ct-rewind-none { padding: 0 var(--s-1); color: var(--text-3); font-size: inherit; cursor: help; }
 .ct-switch.ui-btn { width: 22px; height: 22px; padding: 0; flex: none; }
 
 .ct-model-ico { display: inline-flex; flex: none; color: var(--text-3); }

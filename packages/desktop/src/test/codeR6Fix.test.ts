@@ -26,7 +26,7 @@ test('#3 a steer-cut result does not end the queue: the queued message stays Que
   ]
   const rows = buildRows(evs, { engine: 'claude-code' })
   assert.equal(rows.find((r) => r.kind === 'owner' && r.text === 'also add a README' && r.kind === 'owner' && r.queued) !== undefined, true, 'still queued after the cut-short turn')
-  assert.equal(rows.find((r) => r.kind === 'turn')?.text, 'Turn cut short · $0.10')
+  assert.equal(rows.find((r) => r.kind === 'turn')?.text, 'Cut short')
   const after = buildRows([...evs, result()], { engine: 'claude-code' })
   assert.equal(after.find((r) => r.kind === 'owner' && r.text === 'also add a README' && r.queued), undefined, 'the real end of the steered turn starts it')
   // the composer's count follows the same rule: the CodeSessionTab counts only results that are not steer cuts
