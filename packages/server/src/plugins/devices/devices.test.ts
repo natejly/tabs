@@ -552,3 +552,26 @@ test('devices: Stop all has nothing to stop (phone pings are not agent work)', (
 test('mintLocalDevice is gone: a device row only comes from pairing', async () => {
   assert.equal('mintLocalDevice' in (await import('./index.js')), false)
 })
+
+test('devices: a refused re-pair keeps the code; an expired row can be re-paired, a live one cannot', async () => {
+  const s = await liveServer()
+  try {
+    const start = async () => ((await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }).code
+    const complete = (code: string, machineId: string) => fetch(s.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'Work Mac', platform: 'darwin', machineId }) })
+    mintTestDevice(s.ctx, 'm-exp', 'Work Mac', 'darwin')
+    const code = await start()
+    const bad = code === '000000' ? '111111' : '000000'
+    const w = await complete(bad, 'm-exp') // a wrong code learns nothing about paired ids
+    assert.equal(w.status, 400)
+    assert.equal(((await w.json()) as { reason: string }).reason, 'wrong')
+    assert.equal((await complete(code, 'm-exp')).status, 409) // live row: refused...
+    assert.equal((await complete(code, 'm-new')).status, 200) // ...and the code was not spent
+    s.rows.put({ ...s.rows.get('m-exp')!, expiresAt: Date.now() - 1 }) // 30 days idle
+    const r = await complete(await start(), 'm-exp')
+    assert.equal(r.status, 200)
+    const { deviceToken } = (await r.json()) as { deviceToken: string }
+    assert.equal((await fetch(s.base + '/api/agents', { headers: s.dev(deviceToken) })).status, 200)
+    s.rows.put({ ...s.rows.get('m-exp')!, revokedAt: Date.now() } as never) // a revoked row is replaceable too
+    assert.equal((await complete(await start(), 'm-exp')).status, 200)
+  } finally { s.close() }
+})
