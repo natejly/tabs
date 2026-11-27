@@ -25,7 +25,7 @@ const IMPORTS: Record<string, string[]> = {
   // needs: the no-Inbox shim posts core.notice cards; core -> core, but the ratchet scans plugins/core as a plugin. Move the shim next to the notice card when inbox.ts goes.
   'inbox.ts': ['./plugins/core/notice.js', './plugins/core/widgets.js'],
   // needs: another worker owns these files this round.
-  'approvals.ts': ['./plugins/notify/push.js', './plugins/voice/thread.js'],
+  'approvals.ts': ['./plugins/notify/push.js'],
   'claude.ts': ['./plugins/chatgpt/pay.js'],
   'context.ts': ['./plugins/core/ctxindex.js'],
   'ctx.ts': ['./plugins/routines/triggers.js'],

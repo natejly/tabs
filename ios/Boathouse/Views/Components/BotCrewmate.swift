@@ -14,8 +14,7 @@ struct PresenceMood<Content: View>: View {
     var body: some View {
         let _ = tick
         let id = agent?.id ?? "bot"
-        let res = AvatarMood.of(status: agent?.status ?? .idle, needsApproval: state.approvalBotIds.contains(id), entries: state.entries[id] ?? [],
-                                talking: agent != nil && SpeakingNow.shared.agentId == id, finishedAt: finishedAt)
+        let res = AvatarMood.of(status: agent?.status ?? .idle, needsApproval: state.approvalBotIds.contains(id), entries: state.entries[id] ?? [], finishedAt: finishedAt)
         content(fixed ?? MateMood(res.mood))
             .onChange(of: agent?.status) { old, new in if let old, let new, AvatarAnim.finishedWork(from: old, to: new) { finishedAt = Date() } }
             .task(id: res.until) {
@@ -74,13 +73,6 @@ enum Bean {
         ("sky", 0x5DA9E9), ("butter", 0xF2C14E), ("rose", 0xE58FB5), ("tangerine", 0xF39A4B),
     ]
     static func color(_ h: UInt32) -> Color { Color(red: Double((h >> 16) & 0xff) / 255, green: Double((h >> 8) & 0xff) / 255, blue: Double(h & 0xff) / 255) }
-}
-
-/// Which Bot's voice reply is playing right now (set by the call overlay), so its Crewmate can talk everywhere.
-@MainActor @Observable
-final class SpeakingNow {
-    static let shared = SpeakingNow()
-    var agentId: String?
 }
 
 /// The animated-avatar preference: on unless the owner turned it off on this phone.

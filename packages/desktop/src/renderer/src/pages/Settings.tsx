@@ -27,6 +27,7 @@ import { Spending } from './SettingsSpending'
 import { ApprovalTuning, ResumeSetting, SafetyPage } from './SettingsSafety'
 import { GetStarted } from './SettingsGetStarted'
 import { SettingsSearch } from './SettingsSearch'
+import { ShortcutsPage } from './SettingsShortcuts'
 import { RecentErrors } from './RecentErrors'
 import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
@@ -41,7 +42,7 @@ const CORE_PAGES: Record<SettingsPage, { label: string; icon: IconName }> = {
   models: { label: 'Models', icon: 'sparkle' },
   safety: { label: 'Safety', icon: 'lock' },
   connections: { label: 'Connections', icon: 'apps' },
-  voice: { label: 'Voice & shortcuts', icon: 'mic' },
+  shortcuts: { label: 'Shortcuts', icon: 'key' },
   advanced: { label: 'Advanced', icon: 'tool' },
   'advanced/tuning': { label: 'Agent tuning', icon: 'activity' },
   'advanced/engines': { label: 'Engines & Macs', icon: 'terminal' },
@@ -146,12 +147,11 @@ export function Settings() {
             <Apps view="connections" onDetail={setAppOpen} />
             </>
           )}
-          {cur === 'voice' && <><Placed title="Voice" place="voice" split /><Placed title="Permissions this Mac needs" place="voice-permissions" /></>}
+          {cur === 'shortcuts' && <ShortcutsPage />}
           {cur === 'advanced' && (
             <>
             <Sec title="Time and models"><TimezoneSection save={save} /><ModelsAdvanced save={save} /></Sec>
             <Sec title="Work"><ResumeSetting /><Webhooks save={save} /><DashboardStyle save={save} /></Sec>
-            <Placed title="Voice" place="voice-more" />
             {blocks}
             <Sec title="Setup">
               <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
@@ -159,7 +159,7 @@ export function Settings() {
             </>
           )}
           {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><LimitsPage save={save} /><ApprovalTuning save={save} /><DevCaps /><MemoryTuning /></>}
-          {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} /><Placed title="Voice engines" place="voice-advanced" /><Sec title="Setup"><SetupChecklist setting="health.checklist" /></Sec>{blocks}</>}</>}
+          {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} /><Sec title="Setup"><SetupChecklist setting="health.checklist" /></Sec>{blocks}</>}</>}
           {cur === 'advanced/server' && (
             <>
             <Sec title="Server"><ServerSection setting="health.server" /></Sec>

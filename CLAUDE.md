@@ -12,7 +12,7 @@ Core is only the chat loop and its plumbing:
 - model provider clients
 - generic desktop shells: chat view, side panel, rail, Settings shell, widget and artifact registries
 
-Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in only through manifest hooks (routes, collections, context, tools, migrate, onAgentDelete, events, slots `provides`/`consumes`, and the rest in `plugins/types.ts`). That includes integrations, voice, routines, memory, files, crews, inbox and UI pages.
+Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in only through manifest hooks (routes, collections, context, tools, migrate, onAgentDelete, events, slots `provides`/`consumes`, and the rest in `plugins/types.ts`). That includes integrations, routines, memory, files, crews, inbox and UI pages.
 
 - Never add feature-specific code or names to core files such as `http.ts`, `db.ts`, `prompt.ts`, `loop.ts` or `snapshot.ts`.
 - If a feature needs something core doesn't offer, add a **generic** hook that any plugin could use, then implement the feature behind it.

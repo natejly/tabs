@@ -187,9 +187,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/vault/:id/reveal-challenge': 'owner',
   'POST /api/vault/requests/:id': 'owner',
   'POST /api/vault/touchid/enroll': 'owner',
-  'POST /api/voice/command-audit': 'owner',
-  'POST /api/voice/local/install': 'owner',
-  'PUT /api/voice/local/model': 'owner',
+  'POST /api/transcription/local/install': 'owner',
+  'PUT /api/transcription/local/model': 'owner',
   // device
   'DELETE /api/agents/:id': 'device',
   'POST /api/agents/:id/archive': 'device',
@@ -309,11 +308,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/tasks/:id/cancel': 'device',
   'POST /api/tasks/:id/retry': 'device',
   'POST /api/undo/:entryId': 'device',
-  'POST /api/voice/end-check': 'device',
-  'POST /api/voice/live': 'device',
-  'POST /api/voice/speak': 'device',
-  'POST /api/voice/transcribe': 'device',
-  'POST /api/voice/turn': 'device',
   // mixed
   'DELETE /api/claude-code/sessions/:id/bots/:botId': 'mixed',
   'POST /api/claude-code/sessions/:id/bots': 'mixed',
@@ -352,15 +346,14 @@ const IOS: Record<string, string> = {
   'POST /api/agents/:id/archive': 'API.swift:151', 'POST /api/agents/:id/merge': 'API.swift:153', 'PUT /api/crews/layout': 'API.swift:155',
   'POST /api/sendPrompt': 'API.swift:165', 'POST /api/interrupt': 'API.swift:169',
   'POST /api/agents/:id/display/wake': 'API.swift:175', 'POST /api/agents/:id/display/control': 'API.swift:177', 'POST /api/agents/:id/display/input': 'API.swift:180',
-  'POST /api/voice/end-check': 'API.swift:194', 'POST /api/stop-all': 'API.swift:205', 'POST /api/approvals/:id/resolve': 'API.swift:211',
+  'POST /api/stop-all': 'API.swift:205', 'POST /api/approvals/:id/resolve': 'API.swift:211',
   'DELETE /api/agents/:id/chat-rules/:ruleId': 'API.swift:217', 'POST /api/approvals/deny-all': 'API.swift:218',
   'POST /api/suggestions/:id/accept': 'API.swift:220', 'POST /api/suggestions/:id/dismiss': 'API.swift:221',
   'POST /api/crews': 'API.swift:226', 'DELETE /api/crews/:id': 'API.swift:228', 'POST /api/crews/:id/stop': 'API.swift:230',
   'POST /api/attachments': 'API.swift:253', 'PUT /api/files/:id': 'API.swift:274', 'POST /api/files/:id/commit': 'API.swift:277', 'POST /api/entries/:entryId/reactions': 'API.swift:281',
-  'POST /api/voice/transcribe': 'API.swift:288', 'POST /api/voice/speak': 'API.swift:294', 'POST /api/tasks/:id/cancel': 'API.swift:341', 'POST /api/tasks/:id/retry': 'API.swift:342',
+  'POST /api/tasks/:id/cancel': 'API.swift:341', 'POST /api/tasks/:id/retry': 'API.swift:342',
   'POST /api/routines/:id/run': 'API.swift:344', 'PATCH /api/routines/:id': 'API.swift:345',
   'POST /api/files/:id/rename': 'API.swift:358', 'POST /api/files/:id/duplicate': 'API.swift:359', 'DELETE /api/files/:id': 'API.swift:361', 'POST /api/files/transfer': 'API.swift:367',
-  'POST /api/voice/turn': 'VoiceThread.swift:62', 'POST /api/voice/live': 'VoiceThread.swift:80',
   'POST /pair/complete': 'API.swift:109',
 }
 /** The iOS app calls these but an earlier change (E22) already made them owner-only. Not touched here: owner call whether the phone should get them back. */
@@ -524,7 +517,7 @@ test('apps: a device cannot enable an app for a Bot or connect one; the owner pa
   } finally { cleanup() }
 })
 
-test('device-OK routes stay open: routines, files, memories, crews, approvals deny-all, stop-all, tasks, suggestions, display, voice speak/end-check', async () => {
+test('device-OK routes stay open: routines, files, memories, crews, approvals deny-all, stop-all, tasks, suggestions, display', async () => {
   await withServer(async ({ ctx, dev }) => {
     const main = ctx.agents.ensureMain().id
     const ok = async (m: string, p: string, b?: unknown) => assert.notEqual((await dev(m, p, b ?? {})).status, 403, `${m} ${p}`)
@@ -541,8 +534,6 @@ test('device-OK routes stay open: routines, files, memories, crews, approvals de
     await ok('POST', '/api/tasks/x/cancel')
     await ok('POST', '/api/suggestions/x/dismiss')
     await ok('POST', `/api/agents/${main}/display/wake`)
-    await ok('POST', '/api/voice/end-check', { text: 'hello' })
-    await ok('POST', '/api/voice/speak', { text: 'hi' })
     await ok('POST', '/api/interrupt', { agentId: main })
     await ok('DELETE', '/api/devices/me')
   })
@@ -553,7 +544,6 @@ const WS: Record<string, 'owner' | 'view-only' | 'device'> = {
   '^\\/api\\/agents\\/([^/]+)\\/display\\/ws$': 'view-only', // RfbClientFilter lets input through only for the owner (display.ts canType)
   '^\\/api\\/coding\\/terminals\\/([^/]+)\\/ws$': 'view-only', // termroutes.ts: principal.kind === 'owner' drives; iOS Terminal.swift:135 watches
   '^\\/api\\/claude-code\\/sessions\\/([^/]+)\\/shells\\/([^/]+)\\/ws$': 'owner', // viewroutes.ts: refused for any non-owner principal, a phone cannot watch
-  '^\\/api\\/voice\\/live\\/ws$': 'device', // LiveTranscriber.swift:43: the phone streams microphone audio for transcription
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/ws$': 'owner',
   '^\\/api\\/boathouse-browser\\/([A-Za-z0-9_-]{1,64})\\/peek$': 'owner',
   '^\\/api\\/boathouse-browser\\/relay$': 'owner',

@@ -11,11 +11,6 @@ export function isStopIntent(text: string): boolean {
   return STOP_RE.test(text.trim().replace(/[.!\s]+$/, ''))
 }
 
-/** The trailing button: live voice while the box is empty (no text, no attachments), Send as soon as there is something. */
-export function trailingButton(hasContent: boolean): 'voice' | 'send' {
-  return hasContent ? 'send' : 'voice'
-}
-
 /** Retry sends the failed prompt again, once. The box is not part of this. */
 export function retryPayload<T extends { messageId: string; queue?: boolean }>(failed: T): T {
   return { ...failed, queue: false }

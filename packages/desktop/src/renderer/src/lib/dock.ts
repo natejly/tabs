@@ -5,7 +5,7 @@ export interface DockControl { id: string; label: string; icon?: IconName; dange
 export interface DockSession {
   /** Stable per session, e.g. 'meetings:<meetingId>', 'talk', 'claude-code:<sessionId>'. */
   id: string
-  /** Plugin id, for grouping and tests ('meetings' | 'voice' | 'claude-code' | ...). */
+  /** Plugin id, for grouping and tests ('meetings' | 'claude-code' | ...). */
   plugin: string
   icon: IconName
   /** Short name: "Weekly sync", "Talking with Nova". */

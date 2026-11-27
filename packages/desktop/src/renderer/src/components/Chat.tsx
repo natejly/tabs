@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { nextFollow, touchUp, wheelUp } from '../lib/followScroll'
-import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
+import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/transcriptScroll'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { on } from '../lib/bus'

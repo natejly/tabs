@@ -1,5 +1,5 @@
 // Every shortcut the app window handles, in one place: the badge labels (renderer/lib/shortcuts.ts) and what leaves a web page or an iframe for the app (main/appKeys.ts, main/web.ts) both read it.
-// A new window-level shortcut is added here and nowhere else. Composer-scoped keys (⌘D dictate, ⌘⇧M/P/L) are not here: they act on the message box, which a page never replays into.
+// A new window-level shortcut is added here and nowhere else. Composer-scoped keys (⌘⇧M/P/L) are not here: they act on the message box, which a page never replays into.
 // "Mod" is ⌘ on macOS and Ctrl elsewhere; "Ctrl" is always Control. Letters, digits and , . match e.key; [ ] \ (and a letter with Option held, and a digit with Shift or Option held) match e.code, since Shift and Option change e.key.
 export const APP_CHORDS: Record<string, string> = {
   new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', newnote: 'Mod+Shift+N', code: 'Mod+Shift+C',

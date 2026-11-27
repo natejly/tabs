@@ -39,7 +39,7 @@ process.on('exit', () => { cleanup(); rmSync(join(serverDir, 'dist/perf-bench'),
 process.on('SIGINT', () => process.exit(130))
 
 const env = (dataRoot) => ({
-  ...process.env, PORT: String(PORT), BOATHOUSE_DATA_ROOT: dataRoot, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_VOICE_MOCK: '1',
+  ...process.env, PORT: String(PORT), BOATHOUSE_DATA_ROOT: dataRoot, BOATHOUSE_FAKE_PROVIDER: '1',
   BOATHOUSE_NO_DAEMON: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake',
 })
 

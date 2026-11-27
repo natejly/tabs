@@ -44,7 +44,7 @@ test('/meeting decisions', () => {
   assert.deepEqual(meetingCommand('stop', idle), { kind: 'hint', text: 'No meeting is recording' })
   assert.deepEqual(meetingCommand('', { ...idle, recording: true }), { kind: 'show' })
   assert.deepEqual(meetingCommand('Standup', { ...idle, recording: true }), { kind: 'show' })
-  assert.deepEqual(meetingCommand('', { recording: false, transcriberReady: false }), { kind: 'hint', text: 'Set up transcription in Settings (Voice)' })
+  assert.deepEqual(meetingCommand('', { recording: false, transcriberReady: false }), { kind: 'hint', text: 'Set up transcription on the Meetings page' })
   assert.deepEqual(meetingCommand('x', { recording: false, transcriberReady: false, hint: 'Custom' }), { kind: 'hint', text: 'Custom' })
   assert.deepEqual(meetingCommand('x', { recording: false, transcriberReady: null }), { kind: 'start', title: 'x' })
 })

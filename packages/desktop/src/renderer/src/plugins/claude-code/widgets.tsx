@@ -1,7 +1,7 @@
 import type { CodeCardData } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type FC } from 'react'
 import { useApp } from '../../context'
-import { formatElapsed } from '../../lib/talk/pill'
+import { formatElapsed } from '../../lib/elapsed'
 import { Markdown } from '../../components/Markdown'
 import { useNow, Button } from '../../ui'
 import { Questions } from '../core/widgets'

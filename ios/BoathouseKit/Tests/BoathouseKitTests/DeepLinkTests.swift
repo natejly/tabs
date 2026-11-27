@@ -44,8 +44,6 @@ final class DeepLinkTests: XCTestCase {
         XCTAssertNil(DeepLink.parse(URL(string: "https://mac.ts.net/other?agent=a")!))
         XCTAssertNil(DeepLink.parse(URL(string: "other://chat/a")!))
         XCTAssertEqual(DeepLink.parse(href: "chat/a?entry=e"), .chat(agentId: "a", entryId: "e"))
-        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://talk")!), .talk(agentId: nil))
-        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://talk/agent1")!), .talk(agentId: "agent1"))
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://inbox/result:e1")!), .mainChat) // the Inbox is gone: old push links open the main chat
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://inbox")!), .mainChat)
     }

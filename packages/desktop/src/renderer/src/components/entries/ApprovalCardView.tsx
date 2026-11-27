@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNod
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
-import { revealCard } from '../../lib/talk/scroll'
+import { revealCard } from '../../lib/transcriptScroll'
 import { approvalOf } from '../../lib/vault'
 import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../plugins/vault/lib'
 import { Banner, Field, Kbd, Spinner, useNow, Button } from '../../ui'

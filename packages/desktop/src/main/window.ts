@@ -6,7 +6,7 @@ import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
 import { darwinFrame, vibrancyMaterial } from './frame'
-import { mediaAllowed } from './voice'
+import { mediaAllowed } from './shortcuts'
 
 export function openExternalSafe(raw: string): boolean {
   if (!isOpenableExternally(raw)) return false

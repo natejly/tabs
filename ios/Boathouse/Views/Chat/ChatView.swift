@@ -9,7 +9,6 @@ struct ChatView: View {
     @State private var viewing: ViewerItem?
     @State private var didInitialScroll = false
     @State private var reply: ReplyDraft?
-    @State private var voice = VoiceSession()
     @State private var atBottom = true
     /// Follow the newest message until the owner drags the list; reaching the bottom again re-pins.
     @State private var pinned = true
@@ -102,11 +101,10 @@ struct ChatView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.15), value: atBottom)
-                .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 0) { ChatRulesChips(agentId: id); ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice) } }
+                .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 0) { ChatRulesChips(agentId: id); ComposerView(agentId: id, isCrew: isCrew, reply: $reply) } }
             }
         }
         .background(Theme.page)
-        .environment(voice)
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .task(id: id) {

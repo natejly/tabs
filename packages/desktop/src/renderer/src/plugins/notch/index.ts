@@ -2,7 +2,7 @@ import type { DesktopPlugin } from '../../lib/pluginHost'
 import type { PluginModule } from '../registry'
 
 // Pure data (no React): the desktop contributions. Panels and settings sections render from ./surfaces.
-/** Menu-bar pill. A different slot from the voice widget, so enabling it leaves that widget up. */
+/** Menu-bar pill. */
 export const notchDesktop: DesktopPlugin = {
   id: 'notch',
   screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],

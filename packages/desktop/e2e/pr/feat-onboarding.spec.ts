@@ -156,7 +156,7 @@ test('upgrade: a data root that already holds a chat is never onboarded (even wi
   const data = join(root, 'data'); mkdirSync(data, { recursive: true })
   const port = await new Promise<number>((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)) }) })
   const url = `http://localhost:${port}`
-  const envs = { PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' }
+  const envs = { PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '' }
   const up = async () => { for (let i = 0; i < 60; i++) { try { if ((await fetch(`${url}/health`)).ok) return } catch { /* not yet */ } await new Promise((r) => setTimeout(r, 500)) } throw new Error('server did not start') }
   let server = spawnServer(serverDir, envs)
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined

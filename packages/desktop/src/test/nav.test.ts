@@ -8,7 +8,7 @@ import { ADVANCED_PAGES, ALIASES, AUTONOMY, SETTINGS_PAGES, VIEWS, autonomyOf, b
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'models') // Usage folded into Models
   assert.equal(settingsPage('settings:usage'), 'models')
-  assert.equal(settingsPage('settings:voice'), 'voice')
+  assert.equal(settingsPage('settings:voice'), 'shortcuts') // voice was archived: its page is Shortcuts
   assert.equal(settingsPage('settings:providers'), null) // retired id, no longer aliased
   assert.equal(settingsPage('activity'), 'safety')
   assert.equal(settingsPage('settings:health'), 'advanced/server')
@@ -27,7 +27,7 @@ test('deep links map to settings pages', () => {
 })
 
 test('the retired ids still aliased resolve to their new home; the rest were removed when nothing produced them', () => {
-  assert.deepEqual(ALIASES, { activity: 'safety', health: 'advanced/server', privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server' })
+  assert.deepEqual(ALIASES, { activity: 'safety', health: 'advanced/server', voice: 'shortcuts', privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server' })
   for (const [old, now] of Object.entries(ALIASES)) {
     assert.equal(settingsPage(`settings:${old}`), now, old)
     assert.equal(resolvePage(old), now, old)
@@ -37,11 +37,11 @@ test('the retired ids still aliased resolve to their new home; the rest were rem
   // no alias shadows a live page id
   for (const p of SETTINGS_PAGES) assert.equal(p in ALIASES, false, p)
   // pages that survived keep their own id
-  for (const p of ['general', 'models', 'voice', 'safety', 'advanced']) assert.equal(resolvePage(p), p)
+  for (const p of ['general', 'models', 'shortcuts', 'safety', 'advanced']) assert.equal(resolvePage(p), p)
 })
 
 test('five everyday pages and Advanced, then the three Dev-only pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'safety', 'connections', 'voice', 'advanced'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'safety', 'connections', 'shortcuts', 'advanced'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
 })
@@ -120,7 +120,8 @@ test('every settings: target a plugin, server string or screen emits opens the p
     'settings:health': { dev: 'advanced/server', plain: 'general' }, // findings render on Server & logs; plain mode has no such page and falls back to General
     'settings:models': { dev: 'models', plain: 'models' },
     'settings:usage': { dev: 'models', plain: 'models' },
-    'settings:voice': { dev: 'voice', plain: 'voice' },
+    'settings:voice': { dev: 'shortcuts', plain: 'shortcuts' }, // retired id, aliased
+    'settings:shortcuts': { dev: 'shortcuts', plain: 'shortcuts' },
     'settings:advanced/engines': { dev: 'advanced/engines', plain: 'general' },
     'settings:general': { dev: 'general', plain: 'general' },
     'settings:connections': { dev: 'connections', plain: 'connections' },

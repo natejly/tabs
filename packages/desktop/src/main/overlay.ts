@@ -3,7 +3,7 @@ import type { OverlaySettings, OverlayShortcutKey } from '@boathouse/protocol'
 import { join } from 'node:path'
 import { getOverlay } from './local-settings'
 import { keepBottomRight, OVERLAY_KEYS, overlayBounds, protectionFor } from './overlayLogic'
-import { createQuickShortcut } from './voice'
+import { createQuickShortcut } from './shortcuts'
 import { secureWindow, webPreferences } from './window'
 
 const EXPANDED = { width: 420, height: 440 }

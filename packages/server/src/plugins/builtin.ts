@@ -55,7 +55,7 @@ import python from './python/index.js'
 import botthreads from './botthreads/index.js'
 import chatprefs from './chatprefs/index.js'
 import missions from './missions/index.js'
-import voice from './voice/index.js'
+import transcription from './transcription/index.js'
 import web from './web/index.js'
 import type { SlotId } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
@@ -65,7 +65,7 @@ import { resolveKey } from '../providers/keys.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, openCode, codexCli, cursorEngine, acpEngine, briefings, capture, boathouseBrowser, backup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, python, botthreads, chatprefs, missions, usage]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, transcription, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, openCode, codexCli, cursorEngine, acpEngine, briefings, capture, boathouseBrowser, backup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, python, botthreads, chatprefs, missions, usage]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']

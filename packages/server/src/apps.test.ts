@@ -37,7 +37,6 @@ test('GET /api/apps: one row per plugin with kind, usedBy, tools and default pol
   assert.deepEqual([t('acme_read').policy, t('acme_send').policy, t('acme_send').outbound], ['allow', 'ask', true])
   assert.equal(by('web').tools.find((x) => x.name === 'web_search')!.policy, 'allow')
   assert.ok(!rows.some((r) => r.id === 'mcp')) // not an app card
-  assert.equal(by('voice').enabledGlobally, true) // listed: the Plugins page switch
   void ctx
   cleanup()
 })
