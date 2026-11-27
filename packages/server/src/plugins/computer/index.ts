@@ -88,6 +88,8 @@ const computer: PluginManifest = {
   ],
   // First run: start the runtime and build the box image without a terminal. Skipped under tests, like the health check.
   start: (ctx) => {
+    // The wait is in memory and gone after a restart; its card would stay active (and polled) forever.
+    for (const r of ctx.db.prepare("SELECT entry_id FROM entries WHERE kind='widget' AND json_extract(data,'$.body.type')='computer.handoff' AND json_extract(data,'$.body.state')='active'").all() as { entry_id: string }[]) ctx.tx.update(r.entry_id, { state: 'done' })
     diskFiles(ctx).ambient = (ref) => (ref.shared ? undefined : exposed(ctx, ref.id)[0]) // files the box writes with no turn running carry what it has been exposed to
     if (underTest()) return () => {}
     const t = setTimeout(() => { if (computerWanted(ctx)) void runSetup(ctx) }, 5_000) // checked at fire time: nothing starts while no Bot has computers on
