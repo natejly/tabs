@@ -172,8 +172,6 @@ export interface Settings {
   /** The Background model (stored key kept from the old reviewer setting): titles, activity line, memory, quick checks, auto-approval, routing, workers. The default value means "the Bot's provider low tier" (server lowModel). */
   reviewerModel: string
   effort: Effort
-  /** Voice calls: ms of silence on a work turn before a spoken "on it". 0 = off, 0..5000. */
-  voiceAckMs: number
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: ThemeId
@@ -415,7 +413,7 @@ export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
 /** The budget feature a usage `source` counts toward. */
 export function featureOf(source: string): BudgetFeature {
   switch (source) {
-    case 'user': case 'voice': case 'triage': case 'stt': case 'tts': case 'realtime': return 'chat' // voice/triage were 'user' before they got their own ledger source: keep their budget feature
+    case 'user': case 'voice': case 'triage': case 'stt': case 'tts': case 'realtime': return 'chat' // voice, tts and realtime are historical ledger rows (archived voice feature); stt is Meetings transcription
     case 'codex': case 'cursor': return 'claude-code'
     case 'routine': return 'routines'
     case 'task': return 'tasks'
@@ -448,7 +446,6 @@ export const DEFAULT_SETTINGS: Settings = {
   agentBox: null,
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
-  voiceAckMs: 1200,
   timezone: '',
   theme: 'dark',
   fontFamily: 'system',
@@ -1231,7 +1228,7 @@ export interface Entry {
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
 export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number; /** Optional page-style context (a plugin treats both as untrusted data). */ url?: string; title?: string; /** Point-and-ask on a canvas: the element the owner pointed at (untrusted frame data: selector path, tag, human kind and name, role, text snippet). */ point?: PointedElement; /** Ask-to-change on a file: the 1-based, inclusive line range the owner selected in `version`. */ lines?: { from: number; to: number } }
 export interface PointedElement { sel: string; tag: string; kind: string; name?: string; role?: string; text?: string }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string; }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }
 export interface InterruptResponse { hadActiveRun: boolean }
@@ -1489,7 +1486,6 @@ export interface SseChannelMap {
   /** Transient: a streaming tool call's input so far. */
   toolinput: ToolInputEvent
   /** A finished voice handoff: the short line the call should read out. Not a chat entry. */
-  voice: { type: 'summary'; agentId: string; text: string }
   /** The crash-recovery list changed: refetch GET /api/recovery. */
   recovery: { changedAt: number }
   /** A Bot's chat list changed (its Main chat working/queued/approval, or the old-thread list): the whole list, replaces the client's. */
@@ -1500,7 +1496,7 @@ export interface SseChannelMap {
   codenote: CodeNote
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings', 'codenote']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'recovery', 'threads', 'settings', 'codenote']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -1617,13 +1613,17 @@ export interface LocalSettings {
   advancedMode?: boolean
   /** Desktop only: use this Boathouse server instead of the local one. Holds a secret; settings.json is 0600. */
   remoteServer?: ServerConnection | null
-  /** Desktop only: per-device voice settings (absent = defaults). */
-  voice?: VoiceSettings
+  /** Desktop only: the quick-entry global shortcut (absent = default). */
+  quickShortcut?: string
+  /** Desktop only: left by the archived voice feature. Only `.shortcut` (the quick-entry shortcut) is still read, as a fallback for `quickShortcut`. */
+  voice?: { shortcut?: string }
   /** Desktop only: meeting overlay shortcuts (absent = defaults). */
   overlay?: OverlaySettings
   /** Desktop only: what the owner allowed or blocked for a site in the Browser tab (settings.json). Absent key = ask. */
   sitePermissions?: SitePermissions
 }
+/** The quick-entry window's global shortcut until the owner picks another. */
+export const DEFAULT_QUICK_SHORTCUT = 'Alt+Space'
 export type SitePermKind = 'camera' | 'microphone' | 'geolocation' | 'notifications' | 'clipboard-read'
 export type SitePermDecision = 'allow' | 'block'
 /** Origin (`https://example.com`, `http://localhost:3000`) -> one remembered decision per permission. */
@@ -1643,65 +1643,12 @@ export interface LocalWhisperStatus {
   /** last install/download failure, plain sentence */
   error?: string
 }
-/** `GET /api/voice` */
-export interface VoiceInfo {
-  dictation: { available: boolean; reason?: 'no_key' | 'not_installed' }
-  openaiVoices: string[]
+/** `GET /api/transcription` */
+export interface TranscriptionInfo {
   transcriber: { chosen: string; effective?: string; openaiReady: boolean }
   local: LocalWhisperStatus
-  /** OpenAI key is saved. Dictation and read-aloud only; there is no speech-to-speech session. */
-  realtime: { available: boolean }
 }
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
-/** `auto` follows whether an OpenAI key is saved. `local` or `openai` is a manual pick that stays when the key changes. */
-export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
-/** Call transcription. `live` streams to gpt-live-transcribe; `apple` is on-device SFSpeechRecognizer. Either falls back to the other when down. */
-export type Transcriber = 'live' | 'apple'
-/** Events from the on-device Apple recognizer helper (macOS). */
-export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'done' } | { t: 'error'; message: string } | { t: 'exit' }
-/** How the mic listens. `always` stays open (wake word can start it). `ptt` listens while fn or the mic is held. */
-export type ListenMode = 'always' | 'ptt'
-export interface VoiceSettings {
-  /** Electron accelerator for the global quick-entry window. */
-  shortcut: string
-  /** Used when the fn key cannot be captured. Press starts dictation, press again sends. */
-  pttShortcut: string
-  /** Talk mode: read the Bot's replies aloud. */
-  talk: boolean
-  engine: 'local' | 'openai'
-  /** macOS `say` voice. Absent prefers Samantha, Ava, or Zoe when installed, otherwise the system voice. */
-  sayVoice?: string
-  openaiVoice: string
-  /** Silence that ends a spoken turn, 300..2000 ms. */
-  vadSilenceMs: number
-  /** Which model answers a spoken turn: Auto = the fast model for short chit-chat, else the Bot's own. */
-  voiceModel: VoiceModelMode
-  /** Kept so older settings files still load. Always the pipeline; a stored `realtime` is read as `standard`. */
-  talkMode: 'standard'
-  /** Dictation engine. */
-  stt: VoiceEngineChoice
-  /** Voice-call transcriber. Defaults to `live`. */
-  transcriber?: Transcriber
-  /** Spoken-reply engine: read the reply aloud. */
-  tts: VoiceEngineChoice
-  /** Local "Hey Tabby" wake word. Off until the owner turns it on. Starts an always-listening call. */
-  wake: boolean
-  /** How the mic listens during a voice call. */
-  handsFree: ListenMode
-  /** Spoken pace in words per minute. The slider's default is a conversational rate. */
-  speechWpm: number
-}
-export interface VoiceOverlayLine { id: number; who: 'user' | 'assistant' | 'status'; text: string }
-export interface VoiceOverlayState {
-  active: boolean
-  agentId: string | null
-  listen: ListenMode
-  muted: boolean
-  phase: 'listening' | 'speaking' | 'thinking'
-  /** The sentence being spoken now (what went to speech); empty when the Bot is not talking. */
-  caption?: string
-  lines: VoiceOverlayLine[]
-}
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
@@ -1728,6 +1675,7 @@ export interface NotchCrewMember {
   approvalId: string | null
   approvals: number
 }
+/** Wire-only since voice was archived: the native notch helper still requires a `voice` object, so the app always sends `{ mode: 'off' }`. */
 export type NotchVoiceMode = 'off' | 'listening' | 'speaking' | 'call' | 'dictating' | 'wake-armed'
 /** Where a voice call is. `ended` holds the notch for a moment after hang-up. */
 export type NotchCallPhase = 'listening' | 'thinking' | 'speaking' | 'ended'
@@ -1749,18 +1697,8 @@ export interface NotchPrefs {
   /** Display id from the desktop, or '' for automatic. */
   display: string
 }
-/** Dictate anywhere (desktop, macOS). Off by default; the shortcut is registered only while on. */
-export interface DictationPrefs { on: boolean; shortcut: string }
-export const DEFAULT_DICTATION: DictationPrefs = { on: false, shortcut: 'Control+Option+D' }
 export interface NotchDisplay { id: string; label: string }
 
-/** Instant voice commands (desktop). A closed list: it grows only by code review and is deliberately not a setting. */
-export const INSTANT_COMMAND_KINDS = ['open-app', 'window', 'media', 'search'] as const
-export type InstantCommandKind = (typeof INSTANT_COMMAND_KINDS)[number]
-export const WINDOW_POSITIONS = ['left', 'right', 'top', 'bottom', 'center', 'maximize', 'next-display'] as const
-export type WindowPosition = (typeof WINDOW_POSITIONS)[number]
-export const MEDIA_KEYS = ['play-pause', 'next', 'previous', 'volume-up', 'volume-down', 'mute'] as const
-export type MediaKey = (typeof MEDIA_KEYS)[number]
 export const SEARCH_ENGINES = [
   { id: 'duckduckgo', label: 'DuckDuckGo', host: 'duckduckgo.com', url: 'https://duckduckgo.com/?q=' },
   { id: 'google', label: 'Google', host: 'www.google.com', url: 'https://www.google.com/search?q=' },
@@ -1768,23 +1706,6 @@ export const SEARCH_ENGINES = [
   { id: 'brave', label: 'Brave Search', host: 'search.brave.com', url: 'https://search.brave.com/search?q=' },
 ] as const
 export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
-/** The only targets an audit row may carry, per kind, so the server stores nothing free-form. `open-app` is one fixed token: app names are not a finite list. */
-export const INSTANT_COMMAND_TARGETS: Record<InstantCommandKind, readonly string[]> = {
-  'open-app': ['app'],
-  window: WINDOW_POSITIONS,
-  media: MEDIA_KEYS,
-  search: SEARCH_ENGINES.map((e) => e.id),
-}
-/** `search: 'off'` lets a search phrase fall through: nothing leaves the Mac until the owner picks an engine. */
-export interface CommandPrefs { on: boolean; search: SearchEngineId | 'off' }
-export const DEFAULT_COMMAND_PREFS: CommandPrefs = { on: false, search: 'off' }
-/** Backstop only: a transcript with any of these whole words is never matched. The closed grammar is the real limit. */
-export const INSTANT_COMMAND_DENY_WORDS: readonly string[] = [
-  'send', 'sends', 'sending', 'sent', 'forward', 'reply', 'tweet', 'post', 'publish', 'share', 'submit', 'email', 'text', 'message',
-  'pay', 'pays', 'paid', 'paying', 'payment', 'buy', 'buys', 'bought', 'buying', 'purchase', 'purchased', 'order', 'ordering', 'checkout', 'venmo', 'zelle', 'wire', 'transfer',
-  'delete', 'deletes', 'deleted', 'deleting', 'remove', 'erase', 'trash', 'wipe', 'destroy', 'purge', 'rm', 'uninstall',
-  'quit', 'close', 'kill', 'run', 'execute', 'type', 'shutdown',
-]
 export type NotchCommand =
   | { op: 'mute' }
   | { op: 'end' }
@@ -1792,21 +1713,6 @@ export type NotchCommand =
   | { op: 'openQuickChat' }
   | { op: 'submit'; text: string }
   | { op: 'open' }
-export type VoiceModelMode = 'auto' | 'same' | 'fast'
-export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
-/** Conversational speech, about one person talking to another. */
-export const NATURAL_WPM = 160
-/** Default live voice speed. The slider runs MIN_WPM..MAX_WPM. */
-export const DEFAULT_WPM = 190
-export const MIN_WPM = 120
-export const MAX_WPM = 300
-/**
- * OpenAI `speed` 1.0 is the API default and lands slow of conversation.
- * `speed` multiplies this baseline. macOS `say -r` is already words per minute, so it uses `speechWpm` directly.
- */
-export const OPENAI_WPM_AT_1 = 145
-export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', transcriber: 'live', tts: 'auto', wake: false, handsFree: 'always', speechWpm: DEFAULT_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message' | 'read-desktop' | 'act-desktop'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -2008,7 +1914,7 @@ export interface DesktopApi {
   dock?(item: PopOutItem): Promise<void>
   /** The main window: an item was docked from a pop-out. Returns an unsubscribe. */
   onDock?(cb: (item: PopOutItem) => void): () => void
-  /** Fires when the main window is closed to the tray: anything holding the microphone (a /talk call) must let go. Returns an unsubscribe. */
+  /** Fires when the main window is closed to the tray: anything holding the microphone must let go. Returns an unsubscribe. */
   onWindowHidden?(cb: () => void): () => void
   /** macOS native full screen entered or left (the window's traffic lights go away). Fires once on load if already full screen. Returns an unsubscribe. */
   onFullScreen?(cb: (on: boolean) => void): () => void
@@ -2025,51 +1931,14 @@ export interface DesktopApi {
   meetings?: MeetingsDesktopApi
   /** Ask the main process to re-read which plugins are enabled. */
   pluginsRefresh?(): Promise<void>
-  /** Dictation, quick entry and spoken replies (macOS). Mic capture itself happens in the renderer. */
-  voice: {
-    getSettings(): Promise<VoiceSettings>
-    /** Validates the patch; a shortcut change is registered globally and rejected when in use. */
-    setSettings(patch: Partial<VoiceSettings>): Promise<{ ok: boolean; error?: string; settings: VoiceSettings }>
-    micStatus(): Promise<MicStatus>
-    askMic(): Promise<boolean>
-    openMicSettings(): Promise<void>
-    /** Speaks with local `say`; resolves when the utterance finished OR was stopped (never rejects). */
-    say(text: string): Promise<void>
-    /** Local speech rendered to WAV bytes for in-page playback (echo-cancellable); null when unavailable. */
-    sayAudio?(text: string): Promise<Uint8Array | null>
-    stopSaying(): Promise<void>
-    /** On-device Apple speech (macOS helper). `appleSttOpen` resolves false when the helper cannot start. */
-    appleSttOpen?(): Promise<boolean>
-    /** 'S' start (payload: sample rate), 'A' PCM16LE audio, 'C' commit, 'D' discard. */
-    appleSttSend?(kind: 'S' | 'A' | 'C' | 'D', payload?: Uint8Array): void
-    appleSttClose?(): Promise<void>
-    onAppleStt?(cb: (e: AppleSttEvent) => void): () => void
-    listVoices(): Promise<{ name: string; lang: string }[]>
+  /** Global shortcuts: the quick-entry window and its shortcut. */
+  shortcuts: {
+    getQuick(): Promise<string>
+    /** Validates the accelerator; it is registered globally and rejected when in use. */
+    setQuick(accel: string): Promise<{ ok: boolean; error?: string; shortcut: string }>
     quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void>; resize(height: number): Promise<void> }
-    /** fn key, or the fallback shortcut when fn cannot be captured. */
-    onPtt?(cb: (phase: 'down' | 'up' | 'cancel') => void): () => void
-    pttMode?(): Promise<'fn' | 'shortcut'>
-    /** Opens the Input Monitoring privacy pane. */
-    openInputSettings?(): Promise<void>
-    onWake?(cb: () => void): () => void
-    onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
   }
-  /** Instant commands. Settings and status only: no channel here runs a command or reaches the act helper. */
-  commands?: {
-    getSettings(): Promise<CommandPrefs>
-    setSettings(patch: Partial<CommandPrefs>): Promise<CommandPrefs>
-    status(): Promise<{ accessibility: boolean | null }>
-    openAccessibility(): Promise<void>
-    /** A live call hears the speech already, so a hold during one never runs a command. Can only block. */
-    callActive(active: boolean): Promise<void>
-  }
-  /** Dictate anywhere. Insertion happens in the main process; no text or insert call crosses to the renderer. */
-  dictation?: {
-    getSettings(): Promise<DictationPrefs>
-    setSettings(patch: Partial<DictationPrefs>): Promise<{ ok: true; settings: DictationPrefs } | { ok: false; error: string; settings: DictationPrefs }>
-    openAccessibility(): Promise<void>
-  }
-  /** Menu-bar pill. Does not replace the floating voice widget. */
+  /** Menu-bar pill. */
   notch?: {
     getSettings(): Promise<NotchPrefs>
     setSettings(patch: Partial<NotchPrefs>): Promise<NotchPrefs>
@@ -2733,9 +2602,8 @@ export interface SearchHit {
 
 export { hostMatches, isPublicSuffix, registrableDomain } from './psl.js'
 export { isSensitiveSite } from './sensitive.js'
-export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
-export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './voice/localFallbacks.js'
+export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './localFallbacks.js'
 export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rememberSecret } from './redact.js'
 export * from './settings-registry.js'
 export * from './botRelay.js'

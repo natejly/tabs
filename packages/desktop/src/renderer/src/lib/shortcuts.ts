@@ -13,10 +13,10 @@ export function shortcutLabel(id: string): string | null {
   return s ? (s.shift ? '⇧' : '') + s.key : null
 }
 
-/** The Settings > Voice & shortcuts line for the thread keys. */
+/** The Settings > Shortcuts line for the thread keys. */
 export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} New tab (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it · ${mac ? '⌘⇧T' : 'Ctrl+Shift+T'} reopen the last closed tab`
 
-/** The Settings > Voice & shortcuts line for hiding the sidebar. */
+/** The Settings > Shortcuts line for hiding the sidebar. */
 export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘B (or ⌘\\)' : 'Ctrl+B (or Ctrl+\\)'} hides or shows the sidebar (also View menu, ⌘K > Toggle sidebar, and the button beside the window controls)`
 
 /** The agent ⌘<digit> opens, in sidebar order. */
@@ -42,7 +42,7 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   ] },
   { group: 'Chat', rows: [
     ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same'], ['Esc', 'Leave the message box'],
-    ['Mod Shift M', 'Cycle Ask first, Auto and Act on its own in the message box (Plan first is Mod Shift P; Skip permissions is picked from the mode menu). Shift Tab only moves focus'], ['Mod .', 'Stop the current run (in every layout and in coding sessions)'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
+    ['Mod Shift M', 'Cycle Ask first, Auto and Act on its own in the message box (Plan first is Mod Shift P; Skip permissions is picked from the mode menu). Shift Tab only moves focus'], ['Mod .', 'Stop the current run (in every layout and in coding sessions)'], ['Mod Opt Shift .', 'Stop all'],
   ] },
   { group: 'Coding session (the tab in front)', rows: [
     ['/', 'Focus the message box (nothing typed in)'], ['Mod Shift A', 'Focus the pending request (Mod Enter approves, Esc says not now)'], ['Mod Shift .', 'Stop the current turn (the session stays)'],

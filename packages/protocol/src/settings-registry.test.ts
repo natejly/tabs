@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { REMOVED_SETTINGS, SETTINGS_REGISTRY, searchRemoved, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
 
-const PAGES = ['general', 'models', 'safety', 'connections', 'voice', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server']
+const PAGES = ['general', 'models', 'safety', 'connections', 'shortcuts', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server']
 const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer']
 
 test('registry ids are unique, dotted, and name a real Settings page', () => {
@@ -26,7 +26,7 @@ test('search finds rows by label, keyword and retired name; unknown ids are unde
   assert.equal(settingsEntry('general.dev-mode')?.label, 'Dev mode')
   assert.equal(settingsEntry('nope'), undefined)
   assert.equal(searchSettings('tweaker')[0]?.id, 'general.dev-mode')
-  assert.equal(searchSettings('wpm')[0]?.id, 'voice.speed')
+  assert.equal(searchSettings('open voice shortcut')[0]?.id, 'shortcuts.quick')
   assert.ok(searchSettings('providers').some((x) => x.id === 'models.providers'))
   assert.deepEqual(searchSettings('   '), [])
   assert.deepEqual(searchSettings('zzzzqq'), [])
@@ -45,7 +45,7 @@ test('the five pages: moved rows point at the Bot, merged rows are found under t
   for (const id of ['memory.search', 'memory.this-bot', 'memory.shared', 'memory.corrections']) assert.equal(settingsEntry(id)?.section, 'bot/memory', id)
   for (const id of ['autonomy.standing', 'autonomy.skip-permissions', 'apps.used-by']) assert.equal(settingsEntry(id)?.section, 'bot/permissions', id)
   // the merged rows are gone as rows but their names still find the row they went into
-  for (const [q, into] of [['logins', 'general.browser-shared'], ['phone notifications', 'general.notifications'], ['briefings', 'apps.view.meetings'], ['pair a phone', 'devices.paired'], ['spend by model', 'usage.details'], ['check every', 'routines.proactive'], ['allow the fn key', 'voice.mic'], ['search destination', 'general.search-engine']] as const) {
+  for (const [q, into] of [['logins', 'general.browser-shared'], ['phone notifications', 'general.notifications'], ['briefings', 'apps.view.meetings'], ['pair a phone', 'devices.paired'], ['spend by model', 'usage.details'], ['check every', 'routines.proactive'], ['search destination', 'general.search-engine']] as const) {
     assert.equal(settingsEntry(q.replace(/ /g, '-')), undefined)
     assert.ok(searchSettings(q).some((x) => x.id === into), `${q} -> ${into}`)
   }
@@ -59,6 +59,6 @@ test('removed settings are not rows, but search says where they went', () => {
   assert.deepEqual(searchRemoved('zzzzqq'), [])
   assert.ok(REMOVED_SETTINGS.length >= 10)
   // 145 rows survived the cuts (185 before, minus 20 removed and 21 merged); the OpenCode engine, model-page and per-provider rows since then make 150, and two more since: Get started (#961) and browser site permissions (#931)
-  assert.equal(SETTINGS_REGISTRY.length, 161) // 162 before the unbuilt default-browser row left (general.browser-default);  159 before the per-engine account groups (models.accounts.*); 158 before the Cursor card (models.cursor); 157 before the Codex view (apps.view.codex-cli); 156 before the engine accounts card (models.engine-accounts); 155 before coding.notify; 154 before coding.global-setup; 153 before the Other agents card (models.acp-agents); was 150 before the three worktree rows (coding.*); was 149 before the Codex status card (models.codex); was 151 before Needs attention left General and the Chrome connection page row (apps.view.chromectl) went with the extension
-  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 74) // 75 before general.browser-default left;  72 before them; 71 before the Cursor card; 70 before the Codex view; 69 before the engine accounts card; 68 before coding.notify; 67 before coding.global-setup; 66 before the Other agents card; was 63 before the three worktree rows; was 64 before Needs attention left General and the Chrome connection page; apps.search went when the Connections list took the Settings search box;  was 63 before Get started and browser site permissions; was 60: Main and Background model rows, per-provider defaults, the OpenCode engine
+  assert.equal(SETTINGS_REGISTRY.length, 147) // 161 before voice was archived (-16 voice.* rows, +2 shortcuts.*, voice.notch became general.notch); 162 before the unbuilt default-browser row left (general.browser-default);  159 before the per-engine account groups (models.accounts.*); 158 before the Cursor card (models.cursor); 157 before the Codex view (apps.view.codex-cli); 156 before the engine accounts card (models.engine-accounts); 155 before coding.notify; 154 before coding.global-setup; 153 before the Other agents card (models.acp-agents); was 150 before the three worktree rows (coding.*); was 149 before the Codex status card (models.codex); was 151 before Needs attention left General and the Chrome connection page row (apps.view.chromectl) went with the extension
+  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 67) // 74 before voice was archived; 75 before general.browser-default left;  72 before them; 71 before the Cursor card; 70 before the Codex view; 69 before the engine accounts card; 68 before coding.notify; 67 before coding.global-setup; 66 before the Other agents card; was 63 before the three worktree rows; was 64 before Needs attention left General and the Chrome connection page; apps.search went when the Connections list took the Settings search box;  was 63 before Get started and browser site permissions; was 60: Main and Background model rows, per-provider defaults, the OpenCode engine
 })

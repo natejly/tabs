@@ -13,6 +13,8 @@ Terms used below:
 - **payFor**: `plugins/chatgpt/pay.ts`. It decides whether an OpenAI Responses call is billed to the ChatGPT plan or to the API key (see [Billing](#billing-chatgpt-plan-vs-api-key)).
 - **ledger**: a row in `usage_calls`, recorded by `withGuards` (`claude.ts` `withGuards`) or by a direct `ctx.usage.record`. See [Usage ledger](#usage-ledger).
 
+> **Voice archived (2026-11-26).** Rows for voice turns, the voice lookup, live call transcription, text to speech, the desktop read-aloud and the iOS hold-to-talk and read-aloud (#6, #7, #30, #31, #37, #39, #40) describe code that was removed; see `docs/archive/voice.md`. File transcription (#28, #29) now lives in `plugins/transcription/` and serves Meetings only. Old ledger rows with source `voice`, `tts`, `realtime` and `voice-end` still read.
+
 > **One Background model (2026-11-12).** Every cheap or secondary call (activity line, memory, ctxindex, optmem, botid, meetings notes and assist, steer ack, steer/parallel triage, main Bot router, heartbeat and proactive gates, voice end-of-call, Auto-mode classifier, approvals auto-review, Claude Code quick check, fast voice turns, plain `task` workers) resolves its model through `settings.lowModel(agent)`. The per-provider `FAST` table, `activity.model`, meetings `notesModel` / `assistModel` and `quickChecks` are gone.
 
 ## Summary table

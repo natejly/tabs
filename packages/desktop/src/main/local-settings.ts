@@ -1,13 +1,11 @@
-import { PERMISSION_ORDER, type DictationPrefs, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings, type CommandPrefs, type SitePermissions } from '@boathouse/protocol'
+import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SitePermissions } from '@boathouse/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
-import { commandPrefs } from './commands'
 import { notchPrefs, type NotchPrefs } from '../renderer/src/lib/notch'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
-import { validateVoicePatch, voiceWithDefaults } from './voice'
+import { validateAccelerator } from './shortcuts'
 import { cleanSitePerms } from './sitePerms'
-import { dictationPrefs, shortcutClash, validateDictationPatch } from './dictationLogic'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
 
@@ -50,26 +48,30 @@ export function setRemoteServer(remoteServer: RemoteServer | null): void {
   write({ ...read(), remoteServer })
 }
 
-/** Always complete: stored values override the defaults, bad stored values fall back per key. */
-export const getVoice = (): VoiceSettings => voiceWithDefaults(read().voice)
+/** The quick-entry shortcut. `voice.shortcut` is where an install from before voice was archived stored it, so it is read as a fallback. */
+export function getQuickShortcut(): string {
+  const s = read()
+  const pick = (v: unknown) => (typeof v === 'string' && validateAccelerator(v).ok ? v : undefined)
+  return pick(s.quickShortcut) ?? pick(s.voice?.shortcut) ?? DEFAULT_QUICK_SHORTCUT
+}
 
-/** Validates, applies the shortcut change (when given) and only then persists, so a rejected shortcut changes nothing. */
-export function setVoice(patch: unknown, applyShortcut: (accel: string) => { ok: boolean; error?: string } = () => ({ ok: true })): { ok: true; settings: VoiceSettings } | { ok: false; error: string } {
-  const v = validateVoicePatch(patch)
-  if ('error' in v) return { ok: false, error: v.error }
-  if (v.patch.shortcut) {
-    const r = applyShortcut(v.patch.shortcut)
+/** Validates, applies the shortcut (registered globally) and only then persists, so a rejected shortcut changes nothing. */
+export function setQuickShortcut(accel: unknown, apply: (accel: string) => { ok: boolean; error?: string } = () => ({ ok: true })): { ok: true; shortcut: string } | { ok: false; error: string } {
+  if (typeof accel !== 'string') return { ok: false, error: 'Invalid shortcut' }
+  const v = validateAccelerator(accel)
+  if (!v.ok) return { ok: false, error: v.error }
+  const next = accel.trim()
+  if (next !== getQuickShortcut()) {
+    const r = apply(next)
     if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
   }
-  // Persist only what was explicitly chosen, so a changed default still reaches users who never picked that key.
-  const stored = read().voice
-  write({ ...read(), voice: { ...(stored && typeof stored === 'object' ? stored : {}), ...v.patch } })
-  return { ok: true, settings: { ...getVoice() } }
+  write({ ...read(), quickShortcut: next })
+  return { ok: true, shortcut: next }
 }
 
 export const getOverlay = (): OverlaySettings => overlayWithDefaults(read().overlay)
 
-/** Like setVoice: apply each changed shortcut, persist only if all registered (earlier ones are rolled back on a later failure). */
+/** Apply each changed shortcut, persist only if all registered (earlier ones are rolled back on a later failure). */
 export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, accel: string) => { ok: boolean; error?: string }): { ok: true; settings: OverlaySettings } | { ok: false; error: string } {
   const v = validateOverlayPatch(patch)
   if ('error' in v) return { ok: false, error: v.error }
@@ -89,33 +91,12 @@ export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, acce
   return { ok: true, settings }
 }
 
-export const getCommands = (): CommandPrefs => commandPrefs((read() as { commands?: unknown }).commands)
-
-export function setCommands(next: CommandPrefs): void {
-  write({ ...read(), commands: commandPrefs(next) })
-}
-
 export const getNotch = (): NotchPrefs => notchPrefs((read() as { notch?: unknown }).notch)
 
 export function setNotch(patch: unknown): NotchPrefs {
   const settings = notchPrefs({ ...getNotch(), ...(patch && typeof patch === 'object' ? patch : {}) })
   write({ ...read(), notch: settings })
   return settings
-}
-
-export const getDictation = (): DictationPrefs => dictationPrefs((read() as { dictation?: unknown }).dictation)
-
-/** Like setVoice: the shortcut must not collide with another Boathouse one, and a registration failure changes nothing. */
-export function setDictation(patch: unknown, apply: (next: DictationPrefs) => { ok: boolean; error?: string }): { ok: true; settings: DictationPrefs } | { ok: false; error: string } {
-  const v = validateDictationPatch(patch)
-  if ('error' in v) return { ok: false, error: v.error }
-  const next = { ...getDictation(), ...v.patch }
-  const voice = getVoice()
-  if (next.on && shortcutClash(next.shortcut, [voice.shortcut, voice.pttShortcut, ...Object.values(getOverlay()).filter((x): x is string => typeof x === 'string')])) return { ok: false, error: 'That shortcut is already used by another Tabs action' }
-  const r = apply(next)
-  if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
-  write({ ...read(), dictation: next })
-  return { ok: true, settings: next }
 }
 
 /** What the owner allowed or blocked per site in the Browser tab. Always validated: only secure origins, known permissions, allow/block. */

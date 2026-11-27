@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, speechSpeed, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
@@ -16,7 +16,6 @@ import { emit } from './lib/bus'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
 import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
-import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -80,72 +79,10 @@ export async function rawOk(res: Response): Promise<Response> {
   throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
 }
 
-export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
-/** A parting phrase asks the server. Anything else is not a goodbye, so the reply is not held for that round trip. */
-export async function voiceEnding(text: string): Promise<boolean> {
-  if (!partingPrefilter(text)) return false
-  try {
-    const res = await rawFetch('/api/voice/end-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
-    if (res.ok) {
-      const j = (await res.json()) as { end?: boolean }
-      if (typeof j.end === 'boolean') return j.end
-    }
-  } catch { /* offline */ }
-  return shouldEndCall(text, async () => null)
-}
-export const voiceLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local'))).json()
-export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/voice/local/install', { method: 'POST' })) }
-export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
-export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: boolean; spec?: boolean; language?: string; engine?: 'local' | 'openai'; signal?: AbortSignal } = {}): Promise<string> {
-  const qs = new URLSearchParams()
-  if (o.fast) qs.set('fast', '1')
-  if (o.partial) qs.set('partial', '1')
-  if (o.spec) qs.set('spec', '1')
-  if (o.language) qs.set('language', o.language)
-  if (o.engine) qs.set('engine', o.engine)
-  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob, signal: o.signal }))
-  return ((await res.json()) as { text: string }).text
-}
-export async function speakBlob(text: string, voice: string, signal?: AbortSignal, wpm?: number): Promise<Blob> {
-  return (await speakResponse(text, voice, signal, wpm)).blob()
-}
-/** The WAV body, still streaming, so playback can start on the first samples. `wpm` is the saved conversational rate. */
-export async function speakResponse(text: string, voice: string, signal?: AbortSignal, wpm?: number): Promise<Response> {
-  return rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice, ...(wpm ? { speed: speechSpeed(wpm) } : {}) }), signal }))
-}
-
-/** One voice-thread turn. Deltas arrive as the model writes; the main chat is not involved. */
-export function voiceLive(agentId: string, on: boolean): void {
-  void rawFetch('/api/voice/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, on }) }).catch(() => {})
-}
-
-export async function voiceTurn(agentId: string, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean, model?: VoiceModelMode): Promise<{ said: string; handoff: boolean; end: boolean }> {
-  const res = await rawOk(await rawFetch('/api/voice/turn', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, text, ...(barge ? { barge: true } : {}), ...(model ? { model } : {}) }), signal }))
-  const reader = res.body?.getReader()
-  if (!reader) return { said: '', handoff: false, end: false }
-  const dec = new TextDecoder()
-  let buf = ''
-  let said = ''
-  let handoff = false
-  let end = false
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (value) buf += dec.decode(value, { stream: !done })
-    let i = buf.indexOf('\n')
-    while (i >= 0) {
-      const line = buf.slice(0, i).trim()
-      buf = buf.slice(i + 1)
-      i = buf.indexOf('\n')
-      if (!line) continue
-      const j = JSON.parse(line) as { t?: string; done?: boolean; said?: string; handoff?: boolean; end?: boolean; error?: string }
-      if (j.error) throw new Error(j.error)
-      if (typeof j.t === 'string') { said += j.t; onDelta(j.t) }
-      if (j.done) { handoff = !!j.handoff; end = !!j.end; if (typeof j.said === 'string') said = j.said }
-    }
-    if (done) break
-  }
-  return { said, handoff, end }
-}
+export const transcriptionInfo = async (): Promise<TranscriptionInfo> => (await rawOk(await rawFetch('/api/transcription'))).json()
+export const transcriptionLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local'))).json()
+export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/transcription/local/install', { method: 'POST' })) }
+export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
 
 export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false): Promise<T> {
   const conn = await getConnection()
@@ -263,9 +200,9 @@ export const api = {
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, voice?: { model: VoiceModelMode; heard?: string }, replyTo?: string, messageId?: string) =>
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, replyTo?: string, messageId?: string) =>
     sendingOne(messageId ?? crypto.randomUUID(), (id) => req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: id, text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(voice ? { voice } : {}), ...(replyTo ? { replyTo } : {}),
+      agentId, messageId: id, text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(replyTo ? { replyTo } : {}),
     })),
   /** `sessionId`: stop only that thread's run (Stop in a thread); omitted stops every thread of the Bot. */
   interrupt: (agentId: string, messageId?: string, sessionId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}), ...(sessionId ? { sessionId } : {}), ...(sending.size ? { pending: [...sending] } : {}) }),

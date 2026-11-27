@@ -40,20 +40,6 @@ test('A13: a send while the server is down says so and keeps the draft', async (
   } finally { await page.evaluate(() => { window.fetch = (window as any).__realFetch }) }
 })
 
-test('A15.1: Voice row keeps "Play sample" inside its card', async ({ page }, info) => {
-  await openSettingsPage(page, 'Voice')
-  const row = page.locator('[data-setting="voice.voice"]')
-  await row.scrollIntoViewIfNeeded()
-  // A long voice name (OpenAI or a Mac voice with its locale) is what pushed the button out of the card.
-  await row.locator('select').evaluate((el: HTMLSelectElement) => { const o = new Option('Samantha Extra Long Voice Name With Locale (en-US)', 'x'); el.add(o); el.value = 'x' })
-  const btn = row.getByRole('button', { name: 'Play sample' })
-  await expect(btn).toBeVisible()
-  await shot(page, 'a15-1-voice-row', info.project.name)
-  const [b, r] = [await boxOf(btn), await boxOf(row)]
-  expect(b.x + b.width, 'Play sample inside the row').toBeLessThanOrEqual(r.x + r.width + 1)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
-})
-
 test('A15.2: typed reply card has one Send and a labelled close button', async ({ page, env }, info) => {
   const before = readFileSync(env.fakeScript, 'utf8') // the fake provider reads the script per turn (journeys.spec does the same)
   writeFileSync(env.fakeScript, JSON.stringify({ polish: { match: 'polish quiz', tool: 'ask_owner', input: { title: 'Which tools may I use?', multi: true, options: [{ id: 'g', label: 'Gmail' }, { id: 'c', label: 'Calendar' }] } }, ...JSON.parse(before) }))

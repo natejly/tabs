@@ -28,7 +28,6 @@ targets:
           - Resources/Info.plist
     dependencies:
       - package: BoathouseKit
-      - target: BoathouseControls
     info:
       path: Boathouse/Resources/Info.plist
       properties:
@@ -42,9 +41,6 @@ targets:
         NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
         NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
         NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
-        NSMicrophoneUsageDescription: Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
-        NSSpeechRecognitionUsageDescription: Boathouse transcribes on this phone when the Mac cannot.
-        UIBackgroundModes: [audio]
         # App Transport Security is left at its default: https only (tailscale serve provides the certificate).
     settings:
       base:
@@ -52,22 +48,3 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID)
-  BoathouseControls:
-    type: app-extension
-    platform: iOS
-    deploymentTarget: "18.0"
-    sources:
-      - path: BoathouseControls
-        excludes: [Info.plist]
-      - path: Boathouse/App/TalkIntent.swift
-    info:
-      path: BoathouseControls/Info.plist
-      properties:
-        CFBundleDisplayName: Boathouse
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
-    settings:
-      base:
-        GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID).controls
-        SKIP_INSTALL: YES

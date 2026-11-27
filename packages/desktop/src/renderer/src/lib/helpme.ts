@@ -11,7 +11,7 @@ export function isHelpAsk(text: string): boolean {
 export function helpLine(where: { view: string; page?: string }): string {
   if (where.view === 'settings') return 'Settings is where you set phone alerts, how it looks, accounts, and a paired phone. Dev mode is on General, if you ever need it.'
   if (where.view === 'library') return 'Files is where notes and documents you have saved show up.'
-  return 'This is your chat. Tap the microphone to keep talking.'
+  return 'This is your chat. Type a message to start.'
 }
 
 let current: string | null = null

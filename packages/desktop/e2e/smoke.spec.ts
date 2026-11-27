@@ -4,8 +4,8 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 /**
- * Smoke test before merges (`pnpm smoke`): chat, voice, files and handoffs, one short independent test each.
- * Covered by the scripted fake model + mocked voice; the real box (container) and real model are not.
+ * Smoke test before merges (`pnpm smoke`): chat, files and handoffs, one short independent test each.
+ * Covered by the scripted fake model; the real box (container) and real model are not.
  */
 type Entry = { match: string; tool: string; input: Record<string, unknown> }
 /** Adds scripted replies to the fake model for one test (it re-reads the file on every call); the returned fn restores the file. */
@@ -40,37 +40,6 @@ test('smoke chat: a message streams a reply and both persist after reload', asyn
   await openBot(page, 'Bot 02')
   await expect(page.locator('.transcript')).toContainText('Mock reply:')
   await expect(page.locator('.transcript')).toContainText('smoke hello')
-})
-
-test('smoke voice: push-to-talk fills the composer and hands-free toggles (mocked audio)', async ({ page }) => {
-  await page.addInitScript(() => {
-    ;(window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio = true
-    const nav = navigator as Navigator & { mediaDevices: MediaDevices }
-    if (!nav.mediaDevices) Object.defineProperty(nav, 'mediaDevices', { value: {}, configurable: true })
-    nav.mediaDevices.getUserMedia = async () => {
-      const ctx = new AudioContext()
-      const dest = ctx.createMediaStreamDestination()
-      const osc = ctx.createOscillator()
-      osc.connect(dest)
-      osc.start()
-      return dest.stream
-    }
-  })
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await openBot(page, 'Bot 01')
-  const mic = page.getByRole('button', { name: 'Hands-free voice' })
-  await expect(mic).toHaveAttribute('aria-pressed', 'false')
-  await page.waitForFunction(() => !!(window as unknown as { __voice?: unknown }).__voice)
-  await page.evaluate(() => (window as unknown as { __voice: { down(): void } }).__voice.down())
-  await expect(page.getByRole('status', { name: 'Recording' })).toBeVisible()
-  await page.evaluate(() => (window as unknown as { __voice: { up(): void } }).__voice.up())
-  await expect(page.locator('.composer textarea')).toHaveValue('mocked transcript', { timeout: 20_000 })
-  await page.locator('.composer textarea').fill('')
-  await mic.click()
-  await expect(mic).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
-  await mic.click()
-  await expect(mic).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('smoke files: open a file in the Library, edit, save, and the server has the new text', async ({ page, env }) => {

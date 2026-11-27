@@ -1,6 +1,6 @@
 import Foundation
 
-// Logic the phone UI shares with its tests: files, reactions, replies, voice routing, the read-only Bot card.
+// Logic the phone UI shares with its tests: files, reactions, replies, the read-only Bot card.
 
 public struct Reaction: Codable, Equatable, Hashable, Sendable {
     public var emoji: String
@@ -93,47 +93,6 @@ public struct BotProfile: Equatable, Sendable {
         if let d = p.digestTime { parts.append("Digest \(d)") } else { parts.append("No digest") }
         return parts.joined(separator: " · ")
     }
-}
-
-public struct VoiceInfo: Codable, Equatable, Sendable {
-    public struct Dictation: Codable, Equatable, Sendable { public var available: Bool; public var reason: String? }
-    public struct Transcriber: Codable, Equatable, Sendable { public var chosen: String?; public var effective: String?; public var openaiReady: Bool? }
-    public var dictation: Dictation
-    public var openaiVoices: [String]
-    public var transcriber: Transcriber
-}
-
-public enum SpeakRoute: Equatable, Sendable { case server(String), device(String?) }
-
-public enum VoicePick {
-    /// `openai:alloy` goes to /api/voice/speak when that voice is offered. Anything else is spoken on the phone.
-    public static func route(picked: String, openaiVoices: [String]) -> SpeakRoute {
-        if picked.hasPrefix("openai:") {
-            let name = String(picked.dropFirst("openai:".count))
-            return openaiVoices.contains(name) ? .server(name) : .device(nil)
-        }
-        let name = picked.hasPrefix("device:") ? String(picked.dropFirst("device:".count)) : picked
-        return .device(name.isEmpty ? nil : name)
-    }
-
-    /// Plain label for the transcriber the Mac is using. The phone does not change it.
-    public static func engine(_ info: VoiceInfo?) -> String {
-        guard let info else { return "Checking" }
-        switch info.transcriber.effective ?? info.transcriber.chosen {
-        case "openai": return "OpenAI"
-        case "local", "whisper": return "Whisper on your Mac"
-        case let other? where !other.isEmpty: return other
-        default: return info.dictation.available ? "Ready" : "Not ready on your Mac"
-        }
-    }
-}
-
-public struct TranscribeResult: Codable, Equatable, Sendable { public var text: String }
-public struct SpeakRequest: Codable, Equatable, Sendable {
-    public var text: String
-    public var voice: String
-    public var speed: Double?
-    public init(text: String, voice: String, speed: Double? = nil) { self.text = text; self.voice = voice; self.speed = speed }
 }
 
 public struct ChoiceOption: Equatable, Sendable, Identifiable { public var id: String; public var label: String }

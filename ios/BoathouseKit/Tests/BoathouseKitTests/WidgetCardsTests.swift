@@ -122,29 +122,7 @@ final class WidgetCardsTests: XCTestCase {
     }
 }
 
-final class VoiceThreadTests: XCTestCase {
-    func testTurnLines() throws {
-        let lines = [#"{"t":"Let me "}"#, #"{"t":"check."}"#, "", #"{"done":true,"said":"Let me check.","handoff":true,"end":false}"#].compactMap(VoiceTurnLine.parse)
-        XCTAssertEqual(lines.count, 3)
-        XCTAssertEqual(try VoiceTurnResult.fold(lines), VoiceTurnResult(said: "Let me check.", handoff: true, end: false))
-        XCTAssertThrowsError(try VoiceTurnResult.fold([.error("nope")]))
-        XCTAssertEqual(try VoiceTurnResult.fold([.delta("a"), .delta("b"), .done(said: nil, handoff: false, end: true)]), VoiceTurnResult(said: "ab", handoff: false, end: true))
-    }
-
-    func testThreadCapsAtFourTurns() {
-        var lines: [TalkLine] = []
-        for i in 0..<6 { lines.append(TalkLine(id: 2 * i, who: .user, text: "u\(i)")); lines.append(TalkLine(id: 2 * i + 1, who: .bot, text: "b\(i)")) }
-        let v = VoiceThread.visible(lines)
-        XCTAssertEqual(v.first?.text, "u2")
-        XCTAssertEqual(v.count, 8)
-        XCTAssertEqual(VoiceThread.visible(Array(lines.prefix(3))).count, 3)
-    }
-
-    func testSummaryDecodes() throws {
-        let s = try JSONDecoder().decode(VoiceSummary.self, from: Data(#"{"type":"summary","agentId":"a","text":"Done."}"#.utf8))
-        XCTAssertEqual(s.text, "Done.")
-    }
-
+final class QuestionsWidgetTests: XCTestCase {
     func testClaudeCodeQuestionsParseLikeCoreQuestions() {
         let d = try! JSONDecoder().decode(JSONValue.self, from: Data(#"{"title":"Claude Code: DB","sessionId":"s1","questions":[{"id":"q1","question":"Which?","options":[{"id":"o1","label":"A"},{"id":"o2","label":"B"}],"multi":false}]}"#.utf8))
         XCTAssertEqual(QuestionsWidget.parse(type: "claude-code.questions", data: d)?.questions.first?.options.count, 2)

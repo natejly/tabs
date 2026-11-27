@@ -50,8 +50,3 @@ public enum Rail {
         return l.filter { $0.archived != true } + l.filter { $0.archived == true }
     }
 }
-
-public extension Array where Element == Agent {
-    /// The Bot a bare "call Boathouse" rings: the main agent, else the first one.
-    var callTarget: Agent? { first { $0.isMain == true && $0.archived != true } ?? first { $0.archived != true } }
-}

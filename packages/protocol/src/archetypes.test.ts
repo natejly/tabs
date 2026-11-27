@@ -12,7 +12,7 @@ test('required archetypes are inferred from the name', () => {
 test('role, apps and instructions also infer, with name > role > apps > instructions precedence', () => {
   assert.equal(infer('Zed', { role: 'Weekly budget keeper' }), 'finance')
   assert.equal(infer('Zed', { plugins: ['google'] }), 'inbox')
-  const wide = ['core', 'memory', 'retrieval', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'favicon', 'code', 'notify', 'voice', 'meetings', 'computer', 'google']
+  const wide = ['core', 'memory', 'retrieval', 'web', 'routines', 'agents', 'docs', 'canvas', 'files', 'favicon', 'code', 'notify', 'meetings', 'computer', 'google']
   assert.equal(infer('Zed', { plugins: wide }), 'generalist', 'a wide default app list says nothing')
   assert.equal(infer('Zed', { plugins: ['computer'] }), 'coder')
   assert.equal(infer('Zed', { instructions: 'Triage my inbox' }), 'inbox')

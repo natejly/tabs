@@ -53,7 +53,6 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     if (selected) add('edit', `Edit ${selected.name}`, 'edit')
     if (pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally)) add('copy-ideas', 'Copy improvement ideas as prompt', 'copy-ideas')
     add('go-files', 'Go to Files', 'library', { keywords: 'library' })
-    if (plugins.enabled.includes('voice')) add('voice', 'Hands-free voice', 'talk')
     add('browser', "Open the Bot's browser", 'browser', { keywords: 'web site chrome' })
     add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
     add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}B` })
@@ -107,7 +106,6 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd.startsWith('layout:')) setLayout(cmd.slice(7) as Layout)
     else if (cmd === 'shortcuts') emit('cheatsheet')
     else if (cmd === 'toggle-rail') toggleRail(true)
-    else if (cmd === 'talk') { if (anyBot) { select(anyBot.id); navigate('chat'); emit('talk:toggle', anyBot.id) } }
     else if (cmd.startsWith('template:')) {
       const t = BOT_TEMPLATES.find((x) => x.id === cmd.slice(9))
       if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) }).catch(notifyError)

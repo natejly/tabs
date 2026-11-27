@@ -52,15 +52,6 @@ final class PhoneTests: XCTestCase {
         XCTAssertFalse(ChatParity.wantsHaptic(delivered))
     }
 
-    func testVoiceRouteAndEngine() {
-        XCTAssertEqual(VoicePick.route(picked: "openai:alloy", openaiVoices: ["alloy"]), .server("alloy"))
-        XCTAssertEqual(VoicePick.route(picked: "openai:alloy", openaiVoices: []), .device(nil))
-        XCTAssertEqual(VoicePick.route(picked: "device:Samantha", openaiVoices: ["alloy"]), .device("Samantha"))
-        let ready = VoiceInfo(dictation: .init(available: true, reason: nil), openaiVoices: ["alloy"], transcriber: .init(chosen: "openai", effective: "openai", openaiReady: true))
-        XCTAssertEqual(VoicePick.engine(ready), "OpenAI")
-        XCTAssertEqual(VoicePick.engine(nil), "Checking")
-    }
-
     func testChoiceCard() {
         let data = JSONValue.object([
             "title": .string("Which"),

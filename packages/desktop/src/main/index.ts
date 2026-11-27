@@ -20,9 +20,6 @@ import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { notchMainPlugin } from './notchPlugin'
-import { dictationMainPlugin } from './dictationPlugin'
-import { voiceMainPlugin } from './voicePlugin'
-import { commandsMainPlugin } from './commandsPlugin'
 import { runScreenshots } from './screenshot'
 import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
@@ -130,7 +127,7 @@ function open(): BrowserWindow {
   win.on('close', (e) => {
     if (lifecycle.isQuitting) return
     e.preventDefault()
-    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // a /talk call must release the mic
+    if (!win.webContents.isDestroyed()) win.webContents.send('desktop:windowHidden') // anything holding the mic must let go
     // While recording, ask first; "Stop and close" stops capture, then hides as usual.
     void meetingsSlot.onClose().then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
   })
@@ -218,17 +215,10 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
-    const commands = commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow })
-    desktopPlugins.add(commands)
-    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick, holdRoute: commands.route }))
     desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, navigate }))
-    desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
-    desktopPlugins.setEnabled('voice', true)
     desktopPlugins.setEnabled('notch', true)
-    desktopPlugins.setEnabled('commands', true)
-    desktopPlugins.setEnabled('dictation', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
     const win = open()

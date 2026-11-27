@@ -48,17 +48,6 @@ test('composer while busy: no stop button, steer label, "stop!" ends the turn ea
   await expect(log.locator('.assistant .md').filter({ hasText: 'word90' })).toHaveCount(0) // the turn stopped before its last word (a stopped turn may leave no reply at all)
 })
 
-test('trailing button: live voice when empty, Send once there is text', async ({ page }) => {
-  await openBot(page, 'Bot 11')
-  const box = page.locator('.composer textarea')
-  await expect(page.getByRole('button', { name: 'Start live voice' })).toBeVisible()
-  await box.fill('hello')
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Start live voice' })).toHaveCount(0)
-  await box.fill('')
-  await expect(page.getByRole('button', { name: 'Start live voice' })).toBeVisible()
-})
-
 test('citation markers are stripped from the rendered reply', async ({ page }) => {
   await openBot(page, 'Bot 05')
   const box = page.locator('.composer textarea')

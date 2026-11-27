@@ -1,6 +1,6 @@
-import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey, type VoiceInfo } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey, type TranscriptionInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
-import { api, errText, voiceInfo } from '../../api'
+import { api, errText, transcriptionInfo } from '../../api'
 import { useApp } from '../../context'
 import { audioInputs } from './lib/captureSlot'
 import { prefs } from './lib/prefs'
@@ -31,8 +31,8 @@ export function MeetingsSettings() {
   const [suggest, setSuggest] = useState(prefs.suggest())
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([])
   useEffect(() => { void audioInputs().then(setDevices) }, [])
-  const [info, setInfo] = useState<VoiceInfo | null>(null)
-  const refresh = useCallback(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
+  const [info, setInfo] = useState<TranscriptionInfo | null>(null)
+  const refresh = useCallback(() => { transcriptionInfo().then(setInfo).catch(() => {}) }, [])
   useEffect(refresh, [refresh])
   const [mp, setMp] = useState<MeetingPrefs>(DEFAULT_MEETING_PREFS)
   const [cls, setCls] = useState('')

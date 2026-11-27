@@ -40,17 +40,6 @@ const makeBins = () => createBinaryResolver({
 })
 
 let shown: NotchProc | null = null
-/** The dictation status line is up: the voice section reads 'Dictating'. */
-let dictating = false
-let push: (() => void) | null = null
-/** Shows a status line in the pill. False when the helper is not running, so the caller can fall back to a notification. */
-export function notchStatus(text: string): boolean {
-  if (!shown?.running()) return false
-  dictating = text !== ''
-  shown.send({ v: 2, op: 'status', text })
-  push?.()
-  return true
-}
 
 function wire(prefs: NotchPrefs): ToHelper {
   return { v: 2, op: 'settings', hideFullscreen: prefs.hideFullscreen, fallback: prefs.fallback, display: prefs.display }
@@ -84,14 +73,12 @@ export function notchMainPlugin(d: {
     if (!proc?.running()) return
     const r = deriveCrew(track, { live: state.live, halted: state.halted, agents: state.agents, runs: state.runs, activity, tasks, approvals, visibleChat: state.visibleChat, now: Date.now() })
     track = r.track
-    const voice = local.voice.mode === 'off' && dictating ? { mode: 'dictating' as const } : local.voice
-    const line = encodeTo({ v: 2, op: 'state', voice, meeting: local.meeting, crew: r.crew })
+    const line = encodeTo({ v: 2, op: 'state', voice: local.voice, meeting: local.meeting, crew: r.crew })
     if (line) out(line)
     if (expiry) { clearTimeout(expiry); expiry = null }
     const at = nextExpiry(track)
     if (at !== null) expiry = setTimeout(refresh, Math.max(250, at - Date.now() + 50))
   }
-  push = refresh
   const call = async (path: string, body?: unknown): Promise<unknown> => {
     const res = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}), signal: AbortSignal.timeout(8000) })
     return res.ok ? res.json() : null
@@ -142,7 +129,7 @@ export function notchMainPlugin(d: {
       feedOptions.activity = () => getNotch().on
       if (getNotch().on) reconnectEvents() // a stream opened before this plugin enabled has no activity line
       refresh()
-      return () => { off(); taps.activity.delete(onActivity); taps.task.delete(onTask); taps.approvals.delete(onApprovals); taps.entry.delete(onEntry); feedOptions.activity = () => false; if (expiry) clearTimeout(expiry); push = null; const cur = p; if (proc === cur) proc = null; if (shown === cur) shown = null; void cur.stop() }
+      return () => { off(); taps.activity.delete(onActivity); taps.task.delete(onTask); taps.approvals.delete(onApprovals); taps.entry.delete(onEntry); feedOptions.activity = () => false; if (expiry) clearTimeout(expiry); const cur = p; if (proc === cur) proc = null; if (shown === cur) shown = null; void cur.stop() }
     },
     ipc: () => {
       const h = d.handle

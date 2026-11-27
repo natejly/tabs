@@ -16,7 +16,6 @@ export interface CommandEnv {
   openGuide(): void
   /** `/meeting` arguments; the UI decides (start dialog, stop, show page, hint). */
   meeting(args: string): Promise<void> | void
-  toggleTalk(): void
   /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
   plan(text: string): Promise<void> | void
   notify(msg: string): void
@@ -75,7 +74,6 @@ export const COMMANDS: Command[] = [
       await e.setModel(m.id); e.notify(`Model: ${m.label}`)
     },
   },
-  { name: 'talk', description: 'Start or end a hands-free voice conversation', run: (_, e) => e.toggleTalk() },
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
@@ -119,6 +117,6 @@ export function meetingCommand(args: string, s: { recording: boolean; transcribe
   const a = args.trim()
   if (a.toLowerCase() === 'stop') return s.recording ? { kind: 'stop' } : { kind: 'hint', text: 'No meeting is recording' }
   if (s.recording) return { kind: 'show' }
-  if (s.transcriberReady === false) return { kind: 'hint', text: s.hint || 'Set up transcription in Settings (Voice)' }
+  if (s.transcriberReady === false) return { kind: 'hint', text: s.hint || 'Set up transcription on the Meetings page' }
   return { kind: 'start', title: a }
 }

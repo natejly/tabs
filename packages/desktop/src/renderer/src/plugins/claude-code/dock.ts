@@ -1,7 +1,7 @@
 import type { CodeSession } from '@boathouse/protocol'
 import type { ComponentType } from 'react'
 import { clearSession, getSessions, registerSession, updateSession, type DockSession } from '../../lib/dock'
-import { formatElapsed } from '../../lib/talk/pill'
+import { formatElapsed } from '../../lib/elapsed'
 import { isLive, stateLabel } from './text'
 
 const ID = 'claude-code:'
