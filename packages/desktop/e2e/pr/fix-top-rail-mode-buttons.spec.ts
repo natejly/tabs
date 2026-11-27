@@ -23,7 +23,7 @@ test('the two other layouts are buttons in every layout, and a click switches', 
   await setLayout(page, 'hidden')
   expect(await currentLayout(page)).toBe('hidden')
   expect(await kinds(page)).toEqual(narrow ? ['full'] : ['split', 'full']) // Chat only: Split, Full
-  await expect(page.locator('.top-rail .stage-open')).toBeVisible()
+  await expect(page.locator('.top-rail .stage-open')).toHaveCount(0) // no + in Chat only
   if (narrow) {
     await btns(page).first().click(); expect(await currentLayout(page)).toBe('full')
     expect(await kinds(page)).toEqual(['hidden'])

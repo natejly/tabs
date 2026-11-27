@@ -60,7 +60,7 @@ const NAV_MAX = () => 320
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { patchSettings, devMode, setDevMode, page, setPage, setView } = useApp()
+  const { patchSettings, devMode, setDevMode, page, setPage, setView, setEditor } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -130,6 +130,7 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <GetStarted />
+            <Sec title="Bots"><Button variant="primary" icon="plus" onClick={() => setEditor({})}>New Bot</Button></Sec>
             <Appearance save={save} />
             <Placed title="Menu bar pill" place="notch" />
             <Placed title="Browser" place="browser" setting="general.browser" />

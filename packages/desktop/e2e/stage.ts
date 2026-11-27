@@ -16,9 +16,9 @@ export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 
   return panel
 }
 
-/** ⌘T: the New tab (the + in the rail), with its page showing. */
+/** ⌘T: the New tab (the rail has no + button), with its page showing. */
 export async function openNewTab(page: Page): Promise<void> {
-  if (!(await page.getByTestId('newtab').isVisible())) await page.locator('.top-rail .stage-open').click()
+  if (!(await page.getByTestId('newtab').isVisible())) { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+t') } // a page that holds focus would take ⌘T: blur the <webview> first
   await page.getByTestId('newtab').waitFor()
 }
 
