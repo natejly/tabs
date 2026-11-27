@@ -11,7 +11,7 @@ export const READ_ONLY = new Set(['screenshot', 'read_page', 'find', 'get_text',
 export const classifyAs = (action: string, i: { accept?: unknown } = {}): string =>
   action === 'select' || action === 'drag' || action === 'evaluate' || (action === 'dialog' && i.accept === true) ? 'click' : action === 'hover' || action === 'resize' || action === 'appearance' || action === 'dialog' ? 'scroll' : action
 /** Actions that touch no page (tab housekeeping inside the Boathouse group). */
-const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch', 'handoff'])
+const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch', 'handoff', 'request_login'])
 
 /** Shape of a trusted-domains list; the owner PUT route and the extension's sites:set both parse with it, so neither can apply a partial or oversized list. */
 export const sitesSchema = z.array(z.string().max(255)).max(500)

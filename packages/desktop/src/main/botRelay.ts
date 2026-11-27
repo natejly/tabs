@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { dataRoot } from './paths'
 import { serverToken, serverUrl } from './server'
 import { lifecycle } from './state'
-import { ownerLoginCount, webShare } from './web'
+import { ownerLoginCount, ownerLoginSites, webShare } from './web'
 
 const OPEN_MS = 15_000
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -24,6 +24,7 @@ const LEVELS = ['verbose', 'info', 'warning', 'error']
 const SITE = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/
 /** The sign-in offer's two calls, answered from the owner's Browser tab session. The server asks only while posting the handoff card (count) or after the owner's click (share); a Bot has no way to send either. */
 function login(r: RelayRequest): Promise<unknown> | null {
+  if (r.method === 'Boathouse.ownerLogins') return BOT_SAFE_ID.test(String(r.agentId)) ? ownerLoginSites().then((sites) => ({ sites })) : Promise.reject(new Error('Bad Bot'))
   if (r.method !== 'Boathouse.ownerLogin' && r.method !== 'Boathouse.shareLogin') return null
   const site = typeof r.params?.site === 'string' ? r.params.site : ''
   if (!BOT_SAFE_ID.test(String(r.agentId)) || !SITE.test(site)) return Promise.reject(new Error('Bad site'))
