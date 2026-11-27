@@ -24,20 +24,25 @@ const T = (id: string, label: string, base: 'light' | 'dark', v: string): ThemeD
 export const THEMES: readonly ThemeDef[] = [
   T('dark', 'Dark', 'dark', '#171717 #1e1e1e #252525 #282828 #2a2a2a #3d3d3d #ececec #c6c6c6 #a8a8a8 #ececec #ffffff #171717 #4cc38a #e5a93d #f57a75 #8d97ff #1e1e1e #c4a1ff #8fd9a8 #a8a8a8 #f0b27a'),
   T('light', 'Light', 'light', '#ffffff #f0eee9 #f3f1ec #f3f1ec #e4e2dc #cfccc4 #1a1a22 #44444f #5c5c6e #1a1a22 #33333f #ffffff #13693f #7d5200 #b0242a #4750c4 #f0eee9 #7b3fd0 #146b41 #5c5c6e #9c4a1a'),
+  // Midnight: T3 Code's near-black look (sampled from its screenshot): ink-black frame, panel a step up, cards another, hairline borders, a saturated blue primary. accentFg is dark ink because white on this blue is only 3.8:1.
+  T('midnight', 'Midnight', 'dark', '#0a0a0a #141414 #1a1a1a #1e1e1e #1f1f1f #333333 #ededed #b8b8b8 #939393 #4d90f9 #6ba5fb #0a0a0a #4cc38a #e5a93d #f57a75 #7aa7ff #141414 #c4a1ff #8fd9a8 #939393 #f0b27a'),
 ]
 /** The frame behind the inset panel (--glass-rail-bg): darkest surface in dark, a step off the panel in light. */
-export const FRAME: Readonly<Record<'dark' | 'light', string>> = { dark: '#101010', light: '#f6f5f2' }
+export const FRAME: Readonly<Record<string, string>> = { dark: '#101010', light: '#f6f5f2', midnight: '#000000' }
+/** The Stage (⌘I panel) is one step lighter than the chat panel in a dark theme: [--stage-bg, --stage-surface, --stage-surface-2, --stage-surface-hover]. Light uses the panel's own tokens. */
+export const STAGE: Readonly<Record<string, readonly [string, string, string, string]>> = { dark: ['#202020', '#282828', '#2e2e2e', '#323232'], midnight: ['#0f0f0f', '#181818', '#1e1e1e', '#242424'] }
 /** Label color on a filled --bad button (danger confirm). Kept outside THEME_TOKENS so the generated iOS/extension tables stay unchanged; themes.test + theme-contrast.test check >= 4.5:1 on bad. */
-export const BAD_FG: Readonly<Record<string, string>> = { dark: '#0b0d18', light: '#ffffff' }
-export const THEME_IDS = THEMES.map((t) => t.id) as ['dark', 'light']
-export type ThemeId = 'dark' | 'light'
+export const BAD_FG: Readonly<Record<string, string>> = { dark: '#0b0d18', light: '#ffffff', midnight: '#0b0d18' }
+export const THEME_IDS = THEMES.map((t) => t.id) as ['dark', 'light', 'midnight']
+export type ThemeId = 'dark' | 'light' | 'midnight'
 export const themeById = (id: string): ThemeDef => THEMES.find((t) => t.id === id) ?? THEMES[0]
 /** Themes that existed before Light/Dark were the only two: the ones with a light base. Every other legacy id was dark-based. */
 /** Every id that was once a valid theme setting but is gone (plus 'system'): an older client may still send one. */
-export const REMOVED_THEMES = ['system', 'cream', 'midnight', 'solarized-light', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'catppuccin-latte', 'high-contrast']
+export const REMOVED_THEMES = ['system', 'cream', 'solarized-light', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'catppuccin-latte', 'high-contrast']
 const LEGACY_LIGHT = ['light', 'cream', 'solarized-light', 'catppuccin-latte']
-/** A stored theme setting (any era) -> 'dark' | 'light': dark-based ids -> dark, light-based -> light, 'system' -> the OS appearance (`osDark`), unknown -> dark. */
-export function migrateTheme(stored: unknown, osDark: boolean): 'dark' | 'light' {
+/** A stored theme setting (any era) -> a ThemeId: dark-based ids -> dark, light-based -> light, 'system' -> the OS appearance (`osDark`), unknown -> dark. */
+export function migrateTheme(stored: unknown, osDark: boolean): ThemeId {
+  if (stored === 'midnight') return 'midnight'
   if (stored === 'system') return osDark ? 'dark' : 'light'
   return typeof stored === 'string' && LEGACY_LIGHT.includes(stored) ? 'light' : 'dark'
 }
