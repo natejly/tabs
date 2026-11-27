@@ -88,10 +88,12 @@ test('Full: no top-left pill; the right chip is the selected Bot and opens the c
   await expect(chip).toContainText('Bot 01')
   await shot(page, 'full-web', size)
   await page.locator('.top-rail').click({ position: { x: 1, y: 1 } }).catch(() => {}); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // focus leaves the page guest, which would take ⌘K
-  await pickBot(page, 'Bot 02') // the web tab is shared across Bots: the chip follows the selection, so does the toolbar's hand-off chip
+  await pickBot(page, 'Bot 02') // the chips follow the selection (the top rail's and the toolbar's hand-off chip), never the tab's opener
   await expect(chip).toContainText('Bot 02')
-  await expect(page.locator('.wtb-agent')).toHaveAttribute('aria-label', /^Bot 02:/)
-  await page.locator('.wtb-agent').click()
+  const tb = page.locator('.stage-item[data-kind="web"]:not(.kept) .wtb-agent')
+  if (!(await tb.isVisible())) { await openNewTab(page); await gotoUrl(page, `${base}/two`) } // tabs may be scoped to their Bot: open one under Bot 02
+  await expect(tb).toHaveAttribute('aria-label', /^Bot 02:/)
+  await tb.click()
   await expect(page.getByRole('menuitem', { name: 'Hand this tab to Bot 02' })).toBeVisible() // the hand-off stays on the toolbar chip's menu
   await page.keyboard.press('Escape')
   const narrow = size.width < 1000
