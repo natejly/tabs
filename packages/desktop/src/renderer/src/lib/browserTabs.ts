@@ -8,8 +8,8 @@ import { PINNED_PANELS, type StageItem } from './stage'
 export const isPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'web' || i.kind === 'botweb' || i.kind === 'browser'
 /** A tab in the rail: a page, a file, a canvas or a session log, or a panel (Details, Library, Computer, Sessions, Context, Meetings). Nothing is pinned, so every panel is a closable tab; `PINNED_PANELS` is the (empty) list of panels that would get an icon slot instead. */
 export const isTab = (i: Pick<StageItem, 'kind' | 'ref'>): boolean => isPage(i) || i.kind === 'newtab' || i.kind === 'subagent' || i.kind === 'file' || i.kind === 'canvas' || i.kind === 'viewer' || i.kind === 'code' || i.kind === 'codeview' || i.kind === 'computer' || i.kind === 'preview' || i.kind === 'dlview' || i.kind === 'history' || (i.kind === 'pane' && !(PINNED_PANELS as readonly string[]).includes(i.ref))
-/** What the Stage shows for the open chat: only what belongs to the Bot (a crew: its members). Your own web pages belong to the Bot they were opened in (the item's `botId`); the tab menu's Move to changes that. */
-export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => bots.has(i.botId)
+/** What the Stage shows for the open chat: what belongs to the Bot (a crew: its members), plus your own web pages, which are yours in every chat (their `botId` only records where they were opened, for hand-off). */
+export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => i.kind === 'web' || bots.has(i.botId)
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 const ORDER = 'boathouse.browser.order', ACTIVE = 'boathouse.browser.active', SPLITS = 'boathouse.browser.splits'
@@ -23,6 +23,8 @@ export function stripTabs(items: readonly StageItem[], bots: ReadonlySet<string>
 }
 /** A page of a Bot's own browser (as opposed to yours). */
 export const isBotPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'botweb' || i.kind === 'browser'
+/** The hover line saying whose browser a page is in; panels, files and the like have none. */
+export const ownerLine = (i: Pick<StageItem, 'kind'>, botName?: string): string | undefined => (i.kind === 'web' ? 'In your browser' : isBotPage(i) && botName ? `In ${botName}'s browser` : undefined)
 /** Your tabs first, then the chat's Bot pages; each group keeps its order. */
 export const groupTabs = <T extends Pick<StageItem, 'kind'>>(tabs: readonly T[]): T[] => [...tabs.filter((t) => !isBotPage(t)), ...tabs.filter(isBotPage)]
 /** The tab to light for `current`: a hidden followed `browser` item lights its Bot's page the Bot last acted on (`acted`), else the first. */
