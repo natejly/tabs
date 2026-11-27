@@ -8,7 +8,7 @@ const atLeast = (what: string, a: string, b: string, min: number): void => asser
 
 test('every theme has every token as a hex and a unique id', () => {
   assert.equal(new Set(THEME_IDS).size, THEMES.length)
-  assert.deepEqual(THEME_IDS, ['dark', 'light'], 'Light and Dark are the only themes')
+  assert.deepEqual(THEME_IDS, ['dark', 'light', 'midnight'], 'Light, Dark and Midnight are the themes')
   for (const th of THEMES) for (const k of THEME_TOKENS) assert.match(th.t[k], HEX, `${th.id}.${k}`)
   assert.equal(themeById('nope').id, 'dark')
 })
@@ -85,8 +85,9 @@ test('the default presets: Codex-style neutral graphite dark, warm light', () =>
 })
 
 test('migrateTheme: dark-based -> dark, light-based -> light, system -> the OS, unknown -> dark', () => {
-  for (const id of ['dark', 'midnight', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(migrateTheme(id, false), 'dark', id)
+  for (const id of ['dark', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(migrateTheme(id, false), 'dark', id)
   for (const id of ['light', 'cream', 'solarized-light', 'catppuccin-latte']) assert.equal(migrateTheme(id, true), 'light', id)
+  assert.equal(migrateTheme('midnight', true), 'midnight', 'Midnight is a live theme again')
   assert.equal(migrateTheme('system', true), 'dark')
   assert.equal(migrateTheme('system', false), 'light')
   for (const v of [undefined, null, 'neon', 7]) assert.equal(migrateTheme(v, false), 'dark')
@@ -98,4 +99,14 @@ test('dark surfaces are neutral graphite: no channel spread above 2', () => {
     const ch = [1, 3, 5].map((i) => parseInt(d[k].slice(i, i + 2), 16))
     assert.ok(Math.max(...ch) - Math.min(...ch) <= 2, `${k} ${d[k]} is tinted`)
   }
+})
+
+test('midnight: dark base, near-black neutral surfaces, body text >= 7:1 and muted >= 4.5:1', () => {
+  const m = themeById('midnight')
+  assert.equal(m.base, 'dark')
+  for (const k of ['bg', 'surface', 'surface2', 'surfaceHover', 'border', 'borderStrong', 'text', 'text2', 'text3'] as const) {
+    const ch = [1, 3, 5].map((i) => parseInt(m.t[k].slice(i, i + 2), 16))
+    assert.ok(Math.max(...ch) - Math.min(...ch) <= 2, `${k} ${m.t[k]} is tinted`)
+  }
+  for (const b of SURFACES) { atLeast(`text/${b}`, m.t.text, m.t[b], 7); atLeast(`text3/${b}`, m.t.text3, m.t[b], 4.5) }
 })

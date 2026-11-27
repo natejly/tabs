@@ -40,12 +40,12 @@ test('text roles keep 4.5:1 on every surface, live', async ({ page }) => {
   for (const k of ['--text', '--text-2', '--text-3']) for (const s of ['--bg', '--surface', '--surface-2', '--surface-hover']) expect(contrast(v[k]!, v[s]!), `${k} on ${s}`).toBeGreaterThanOrEqual(4.5)
 })
 
-test('only Light and Dark are offered, and picking one applies it', async ({ page, theme }) => {
+test('Light, Dark and Midnight are offered, and picking one applies it', async ({ page, theme }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Appearance')
   const group = page.getByRole('radiogroup', { name: 'Theme' })
-  await expect(group.getByRole('radio')).toHaveCount(2)
-  await expect(group.getByRole('radio')).toHaveText(['Light', 'Dark'])
+  await expect(group.getByRole('radio')).toHaveCount(3)
+  await expect(group.getByRole('radio')).toHaveText(['Light', 'Dark', 'Midnight'])
   await expect(group.getByRole('radio', { name: 'Auto' })).toHaveCount(0)
   const other = theme === 'dark' ? 'light' : 'dark'
   try {
