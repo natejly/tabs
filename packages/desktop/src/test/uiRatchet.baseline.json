@@ -21,6 +21,7 @@
     "components/NewTabPage.tsx": 2,
     "components/Omnibox.tsx": 1,
     "components/OpenBox.tsx": 1,
+    "components/QuickLook.tsx": 2,
     "components/Sidebar.tsx": 7,
     "components/StarterCards.tsx": 1,
     "components/SteerPlan.tsx": 1,

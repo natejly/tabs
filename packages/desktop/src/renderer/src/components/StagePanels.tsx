@@ -1,5 +1,5 @@
-import { LIBRARY_ACCEPT, type Agent, type BoxResponse, type Crew, type BoxState, type Canvas, type PlanItem } from '@boathouse/protocol'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type Agent, type BoxResponse, type Crew, type BoxState, type PlanItem } from '@boathouse/protocol'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { onAim, takeAim } from '../lib/botSettings'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
@@ -7,13 +7,8 @@ import { ErrorBanner } from '../pages/common'
 import { askConfirm, Avatar, Button, EmptyState, Skeleton, useNow } from '../ui'
 import { Icon } from './icons'
 import { roleLine } from '../lib/crew'
-import { libraryRows } from '../lib/library'
-import { formatRelative } from '../lib/format'
 import { BotFiles } from './BotFiles'
-import { useFileDrop } from './useFileDrop'
-import { enqueueUploads } from '../lib/libraryUpload'
-import { FileMenu } from './FileMenu'
-import { FileThumb } from './FileThumb'
+import { LibraryPane } from './LibraryPane'
 import type { PanelItem } from '../lib/panel'
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentCards, TaskList } from './Lists'
@@ -182,8 +177,6 @@ function Meetings({ agent }: { agent: Agent }) {
 
 function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem): void; fo: FolderState }) {
   const { setEditor, devMode } = useApp()
-  const pick = useRef<HTMLInputElement>(null)
-  const drop = useFileDrop((files) => enqueueUploads(agent.id, files))
   return (
     <>
       {devMode && (
@@ -195,50 +188,7 @@ function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem):
           {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
         </section>
       )}
-      <section className={`pane-section${drop.over ? ' drop-over' : ''}`} {...drop.handlers}>
-        <div className="row gap">
-          <h3 className="pane-title grow">Files</h3>
-          <Button size="sm" onClick={() => pick.current?.click()}>Upload</Button>
-          <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label={`Choose files to add to ${agent.name}'s library`} onChange={(e) => { if (e.target.files?.length) enqueueUploads(agent.id, Array.from(e.target.files)); e.target.value = '' }} />
-        </div>
-        {drop.over && <p className="row gap hint pane-drop-hint"><Avatar agent={agent} size={20} />Drop to add to {agent.name}'s library</p>}
-        <BotFiles agent={agent} viewOnly onView={onView} {...fo} />
-      </section>
-      <section className="pane-section">
-        <BotLibrary agent={agent} onView={onView} />
-      </section>
-    </>
-  )
-}
-
-function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): void }) {
-  const [canvases, setCanvases] = useState<Omit<Canvas, 'html'>[] | null>(null)
-  const [err, setErr] = useState<unknown>(null)
-  const now = useNow(60_000)
-  const load = useCallback(() => { setErr(null); api.canvases(agent.id).then(setCanvases).catch((e) => { setErr(e); setCanvases([]) }) }, [agent.id])
-  useEffect(() => { setCanvases(null); load() }, [load])
-  // ponytail: documents aren't Bot-scoped in the protocol, so only canvases are listed here; the Files page has docs.
-  const rows = useMemo(() => libraryRows([], canvases ?? [], { kind: 'all', agentId: agent.id }), [canvases, agent.id])
-  if (canvases === null) return <Skeleton lines={2} />
-  if (!err && rows.length === 0) return null
-  return (
-    <>
-      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <h3 className="pane-title">Canvases</h3>
-      <ul className="list compact">
-        {rows.map((r) => (
-          <li key={`${r.type}:${r.id}`} className="item-col pane-tile">
-            <FileMenu f={{ type: 'canvas', id: r.id, name: r.title, version: r.version, agentId: agent.id, pinned: r.pinned }} onChanged={load}>
-              <Button data-nav-item="" variant="ghost" className="pane-row" onClick={() => onView(r)}>
-                <FileThumb title={r.title} type="canvas" id={r.id} version={r.version} />
-                <span className="grow truncate item-title" title={r.title}>{r.title}</span>
-                {r.pinned && <span className="pin-badge" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
-                <span className="hint">{formatRelative(r.updatedAt, now)}</span>
-              </Button>
-            </FileMenu>
-          </li>
-        ))}
-      </ul>
+      <LibraryPane agent={agent} folders={<BotFiles agent={agent} viewOnly onView={onView} {...fo} />} />
     </>
   )
 }
