@@ -1,12 +1,22 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { currentLayout, layoutButton, setLayout } from './stage'
 
-/** Open a file from the Library page: Files, the Bot in the rail, double-click the card (single click is Quick Look). The file opens as a workbench tab pane (a group named "<Bot> file", since the viewer left the Bot panel); returns that pane. */
-export async function openLibraryFile(page: Page, bot: string, name: string): Promise<Locator> {
+/** Open a Bot's Library tab: pick the Bot, then any Library entry (the sidebar's) lands on its tab. */
+export async function openLibraryTab(page: Page, bot: string): Promise<Locator> {
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette input').fill(bot)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.composer textarea')).toBeAttached() // a small window shows the Stage over the chat
   await page.getByRole('button', { name: 'Library', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { has: page.locator('span.truncate', { hasText: new RegExp(`^${bot}$`) }) }).click() // the row's accessible name also carries the avatar's status
-  // the exact name: a substring match also opens okapi-notes.md for notes.md
-  await page.getByRole('main', { name: 'Library' }).locator('.lib-card', { has: page.locator('.lib-card-name', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).getByRole('button').first().dblclick()
+  const pane = page.getByRole('region', { name: 'Library files' })
+  await expect(pane).toBeVisible()
+  return pane
+}
+
+/** Open a file from the Bot's Library tab (double-click its card). The file opens as a workbench tab pane (a group named "<Bot> file", since the viewer left the Bot panel); returns that pane. */
+export async function openLibraryFile(page: Page, bot: string, name: string): Promise<Locator> {
+  const files = await openLibraryTab(page, bot)
+  await files.locator('.lib-card', { has: page.locator('.lib-card-name', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).getByRole('button').first().dblclick() // single click is Quick Look; the exact name: a substring match also opens okapi-notes.md for notes.md
   // A viewer in a Stage tab has no name in its header (the tab has it); earlier tabs' panes stay mounted but parked (.kept): pick the live one.
   const pane = page.getByRole('group', { name: new RegExp(`^${bot} (file|tile)$`) }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last()
   await expect(pane.locator('.viewer-head')).toBeVisible()

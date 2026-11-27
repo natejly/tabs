@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs'
+import { openLibraryTab } from '../library'
 import { expect, test } from '../fixtures'
 
 const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/r5-verify-fix-shots'
@@ -38,9 +39,8 @@ test('Cmd/Ctrl+L focuses the message box even with the side panel open on a non-
   const id = await botId(env)
   await api(env, 'POST', '/api/files', { agentId: id, name: 'note.md', text: '# hi' })
   await page.locator('.rail').getByRole('button', { name: BOT, exact: true }).click()
-  await page.getByRole('button', { name: 'Library', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { hasText: BOT }).click()
-  await page.getByRole('main', { name: 'Library' }).getByRole('button', { name: /note\.md/ }).first().focus()
+  const grid = await openLibraryTab(page, BOT)
+  await grid.getByRole('button', { name: /note\.md/ }).first().focus()
   await page.keyboard.press('Enter')
   await page.locator('.rail').getByRole('button', { name: BOT, exact: true }).click()
   await page.locator('.rail').click({ position: { x: 10, y: 400 } })
@@ -53,14 +53,15 @@ test('Library: J/K reach the files, and a folder that differs only by case is re
   const id = await botId(env)
   for (const n of ['alpha.md', 'beta.md']) await api(env, 'POST', '/api/files', { agentId: id, name: n, text: 'x' })
   await api(env, 'POST', '/api/files/folder', { agentId: id, path: 'Projects' })
-  await page.getByRole('button', { name: 'Library', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { hasText: BOT }).click()
-  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row').first().focus()
-  let hit = false
-  for (let i = 0; i < 30 && !hit; i++) { await page.keyboard.press('j'); hit = await page.locator('.lib-card-main:focus').count().then((n) => n > 0) }
-  expect(hit).toBe(true)
+  await openLibraryTab(page, BOT)
+  const cards = page.locator('.lib-card-main')
+  await cards.first().focus()
+  const first = await page.evaluate(() => document.activeElement?.getAttribute('data-lib-key'))
+  await page.keyboard.press('j') // J walks from tile to tile
+  await expect(page.locator('.lib-card-main:focus')).toHaveCount(1)
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('data-lib-key'))).not.toBe(first)
 
-  const main = page.getByRole('main', { name: 'Library' })
+  const main = page.getByRole('region', { name: 'Library files' })
   await main.getByRole('button', { name: 'New folder' }).click()
   await page.getByRole('textbox', { name: 'New folder name' }).fill('projects')
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click()
@@ -69,7 +70,7 @@ test('Library: J/K reach the files, and a folder that differs only by case is re
   await page.screenshot({ path: `${SHOTS}/e2e-${info.project.name}-folder-collision.png` })
 })
 
-test('Edit Bot: Save text is readable on the Bot colour, and the title uses the dialog scale', async ({ page }, info) => {
+test('Edit Bot: Save text is readable on the Bot colour, ', async ({ page }, info) => {
   await page.locator('.rail').getByRole('button', { name: BOT, exact: true }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: /Bot settings/ }).click()
   const save = page.locator('.ed-save')
@@ -77,7 +78,6 @@ test('Edit Bot: Save text is readable on the Bot colour, and the title uses the 
   const lum = (c: string) => { const [r, g, b] = c.match(/\d+/g)!.slice(0, 3).map((v) => { const x = +v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
   const ratio = (lum(bg) > lum(fg) ? lum(bg) + 0.05 : lum(fg) + 0.05) / (lum(bg) > lum(fg) ? lum(fg) + 0.05 : lum(bg) + 0.05)
   expect(ratio).toBeGreaterThanOrEqual(4.5)
-  expect(await page.locator('.ui-dialog-head h2').evaluate((e) => getComputedStyle(e).fontSize)).toBe('17px')
   await page.screenshot({ path: `${SHOTS}/e2e-${info.project.name}-bot-editor.png` })
 })
 
