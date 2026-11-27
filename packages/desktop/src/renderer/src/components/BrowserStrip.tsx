@@ -138,6 +138,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
   }, [onClose])
   const st = useStage()
+  const [moving, setMoving] = useState(false) // the menu shows the Bots a page can move to
   if (!tab) return null
   const cur = st.current, prev = st.mru.find((x) => x !== cur && st.items.some((i) => i.id === x))
   const go = (a: () => void) => () => { onClose(); withMotion(a) }
@@ -147,19 +148,25 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
     : tab.id === cur && prev ? [{ label: 'Split with previous tab', run: go(() => stageDispatch({ t: 'split', id: prev, with: tab.id, side: 'left', focus: tab.id })) }] : []
   const entry = (m: { label: string; run(): void }) => <button key={m.label} type="button" role="menuitem" className="bs-menu-item" onClick={m.run}>{m.label}</button>
   const pick = (b: Agent, run: (id: string) => void) => <button key={b.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => run(b.id)}><Avatar agent={b} size={20} /><span className="truncate">{b.name}</span></button>
+  const move = (botId: string) => { onClose(); stageDispatch({ t: 'move', id: tab.id, botId }) } // the page leaves this Bot's tabs and joins the other's
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
   return (
     <LayerPortal anchor={anchor} align="left">
+      {moving ? <div ref={ref} className="bs-menu" role="menu" aria-label="Move to">
+        <div className="bs-menu-head">Move to</div>
+        {bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, move))}
+      </div> :
       <div ref={ref} className="bs-menu" role="menu" aria-label="Tab menu">
         {splitItems.map(entry)}
         {splitItems.length > 0 && <div className="bs-menu-sep" role="separator" />}
         {tab.kind === 'web' && <>
+          {bots.length > 1 && entry({ label: 'Move to…', run: () => setMoving(true) })}
           <div className="bs-menu-head">Hand to</div>
           {bots.map((b) => pick(b, hand))}
           <div className="bs-menu-sep" role="separator" />
         </>}
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
-      </div>
+      </div>}
     </LayerPortal>
   )
 }

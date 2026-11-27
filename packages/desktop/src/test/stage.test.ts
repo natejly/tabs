@@ -346,9 +346,17 @@ test('group: persists while a tab outside it is in front', () => {
   assert.equal(back.current, 'file:3')
 })
 
-test('saved owner web pages survive a load unchanged and are one list: no migration needed, ids never carried a Bot', () => {
-  const saved = { v: 3, items: [{ kind: 'web', ref: 'https://x.test/', botId: 'a', title: 'X' }, { kind: 'web', ref: 'https://x.test/', botId: 'b', title: 'X' }, { kind: 'web', ref: 'https://y.test/', botId: 'b', title: 'Y' }, { kind: 'botweb', ref: 'k1', botId: 'a', title: 'K' }], current: null, shown: false }
+test('saved owner web pages keep the Bot they were opened in; one saved without a Bot loads with none (Stage files it under the main Bot)', () => {
+  const saved = { v: 3, items: [{ kind: 'web', ref: 'w1', botId: 'a', title: 'X' }, { kind: 'web', ref: 'w2', botId: 'b', title: 'Y' }, { kind: 'web', ref: 'w3', title: 'Z' }, { kind: 'file', ref: 'f', title: 'F' }], current: null, shown: false }
   const s = sanitizeState(saved)
-  assert.deepEqual(s.items.map((i) => i.id), ['web:https://x.test/', 'web:https://y.test/', 'botweb:k1'], 'the same page opened from two Bots is one tab')
-}
-)
+  assert.deepEqual(s.items.map((i) => [i.id, i.botId]), [['web:w1', 'a'], ['web:w2', 'b'], ['web:w3', '']])
+  const moved = run([{ t: 'move', id: 'web:w3', botId: 'main' }], s)
+  assert.equal(moved.items.find((i) => i.id === 'web:w3')!.botId, 'main')
+})
+
+test('deleting a Bot closes its web tabs too; move re-files a tab to another Bot', () => {
+  let s = run([{ t: 'open', item: { kind: 'web', ref: 'w1', botId: 'a', title: 'A' } }, { t: 'open', item: { kind: 'web', ref: 'w2', botId: 'b', title: 'B' } }], stageInit)
+  assert.deepEqual(run([{ t: 'keep', keep: (i) => i.botId === 'b' }], s).items.map((i) => i.id), ['web:w2'])
+  s = run([{ t: 'move', id: 'web:w1', botId: 'b' }], s)
+  assert.deepEqual(s.items.map((i) => i.botId), ['b', 'b'])
+})
